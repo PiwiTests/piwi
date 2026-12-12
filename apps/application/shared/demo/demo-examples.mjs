@@ -796,6 +796,7 @@ export const NO_DEMO_EXAMPLE = {
   'features/ide-integration': 'It opens a file in the reader’s editor.',
   'features/run-on-my-machine': 'It starts a run on the reader’s machine through the desktop app.',
   'features/piwi-runner': 'Piwi Runner runs on a machine of the team, connected to its instance.',
+  'features/connected-apps': 'An app connects from its own window on a machine, signed in to a real instance.',
   'features/mcp': 'An MCP client connects to a server; the demo has none to connect to.',
   'features/agent-skills': 'Skills are files a coding agent installs from the repository.',
   'features/agent-run-control': 'An agent controls a run in progress through a server.',

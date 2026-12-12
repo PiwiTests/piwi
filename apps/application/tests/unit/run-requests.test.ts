@@ -33,14 +33,18 @@ const {
   findOwnRequest,
   folderHintsForTarget,
   moveRequestState,
+  NO_TEST_REQUESTS,
   pruneRunRequests,
   requestsForTarget,
   requireRunTarget,
   resolveRequestTests,
+  runRequestOf,
+  runRequestView,
   runVariablesForTarget,
   stopOwnRequest,
 } = await import('../../server/utils/run-requests');
-const { listOwnRequests } = await import('#shared/handlers/run-requests');
+const { createTestRequest, listOwnRequests, MAX_WAITING_REQUESTS, runRequestBodySchema } =
+  await import('#shared/handlers/run-requests');
 const { RUN_REQUEST_LIMITS } = await import('@piwitests/core/run-request');
 const { buildAccessSummary, InstanceRole, ProjectRole } = await import('#shared/permissions');
 
@@ -316,6 +320,40 @@ describe('resolveRequestTests', () => {
     expect(all.ok && all.tests).toHaveLength(3);
     const file = await resolveRequestTests(db as never, { runId, filePath: 'tests/cart.spec.ts' });
     expect(file.ok && file.tests.map((t) => t.title)).toEqual(['adds an item']);
+  });
+
+  test('the executions picked on a run’s page: its final attempts, and none of another run', async () => {
+    const executions = await db
+      .select({ id: schema.testRunsCases.id, browserName: schema.testRunsCases.browserName })
+      .from(schema.testRunsCases)
+      .where(eq(schema.testRunsCases.testRunId, runId));
+    const firefox = executions.find((e) => e.browserName === 'firefox')!.id;
+    const picked = await resolveRequestTests(db as never, { runId, executionIds: [firefox] });
+    expect(picked).toMatchObject({
+      ok: true,
+      source: { runId, branch: 'main', commit: '9f8e7d6' },
+      tests: [
+        { filePath: 'tests/checkout.spec.ts', title: 'pays with a saved card', line: 12, projectName: 'firefox' },
+      ],
+    });
+    const [other] = await db
+      .insert(schema.testRuns)
+      .values({ projectId: allowed, status: 'failed', startTime: T0 })
+      .returning();
+    expect(await resolveRequestTests(db as never, { runId: other!.id, executionIds: [firefox] })).toMatchObject({
+      ok: false,
+      statusCode: 422,
+    });
+    // A retried attempt that was not the last names nothing.
+    const retried = executions.map((e) => e.id).sort((a, b) => a - b)[0]!;
+    expect(await resolveRequestTests(db as never, { runId, executionIds: [retried] })).toMatchObject({ ok: false });
+  });
+
+  test('a selection holds 1 to 200 executions', () => {
+    const body = (executionIds: number[]) => runRequestBodySchema.safeParse({ source: { runId: 1, executionIds } });
+    expect(body([]).success).toBe(false);
+    expect(body(Array.from({ length: 200 }, (_, i) => i + 1)).success).toBe(true);
+    expect(body(Array.from({ length: 201 }, (_, i) => i + 1)).success).toBe(false);
   });
 
   test('a run or a file with nothing to run', async () => {
@@ -789,6 +827,190 @@ describe('the life of a request', () => {
       );
     const file = await resolveRequestTests(db as never, { runId, filePath: 'tests/cart.spec.ts' });
     expect(file.ok && file.tests).toHaveLength(2);
+  });
+});
+
+describe('a test request', () => {
+  const FEATURES = ['run-variables', 'environments', 'test-requests'];
+
+  async function caller(owner = userId) {
+    return requireRunTarget(eventWithKey((await target(owner)).plaintext));
+  }
+
+  async function testRequest(targetId: number, requesterId = userId) {
+    const id = (++nextId).toString(16).padStart(32, '0');
+    const created = await createTestRequest(db as never, { id, requesterId, targetId });
+    if (!created.ok) throw new Error(created.message);
+    return created.row;
+  }
+
+  test('goes to one of the requester’s own apps alone, with no project, test or source', async () => {
+    const c = await caller();
+    const theirs = await caller(otherUserId);
+    expect(
+      await createTestRequest(db as never, { id: 'f'.repeat(32), requesterId: userId, targetId: theirs.target.id }),
+    ).toMatchObject({ ok: false, statusCode: 404 });
+    const row = await testRequest(c.target.id);
+    expect(row).toMatchObject({
+      kind: 'test',
+      projectId: null,
+      targetId: c.target.id,
+      tests: [],
+      options: { headed: true },
+      source: {},
+      state: 'waiting',
+    });
+    expect(runRequestOf(row, { name: 'Robin', username: 'robin' })).toEqual({
+      id: row.id,
+      kind: 'test',
+      projectId: null,
+      tests: [],
+      options: { headed: true },
+      source: {},
+      sentBy: 'Robin',
+    });
+    expect(runRequestOf(row, { name: null, username: 'robin' })).toMatchObject({ sentBy: 'robin' });
+  });
+
+  test('names its sender in words the parser takes, whatever their display name holds', async () => {
+    const c = await caller();
+    const row = await testRequest(c.target.id);
+    const sentBy = (name: string | null, username = 'robin') => {
+      const request = runRequestOf(row, { name, username });
+      return request?.kind === 'test' ? request.sentBy : null;
+    };
+    expect(sentBy('Ada \u2764\ufe0f')).toBe('Ada \u2764\ufe0f');
+    expect(sentBy('Ada \u{1f469}\u200d\u{1f4bb}')).toBe('Ada \u{1f469}\u200d\u{1f4bb}');
+    expect(sentBy('\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645')).toBe(
+      '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645',
+    );
+    expect(sentBy('Ada\u202e Lovelace\n')).toBe('Ada Lovelace');
+    expect(sentBy('x'.repeat(300))).toBe('x'.repeat(200));
+    expect(sentBy('\u2066 ')).toBe('robin');
+    expect(sentBy(' ', '\u0000')).toBe('Someone');
+  });
+
+  test('one that no longer passes the parser ends saying to send another test request', async () => {
+    const c = await caller();
+    const id = await request({ kind: 'test', projectId: null, targetId: c.target.id, source: {} });
+    expect((await requestsForTarget(c, new Date(), FEATURES)).requests).toEqual([]);
+    expect(await stored(id)).toMatchObject({
+      state: 'ended',
+      outcome: 'error',
+      detail: 'This request no longer passes the checks of this version of Piwi: send another test request',
+    });
+  });
+
+  test('is claimed by no other app once the app it was sent to was revoked', async () => {
+    const c = await caller();
+    const other = await caller();
+    const row = await testRequest(c.target.id);
+    await db.update(schema.runRequests).set({ targetId: null }).where(eq(schema.runRequests.id, row.id));
+    expect(await claimRequest(other, row.id, FEATURES)).toMatchObject({ ok: false, statusCode: 409 });
+    expect(await stored(row.id)).toMatchObject({ state: 'waiting', targetId: null });
+  });
+
+  test('needs no project, and Run on my machine on for none', async () => {
+    state.machineRuns = new Set();
+    const c = await caller();
+    const row = await testRequest(c.target.id);
+    expect((await requestsForTarget(c, new Date(), FEATURES)).requests.map((r) => r.id)).toEqual([row.id]);
+    expect(await claimRequest(c, row.id, FEATURES)).toMatchObject({ ok: true, row: { state: 'claimed' } });
+    expect(await runVariablesForTarget(c, row.id)).toEqual({ ok: true, runVariables: [], environment: null });
+    expect(await folderHintsForTarget(c, row.id)).toEqual({ ok: true, hints: { repositoryUrl: null, folders: [] } });
+  });
+
+  test('is offered to the app it was sent to alone, once it declares test requests', async () => {
+    const c = await caller();
+    const other = await caller();
+    const row = await testRequest(c.target.id);
+    expect((await requestsForTarget(other, new Date(), FEATURES)).requests).toEqual([]);
+    expect(await claimRequest(other, row.id, FEATURES)).toMatchObject({ ok: false, statusCode: 409 });
+    const { requests } = await requestsForTarget(c, new Date(), FEATURES);
+    expect(requests).toEqual([expect.objectContaining({ id: row.id, kind: 'test', sentBy: 'Robin' })]);
+    expect((await stored(row.id)).detail).toBeNull();
+  });
+
+  test('an app that does not declare test requests is neither offered one nor allowed to claim it, and the request says why', async () => {
+    const c = await caller();
+    const row = await testRequest(c.target.id);
+    expect((await requestsForTarget(c)).requests).toEqual([]);
+    expect(await stored(row.id)).toMatchObject({ state: 'waiting', detail: NO_TEST_REQUESTS });
+    expect(await claimRequest(c, row.id, ['run-variables', 'environments'])).toEqual({
+      ok: false,
+      statusCode: 409,
+      message: NO_TEST_REQUESTS,
+    });
+    expect((await stored(row.id)).state).toBe('waiting');
+    // A request of a project is still offered.
+    const run = await request();
+    expect((await requestsForTarget(c)).requests.map((r) => r.id)).toEqual([run]);
+  });
+
+  test('It works ends it as passed with no request token, and Not now declines it', async () => {
+    const c = await caller();
+    const works = await testRequest(c.target.id);
+    await claimRequest(c, works.id, FEATURES);
+    const answered = await answerRequest(c, works.id, { decision: 'run' });
+    expect(answered).toMatchObject({ ok: true, row: { state: 'ended', outcome: 'passed', requestTokenDigest: null } });
+    expect(answered.ok && answered.requestToken).toBeFalsy();
+
+    const declined = await testRequest(c.target.id);
+    await claimRequest(c, declined.id, FEATURES);
+    expect(await answerRequest(c, declined.id, { decision: 'not-now' })).toMatchObject({
+      row: { state: 'declined' },
+    });
+  });
+
+  test('goes to an app one at a time, from any page, until the last one ends', async () => {
+    const c = await caller();
+    const first = await testRequest(c.target.id);
+    const again = () =>
+      createTestRequest(db as never, {
+        id: (++nextId).toString(16).padStart(32, '0'),
+        requesterId: userId,
+        targetId: c.target.id,
+      });
+    expect(await again()).toMatchObject({ ok: false, statusCode: 409 });
+    await claimRequest(c, first.id, FEATURES);
+    expect(await again()).toMatchObject({ ok: false, statusCode: 409 });
+    expect(await answerRequest(c, first.id, { decision: 'run' })).toMatchObject({ ok: true });
+    expect(await again()).toMatchObject({ ok: true });
+  });
+
+  test('counts in the requester’s waiting requests, and is theirs whatever projects they read', async () => {
+    const c = await caller();
+    await testRequest(c.target.id);
+    for (let i = 1; i < MAX_WAITING_REQUESTS; i++) await testRequest((await caller()).target.id);
+    expect(
+      await createTestRequest(db as never, {
+        id: 'e'.repeat(32),
+        requesterId: userId,
+        targetId: (await caller()).target.id,
+      }),
+    ).toMatchObject({ ok: false, statusCode: 429 });
+    const [first] = await db.select().from(schema.runRequests);
+    const noProject = buildAccessSummary(InstanceRole.MEMBER, []);
+    expect(await findOwnRequest(db as never, first!.id, userId, noProject)).not.toBeNull();
+    expect(await findOwnRequest(db as never, first!.id, otherUserId, noProject)).toBeNull();
+    expect(await runRequestView(db as never, first!)).toMatchObject({
+      kind: 'test',
+      projectId: null,
+      projectName: null,
+    });
+    // The requester's list of runs leaves it out: Connected apps follows it.
+    expect(await listOwnRequests(db as never, userId, buildAccessSummary(InstanceRole.ADMINISTRATOR, []))).toEqual([]);
+  });
+
+  test('expires unclaimed like any request', async () => {
+    const c = await caller();
+    const row = await testRequest(c.target.id);
+    await db
+      .update(schema.runRequests)
+      .set({ expiresAt: new Date(Date.now() - 1000) })
+      .where(eq(schema.runRequests.id, row.id));
+    expect(effectiveState(await stored(row.id))).toBe('expired');
+    expect(await claimRequest(c, row.id, FEATURES)).toMatchObject({ ok: false, statusCode: 409 });
   });
 });
 

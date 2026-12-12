@@ -75,6 +75,20 @@
     "message": "Starts Piwi Runner in the tray when you sign in.",
     "description": "Under the Start on login switch: what it does."
   },
+  "runner_startOnLoginSetupHint": {
+    "message": "Starts Piwi Runner in the tray when you sign in. A Runner that is not running looks offline to the instance, and its requests wait.",
+    "description": "Under the Start on login switch on the welcome screen, before the first connection: what the switch does, and why it matters. Two short sentences."
+  },
+  "runner_runPageHint": {
+    "message": "Only you see this run on $host$: open it there to follow it in the dashboard. To show a teammate, make a share link on the page of one of its tests.",
+    "description": "Under a requested run that ended, once its page on the instance is known: how to follow it there, and how to show it to someone else, since a requested run is its requester's alone. $host$ is the instance's host name.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runner_saveFailed": {
     "message": "Could not save the setting",
     "description": "Title of an error notification: a setting could not be saved. The reason follows below it."
@@ -492,6 +506,16 @@
       "version": {
         "content": "$2",
         "example": "0.71.0"
+      }
+    }
+  },
+  "shell_updatePublishing": {
+    "message": "A newer version, $version$, is being published. Try again in a few minutes.",
+    "description": "A dialog: the releases list a newer version, but its update files are not uploaded yet, so it cannot be installed. $version$ is a version number.",
+    "placeholders": {
+      "version": {
+        "content": "$1",
+        "example": "0.84.0"
       }
     }
   },

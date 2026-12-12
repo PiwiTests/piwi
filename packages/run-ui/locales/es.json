@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Esperando a que lo autorices en $host$. Esta ventana sigue sola en cuanto lo hagas.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Volver a abrir la página"
   },
@@ -412,6 +421,12 @@
   "runui_requestLookAgain": {
     "message": "Buscar de nuevo"
   },
+  "runui_requestCheckAgain": {
+    "message": "Comprobar de nuevo"
+  },
+  "runui_requestCheckFailed": {
+    "message": "No se pudo volver a comprobar la solicitud"
+  },
   "runui_requestChooseFolder": {
     "message": "Elegir la carpeta…"
   },
@@ -463,6 +478,32 @@
   },
   "runui_requestStartFailed": {
     "message": "No se pudo iniciar la ejecución"
+  },
+  "runui_testRequestTitle": {
+    "message": "Una solicitud de prueba"
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ envió esta solicitud de prueba desde $host$ para comprobar que la instancia llega a esta aplicación. No se ejecuta nada ni se lee ningún archivo: respóndela y el panel mostrará tu respuesta. Si no la respondes, la solicitud caduca a las $time$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "15:45"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "Funciona"
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "No se pudo responder a la solicitud de prueba"
   },
   "runui_checkFolderNone": {
     "message": "Ninguna carpeta de esta máquina está vinculada a este proyecto."
@@ -572,6 +613,22 @@
   },
   "runui_checkPlaywrightInstalled": {
     "message": "Playwright está instalado."
+  },
+  "runui_checkBrowsersMissing": {
+    "message": "Navegadores no instalados para el Playwright de la carpeta: $browsers$. Ejecuta `$command$` en la carpeta y vuelve a comprobar.",
+    "placeholders": {
+      "browsers": {
+        "content": "$1",
+        "example": "firefox, webkit"
+      },
+      "command": {
+        "content": "$2",
+        "example": "npx playwright install firefox webkit"
+      }
+    }
+  },
+  "runui_checkBrowsersInstalled": {
+    "message": "Los navegadores están instalados."
   },
   "runui_checkCommitDiffers": {
     "message": "Tu carpeta está $here$; la ejecución de la que vienes estaba $there$. Las pruebas se eligen por título.",
@@ -959,6 +1016,18 @@
   },
   "runui_pageOpenRun": {
     "message": "Abrir la ejecución #$id$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Crear incidencia"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Crear una incidencia sobre la ejecución #$id$ en su instancia",
     "placeholders": {
       "id": {
         "content": "$1",

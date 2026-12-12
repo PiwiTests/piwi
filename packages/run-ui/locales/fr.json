@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "En attente de votre autorisation sur $host$. Cette fenêtre continue d’elle-même une fois que c’est fait.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Rouvrir la page"
   },
@@ -412,6 +421,12 @@
   "runui_requestLookAgain": {
     "message": "Chercher à nouveau"
   },
+  "runui_requestCheckAgain": {
+    "message": "Vérifier à nouveau"
+  },
+  "runui_requestCheckFailed": {
+    "message": "Impossible de vérifier à nouveau la demande"
+  },
   "runui_requestChooseFolder": {
     "message": "Choisir le dossier…"
   },
@@ -463,6 +478,32 @@
   },
   "runui_requestStartFailed": {
     "message": "Impossible de démarrer l’exécution"
+  },
+  "runui_testRequestTitle": {
+    "message": "Une demande de test"
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ a envoyé cette demande de test depuis $host$ pour vérifier que l’instance joint cette application. Rien ne s’exécute et aucun fichier n’est lu : répondez, et le tableau de bord affiche votre réponse. Sans réponse, la demande prend fin à $time$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "15:45"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "Ça marche"
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "Impossible de répondre à la demande de test"
   },
   "runui_checkFolderNone": {
     "message": "Aucun dossier n’est lié à ce projet sur cette machine."
@@ -572,6 +613,22 @@
   },
   "runui_checkPlaywrightInstalled": {
     "message": "Playwright est installé."
+  },
+  "runui_checkBrowsersMissing": {
+    "message": "Navigateurs non installés pour le Playwright du dossier : $browsers$. Lancez `$command$` dans le dossier, puis vérifiez à nouveau.",
+    "placeholders": {
+      "browsers": {
+        "content": "$1",
+        "example": "firefox, webkit"
+      },
+      "command": {
+        "content": "$2",
+        "example": "npx playwright install firefox webkit"
+      }
+    }
+  },
+  "runui_checkBrowsersInstalled": {
+    "message": "Les navigateurs sont installés."
   },
   "runui_checkCommitDiffers": {
     "message": "Votre dossier est $here$ ; l’exécution d’où vous venez était $there$. Les tests sont choisis par leur titre.",
@@ -959,6 +1016,18 @@
   },
   "runui_pageOpenRun": {
     "message": "Ouvrir l’exécution #$id$",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Créer un ticket"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Créer un ticket sur l’exécution #$id$ dans son instance",
     "placeholders": {
       "id": {
         "content": "$1",

@@ -1840,3 +1840,86 @@ mod tests {
         assert_eq!(KEYCHAIN_SERVICE, own);
     }
 }
+
+/// The keychain on Linux against a real Secret Service provider (GNOME Keyring, KWallet, KeePassXC). Skipped unless
+/// `PIWI_SECRET_SERVICE_TEST` is set, since `cargo test` runs on machines with none: CI sets it after starting
+/// `gnome-keyring-daemon` headless in a D-Bus session (`reusable-e2e-desktop.yml`). With
+/// `PIWI_SECRET_SERVICE_LEAVE` also set, the key stays for [`keychain_tests::reads_the_key_kept_before`] to read in
+/// another session, after the provider restarted.
+#[cfg(all(test, target_os = "linux"))]
+mod keychain_tests {
+    use super::{keychain, DESKTOP_KEYCHAIN_SERVICE, RUNNER_KEYCHAIN_SERVICE};
+
+    const ENABLED: &str = "PIWI_SECRET_SERVICE_TEST";
+    const LEAVE: &str = "PIWI_SECRET_SERVICE_LEAVE";
+    /// The instance and the key the second process reads, and expects.
+    const READ_INSTANCE: &str = "PIWI_KEYCHAIN_READ_INSTANCE";
+    const READ_KEY: &str = "PIWI_KEYCHAIN_READ_KEY";
+    /// The instance the test keeps a key for, one per app, and that key.
+    const INSTANCE: &str = "https://keychain-test.piwi.invalid";
+    const KEY: &str = if cfg!(feature = "runner") { "pd_runner_keychain_test" } else { "pd_desktop_keychain_test" };
+
+    /// The service the other app keeps its key under.
+    const OTHER_SERVICE: &str = if cfg!(feature = "runner") { DESKTOP_KEYCHAIN_SERVICE } else { RUNNER_KEYCHAIN_SERVICE };
+
+    fn enabled() -> bool {
+        std::env::var_os(ENABLED).is_some()
+    }
+
+    /// This test binary, run again for the one test that reads `instance`'s key and expects `key`.
+    fn read_in_another_process(instance: &str, key: &str) -> std::process::Output {
+        std::process::Command::new(std::env::current_exe().expect("the test binary"))
+            .args(["--exact", "run_target::keychain_tests::reads_the_key_kept_before", "--nocapture"])
+            .env(READ_INSTANCE, instance)
+            .env(READ_KEY, key)
+            .output()
+            .expect("the test binary runs")
+    }
+
+    #[test]
+    fn keeps_a_key_that_reads_back_and_that_another_process_reads() {
+        if !enabled() {
+            return;
+        }
+        keychain::forget(INSTANCE).expect("a key from an earlier run is removed");
+        assert_eq!(keychain::read(INSTANCE).expect("the keychain answers"), None);
+
+        keychain::keep(INSTANCE, KEY).expect("the keychain keeps the key");
+        assert_eq!(keychain::read(INSTANCE).expect("the keychain answers").as_deref(), Some(KEY));
+        // Kept again, the key replaces the one before it.
+        keychain::keep(INSTANCE, KEY).expect("the keychain keeps the key again");
+        assert_eq!(keychain::read(INSTANCE).expect("the keychain answers").as_deref(), Some(KEY));
+
+        let read = read_in_another_process(INSTANCE, KEY);
+        let said = String::from_utf8_lossy(&read.stdout);
+        assert!(read.status.success(), "the other process read another key: {said}");
+        assert!(said.contains("1 passed"), "the other process ran no read: {said}");
+
+        // The other app's service never holds this app's key.
+        let other = keyring::Entry::new(OTHER_SERVICE, INSTANCE).expect("an entry of the other app");
+        match other.get_password() {
+            Err(keyring::Error::NoEntry) => {}
+            Ok(key) => assert_ne!(key, KEY, "the other app's service holds this app's key"),
+            Err(error) => panic!("the other app's service does not answer: {error}"),
+        }
+
+        if std::env::var_os(LEAVE).is_some() {
+            return;
+        }
+        keychain::forget(INSTANCE).expect("the keychain removes the key");
+        assert_eq!(keychain::read(INSTANCE).expect("the keychain answers"), None);
+        keychain::forget(INSTANCE).expect("removing a key that is gone is no error");
+    }
+
+    /// Run by [`read_in_another_process`], and by CI in a new session once the provider restarted: reads the key
+    /// for the instance `PIWI_KEYCHAIN_READ_INSTANCE` names, which must be the one `PIWI_KEYCHAIN_READ_KEY` names.
+    /// Nothing without them.
+    #[test]
+    fn reads_the_key_kept_before() {
+        let (Some(instance), Some(key)) = (std::env::var_os(READ_INSTANCE), std::env::var_os(READ_KEY)) else {
+            return;
+        };
+        let read = keychain::read(&instance.to_string_lossy()).expect("the keychain answers");
+        assert_eq!(read.as_deref(), Some(&*key.to_string_lossy()));
+    }
+}

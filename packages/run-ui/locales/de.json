@@ -45,6 +45,15 @@
       }
     }
   },
+  "runui_connectionWaitingOn": {
+    "message": "Wartet, bis Sie es auf $host$ zulassen. Danach geht dieses Fenster von selbst weiter.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runui_connectionOpenPageAgain": {
     "message": "Seite erneut öffnen"
   },
@@ -412,6 +421,12 @@
   "runui_requestLookAgain": {
     "message": "Erneut suchen"
   },
+  "runui_requestCheckAgain": {
+    "message": "Erneut prüfen"
+  },
+  "runui_requestCheckFailed": {
+    "message": "Die Anfrage konnte nicht erneut geprüft werden"
+  },
   "runui_requestChooseFolder": {
     "message": "Ordner wählen…"
   },
@@ -463,6 +478,32 @@
   },
   "runui_requestStartFailed": {
     "message": "Lauf konnte nicht gestartet werden"
+  },
+  "runui_testRequestTitle": {
+    "message": "Eine Testanfrage"
+  },
+  "runui_testRequestIntro": {
+    "message": "$person$ hat diese Testanfrage von $host$ gesendet, um zu prüfen, ob die Instanz diese App erreicht. Nichts wird ausgeführt und keine Datei gelesen: Antworten Sie, und das Dashboard zeigt Ihre Antwort. Ohne Antwort verfällt die Anfrage um $time$.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      },
+      "person": {
+        "content": "$2",
+        "example": "Ada Lovelace"
+      },
+      "time": {
+        "content": "$3",
+        "example": "15:45"
+      }
+    }
+  },
+  "runui_testRequestWorks": {
+    "message": "Es funktioniert"
+  },
+  "runui_testRequestAnswerFailed": {
+    "message": "Die Testanfrage konnte nicht beantwortet werden"
   },
   "runui_checkFolderNone": {
     "message": "Auf diesem Rechner ist kein Ordner mit diesem Projekt verknüpft."
@@ -572,6 +613,22 @@
   },
   "runui_checkPlaywrightInstalled": {
     "message": "Playwright ist installiert."
+  },
+  "runui_checkBrowsersMissing": {
+    "message": "Browser, die für das Playwright des Ordners fehlen: $browsers$. Führen Sie `$command$` im Ordner aus und prüfen Sie dann erneut.",
+    "placeholders": {
+      "browsers": {
+        "content": "$1",
+        "example": "firefox, webkit"
+      },
+      "command": {
+        "content": "$2",
+        "example": "npx playwright install firefox webkit"
+      }
+    }
+  },
+  "runui_checkBrowsersInstalled": {
+    "message": "Die Browser sind installiert."
   },
   "runui_checkCommitDiffers": {
     "message": "Ihr Ordner ist $here$; der Lauf, von dem Sie kamen, war $there$. Die Tests werden nach ihrem Titel ausgewählt.",
@@ -959,6 +1016,18 @@
   },
   "runui_pageOpenRun": {
     "message": "Lauf #$id$ öffnen",
+    "placeholders": {
+      "id": {
+        "content": "$1",
+        "example": "412"
+      }
+    }
+  },
+  "runui_pageCreateIssue": {
+    "message": "Ticket anlegen"
+  },
+  "runui_pageCreateIssueLabel": {
+    "message": "Ein Ticket zu Lauf #$id$ auf seiner Instanz anlegen",
     "placeholders": {
       "id": {
         "content": "$1",

@@ -1,7 +1,8 @@
 /**
  * A run request: a page of a team instance asks for a Playwright run of tests the instance resolved, on one of the
  * person's own machines. The instance stores it, one of the person's targets (the desktop app, Piwi Runner) claims it
- * once, shows it, and runs it only after the person clicks **Run** there.
+ * once, shows it, and runs it only after the person clicks **Run** there. A test request (kind `test`) goes the same
+ * way to one target and runs nothing: the person answers it in the app, and the dashboard sees the answer.
  *
  * A request names tests by spec path relative to the Playwright config, title, line and Playwright project, and
  * options from a closed list. It never carries an absolute path, a command line, an environment variable, a URL or
@@ -10,18 +11,23 @@
  * here, which refuses an unknown field and a value out of bounds.
  */
 
-/** What a request asks a target to do. A target refuses a kind it does not know, with a message to update. */
-export const RUN_REQUEST_KINDS = ['run'] as const;
+/**
+ * What a request asks a target to do: `run`, run its tests; `test`, show the person that the instance reaches the app
+ * and hear their answer, running nothing. A target refuses a kind it does not know, with a message to update.
+ */
+export const RUN_REQUEST_KINDS = ['run', 'test'] as const;
 export type RunRequestKind = (typeof RUN_REQUEST_KINDS)[number];
 
 /**
- * What a target does beyond running a request, as it says with each claim: `run-variables`, it applies the project's
- * run variables (`@piwitests/core/run-variables`), checked again, to the run and shows them in its confirmation;
- * `environments`, it applies the environment a request names (`@piwitests/core/environments`): its run variables over
- * the project's, `PIWI_ENVIRONMENT`, a protected environment's required tags and confirmation. A claim without the
- * feature a request needs answers 409, and the request waits for an app that has it, with words that say to update.
+ * What a target does beyond running a request, as it says with each claim, and on its stream and list calls (the
+ * `features` query, comma-separated): `run-variables`, it applies the project's run variables
+ * (`@piwitests/core/run-variables`), checked again, to the run and shows them in its confirmation; `environments`, it
+ * applies the environment a request names (`@piwitests/core/environments`): its run variables over the project's,
+ * `PIWI_ENVIRONMENT`, a protected environment's required tags and confirmation; `test-requests`, it shows a test
+ * request and answers it without running anything, and only a target that says so is offered one. A claim without
+ * the feature a request needs answers 409, and the request waits for an app that has it, with words that say to update.
  */
-export const RUN_TARGET_FEATURES = ['run-variables', 'environments'] as const;
+export const RUN_TARGET_FEATURES = ['run-variables', 'environments', 'test-requests'] as const;
 export type RunTargetFeature = (typeof RUN_TARGET_FEATURES)[number];
 
 /** The bounds of a request, fixed here rather than in a setting. */
@@ -126,10 +132,10 @@ export interface RunRequestSource {
   commit?: string;
 }
 
-/** A request as a target receives it. */
-export interface RunRequest {
+/** A request to run tests, as a target receives it. */
+export interface RunTestsRequest {
   id: string;
-  kind: RunRequestKind;
+  kind: 'run';
   projectId: number;
   tests: RunRequestTest[];
   options: RunRequestOptions;
@@ -137,17 +143,34 @@ export interface RunRequest {
 }
 
 /**
+ * A test request, as a target receives it: about the connection, not a project, so it names none (`projectId` is
+ * null), and it carries no test, only the default options and an empty source. `sentBy` names the person who sent it,
+ * as the instance shows them.
+ */
+export interface ConnectionTestRequest {
+  id: string;
+  kind: 'test';
+  projectId: null;
+  tests: [];
+  options: RunRequestOptions;
+  source: RunRequestSource;
+  sentBy: string;
+}
+
+/** A request as a target receives it. */
+export type RunRequest = RunTestsRequest | ConnectionTestRequest;
+
+/**
  * A request as an instance offers it to a target, on its stream and in its list: with the time it stops waiting for
  * a claim (ISO 8601), after which the target stops asking about it. Set by the instance, never parsed from a dispatch.
  */
-export interface RunRequestOffer extends RunRequest {
-  expiresAt: string;
-}
+export type RunRequestOffer = RunRequest & { expiresAt: string };
 
 export type RunRequestParse<T> = { ok: true; value: T } | { ok: false; problems: string[] };
 
 const MAX_PATH_CHARS = 500;
 const MAX_TITLE_CHARS = 500;
+const MAX_SENT_BY_CHARS = 200;
 const MAX_BRANCH_CHARS = 255;
 /**
  * A Playwright project name: letters, digits, spaces and `_ . : @ / + ( ) -`, with no leading `-`, space or
@@ -160,6 +183,47 @@ const PLAYWRIGHT_PROJECT = /^[\p{L}\p{N}_.:@/+][\p{L}\p{N}\p{M}_ .:@/+()-]{0,99}
  * selectors, the Hangul fillers, the combining grapheme joiner).
  */
 export const HIDDEN_CHARACTER = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/u;
+/**
+ * The characters refused in a test request's `sentBy`: controls, U+2028 and U+2029, and the bidi marks, overrides
+ * and isolates, which could reorder the words around the name. Joiners and variation selectors stay: names and emoji
+ * use them.
+ */
+const SENDER_REFUSED = /[\p{Cc}\p{Zl}\p{Zp}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu;
+
+/** A character that shows: neither a mark, a space, a format character, a default-ignorable one nor a blank braille cell. */
+const SHOWN_CHARACTER = /[^\p{M}\p{Z}\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
+
+/** `Intl.Segmenter`, where the runtime has it: core's library target predates its types. */
+const Segmenter = (
+  Intl as unknown as {
+    Segmenter?: new (
+      locale: undefined,
+      options: { granularity: 'grapheme' },
+    ) => { segment(text: string): Iterable<{ segment: string }> };
+  }
+).Segmenter;
+
+/** The characters a person sees as one (a flag, an emoji with its joiners, a letter with its marks), in order. */
+function shownCharacters(text: string): Iterable<string> {
+  if (!Segmenter) return text;
+  return Array.from(new Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (part) => part.segment);
+}
+
+/**
+ * A person's name as a test request's `sentBy` carries it, or '' when no character of it shows: the characters
+ * `SENDER_REFUSED` names taken out, trimmed, and cut to `MAX_SENT_BY_CHARS` without splitting a character a person
+ * sees as one.
+ */
+export function readableSentBy(name: string): string {
+  let kept = '';
+  for (const character of shownCharacters(name.replace(SENDER_REFUSED, '').trim())) {
+    if (kept.length + character.length > MAX_SENT_BY_CHARS) break;
+    kept += character;
+  }
+  kept = kept.trim();
+  return SHOWN_CHARACTER.test(kept) ? kept : '';
+}
+
 /** What a shell or a glob expands, and `:`, which Playwright reads as the start of a line number. */
 const SPEC_PATH_SPECIAL = /[*?|&%^"<>$`:!]/;
 /** What git refuses in a ref name, besides control characters: `..`, `~ ^ : ? * [ \`, a space and `@{`. */
@@ -374,20 +438,63 @@ function readSource(value: unknown, at: string, problems: string[]): RunRequestS
 }
 
 const REQUEST_FIELDS = ['id', 'kind', 'projectId', 'tests', 'options', 'source'] as const;
+const TEST_REQUEST_FIELDS = [...REQUEST_FIELDS, 'sentBy'] as const;
+
+/**
+ * The parts of a test request, read from untrusted input: no project (`projectId` null), no test, no option but the
+ * defaults, no source, and the name of the person who sent it.
+ */
+function readTestRequest(value: Record<string, unknown>, problems: string[]): RunRequestOptions {
+  const { projectId, tests, options, source, sentBy } = value;
+  if (projectId !== null) problems.push('projectId must be null for a test request.');
+  if (tests !== undefined && !(Array.isArray(tests) && tests.length === 0)) {
+    problems.push('tests must be empty for a test request.');
+  }
+  const parsedOptions = readOptions(options, 'options', problems);
+  if (Object.keys(parsedOptions).some((key) => key !== 'headed') || !parsedOptions.headed) {
+    problems.push('options must keep their defaults for a test request.');
+  }
+  if (source !== undefined && !(isRecord(source) && Object.keys(source).length === 0)) {
+    problems.push('source must be empty for a test request.');
+  }
+  if (typeof sentBy !== 'string' || sentBy === '' || readableSentBy(sentBy) !== sentBy) {
+    problems.push(
+      `sentBy must name a person in at most ${MAX_SENT_BY_CHARS} characters, trimmed, with no control or bidi character.`,
+    );
+  }
+  return parsedOptions;
+}
 
 /**
  * A request read from untrusted input, rebuilt field by field. It refuses an unknown field, a kind this version does
  * not know, a spec path that leaves the config's folder, a value out of bounds, and fewer than 1 or more than 200
- * tests, naming each problem.
+ * tests, naming each problem. A test request (kind `test`) is refused with a project, a test, an option other than
+ * the defaults, a source, or without `sentBy`, which no other kind carries.
  */
 export function parseRunRequest(value: unknown): RunRequestParse<RunRequest> {
   if (!isRecord(value)) return { ok: false, problems: ['A run request must be an object.'] };
   const problems: string[] = [];
-  unknownFields(value, REQUEST_FIELDS, '', problems);
   const { id, kind, projectId, tests, options, source } = value;
+  unknownFields(value, kind === 'test' ? TEST_REQUEST_FIELDS : REQUEST_FIELDS, '', problems);
   if (typeof id !== 'string' || !RUN_REQUEST_ID.test(id)) problems.push('id must be 32 lowercase hex digits.');
   if (!(RUN_REQUEST_KINDS as readonly unknown[]).includes(kind)) {
     problems.push(`kind ${JSON.stringify(kind)} is not a kind this version knows: update to run it.`);
+  }
+  if (kind === 'test') {
+    const testOptions = readTestRequest(value, problems);
+    if (problems.length) return { ok: false, problems };
+    return {
+      ok: true,
+      value: {
+        id: id as string,
+        kind: 'test',
+        projectId: null,
+        tests: [],
+        options: testOptions,
+        source: {},
+        sentBy: value.sentBy as string,
+      },
+    };
   }
   if (!isId(projectId)) problems.push('projectId must be a project id.');
 
@@ -409,7 +516,7 @@ export function parseRunRequest(value: unknown): RunRequestParse<RunRequest> {
     ok: true,
     value: {
       id: id as string,
-      kind: kind as RunRequestKind,
+      kind: 'run',
       projectId: projectId as number,
       tests: parsedTests,
       options: parsedOptions,

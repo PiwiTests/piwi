@@ -1,8 +1,18 @@
 <script setup lang="ts">
-/** Desktop shell only: the team instance's address and **Connect**, which starts the device flow there. */
+/**
+ * Desktop shell only: the team instance's address and **Connect**, which starts the device flow there. A host may fill
+ * in the address (`suggested`, from a `piwi://connect` link): nothing connects before the person clicks **Connect**.
+ */
+const props = defineProps<{ suggested?: string | null }>();
 const { busy, connect } = useDesktopTeamConnection();
 const { t } = useRunUiWords();
-const address = ref('');
+const address = ref(props.suggested ?? '');
+watch(
+  () => props.suggested,
+  (suggested) => {
+    if (suggested) address.value = suggested;
+  },
+);
 </script>
 
 <template>

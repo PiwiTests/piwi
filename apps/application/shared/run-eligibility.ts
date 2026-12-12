@@ -33,8 +33,10 @@
 import { and, eq, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm';
 import { FLAKE_LAB_RUN_METADATA_KEY } from '@piwitests/core/flake-plan';
 import {
+  parseRunInteractive,
   parseRunOrigin,
   parseRunOriginRef,
+  RUN_INTERACTIVE_METADATA_KEY,
   RUN_ORIGIN_KINDS,
   RUN_ORIGIN_METADATA_KEY,
   RUN_REF_METADATA_KEY,
@@ -340,29 +342,62 @@ export function isIncidentRun(metadata: unknown): boolean {
   return isObject(record(metadata)?.[INCIDENT_RUN_METADATA_KEY]);
 }
 
-/** Metadata stamped as a requested run's: origin `request`, with the request's id as its ref. */
+/** The apps that run a request, as a requested run's `piwiInteractive.client` names the one that ran it. */
+export const REQUESTED_RUN_CLIENTS = ['desktop', 'runner'] as const;
+export type RequestedRunClient = (typeof REQUESTED_RUN_CLIENTS)[number];
+
+/** One of the {@link REQUESTED_RUN_CLIENTS}, else null. */
+export function readRequestedRunClient(value: unknown): RequestedRunClient | null {
+  return (REQUESTED_RUN_CLIENTS as readonly unknown[]).includes(value) ? (value as RequestedRunClient) : null;
+}
+
+/** The app that ran a requested run, from its metadata: null for any other run, or a client outside the list. */
+export function requestedRunClient(metadata: unknown): RequestedRunClient | null {
+  if (runOrigin(metadata) !== 'request') return null;
+  return readRequestedRunClient(parseRunInteractive(record(metadata)?.[RUN_INTERACTIVE_METADATA_KEY])?.client);
+}
+
+/**
+ * Metadata stamped as a requested run's: origin `request`, with the request's id as its ref, and `client`, the app the
+ * instance gave the request to (the target that claimed it), as the run's `piwiInteractive.client`.
+ */
 export function withRequestOrigin(
   metadata: Record<string, unknown> | null,
   requestId: string,
+  client: RequestedRunClient | null = null,
 ): Record<string, unknown> {
-  return requestStamped(metadata, { kind: 'request', ref: requestId });
+  return requestStamped(metadata, { kind: 'request', ref: requestId }, client);
 }
 
 /**
  * `metadata` with a requested run's origin, its request's id as the run's one name (`piwiRunRef`) in place of any the
- * reporter gave it, and without the lab stamps that would name it a lab run.
+ * reporter gave it, and without the lab stamps that would name it a lab run. Its `piwiInteractive.client` is `client`,
+ * the app the instance knows ran it, whatever the reporter said; the hub's name for the run stays the reporter's, else
+ * the request's id. Without a client, a client the reporter named is dropped.
  */
-function requestStamped(metadata: Record<string, unknown> | null, origin: RunOrigin): Record<string, unknown> {
-  const { [PROBE_RUN_METADATA_KEY]: _probe, [FLAKE_LAB_RUN_METADATA_KEY]: _lab, ...rest } = metadata ?? {};
+function requestStamped(
+  metadata: Record<string, unknown> | null,
+  origin: RunOrigin,
+  client: RequestedRunClient | null,
+): Record<string, unknown> {
+  const {
+    [PROBE_RUN_METADATA_KEY]: _probe,
+    [FLAKE_LAB_RUN_METADATA_KEY]: _lab,
+    [RUN_INTERACTIVE_METADATA_KEY]: reported,
+    ...rest
+  } = metadata ?? {};
+  const interactive = parseRunInteractive(reported);
+  const hubRef = interactive?.ref ?? (client ? parseRunInteractive({ ref: origin.ref })?.ref : undefined);
   return {
     ...rest,
     [RUN_ORIGIN_METADATA_KEY]: origin,
     ...(origin.ref ? { [RUN_REF_METADATA_KEY]: origin.ref } : {}),
+    ...(hubRef ? { [RUN_INTERACTIVE_METADATA_KEY]: { client, ref: hubRef } } : {}),
   };
 }
 
 /**
- * Metadata replacing a run's stored metadata, with a requested run's origin carried over. The reporter never sends
+ * Metadata replacing a run's stored metadata, with a requested run's origin and the app that ran it carried over. The reporter never sends
  * `request` (`sanitizeMetadata` drops it), and every write of the reporter's metadata over a stored run passes
  * through this.
  */
@@ -373,7 +408,7 @@ export function carryRequestOrigin(
   const origin = record(stored)?.[RUN_ORIGIN_METADATA_KEY];
   const parsed = parseRunOrigin(origin);
   if (parsed?.kind !== 'request') return next;
-  return requestStamped(next, parsed);
+  return requestStamped(next, parsed, requestedRunClient(stored));
 }
 
 /**

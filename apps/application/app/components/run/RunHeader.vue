@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { TestRunDetails, ReportInfo, TestCaseResult } from '~~/types/api';
 import { highlightCode } from '@piwitests/run-ui/highlight';
+import { RUN_PAGE_ISSUE_QUERY } from '@piwitests/run-ui/run-view';
 import { safeHttpUrl } from '#shared/utils/safe-url';
 import { readIncidentReview, readRunIncident } from '#shared/run-incident';
 import { describeIngestHealth, readIngestHealth } from '#shared/ingest-health';
@@ -76,6 +77,26 @@ const canFileRunIssue = computed(
   () => hasTracker.value && !!props.testRun?.id && can('issue:create', props.testRun?.projectId),
 );
 const runIssueOpen = ref(false);
+// A link with `?issue=new` (a requested run's progress in Piwi Runner or the desktop app) opens Create issue at once,
+// or says why it cannot; the query then goes, so a reload does not open it again.
+const route = useRoute();
+onMounted(() => {
+  const asked = Object.entries(RUN_PAGE_ISSUE_QUERY).every(([key, value]) => route.query[key] === value);
+  if (!asked) return;
+  if (canFileRunIssue.value) runIssueOpen.value = true;
+  else {
+    toast.add({
+      title: 'Create issue is not available here',
+      description: hasTracker.value
+        ? 'You cannot create issues in this project.'
+        : 'No issue tracker is connected: an administrator connects one in Settings → Integrations.',
+      color: 'neutral',
+    });
+  }
+  const query = { ...route.query };
+  for (const key of Object.keys(RUN_PAGE_ISSUE_QUERY)) delete query[key];
+  void navigateTo({ query, hash: route.hash }, { replace: true });
+});
 
 // The environment the page's copied commands and run requests are for: the run's, unless protected or archived.
 const shownEnvironment = computed(() => shownEnvironmentOf(props.testRun));

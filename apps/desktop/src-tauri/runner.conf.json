@@ -21,17 +21,22 @@
   "bundle": {
     "fileAssociations": null,
     "linux": {
-      "deb": { "conflicts": null, "replaces": null },
-      "rpm": { "conflicts": null, "obsoletes": null }
+      "deb": { "conflicts": ["piwi-desktop"], "replaces": null },
+      "rpm": { "conflicts": ["piwi-desktop"], "obsoletes": null }
     },
     "windows": {
       "wix": {
-        "upgradeCode": null
+        "upgradeCode": null,
+        "bannerPath": "windows/runner-msi-banner.bmp",
+        "dialogImagePath": "windows/runner-msi-dialog.bmp"
       },
       "nsis": {
         "installerHooks": "windows/runner-installer-hooks.nsh",
         "installerIcon": "icons-runner/icon.ico",
-        "uninstallerIcon": "icons-runner/icon.ico"
+        "uninstallerIcon": "icons-runner/icon.ico",
+        "headerImage": "windows/runner-installer-header.bmp",
+        "uninstallerHeaderImage": "windows/runner-installer-header.bmp",
+        "sidebarImage": "windows/runner-installer-sidebar.bmp"
       }
     },
     "icon": [
@@ -42,7 +47,10 @@
       "icons-runner/icon.ico"
     ],
     "macOS": {
-      "infoPlist": "macos/runner-info.plist"
+      "infoPlist": "macos/runner-info.plist",
+      "dmg": {
+        "background": "macos/runner-dmg-background.png"
+      }
     },
     "externalBin": ["binaries/piwi-runner-node"],
     "resources": ["resources/runner-host"],

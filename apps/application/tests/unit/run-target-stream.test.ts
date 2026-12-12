@@ -28,9 +28,9 @@ vi.stubGlobal('apiError', apiError);
 
 const { generateApiKey } = await import('../../server/utils/auth');
 const { claimRequest, requireRunTarget } = await import('../../server/utils/run-requests');
+const { RUN_TARGET_ONLINE_MS } = await import('#shared/run-target-presence');
 const {
   MAX_STREAMS_PER_TARGET,
-  RUN_TARGET_ONLINE_MS,
   RUN_TARGET_RECHECK_MS,
   isRunTargetOnline,
   publishRunRequest,
@@ -49,9 +49,13 @@ let otherUserId: number;
 let projectId: number;
 let sourceRunId: number;
 
-function eventWithKey(key: string): H3Event {
-  const req = Object.assign(new EventEmitter(), { headers: { authorization: `Bearer ${key}` }, destroyed: false });
-  return { context: {}, node: { req, res: {} } } as unknown as H3Event;
+function eventWithKey(key: string, path = '/api/run-targets/stream'): H3Event {
+  const req = Object.assign(new EventEmitter(), {
+    headers: { authorization: `Bearer ${key}` },
+    destroyed: false,
+    url: path,
+  });
+  return { context: {}, path, node: { req, res: {} } } as unknown as H3Event;
 }
 
 async function target(owner = userId) {
@@ -98,9 +102,12 @@ async function request(values: Partial<typeof schema.runRequests.$inferInsert> =
   return row!;
 }
 
-/** Open a target's stream and collect its events as they come; `whileLoading` runs before its snapshot is read. */
-async function open(key: string, whileLoading?: () => void) {
-  const event = eventWithKey(key);
+/**
+ * Open a target's stream and collect its events as they come; `whileLoading` runs before its snapshot is read. The
+ * app declares `features` on the stream's query.
+ */
+async function open(key: string, whileLoading?: () => void, features?: string) {
+  const event = eventWithKey(key, features === undefined ? undefined : `/api/run-targets/stream?features=${features}`);
   const response = await stream(event);
   whileLoading?.();
   const reader = response.body!.getReader();
@@ -211,6 +218,36 @@ describe('a connected app’s stream', () => {
     await streams[0]!.settle();
     expect(streams.map((s) => s.events.filter((e) => e.type === 'request').length)).toEqual([2, 1, 0]);
     for (const s of streams) await s.leave();
+  });
+
+  test('brings a test request only to the app it names, on a stream that declares test requests', async () => {
+    const answers = await target();
+    const older = await target();
+    const declared = await open(answers.key, undefined, 'run-variables,environments,test-requests');
+    const undeclared = await open(older.key);
+    const sent = await request({
+      kind: 'test',
+      projectId: null,
+      tests: [],
+      options: { headed: true },
+      source: {},
+      targetId: answers.targetId,
+    });
+    await publishRunRequest(db as never, sent);
+    await declared.settle();
+    expect(declared.events[1]).toMatchObject({
+      type: 'request',
+      request: { id: sent.id, kind: 'test', projectId: null, sentBy: 'Robin' },
+      projects: [],
+    });
+    expect(undeclared.events.map((e) => e.type)).toEqual(['snapshot']);
+
+    // A stream opened later starts with it, when it declares test requests.
+    const again = await open(answers.key, undefined, 'test-requests');
+    expect(again.events[0]!.requests).toEqual([expect.objectContaining({ id: sent.id, kind: 'test' })]);
+    const olderAgain = await open(older.key);
+    expect(olderAgain.events[0]!.requests).toEqual([]);
+    for (const s of [declared, undeclared, again, olderAgain]) await s.leave();
   });
 
   test('brings what happens while its snapshot loads after the snapshot', async () => {

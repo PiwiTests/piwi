@@ -7,7 +7,8 @@ import type { ConnectedApp, ConnectedAppsResponse } from '~~/types/api';
 export type RunRequestSourceChoice =
   | { executionId: number }
   | { runId: number; tests: 'failed' | 'all' }
-  | { runId: number; filePath: string };
+  | { runId: number; filePath: string }
+  | { runId: number; executionIds: number[] };
 
 /** A connected app that takes run requests. */
 export type RunTargetApp = ConnectedApp & { target: NonNullable<ConnectedApp['target']> };

@@ -5,7 +5,8 @@ import { openTempDb, type TempDb } from './temp-db';
 
 /**
  * Run on my machine in the demo: the requester's seeded app answers a request as it is read, and a request it ran
- * links its run, private to the requester, whose tests pass; a request stopped before its run started has none.
+ * links its run, private to the requester, whose tests pass; a request stopped before its run started has none. A
+ * test request is shown, then answered It works, with no run.
  */
 
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set,
@@ -22,7 +23,7 @@ vi.mock('#shared/handlers/capabilities', async (importOriginal) => ({
   isOptInCapabilityOn: async () => true,
 }));
 
-const { apiCreateRunRequest, apiGetRunRequest, apiStopRunRequest, demoReadRunRequestBody } =
+const { apiCreateRunRequest, apiCreateTestRequest, apiGetRunRequest, apiStopRunRequest, demoReadRunRequestBody } =
   await import('~~/app/demo/api/run-requests');
 const { buildAccessSummary, InstanceRole, ProjectRole } = await import('#shared/permissions');
 
@@ -137,5 +138,25 @@ describe('the demo app answering a run request', () => {
     await readAt(early.id, after(303_000));
     await apiStopRunRequest(early.id, REQUESTER, access);
     expect(await readAt(early.id, after(320_000))).toMatchObject({ state: 'ended', outcome: 'stopped', runId: null });
+  });
+});
+
+describe('the demo app answering a test request', () => {
+  test('it is shown after 2 seconds and answered It works after 5, with no run', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(after(400_000));
+    const [app] = await db.select().from(schema.runTargets).where(eq(schema.runTargets.userId, REQUESTER));
+    const created = await apiCreateTestRequest(REQUESTER, { targetId: app!.id });
+    expect(created).toMatchObject({ kind: 'test', projectId: null, state: 'waiting' });
+
+    expect((await readAt(created.id, after(403_000))).state).toBe('claimed');
+    expect(await readAt(created.id, after(406_000))).toMatchObject({ state: 'ended', outcome: 'passed', runId: null });
+  });
+
+  test("another person's app cannot be sent one", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(after(500_000));
+    const [app] = await db.select().from(schema.runTargets).where(eq(schema.runTargets.userId, REQUESTER));
+    await expect(apiCreateTestRequest(REQUESTER + 1, { targetId: app!.id })).rejects.toMatchObject({ statusCode: 404 });
   });
 });

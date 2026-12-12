@@ -56,6 +56,18 @@
   "runner_startOnLoginHint": {
     "message": "Abre Piwi Runner en la bandeja del sistema cuando inicias sesión."
   },
+  "runner_startOnLoginSetupHint": {
+    "message": "Abre Piwi Runner en la bandeja del sistema cuando inicias sesión. Un Runner que no está en marcha parece desconectado para la instancia, y sus solicitudes esperan."
+  },
+  "runner_runPageHint": {
+    "message": "Solo tú ves esta ejecución en $host$: ábrela allí para seguirla en el panel. Para mostrarla a un compañero, crea un enlace para compartir en la página de una de sus pruebas.",
+    "placeholders": {
+      "host": {
+        "content": "$1",
+        "example": "piwi.example.com"
+      }
+    }
+  },
   "runner_saveFailed": {
     "message": "No se pudo guardar el ajuste"
   },
@@ -413,6 +425,15 @@
       "version": {
         "content": "$2",
         "example": "0.71.0"
+      }
+    }
+  },
+  "shell_updatePublishing": {
+    "message": "Se está publicando una versión más reciente, la $version$. Vuelve a intentarlo dentro de unos minutos.",
+    "placeholders": {
+      "version": {
+        "content": "$1",
+        "example": "0.84.0"
       }
     }
   },

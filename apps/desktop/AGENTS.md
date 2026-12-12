@@ -43,8 +43,10 @@ shell and are feature-equivalent.
   - A command that turns webview input into a path or a process takes only known values: digits-only project ids,
     hexadecimal request ids, skill slugs of lowercase letters, digits and dashes, the known IDE launcher names
     (`is_known_launcher`).
-- **A `piwi://` link only shows a page.** Anyone can send one, so the shell reads only `piwi://open/<page>`
-  (`link_page`), the page passes `desktopPagePath` again in the window and at the session bootstrap, and a launch whose
+- **A `piwi://` link only shows a page.** Anyone can send one, so the shell reads only `piwi://open/<page>` and
+  `piwi://connect?instance=<origin>` (`link_page`), which shows Settings → Team instance with the origin filled in,
+  never submitted, and carries no key (`connect_page`, the page reads the origin again: `connectLinkInstance`).
+  The page passes `desktopPagePath` again in the window and at the session bootstrap, and a launch whose
   first argument is a link acts on no other argument (`args_to_act_on`, unit-tested in `lib.rs`). A link that comes
   after the sidecar exits waits for the next dashboard page (`SessionWindows::hold_links`), never the dying one.
 - **Piwi Runner answers `piwi-runner://connect` and no other link.** It only brings the window forward (`is_connect_link`
@@ -157,9 +159,15 @@ shell and are feature-equivalent.
   the pinned `wix.upgradeCode`, the `.exe`'s `PIWI_REMOVE_FORMER_INSTALL` hook, the packages' `piwi-dashboard`
   relations, and the start-on-login move (`login_item.rs`, whose test holds the three to `FORMER_PRODUCT_NAME`). Never
   change `upgradeCode`; `runner.conf.json` drops all of these (`apps/runner/tests/bundle-config.test.ts`).
+- **Piwi Desktop and Piwi Runner are never installed side by side.** Each `.exe` refuses while the other app is
+  installed (`windows/refuse-beside.nsh`, first as the window opens and in `NSIS_HOOK_PREINSTALL`, naming no template
+  define, which a function reads before the template sets it), and each `.deb` and
+  `.rpm` conflicts with the other's package; the `.msi` and the `.dmg` do not check
+  (`apps/runner/tests/bundle-config.test.ts`).
 - **The installer art is rendered, never edited by hand**: `npm run installer-art` (`scripts/installer-art.mjs`) draws
   `src-tauri/windows/*.bmp` from the logos in `apps/application/public/`, as BMPs at the sizes the NSIS and WiX pages
-  show them.
+  show them, and Piwi Runner's `runner-*` files (its dmg background in `src-tauri/macos/`) from its icon
+  (`apps/runner/tests/bundle-config.test.ts`).
 - **The `runner` cargo feature builds Piwi Runner from this crate.** It swaps the entry (`runner_app::run`), the
   product, the sidecar's script, the keychain service and the request folders' prefix, and shares the rest of
   `run_target.rs`, the window guards and the supervisor ([layout](../runner/ARCHITECTURE.md#the-shell-build)).
@@ -217,3 +225,6 @@ cargo test --manifest-path src-tauri/Cargo.toml   # the shell's Rust unit tests
 fails when any of them is missing. So `cargo test` needs `fetch-node`, `stage` and
 `npx tauri icon ../application/public/logo.svg` to have run first; `reusable-e2e-desktop.yml` does all three before it
 runs the tests.
+The keychain tests in `run_target.rs` (`keychain_tests`) return at once unless `PIWI_SECRET_SERVICE_TEST` is set: they
+write to the real keychain. The workflow's `keychain` job runs them on Linux against GNOME Keyring and greps their
+count, so renaming one means editing it there too.

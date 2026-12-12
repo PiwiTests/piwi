@@ -3289,9 +3289,7 @@ export const runRequests = pgTable(
   'run_requests',
   {
     id: text('id').primaryKey(), // 32 hex digits
-    projectId: integer('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
+    projectId: integer('project_id').references(() => projects.id, { onDelete: 'cascade' }), // null for a test request, which names no project
     requesterId: integer('requester_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),

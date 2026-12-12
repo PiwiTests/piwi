@@ -367,8 +367,8 @@ const retryCases = computed(() => [
   },
 ]);
 
-// The run button: this test, and every test of its cluster, which CI re-runs; a request to an app and a run on this
-// computer name the test only.
+// The run button: this test, its spec file, which a request to an app and a run on this computer run whole, and every
+// test of its cluster, which CI re-runs.
 const runPlace = await useRunPlace({
   projectId: executionProjectId.value ?? 0,
   machine: await useRunOnMyMachine(executionProjectId.value ?? 0),
@@ -382,6 +382,18 @@ const runPlace = await useRunPlace({
         local: tc.filePath ? { label: 'Re-run this test', cases: retryCases.value, runTitle: testLabel(tc) } : null,
       },
     ];
+    const runId = tc.testRun?.id;
+    if (tc.filePath && runId != null) {
+      whats.push({
+        ...specFileWhat(runId, tc.filePath),
+        local: {
+          label: 'Re-run its spec file',
+          cases: retryCases.value,
+          runTitle: tc.filePath,
+          options: { mode: 'file' },
+        },
+      });
+    }
     if (failureCluster.value) {
       whats.push({
         ...clusterTestsWhat('Every test of its cluster', { executionId: tc.id, scope: 'cluster' }),

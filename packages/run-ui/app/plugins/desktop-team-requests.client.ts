@@ -1,17 +1,21 @@
-import type { RunRequestPromptView, RunTargetConnectionView } from '@piwitests/editor/run-target-view';
+import type {
+  RunRequestPromptView,
+  RunTargetConnectionView,
+  TestRequestPromptView,
+} from '@piwitests/editor/run-target-view';
 
 /**
- * Desktop shell: hear the connection to the team instance and the run requests it sends. A key the device flow just
- * gave goes to the shell, which keeps it in the OS keychain (the window never reads it); a key the instance revoked
- * leaves the keychain. A request the window has not seen yet brings it to the front, where the person runs or
- * declines it; the same request sent again (a reconnect, a new plan) does not. Activates only in the `main` window.
- * What it says is in the host's words (`useRunUiWords`), read as it speaks.
+ * Desktop shell: hear the connection to the team instance and the run requests and test requests it sends. A key the
+ * device flow just gave goes to the shell, which keeps it in the OS keychain (the window never reads it); a key the
+ * instance revoked leaves the keychain. A request the window has not seen yet brings it to the front, where the person
+ * runs or declines it, or answers a test request; the same request sent again (a reconnect, a new plan) does not.
+ * Activates only in the `main` window. What it says is in the host's words (`useRunUiWords`), read as it speaks.
  */
 export default defineNuxtPlugin((nuxtApp) => {
   const core = tauriCore();
   if (!core || tauriWindowLabel() !== 'main') return;
 
-  const { connection, add, remove } = useDesktopTeamRequests();
+  const { connection, add, addTest, remove } = useDesktopTeamRequests();
   const { keeping } = useDesktopTeamConnection();
   const seen = new Set<string>();
   subscribeDesktopEvents((message) => {
@@ -41,6 +45,15 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (message.type === 'run-request' && message.request && typeof message.request === 'object') {
       const request = message.request as RunRequestPromptView;
       add(request);
+      if (!seen.has(request.id)) {
+        seen.add(request.id);
+        core.invoke('desktop_bring_to_front').catch(() => {});
+      }
+      return;
+    }
+    if (message.type === 'test-request' && message.request && typeof message.request === 'object') {
+      const request = message.request as TestRequestPromptView;
+      addTest(request);
       if (!seen.has(request.id)) {
         seen.add(request.id);
         core.invoke('desktop_bring_to_front').catch(() => {});

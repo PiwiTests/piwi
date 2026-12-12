@@ -3,8 +3,9 @@
  * through the server's shared handler. The demo has no app to claim a request, so the requester's own seeded desktop
  * app answers it as it is read: claimed after 2 seconds, **Run** clicked after 5, running from 7 and passed at 15; a
  * stop ends it 2 seconds later. From 7 seconds the request has its run, private to its requester, whose tests pass at
- * 15, reporting the key of the environment the request names as its label. A persona with no app of their own sees
- * their request expire, as on a server.
+ * 15, reporting the key of the environment the request names as its label. A test request is claimed after 2
+ * seconds and answered **It works** after 5, running nothing. A persona with no app of their own sees their request
+ * expire, as on a server.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import {
@@ -25,16 +26,25 @@ import {
 import { resolveRunEnvironment } from '#shared/handlers/environments';
 import {
   createRunRequest,
+  createTestRequest,
   findOwnRequest,
   listOwnRequests,
   runRequestBodySchema,
   runRequestView,
   stopOwnRequest,
+  testRequestBodySchema,
   type RunRequestSourceInput,
 } from '#shared/handlers/run-requests';
 import { isOptInCapabilityOn } from '#shared/handlers/capabilities';
 import { fillAttemptHistories, settleFinalAttempts } from '#shared/handlers/test-case-aggregates';
-import { isVisibleRun, runCommit, runOrigin, withRequestOrigin } from '#shared/run-eligibility';
+import {
+  isVisibleRun,
+  readRequestedRunClient,
+  runCommit,
+  type RequestedRunClient,
+  runOrigin,
+  withRequestOrigin,
+} from '#shared/run-eligibility';
 import type { AccessSummary } from '#shared/permissions';
 import { getDemoDb } from '../db.client';
 import { demoHttpError } from './http-error';
@@ -65,6 +75,8 @@ function simulatedState(age: number): RunRequestState {
 
 type DemoDb = Awaited<ReturnType<typeof getDemoDb>>;
 type HeldRequest = typeof runRequests.$inferSelect;
+/** A request to run tests, which names its project. */
+type HeldRunRequest = HeldRequest & { projectId: number };
 
 /**
  * The label a request's run reports: the key of the environment it is for, which the app sets as `PIWI_ENVIRONMENT`
@@ -76,11 +88,19 @@ async function requestedLabel(db: DemoDb, environmentId: number | null): Promise
   return row?.key ?? null;
 }
 
-/** The run a request's tests started: private to its requester, as a requested run is, and running. */
-async function startRequestedRun(db: DemoDb, row: HeldRequest, startTime: Date): Promise<number> {
+/**
+ * The run a request's tests started: private to its requester, as a requested run is, running, and naming the app
+ * that claimed the request.
+ */
+async function startRequestedRun(
+  db: DemoDb,
+  row: HeldRunRequest,
+  startTime: Date,
+  client: RequestedRunClient | null,
+): Promise<number> {
   const source = row.source as RunRequestSource;
   const scm = { ...(source.branch && { branch: source.branch }), ...(source.commit && { commit: source.commit }) };
-  const metadata = withRequestOrigin(Object.keys(scm).length > 0 ? { scm } : null, row.id);
+  const metadata = withRequestOrigin(Object.keys(scm).length > 0 ? { scm } : null, row.id, client);
   const label = await requestedLabel(db, row.environmentId ?? null);
   const [run] = await db
     .insert(testRuns)
@@ -102,7 +122,7 @@ async function startRequestedRun(db: DemoDb, row: HeldRequest, startTime: Date):
 }
 
 /** End a request's run: its tests passed, each as the test it reran, or it was stopped while they ran. */
-async function endRequestedRun(db: DemoDb, runId: number, row: HeldRequest, passed: boolean, endedAt: Date) {
+async function endRequestedRun(db: DemoDb, runId: number, row: HeldRunRequest, passed: boolean, endedAt: Date) {
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, runId));
   if (!run || run.status !== 'running') return;
   const duration = storableRunDuration(endedAt.getTime() - run.startTime.getTime());
@@ -167,7 +187,10 @@ async function endRequestedRun(db: DemoDb, runId: number, row: HeldRequest, pass
 /** Move the requester's requests on as their seeded app would. */
 async function answerAsTheApp(requesterId: number, now = new Date()): Promise<void> {
   const db = await getDemoDb();
-  const [app] = await db.select({ id: runTargets.id }).from(runTargets).where(eq(runTargets.userId, requesterId));
+  const [app] = await db
+    .select({ id: runTargets.id, kind: runTargets.kind })
+    .from(runTargets)
+    .where(eq(runTargets.userId, requesterId));
   if (!app) return;
   const held = await db
     .select()
@@ -176,6 +199,11 @@ async function answerAsTheApp(requesterId: number, now = new Date()): Promise<vo
   for (const row of held) {
     if (row.targetId != null && row.targetId !== app.id) continue;
     if (row.state === 'waiting' && row.expiresAt.getTime() <= row.createdAt.getTime() + CLAIM_AFTER_MS) continue;
+    if (row.kind === 'test' || row.projectId === null) {
+      await answerTestAsTheApp(db, row, app.id, now);
+      continue;
+    }
+    const request: HeldRunRequest = { ...row, projectId: row.projectId };
     let state = simulatedState(now.getTime() - row.createdAt.getTime());
     // Claimed and answered when the app would have, whenever the request is read again.
     const claimedAt = new Date(row.createdAt.getTime() + CLAIM_AFTER_MS);
@@ -192,13 +220,13 @@ async function answerAsTheApp(requesterId: number, now = new Date()): Promise<vo
       now.getTime() >= ranAt.getTime() && (!row.stopRequestedAt || row.stopRequestedAt.getTime() > ranAt.getTime());
     if (state === row.state && (!ran || row.runId != null)) continue;
     let runId = row.runId;
-    if (ran && runId == null) runId = await startRequestedRun(db, row, ranAt);
+    if (ran && runId == null) runId = await startRequestedRun(db, request, ranAt, readRequestedRunClient(app.kind));
     if (runId != null && state === 'ended') {
       const endedAt =
         outcome === 'stopped'
           ? new Date(row.stopRequestedAt!.getTime() + STOPPED_AFTER_MS)
           : new Date(row.createdAt.getTime() + ENDED_AFTER_MS);
-      await endRequestedRun(db, runId, row, outcome === 'passed', endedAt);
+      await endRequestedRun(db, runId, request, outcome === 'passed', endedAt);
     }
     await db
       .update(runRequests)
@@ -213,6 +241,24 @@ async function answerAsTheApp(requesterId: number, now = new Date()): Promise<vo
       })
       .where(eq(runRequests.id, row.id));
   }
+}
+
+/** Move a test request on as the seeded app would: claimed after 2 seconds, answered **It works** after 5. */
+async function answerTestAsTheApp(db: DemoDb, row: HeldRequest, appId: number, now: Date): Promise<void> {
+  const age = now.getTime() - row.createdAt.getTime();
+  const state: RunRequestState = age < CLAIM_AFTER_MS ? 'waiting' : age < RUN_AFTER_MS ? 'claimed' : 'ended';
+  if (state === row.state || row.stopRequestedAt) return;
+  await db
+    .update(runRequests)
+    .set({
+      state,
+      outcome: state === 'ended' ? 'passed' : null,
+      targetId: appId,
+      claimedAt: row.claimedAt ?? new Date(row.createdAt.getTime() + CLAIM_AFTER_MS),
+      answeredAt: state === 'ended' ? new Date(row.createdAt.getTime() + RUN_AFTER_MS) : null,
+      updatedAt: now,
+    })
+    .where(eq(runRequests.id, row.id));
 }
 
 /** The project of a request's source; null when its run or execution is missing, or not the viewer's to see. */
@@ -269,6 +315,20 @@ export async function apiCreateRunRequest(
   const created = await createRunRequest(db, { id: newDemoRequestId(), requesterId, ...input, managesProject });
   if (!created.ok) throw demoHttpError(created.statusCode, created.message);
   return { ...(await runRequestView(db, created.row)), skipped: created.skipped };
+}
+
+/** POST /api/run-requests/test */
+export async function apiCreateTestRequest(requesterId: number, body: unknown) {
+  const parsed = testRequestBodySchema.safeParse(body);
+  if (!parsed.success) throw demoHttpError(400, 'Invalid request body');
+  const db = await getDemoDb();
+  const created = await createTestRequest(db, {
+    id: newDemoRequestId(),
+    requesterId,
+    targetId: parsed.data.targetId,
+  });
+  if (!created.ok) throw demoHttpError(created.statusCode, created.message);
+  return runRequestView(db, created.row);
 }
 
 /** GET /api/run-requests */

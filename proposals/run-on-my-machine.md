@@ -52,11 +52,21 @@ my machine** on a run (its failed tests, or all), an execution and a test, with 
 **Run again**; the demo's seeded app answers the requests as they are read. The request host and the requested run's
 checks live in `@piwitests/editor` (`request-host`, `request-run`), for Piwi Runner (PR 4). **Run** starts only the
 command and the folder the window showed, once the request has been shown unchanged for a second, and the run's workers
-reach no other server. Left for later: `piwi://connect` on the desktop app (the address is typed in the app; Piwi Runner
-answers `piwi-runner://connect` by coming to the front), the browsers check, a request from the run page's selection of
-tests, a request for one spec file (D3's `{ runId, filePath }`, which the instance takes and no page offers yet),
-**Create issue** on a requested run's progress (D17), and the target recorded on the run (D14's
-`piwiInteractive.client`); the Linux keychain is built but not yet tried on a Linux desktop. PR 4 is split in
+reach no other server. Built since: the desktop app answers `piwi://connect?instance=<origin>`, which the run
+dialog links when no app of the person's takes requests, by showing Settings → Team instance with the origin filled in
+and not submitted (Piwi Runner answers `piwi-runner://connect` by coming to the front, and its address is typed in its
+window); the browsers check, read-only and made once the person clicked **Run**, since reading the config runs the
+project's code: the folder's Playwright reads it for the browsers of the request's projects and their dependencies, and
+a missing one fails with the `playwright install` command and **Check again**; a
+request for the tests selected in a run's test list (`{ runId, executionIds }`, 1 to 200 final attempts of that run,
+resolved by the instance), and for one spec file (D3's `{ runId, filePath }`) from a file's group in that list and from
+an execution's run button; **Create issue** on a requested run's progress (D17), in Piwi Runner and the desktop app, a
+link beside **Run #78 · Open** that opens the run's page with its Create issue open (`?issue=new`), since only the
+requester's own session may file about the run; and the target recorded on the run (D14): the server stamps
+`piwiInteractive.client` with the kind of the app that claimed the request (`desktop` or `runner`, read against that
+list), over whatever the reporter said, and the run's header says "a run request, in Piwi Runner on your machine". The
+Linux keychain is tried in CI against GNOME Keyring (a key kept, read back, and read by a second process and after the
+keyring restarted), not yet on KWallet or KeePassXC. Left for later: **Install browsers**. PR 4 is split in
 three after its spike (posted on #1163): 4a, the run target outside the dashboard's server, 4b, Piwi Runner, 4c, its
 releases. PR 4a is built: the desktop app's side of a request (the host it runs, the requests it holds, the device
 flow, what the shell starts) and the window's view of it are `@piwitests/editor/run-target` and `run-target-view`;
@@ -93,7 +103,12 @@ updates…** and a startup check. What remains of 4c: signing the installers (a 
 Windows) and Runner's own installer art. The instance's side of PR 2 is done. Since [compare-with-team.md](../adr/compare-with-team.md), the key the device flow
 gives the desktop app also holds `project:read` (Compare with team instance), the desktop app connects where Run on my
 machine is off for the comparison alone, and
-`requireRunTarget` takes each route's own permission. The
+`requireRunTarget` takes each route's own permission. Built since: a test request (kind `test`, no project, no tests,
+`sentBy` naming its sender), sent from Connected apps with **Send a test request** to one of the person's own apps,
+session only, within the request limits, without the capability or a project permission; an app declares
+`test-requests` on its stream and list (`?features=`), an app that does not is neither offered one nor able to claim
+it (409), and the window answers **It works** (the request ends as passed) or **Not now** without reading a folder or
+starting anything. The
 maintainer settled on 2026-11-06: the desktop app and Piwi Runner
 take run requests, the desktop app first (D7); IDE windows are left to runs-from-the-dashboard (D7); every run is
 confirmed in the target (D2); a request carries resolved tests and is
@@ -413,7 +428,7 @@ both targets check the same things:
 | The folder is linked and exists | **Choose the folder** | |
 | The specs are in it | which are missing | |
 | Its Playwright is installed | "Run `npm install` in the folder" | |
-| The browsers of the chosen projects are installed | **Install browsers** (the target runs `playwright install <browser>` with the folder's Playwright, after the click) | |
+| The browsers of the chosen projects are installed | The `playwright install <browser>` command to run in the folder, and **Check again** (built); **Install browsers**, the target running it with the folder's Playwright after the click (later) | |
 | The branch and commit | | "Your folder is on `feat/cart` at `a1b2c3d`; the run you came from was on `main` at `9f8e7d6`" |
 | Uncommitted changes | | "Your folder has uncommitted changes" |
 
@@ -462,8 +477,8 @@ it. The person who asked sees the real browser on their screen and needs no rela
 ### D14. How a requested run counts, and who sees it (settled for who sees it)
 
 **Recommended.** A new origin kind, `request`, for every run started by a run request, whatever the target; the target
-is recorded beside it (`piwiInteractive.client`, as live-runs P3 records the steering tool; not recorded yet, it comes
-with PR 3).
+is recorded beside it (`piwiInteractive.client`, as live-runs P3 records the steering tool: the server stamps the kind of
+the app that claimed the request).
 
 - It sends no notification, no pull-request feedback and no `test.stuck`, makes no tracker write and does not make a
   cluster recur (the `editor` rule).

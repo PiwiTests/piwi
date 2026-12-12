@@ -73,6 +73,8 @@ describe('the host’s sentences, by their code', () => {
       ['specs-found', {}],
       ['playwright-missing', {}],
       ['playwright-installed', {}],
+      ['browsers-missing', { browsers: 'firefox, webkit', command: 'npx playwright install firefox webkit' }],
+      ['browsers-installed', {}],
       ['commit-differs', { branch: 'main', commit: '1a2b3c4', sourceBranch: 'feat', sourceCommit: '5d6e7f8' }],
       ['commit-differs', { branch: '', commit: '1a2b3c4', sourceBranch: '', sourceCommit: '5d6e7f8' }],
       ['commit-differs', { branch: 'main', commit: '', sourceBranch: 'feat', sourceCommit: '5d6e7f8' }],

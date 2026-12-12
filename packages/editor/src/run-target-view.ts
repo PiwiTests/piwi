@@ -136,8 +136,25 @@ export interface RunRequestPromptView {
   answerBy: string;
 }
 
-/** What the desktop event stream says of **Run on my machine**. */
+/**
+ * A test request the window asks the person about, after the app claimed it: the instance sent it to show that it
+ * reaches this app, and nothing runs. **It works** and **Not now** answer it.
+ */
+export interface TestRequestPromptView {
+  id: string;
+  instance: string;
+  /** The person who sent it, as the instance names them. */
+  sentBy: string;
+  /** When the instance ends the request unanswered (ISO 8601). */
+  answerBy: string;
+}
+
+/**
+ * What the desktop event stream says of **Run on my machine**: the connection, each run request and test request the
+ * window asks about, and the id of one it no longer asks about, of either kind.
+ */
 export type RunTargetMessage =
   | { type: 'run-target'; connection: RunTargetConnectionView }
   | { type: 'run-request'; request: RunRequestPromptView }
+  | { type: 'test-request'; request: TestRequestPromptView }
   | { type: 'run-request-gone'; id: string; reason: 'stopped' | 'answered' | 'expired' };

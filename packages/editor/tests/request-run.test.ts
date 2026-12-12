@@ -9,11 +9,12 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { requiredTagsGrepInvert, type EnvironmentForRun } from '@piwitests/core/environments';
-import { specFileArgument, specFilePattern, type RunRequest } from '@piwitests/core/run-request';
+import { specFileArgument, specFilePattern, type RunTestsRequest } from '@piwitests/core/run-request';
 import {
   argsLength,
   planRequestedRun,
   REQUESTED_RUN_ARGS_MAX_CHARS,
+  type ReadBrowserNeeds,
   requestedRunArgs,
   requestedRunDisplay,
 } from '../src/request-run';
@@ -51,7 +52,7 @@ function git(...args: string[]): string {
   }).trim();
 }
 
-function request(overrides: Partial<RunRequest> = {}): RunRequest {
+function request(overrides: Partial<RunTestsRequest> = {}): RunTestsRequest {
   return {
     id: 'f'.repeat(32),
     kind: 'run',
@@ -316,6 +317,76 @@ describe('planRequestedRun', () => {
     const failed = Object.fromEntries(plan.checks.filter((c) => c.level === 'fail').map((c) => [c.id, c.message]));
     expect(Object.keys(failed)).toEqual(['config', 'specs', 'playwright']);
     expect(failed.specs).toBe('Not in the folder: tests/missing.spec.ts, ../outside.spec.ts.');
+  });
+
+  test('the browsers the run’s projects need: a missing one fails with the command that installs it', async () => {
+    const commit = git('rev-parse', 'HEAD');
+    const asked: unknown[] = [];
+    const needs =
+      (installed: Record<string, boolean | null>): ReadBrowserNeeds =>
+      async (configFile, projects, headed, env) => {
+        asked.push({ configFile, projects, headed, env });
+        return Object.entries(installed).map(([browser, is]) => ({
+          project: browser,
+          browser: browser as 'chromium' | 'firefox' | 'webkit',
+          installed: is,
+        }));
+      };
+    const variables = { ok: true as const, value: [{ name: 'TENANT', value: 'acme' }], environment: STAGING };
+    const missing = await planRequestedRun(
+      request({ source: { commit } }),
+      folder,
+      [],
+      variables,
+      needs({ webkit: false, chromium: false, firefox: true }),
+    );
+    expect(asked).toEqual([
+      {
+        configFile: path.join(folder, 'playwright.config.ts'),
+        projects: ['chromium'],
+        headed: true,
+        env: { TENANT: 'acme', PIWI_ENVIRONMENT: 'staging' },
+      },
+    ]);
+    expect(missing.runnable).toBe(false);
+    expect(missing.display).toBe('');
+    expect(missing.checks.find((c) => c.id === 'browsers')).toEqual({
+      id: 'browsers',
+      level: 'fail',
+      code: 'browsers-missing',
+      args: { browsers: 'chromium, webkit', command: 'npx playwright install chromium webkit' },
+      message:
+        "Browsers not installed for the folder's Playwright: chromium, webkit. Run `npx playwright install chromium webkit` in the folder, then check again.",
+    });
+
+    const installed = await planRequestedRun(
+      request({ source: { commit } }),
+      folder,
+      [],
+      undefined,
+      needs({ chromium: true, msedge: null }),
+    );
+    expect(installed.runnable).toBe(true);
+    expect(installed.checks.map((c) => `${c.id}:${c.level}`)).toEqual([
+      'folder:ok',
+      'specs:ok',
+      'playwright:ok',
+      'browsers:ok',
+      'commit:ok',
+    ]);
+
+    // Nothing Playwright could tell, or only branded browsers: no row.
+    for (const answer of [null, [{ project: 'edge', browser: 'chromium' as const, installed: null }]]) {
+      const plan = await planRequestedRun(request({ source: { commit } }), folder, [], undefined, async () => answer);
+      expect(plan.runnable).toBe(true);
+      expect(plan.checks.some((c) => c.id === 'browsers')).toBe(false);
+    }
+
+    // Another check failed: Playwright is not asked.
+    asked.length = 0;
+    const busy = await planRequestedRun(request(), folder, [folder], undefined, needs({ chromium: false }));
+    expect(busy.checks.some((c) => c.id === 'browsers')).toBe(false);
+    expect(asked).toEqual([]);
   });
 
   test('a folder another run is going in fails, by its real path', async () => {

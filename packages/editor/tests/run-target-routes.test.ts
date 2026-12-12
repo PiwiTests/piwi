@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { requiredTagsGrepInvert } from '@piwitests/core/environments';
 import type { RunRequestOffer } from '@piwitests/core/run-request';
 import { cookiesOf, isBrowserRequest, presentsToken, TOKEN_COOKIE } from '../src/host-guard';
+import type * as RequestBrowsers from '../src/request-browsers';
 import type * as RunTargetStream from '../src/run-target-stream';
 import { MAX_HUB_BUFFERED } from '../src/run-hub';
 import { resetDesktopRunTarget, subscribeRunTargetWindow } from '../src/run-target';
@@ -32,6 +33,17 @@ import {
   WINDOW_STREAM_PATH,
   type StreamSink,
 } from '../src/run-target-stream';
+
+/** How many times the folder's config was read for the browsers a run needs. */
+const browserReads = vi.hoisted(() => ({ count: 0 }));
+
+vi.mock('../src/request-browsers', async (importOriginal) => ({
+  ...(await importOriginal<typeof RequestBrowsers>()),
+  browsersNeeded: async () => {
+    browserReads.count++;
+    return null;
+  },
+}));
 
 /** How many times each stream's `stop` ran: the stop a stream returns runs once, when its reader leaves. */
 const stopped = vi.hoisted(() => ({ window: 0, shell: 0, opened: 0 }));
@@ -74,8 +86,22 @@ const BROWSER = { ...SHELL, origin: 'http://127.0.0.1:3000' };
 
 /** The requests the fake instance offers, by id. */
 let offered = [REQUEST_ID];
+/** The ids among them that are test requests. */
+let testRequests = new Set<string>();
 
 function offer(id = REQUEST_ID): RunRequestOffer {
+  if (testRequests.has(id)) {
+    return {
+      id,
+      kind: 'test',
+      projectId: null,
+      tests: [],
+      options: { headed: true },
+      source: {},
+      sentBy: 'Ada Lovelace',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    };
+  }
   return {
     id,
     kind: 'run',
@@ -95,11 +121,14 @@ let runVariablesStatus = 200;
 async function fakeInstance() {
   const streams: http.ServerResponse[] = [];
   const paths: string[] = [];
+  const answers: { id: string; body: unknown }[] = [];
   const server = http.createServer((req, res) => {
-    req.resume();
+    let raw = '';
+    req.on('data', (chunk) => (raw += chunk));
     req.on('end', () => {
-      const url = req.url ?? '';
+      const url = (req.url ?? '').split('?')[0]!;
       paths.push(url);
+      if (url.endsWith('/answer')) answers.push({ id: url.split('/').slice(-2)[0]!, body: JSON.parse(raw) });
       if (url === '/api/run-targets/stream') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream' });
         res.write(
@@ -129,6 +158,8 @@ async function fakeInstance() {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     /** The paths the app called, in order. */
     paths,
+    /** The answers the app sent, in order. */
+    answers,
     /** The instance asks the app to stop the requests `stops`. */
     stop: (...stops: string[]) => {
       for (const res of streams) res.write(`data: ${JSON.stringify({ type: 'snapshot', requests: [], stops })}\n\n`);
@@ -276,6 +307,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   offered = [REQUEST_ID];
+  testRequests = new Set();
   resetDesktopRunTarget();
   await host.close();
   await instance.close();
@@ -428,6 +460,11 @@ describe('every host of the run-target routes', () => {
     expect(asked!.runnable).toBe(true);
 
     expect((await host.call('POST', `/requests/${REQUEST_ID}/launch`, SHELL)).status).toBe(404);
+    // A test request's answer, to a run request held, names the decisions a run request takes.
+    expect(await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, { decision: 'works' })).toMatchObject({
+      status: 400,
+      body: { message: 'The decision is run or not-now' },
+    });
     const answered = await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, {
       decision: 'run',
       command: asked!.command,
@@ -614,6 +651,69 @@ describe('the end of a requested run', () => {
   });
 });
 
+describe('a test request', () => {
+  const TEST_ID = 'e'.repeat(32);
+  const asked = async () => (await host.call('GET', '', SHELL)).body as { requests: unknown[]; tests: unknown[] };
+
+  beforeEach(() => {
+    offered = [TEST_ID];
+    testRequests = new Set([TEST_ID]);
+  });
+
+  test('is shown as a test, never planned nor run, and It works reports it answered', async () => {
+    browserReads.count = 0;
+    const heard: RunTargetMessage[] = [];
+    subscribeRunTargetWindow((message) => heard.push(message));
+    await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: { 3: folder } });
+    await until(async () => (await asked()).tests.length === 1);
+    const status = await asked();
+    expect(status.requests).toEqual([]);
+    expect(status.tests).toEqual([
+      { id: TEST_ID, instance: instance.url, sentBy: 'Ada Lovelace', answerBy: expect.any(String) },
+    ]);
+    expect(heard.find((m) => m.type === 'test-request')).toMatchObject({ request: { id: TEST_ID } });
+
+    // Nothing of a run: no plan, no launch, a run's answer refused.
+    expect((await host.call('POST', `/requests/${TEST_ID}/plan`, SHELL)).status).toBe(404);
+    expect((await host.call('POST', `/requests/${TEST_ID}/launch`, SHELL)).status).toBe(404);
+    expect((await host.call('POST', `/requests/${TEST_ID}/folder-search`, SHELL, {})).status).toBe(404);
+    expect((await host.call('POST', `/requests/${TEST_ID}/answer`, SHELL, { decision: 'run' })).status).toBe(400);
+
+    const answered = await host.call('POST', `/requests/${TEST_ID}/answer`, SHELL, { decision: 'works' });
+    expect(answered).toMatchObject({ status: 200, body: { launch: false } });
+    expect(instance.answers).toEqual([{ id: TEST_ID, body: { decision: 'run' } }]);
+    expect(heard.some((m) => m.type === 'run-request-gone' && m.id === TEST_ID && m.reason === 'answered')).toBe(true);
+    expect((await asked()).tests).toEqual([]);
+    expect((await host.call('POST', `/requests/${TEST_ID}/launch`, SHELL)).status).toBe(404);
+    // Neither the project's run variables, its folder, nor its config were read.
+    expect(instance.paths.filter((p) => p.includes(TEST_ID))).toEqual([
+      `/api/run-targets/requests/${TEST_ID}/claim`,
+      `/api/run-targets/requests/${TEST_ID}/answer`,
+    ]);
+    expect(browserReads.count).toBe(0);
+  });
+
+  test('Not now declines it, and a stop from the dashboard drops it', async () => {
+    await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: {} });
+    await until(async () => (await asked()).tests.length === 1);
+    expect(await host.call('POST', `/requests/${TEST_ID}/answer`, SHELL, { decision: 'not-now' })).toMatchObject({
+      status: 200,
+    });
+    expect(instance.answers).toEqual([{ id: TEST_ID, body: { decision: 'not-now' } }]);
+    expect((await host.call('POST', `/requests/${TEST_ID}/answer`, SHELL, { decision: 'works' })).status).toBe(404);
+
+    const OTHER = 'd'.repeat(32);
+    offered = [OTHER];
+    testRequests.add(OTHER);
+    resetDesktopRunTarget();
+    await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: {} });
+    await until(async () => (await asked()).tests.length === 1);
+    instance.stop(OTHER);
+    await until(async () => (await asked()).tests.length === 0);
+    expect(instance.answers).toHaveLength(1);
+  });
+});
+
 describe('the search for a request’s folder', () => {
   const asked = async () => ((await host.call('GET', '', SHELL)).body?.requests ?? []) as { id: string }[];
 
@@ -646,6 +746,39 @@ describe('the search for a request’s folder', () => {
   test('answers 404 for a request the window no longer asks about', async () => {
     await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: {} });
     expect((await host.call('POST', `/requests/${'f'.repeat(32)}/folder-search`, SHELL, {})).status).toBe(404);
+  });
+});
+
+describe('the browsers a requested run needs', () => {
+  test('are read from the folder’s config only once the person clicks Run', async () => {
+    browserReads.count = 0;
+    await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: { 3: folder } });
+    const asked = async () => ((await host.call('GET', '', SHELL)).body?.requests ?? []) as { command: string }[];
+    await until(async () => (await asked()).length === 1);
+    const [request] = await asked();
+    expect((await host.call('POST', `/requests/${REQUEST_ID}/plan`, SHELL)).status).toBe(200);
+    expect(browserReads.count).toBe(0);
+    const answered = await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, {
+      decision: 'run',
+      command: request!.command,
+    });
+    expect(answered.body).toEqual({ launch: true });
+    expect(browserReads.count).toBe(1);
+  });
+
+  test('are not read when Run names a command other than the one the request would run', async () => {
+    browserReads.count = 0;
+    await host.call('PUT', '/key', SHELL, { instance: instance.url, key: KEY, links: { 3: folder } });
+    const asked = async () => ((await host.call('GET', '', SHELL)).body?.requests ?? []) as { command: string }[];
+    await until(async () => (await asked()).length === 1);
+    const [request] = await asked();
+    const answered = await host.call('POST', `/requests/${REQUEST_ID}/answer`, SHELL, {
+      decision: 'run',
+      command: `${request!.command} --headed`,
+    });
+    expect(answered.status).toBe(409);
+    expect((await host.call('POST', `/requests/${REQUEST_ID}/plan`, SHELL)).status).toBe(200);
+    expect(browserReads.count).toBe(0);
   });
 });
 
