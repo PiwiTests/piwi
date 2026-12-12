@@ -6,6 +6,10 @@ import { FrameAcks } from '@piwitests/core/run-view';
 const HOST = process.env.POC_HOST;
 const TOKEN = process.env.POC_TOKEN ?? '';
 const FPS = Number(process.env.POC_FPS ?? 15);
+/** JPEG quality of the frames while the page changes. */
+const QUALITY = Number(process.env.POC_QUALITY ?? 85);
+/** How long the page stays unchanged before the run window gets one lossless frame of it. */
+const STILL_AFTER_MS = 300;
 const HEADED = process.env.POC_HEADED === '1';
 const OFF_SCREEN = { left: -16000, top: -16000 };
 /** Frames waiting to go while the connection is this far behind are dropped: the latest one alone matters. */
@@ -26,6 +30,9 @@ const KEY_CODES = {
   ArrowDown: 40,
   Delete: 46,
 };
+/** The editing commands Chromium runs for a macOS shortcut, which a key event alone does not run there. */
+const MAC_COMMANDS = { KeyA: 'selectAll', KeyX: 'cut', KeyC: 'copy', KeyZ: 'undo' };
+const MOUSE_ACTIONS = { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' };
 
 export const test = base.extend({
   // The worker's connection, for all its tests: its lane is its slot in the run (`parallelIndex`).
@@ -60,87 +67,270 @@ export const test = base.extend({
       // Input and window moves go through DevTools, so none shows among the test's steps or in its trace.
       const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null;
       if (cdp && HEADED) await place(cdp, runWindow.popped ?? OFF_SCREEN).catch(() => {});
+      const reply = (message) =>
+        socket.readyState === WebSocket.OPEN &&
+        socket.send(JSON.stringify({ ...message, lane, test: testInfo.testId }));
       let frames = 0;
-      const send = ({ data, viewportWidth, viewportHeight }) => {
+      const sendFrame = (data, w, h, type) => {
         if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount > MAX_BUFFERED) return;
         const header = Buffer.from(
-          JSON.stringify({
-            lane,
-            test: testInfo.testId,
-            seq: frames++,
-            sentAt: Date.now(),
-            w: viewportWidth,
-            h: viewportHeight,
-          }),
+          JSON.stringify({ lane, test: testInfo.testId, seq: frames++, sentAt: Date.now(), w, h, type }),
         );
         const length = Buffer.alloc(4);
         length.writeUInt32LE(header.length);
         socket.send(Buffer.concat([length, header, data]));
       };
-      runWindow.onMessage = async (message) => {
-        try {
-          if (message.type === 'input' && cdp) await play(cdp, message.event);
-          else if (message.type === 'popout' && cdp && HEADED)
-            await place(cdp, message.back ? OFF_SCREEN : message.bounds);
-        } catch (error) {
-          socket.send(JSON.stringify({ type: 'worker-error', lane, message: String(error?.message ?? error) }));
-        }
+      // While the page changes, JPEG frames; once it has stood still a moment, one lossless frame of it.
+      let last = null;
+      let moving = 0;
+      let stillTimer = null;
+      let ended = false;
+      const sendStill = async () => {
+        const at = moving;
+        const shot = await cdp.send('Page.captureScreenshot', { format: 'png' }).catch(() => null);
+        if (shot && !ended && at === moving) sendFrame(Buffer.from(shot.data, 'base64'), last.w, last.h, 'image/png');
+      };
+      const onScreencastFrame = ({ data, viewportWidth, viewportHeight }) => {
+        // A frame like the one before shows nothing new, and would cover the lossless one.
+        if (last?.data.equals(data)) return;
+        last = { data, w: viewportWidth, h: viewportHeight };
+        moving++;
+        sendFrame(data, viewportWidth, viewportHeight, 'image/jpeg');
+        clearTimeout(stillTimer);
+        if (cdp) stillTimer = setTimeout(() => void sendStill(), STILL_AFTER_MS);
+      };
+      const input = cdp ? controller(cdp, reply) : null;
+      runWindow.onMessage = (message) => {
+        if (message.type === 'input') input?.push(message.event);
+        else if (message.type === 'popout' && cdp && HEADED)
+          place(cdp, message.back ? OFF_SCREEN : message.bounds).catch((error) =>
+            reply({ type: 'worker-error', message: String(error?.message ?? error) }),
+          );
       };
       // Paced at the source: Chromium paints no more frames than the run window shows.
       const acks = new FrameAcks(1000 / FPS);
       const screencast = await page.screencast.start({
         size: { width: 1280, height: 720 },
-        quality: 60,
+        quality: QUALITY,
         onFrame: (frame) => {
-          send(frame);
+          onScreencastFrame(frame);
           return acks.next();
         },
       });
-      socket.send(JSON.stringify({ type: 'stream-start', lane, test: testInfo.testId, headed: HEADED, input: !!cdp }));
+      reply({ type: 'stream-start', headed: HEADED, input: !!cdp });
       await use();
+      ended = true;
+      clearTimeout(stillTimer);
       runWindow.onMessage = null;
       acks.close();
       await (screencast?.dispose ? screencast.dispose() : page.screencast.stop()).catch(() => {});
-      socket.send(JSON.stringify({ type: 'stream-end', lane, test: testInfo.testId, frames }));
+      reply({ type: 'stream-end', frames });
       await cdp?.detach().catch(() => {});
     },
     { auto: true },
   ],
 });
 
-/** Plays one input event of the run window on the page, in CSS pixels of its viewport. */
-async function play(cdp, event) {
-  if (event.kind === 'mouse') {
-    const type = { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' }[event.action];
-    await cdp.send('Input.dispatchMouseEvent', {
-      type,
-      x: event.x,
-      y: event.y,
-      button: event.action === 'move' ? 'none' : (event.button ?? 'left'),
-      buttons: event.action === 'down' ? 1 : 0,
-      clickCount: event.clickCount ?? 1,
-      modifiers: event.modifiers ?? 0,
+/**
+ * The run window's input on one test's page, played in order, in CSS pixels of its viewport. A press or a key that
+ * would open a `<select>` list opens the run window's own list instead: Chromium draws that list outside the page, so
+ * no screencast shows it. Copy reads the page's selected text for the person's clipboard; paste types theirs. After a
+ * move or a release with no button held, the run window gets the cursor the page shows at the point.
+ */
+function controller(cdp, reply) {
+  let queue = Promise.resolve();
+  let list = null;
+  let heldUp = false;
+  let heldKey = null;
+  let cursor = null;
+
+  async function openList(expression) {
+    const { result } = await cdp.send('Runtime.evaluate', { expression });
+    if (!result.objectId) return false;
+    if (list) await cdp.send('Runtime.releaseObject', { objectId: list }).catch(() => {});
+    list = result.objectId;
+    const described = await cdp.send('Runtime.callFunctionOn', {
+      objectId: list,
+      functionDeclaration: describeList.toString(),
+      returnByValue: true,
     });
-  } else if (event.kind === 'wheel') {
-    await cdp.send('Input.dispatchMouseEvent', {
-      type: 'mouseWheel',
-      x: event.x,
-      y: event.y,
-      deltaX: event.dx,
-      deltaY: event.dy,
-    });
-  } else if (event.kind === 'key') {
+    reply({ type: 'list-open', ...described.result.value });
+    return true;
+  }
+
+  async function play(event) {
+    const modifiers = event.modifiers ?? 0;
+    if (event.kind === 'mouse') {
+      if (event.action === 'down' && event.button === 'left' && !modifiers) {
+        if (await openList(`(${selectAt})(${Number(event.x)}, ${Number(event.y)})`)) return void (heldUp = true);
+      }
+      if (event.action === 'up' && heldUp) return void (heldUp = false);
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: MOUSE_ACTIONS[event.action],
+        x: event.x,
+        y: event.y,
+        button: event.button ?? 'none',
+        buttons: event.buttons ?? 0,
+        ...(event.action === 'move' ? {} : { clickCount: event.clickCount ?? 1 }),
+        modifiers,
+      });
+      if (event.action !== 'down' && !event.buttons) {
+        const { result } = await cdp.send('Runtime.evaluate', {
+          expression: `(${cursorAt})(${Number(event.x)}, ${Number(event.y)})`,
+          returnByValue: true,
+        });
+        if (result.value && result.value !== cursor) reply({ type: 'cursor', cursor: (cursor = result.value) });
+      }
+    } else if (event.kind === 'wheel') {
+      await cdp.send('Input.dispatchMouseEvent', {
+        type: 'mouseWheel',
+        x: event.x,
+        y: event.y,
+        deltaX: event.dx,
+        deltaY: event.dy,
+        modifiers,
+      });
+    } else if (event.kind === 'key') {
+      if (event.action === 'down' && opensList(event) && (await openList(`(${focusedSelect})()`)))
+        return void (heldKey = event.code);
+      if (event.action === 'up' && heldKey === event.code) return void (heldKey = null);
+      await key(event);
+    } else if (event.kind === 'pick' && list) {
+      await cdp.send('Runtime.callFunctionOn', {
+        objectId: list,
+        functionDeclaration: chooseOption.toString(),
+        arguments: [{ value: event.index }],
+      });
+    } else if (event.kind === 'copy') {
+      const { result } = await cdp.send('Runtime.evaluate', {
+        expression: `(${selectedText})()`,
+        returnByValue: true,
+      });
+      if (result.value) reply({ type: 'clipboard', text: result.value });
+    } else if (event.kind === 'paste') {
+      await cdp.send('Input.insertText', { text: String(event.text) });
+    }
+  }
+
+  async function key(event) {
+    const modifiers = event.modifiers ?? 0;
     const printable = [...event.key].length === 1;
     const windowsVirtualKeyCode = KEY_CODES[event.key] ?? (printable ? event.key.toUpperCase().charCodeAt(0) : 0);
-    const common = { key: event.key, code: event.code, windowsVirtualKeyCode, modifiers: event.modifiers ?? 0 };
+    const common = { key: event.key, code: event.code, windowsVirtualKeyCode, modifiers };
     if (event.action === 'up') return cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...common });
-    const text = printable ? event.key : event.key === 'Enter' ? '\r' : undefined;
+    // With Ctrl or Cmd held, a key types nothing: it is a shortcut.
+    const text = modifiers & 6 ? undefined : printable ? event.key : event.key === 'Enter' ? '\r' : undefined;
+    let command = process.platform === 'darwin' && modifiers & 4 ? MAC_COMMANDS[event.code] : undefined;
+    if (command === 'undo' && modifiers & 8) command = 'redo';
     await cdp.send('Input.dispatchKeyEvent', {
       type: text ? 'keyDown' : 'rawKeyDown',
       ...common,
       ...(text ? { text } : {}),
+      ...(command ? { commands: [command] } : {}),
     });
   }
+
+  return {
+    push(event) {
+      queue = queue
+        .then(() => play(event))
+        .catch((error) => reply({ type: 'worker-error', message: String(error?.message ?? error) }));
+    },
+  };
+}
+
+/** Whether a key opens a focused `<select>`'s list: Space, Alt+Up or Alt+Down, F4. */
+function opensList(event) {
+  const modifiers = event.modifiers ?? 0;
+  if (event.key === ' ') return modifiers === 0;
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') return modifiers === 1;
+  return event.key === 'F4';
+}
+
+// The functions below run in the page, through DevTools: each stands alone.
+
+/** The `<select>` at a point that shows a list when pressed (through open shadow roots), else null. */
+function selectAt(x, y) {
+  let element = document.elementFromPoint(x, y);
+  while (element?.shadowRoot) {
+    const inner = element.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === element) break;
+    element = inner;
+  }
+  const opens = element instanceof HTMLSelectElement && !element.multiple && element.size <= 1 && !element.disabled;
+  return opens ? element : null;
+}
+
+/** The focused `<select>` that shows a list (through open shadow roots), else null. */
+function focusedSelect() {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  const opens = element instanceof HTMLSelectElement && !element.multiple && element.size <= 1 && !element.disabled;
+  return opens ? element : null;
+}
+
+/** A `<select>`'s box, font size and options, for the run window to draw its list; focuses it, as a press does. */
+function describeList() {
+  this.focus();
+  const box = this.getBoundingClientRect();
+  return {
+    box: { x: box.x, y: box.y, width: box.width, height: box.height },
+    fontSize: parseFloat(getComputedStyle(this).fontSize) || 13,
+    selected: this.selectedIndex,
+    options: [...this.options].map((option) => {
+      const group = option.parentElement instanceof HTMLOptGroupElement ? option.parentElement : null;
+      return {
+        label: option.label,
+        group: group?.label ?? '',
+        disabled: option.disabled || !!group?.disabled,
+        hidden: option.hidden,
+      };
+    }),
+  };
+}
+
+/** Chooses a `<select>`'s option the person picked, with the events a choice fires. */
+function chooseOption(index) {
+  if (this.selectedIndex === index) return;
+  this.selectedIndex = index;
+  this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  this.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+/** The cursor the page shows at a point: its CSS `cursor`, and for `auto`, a text cursor over text or a text field. */
+function cursorAt(x, y) {
+  let element = document.elementFromPoint(x, y);
+  while (element?.shadowRoot) {
+    const inner = element.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === element) break;
+    element = inner;
+  }
+  if (!element) return 'default';
+  const style = getComputedStyle(element);
+  if (style.cursor !== 'auto') return style.cursor;
+  if (element.isContentEditable || element instanceof HTMLTextAreaElement) return 'text';
+  if (element instanceof HTMLInputElement) {
+    return ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes(element.type) ? 'text' : 'default';
+  }
+  if (style.userSelect === 'none') return 'default';
+  // Over the glyphs of a text node, not only near one: the caret's range finds the closest text even off it.
+  const caret = document.caretRangeFromPoint(x, y);
+  if (caret?.startContainer.nodeType !== Node.TEXT_NODE || !caret.startContainer.textContent.trim()) return 'default';
+  const text = document.createRange();
+  text.selectNodeContents(caret.startContainer);
+  const over = [...text.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+  return over ? 'text' : 'default';
+}
+
+/** The page's selected text: in the focused field if it has a selection (never a password), else the document's. */
+function selectedText() {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  const start = element?.selectionStart;
+  if (typeof start === 'number' && start !== element.selectionEnd) {
+    return element.type === 'password' ? '' : element.value.slice(start, element.selectionEnd);
+  }
+  return getSelection()?.toString() ?? '';
 }
 
 /** Moves the page's window, in screen pixels: off the screen, or where the run window asks. */

@@ -23,6 +23,7 @@ const { values: options } = parseArgs({
     headed: { type: 'boolean', default: false },
     workers: { type: 'string', default: '3' },
     fps: { type: 'string', default: '15' },
+    quality: { type: 'string', default: '85' },
     port: { type: 'string', default: '7600' },
     'no-window': { type: 'boolean', default: false },
   },
@@ -96,7 +97,12 @@ sockets.on('connection', (socket, req) => {
 });
 
 function viewerOptions() {
-  return { headed: options.headed, workers: Number(options.workers), fps: Number(options.fps) };
+  return {
+    headed: options.headed,
+    workers: Number(options.workers),
+    fps: Number(options.fps),
+    quality: Number(options.quality),
+  };
 }
 
 function onViewerMessage(message) {
@@ -116,6 +122,7 @@ function playwright(args, { capture = false } = {}) {
       POC_TOKEN: token,
       POC_PORT: String(port),
       POC_FPS: options.fps,
+      POC_QUALITY: options.quality,
       POC_HEADED: options.headed ? '1' : '0',
     },
     stdio: capture ? ['ignore', 'pipe', 'inherit'] : ['ignore', 'inherit', 'inherit'],
@@ -214,7 +221,7 @@ server.on('error', (error) => {
 });
 server.listen(port, '127.0.0.1', async () => {
   console.log(
-    `Run window on ${origin}/  (${options.headed ? 'headed, windows off the screen' : 'headless'}, ${options.workers} workers, ${options.fps} fps)`,
+    `Run window on ${origin}/  (${options.headed ? 'headed, windows off the screen' : 'headless'}, ${options.workers} workers, ${options.fps} fps, quality ${options.quality})`,
   );
   await listTests();
   if (!options['no-window']) window = await openWindow();

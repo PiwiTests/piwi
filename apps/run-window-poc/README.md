@@ -29,6 +29,7 @@ everything.
 | `--headed`      | off     | Runs each worker's browser headed, its window placed off the screen, so **Pop out** can bring it back |
 | `--workers <n>` | `3`     | Playwright workers, one tile each                                                                     |
 | `--fps <n>`     | `15`    | The most frames a second each tile streams                                                            |
+| `--quality <n>` | `85`    | The JPEG quality of the frames while the page changes                                                 |
 | `--port <n>`    | `7600`  | The local port of the window's server (127.0.0.1 only)                                                |
 | `--no-window`   | off     | Opens no window: open the address it prints in a browser instead                                      |
 
@@ -45,14 +46,17 @@ The sample suite (`sample/tests/`) runs against a small shop page (`sample/app.h
 - **cart** and **checkout**: they pass, except _Margaret pays from India_, which fails on purpose, and _applies the
   WELCOME code_, which fails its first attempt and passes its retry (flaky).
 - **you**: two tests wait up to a minute for you. When one starts, click **Control** on its tile, then click **Add
-  item** three times in the tile, or choose Japan as the country: the open list does not show in the tile, so click
-  it and use the arrow keys and Enter, or pop the window out in headed mode.
+  item** three times in the tile, or choose Japan as the country.
 
 While it runs:
 
 - **▶** on a row runs that test alone; **Stop** ends the run.
 - Clicking a running test in the list highlights its tile; **⤢** widens a tile to the grid's full width.
-- **Control** sends your mouse, wheel and keys to that worker's page. **Shift+Esc** gives control back.
+- **Control** sends your mouse, wheel and keys to that worker's page, and shows the page's cursor. **Shift+Esc**
+  gives control back. Under Control:
+  - Drag, double-click or Ctrl+A select text; Ctrl+C (Cmd+C) copies the page's selection to your clipboard, and
+    Ctrl+V (Cmd+V) types yours into the page.
+  - A `<select>` opens its list in the tile: pick with the mouse, or the arrow keys, letters and Enter.
 - **Pop out** (headed mode only) moves the worker's real window next to the run window; **Send back** puts it off the
   screen again. Every test that worker runs next opens there too.
 - Each tile's footer shows the frames a second it receives and their size.
@@ -68,12 +72,18 @@ While it runs:
   `Browser.setWindowBounds`.
 - `reporter.mjs` sends the run's events (test begin, step, end) to the window.
 - The window draws each frame on a canvas and the attempts on the timeline.
+- A `<select>` list is drawn by the browser outside the page, where no frame shows it: a press on a `<select>` (or
+  Space, Alt+Down, F4 on a focused one) opens the window's own list instead, from the options the worker reads, and
+  your choice sets the option and fires `input` and `change`, as Playwright's `selectOption` does.
+- The page's cursor is not in the frames either: after each move the worker reads the CSS `cursor` at the point
+  (for `auto`, a text cursor over text and text fields).
 
 ## Limits
 
 - **Chromium only**: input and pop out use the Chrome DevTools Protocol.
-- **Native popups are not in the stream**: an open `<select>` list, for one, is drawn by the browser outside the
-  page. Keys still reach it (arrows, Enter), and in headed mode Pop out shows it.
+- **Other native popups are not in the stream**: date, time and color pickers and `<datalist>` suggestions are
+  drawn outside the page. Keys still reach them, and in headed mode Pop out shows them. A `<select>` inside an
+  `<iframe>` opens the browser's list, not the window's.
 - **Input races the test**: a click while a test acts on the page can change what the test sees. Control is meant for
   a test that waits: a `page.pause()`, a breakpoint, a test that waits for a person.
 - **Headed windows off the screen** are tested only under Xvfb. Windows, macOS and some Linux window managers may pull
@@ -81,9 +91,25 @@ While it runs:
 - **The sample suite only**: your own tests would need to import `test` from `fixtures.mjs` and run with this
   config's reporter.
 
+## Image quality
+
+While the page changes, each tile gets JPEG frames at quality 85. Once the page has not changed for 300 ms, the worker
+sends one lossless PNG frame of it, so still text is exact. On 127.0.0.1 the size of a frame costs nothing that
+matters: the CPU does, and these were the measures on a 1280×720 page (Chromium, 15 frames a second):
+
+| Frames          |   Size | Text PSNR | Browser CPU over 10 s |
+| --------------- | -----: | --------: | --------------------: |
+| JPEG quality 60 |  25 KB |   32.2 dB |                 4.8 s |
+| JPEG quality 85 |  35 KB |   34.9 dB |                 4.7 s |
+| WebP quality 75 |  11 KB |   35.3 dB |                 7.4 s |
+| PNG, once still | ~50 KB |  lossless |       33 ms per frame |
+
+Playwright's screencast sends JPEG only. Chromium's own (DevTools) screencast can send WebP, half the size at the same
+quality, for 60% more browser CPU: worth it over a network, not here.
+
 ## Cost
 
-Measured on 4 cores: 20 tests on 4 workers, headless, 1280×720 JPEG at quality 60.
+Measured on 4 cores: 20 tests on 4 workers, headless, 1280×720 JPEG at quality 60, before the lossless frames.
 
 | Streaming     | Run CPU | Wall time |
 | ------------- | ------: | --------: |

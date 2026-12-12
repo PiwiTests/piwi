@@ -15,7 +15,7 @@ const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
 /** The size of a popped-out worker window, in screen pixels: a 1280 × 720 page and Chromium's own bars. */
 const POPPED = { width: 1300, height: 860 };
 
-let options = { headed: false, workers: 0, fps: 0 };
+let options = { headed: false, workers: 0, fps: 0, quality: 0 };
 const tests = new Map();
 const lanes = new Map();
 let attempts = [];
@@ -37,7 +37,7 @@ function onMessage(message) {
     case 'hello':
       options = message.options;
       $('#mode').textContent =
-        `${options.headed ? 'headed' : 'headless'} · ${options.workers} workers · ${options.fps} fps`;
+        `${options.headed ? 'headed' : 'headless'} · ${options.workers} workers · ${options.fps} fps · quality ${options.quality}`;
       setTests(message.tests, message.listError);
       if (message.run) {
         startRun(message.run);
@@ -70,6 +70,22 @@ function onMessage(message) {
     }
     case 'end':
       onEnd(message);
+      break;
+    case 'list-open': {
+      const tile = lanes.get(message.lane);
+      if (tile?.control && tile.test === message.test) openList(tile, message);
+      break;
+    }
+    case 'cursor': {
+      const tile = lanes.get(message.lane);
+      if (tile?.control) tile.canvas.style.cursor = message.cursor;
+      break;
+    }
+    case 'clipboard':
+      navigator.clipboard.writeText(message.text).catch((error) => console.warn('Could not copy:', error.message));
+      break;
+    case 'stream-end':
+      if (lanes.get(message.lane)) closeList(lanes.get(message.lane));
       break;
     case 'worker-error':
       console.warn(`Worker ${message.lane + 1}: ${message.message}`);
@@ -138,6 +154,7 @@ function onEnd({ id, lane, retry, status, error, duration, at }) {
 }
 
 function setIdle(tile) {
+  closeList(tile);
   tile.el.classList.add('idle');
   $('.step', tile.el).textContent = run?.endedAt ? 'Run ended' : 'Waiting for the next test';
 }
@@ -221,6 +238,7 @@ function tileOf(lane) {
     frames: [],
     pending: null,
     decoding: false,
+    list: null,
   };
   const pop = $('.pop', el);
   pop.textContent = 'Pop out';
@@ -241,6 +259,8 @@ function tileOf(lane) {
 }
 
 function setControl(tile, on) {
+  if (!on) closeList(tile);
+  if (!on) tile.canvas.style.cursor = '';
   tile.control = on;
   tile.el.classList.toggle('control', on);
   $('.note', tile.el).hidden = !on;
@@ -259,12 +279,17 @@ function popBounds(lane) {
 }
 
 const modifiers = (e) => (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+const BUTTONS = ['left', 'middle', 'right'];
+/** The button DevTools names for the buttons held during a move (a `buttons` mask: 1 left, 2 right, 4 middle). */
+const heldButton = (buttons) => (buttons & 1 ? 'left' : buttons & 2 ? 'right' : buttons & 4 ? 'middle' : 'none');
 
+/** A point of the tile in CSS pixels of the page's viewport, kept inside it while a drag goes past the tile's edge. */
 function toPage(tile, event) {
   const rect = tile.canvas.getBoundingClientRect();
+  const clamp = (value, size) => Math.min(Math.max(Math.round(value), 0), size - 1);
   return {
-    x: Math.round(((event.clientX - rect.left) / rect.width) * tile.header.w),
-    y: Math.round(((event.clientY - rect.top) / rect.height) * tile.header.h),
+    x: clamp(((event.clientX - rect.left) / rect.width) * tile.header.w, tile.header.w),
+    y: clamp(((event.clientY - rect.top) / rect.height) * tile.header.h, tile.header.h),
   };
 }
 
@@ -272,16 +297,26 @@ function wireInput(tile) {
   const { canvas, lane } = tile;
   const input = (event) => send({ type: 'input', lane, event });
   const active = () => tile.control && tile.header;
-  const button = (e) => ['left', 'middle', 'right'][e.button] ?? 'left';
+  // A press that closed the drawn list goes nowhere, nor does its release.
+  let pressClosedList = false;
+  const listKeys = new Set();
   let lastMove = 0;
+  // The tile keeps the mouse until its buttons are up, wherever it goes: a drag can select past the tile's edge.
+  canvas.addEventListener('pointerdown', (e) => active() && canvas.setPointerCapture(e.pointerId));
   canvas.addEventListener('mousedown', (e) => {
     if (!active()) return;
     canvas.focus({ preventScroll: true });
     e.preventDefault();
+    if (tile.list) {
+      closeList(tile);
+      pressClosedList = true;
+      return;
+    }
     input({
       kind: 'mouse',
       action: 'down',
-      button: button(e),
+      button: BUTTONS[e.button] ?? 'left',
+      buttons: e.buttons,
       clickCount: e.detail || 1,
       modifiers: modifiers(e),
       ...toPage(tile, e),
@@ -289,26 +324,41 @@ function wireInput(tile) {
   });
   canvas.addEventListener('mouseup', (e) => {
     if (!active()) return;
+    if (pressClosedList) {
+      pressClosedList = false;
+      return;
+    }
     input({
       kind: 'mouse',
       action: 'up',
-      button: button(e),
+      button: BUTTONS[e.button] ?? 'left',
+      buttons: e.buttons,
       clickCount: e.detail || 1,
       modifiers: modifiers(e),
       ...toPage(tile, e),
     });
   });
   canvas.addEventListener('mousemove', (e) => {
-    if (!active() || e.timeStamp - lastMove < 30) return;
+    // Every move of a drag; a hovering mouse's, a few a second.
+    if (!active() || pressClosedList || (!e.buttons && e.timeStamp - lastMove < 30)) return;
     lastMove = e.timeStamp;
-    input({ kind: 'mouse', action: 'move', modifiers: modifiers(e), ...toPage(tile, e) });
+    const buttons = e.buttons;
+    input({
+      kind: 'mouse',
+      action: 'move',
+      button: heldButton(buttons),
+      buttons,
+      modifiers: modifiers(e),
+      ...toPage(tile, e),
+    });
   });
   canvas.addEventListener(
     'wheel',
     (e) => {
       if (!active()) return;
       e.preventDefault();
-      input({ kind: 'wheel', dx: e.deltaX, dy: e.deltaY, ...toPage(tile, e) });
+      if (tile.list) return;
+      input({ kind: 'wheel', dx: e.deltaX, dy: e.deltaY, modifiers: modifiers(e), ...toPage(tile, e) });
     },
     { passive: false },
   );
@@ -316,13 +366,119 @@ function wireInput(tile) {
   for (const action of ['down', 'up']) {
     canvas.addEventListener(`key${action}`, (e) => {
       if (!tile.control) return;
+      const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
+      // Paste reaches this window as a paste event, with the person's clipboard, typed into the page there.
+      if (shortcut && e.code === 'KeyV') return;
       e.preventDefault();
       if (e.key === 'Escape' && e.shiftKey) {
         if (action === 'down') setControl(tile, false);
         return;
       }
+      // The keys the drawn list takes, down and up; any other key's release still reaches the page.
+      if (action === 'down' && tile.list) {
+        listKeys.add(e.code);
+        return listKey(tile, e);
+      }
+      if (action === 'up' && listKeys.delete(e.code)) return;
+      // Copy and cut also bring the page's selected text to the person's clipboard.
+      if (action === 'down' && shortcut && (e.code === 'KeyC' || e.code === 'KeyX')) input({ kind: 'copy' });
       input({ kind: 'key', action, key: e.key, code: e.code, modifiers: modifiers(e) });
     });
+  }
+  canvas.addEventListener('paste', (e) => {
+    if (!tile.control) return;
+    e.preventDefault();
+    const text = e.clipboardData?.getData('text/plain');
+    if (text) input({ kind: 'paste', text });
+  });
+}
+
+/**
+ * Draws a `<select>`'s list over the tile, under the select (or over it, where there is more room): Chromium draws the
+ * page's own list outside the page, where no frame shows it. Choosing an option sets it on the page.
+ */
+function openList(tile, { box, fontSize, selected, options }) {
+  closeList(tile);
+  const scale = tile.canvas.clientWidth / tile.header.w;
+  const el = document.createElement('div');
+  el.className = 'list';
+  el.setAttribute('role', 'listbox');
+  el.style.fontSize = `${Math.max(11, fontSize * scale)}px`;
+  let group = '';
+  el.innerHTML = options
+    .map((option, index) => {
+      if (option.hidden) return '';
+      const heading = option.group && option.group !== group ? `<div class="group">${escape(option.group)}</div>` : '';
+      group = option.group;
+      const state = option.disabled ? ' aria-disabled="true"' : '';
+      return `${heading}<div role="option" data-index="${index}"${state}>${escape(option.label) || '&nbsp;'}</div>`;
+    })
+    .join('');
+  tile.el.querySelector('.screen').append(el);
+  const below = tile.canvas.clientHeight - (box.y + box.height) * scale;
+  const above = box.y * scale;
+  const room = Math.max(below, above) - 4;
+  el.style.left = `${box.x * scale}px`;
+  el.style.minWidth = `${box.width * scale}px`;
+  el.style.maxHeight = `${Math.max(80, room)}px`;
+  el.style.top = below >= el.offsetHeight || below >= above ? `${(box.y + box.height) * scale}px` : '';
+  el.style.bottom = el.style.top ? '' : `${tile.canvas.clientHeight - box.y * scale}px`;
+  tile.list = { el, options, active: selected, typed: '', typedAt: 0 };
+  setActive(tile, selected);
+  // The canvas keeps the focus: the list's keys arrive there.
+  el.addEventListener('mousedown', (e) => e.preventDefault());
+  el.addEventListener('mousemove', (e) => {
+    const row = e.target.closest('[data-index]');
+    if (row && !row.ariaDisabled) setActive(tile, Number(row.dataset.index));
+  });
+  el.addEventListener('click', (e) => {
+    const row = e.target.closest('[data-index]');
+    if (row && !row.ariaDisabled) choose(tile, Number(row.dataset.index));
+  });
+}
+
+function closeList(tile) {
+  tile.list?.el.remove();
+  tile.list = null;
+}
+
+function setActive(tile, index) {
+  const { list } = tile;
+  list.active = index;
+  for (const row of list.el.querySelectorAll('[aria-selected]')) row.removeAttribute('aria-selected');
+  const row = list.el.querySelector(`[data-index="${index}"]`);
+  row?.setAttribute('aria-selected', 'true');
+  row?.scrollIntoView({ block: 'nearest' });
+}
+
+function choose(tile, index) {
+  send({ type: 'input', lane: tile.lane, event: { kind: 'pick', index } });
+  closeList(tile);
+}
+
+/** The keys of an open list, as a native one takes them: arrows, Home, End, pages, Enter or Space, Escape, letters. */
+function listKey(tile, e) {
+  const { list } = tile;
+  const usable = list.options.flatMap((option, index) => (option.disabled || option.hidden ? [] : [index]));
+  const at = Math.max(0, usable.indexOf(list.active));
+  const go = (position) => usable.length && setActive(tile, usable[Math.min(Math.max(position, 0), usable.length - 1)]);
+  if (e.key === 'ArrowDown') go(usable.includes(list.active) ? at + 1 : 0);
+  else if (e.key === 'ArrowUp') go(at - 1);
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(usable.length - 1);
+  else if (e.key === 'PageDown') go(at + 10);
+  else if (e.key === 'PageUp') go(at - 10);
+  else if (e.key === 'Enter' || e.key === ' ') {
+    if (usable.includes(list.active)) choose(tile, list.active);
+    else closeList(tile);
+  } else if (e.key === 'Escape' || e.key === 'Tab') closeList(tile);
+  else if ([...e.key].length === 1) {
+    // Letters typed within a second find the next option that starts with them.
+    list.typed = (e.timeStamp - list.typedAt < 1000 ? list.typed : '') + e.key.toLowerCase();
+    list.typedAt = e.timeStamp;
+    const order = [...usable.slice(at + (list.typed.length === 1 ? 1 : 0)), ...usable];
+    const found = order.find((index) => list.options[index].label.toLowerCase().startsWith(list.typed));
+    if (found !== undefined) setActive(tile, found);
   }
 }
 
@@ -331,7 +487,8 @@ function onFrame(buffer) {
   const header = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)));
   const tile = tileOf(header.lane);
   tile.frames.push([performance.now(), buffer.byteLength]);
-  tile.pending = { header, jpeg: new Blob([new Uint8Array(buffer, 4 + length)], { type: 'image/jpeg' }) };
+  const type = header.type ?? 'image/jpeg';
+  tile.pending = { header, image: new Blob([new Uint8Array(buffer, 4 + length)], { type }) };
   if (!tile.decoding) void paint(tile);
 }
 
@@ -339,10 +496,10 @@ function onFrame(buffer) {
 async function paint(tile) {
   tile.decoding = true;
   while (tile.pending) {
-    const { header, jpeg } = tile.pending;
+    const { header, image } = tile.pending;
     tile.pending = null;
     try {
-      const bitmap = await createImageBitmap(jpeg);
+      const bitmap = await createImageBitmap(image);
       if (tile.canvas.width !== bitmap.width || tile.canvas.height !== bitmap.height) {
         tile.canvas.width = bitmap.width;
         tile.canvas.height = bitmap.height;
