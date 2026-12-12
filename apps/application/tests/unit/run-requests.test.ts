@@ -962,11 +962,32 @@ describe('a test request', () => {
     });
   });
 
+  test('goes to an app one at a time, from any page, until the last one ends', async () => {
+    const c = await caller();
+    const first = await testRequest(c.target.id);
+    const again = () =>
+      createTestRequest(db as never, {
+        id: (++nextId).toString(16).padStart(32, '0'),
+        requesterId: userId,
+        targetId: c.target.id,
+      });
+    expect(await again()).toMatchObject({ ok: false, statusCode: 409 });
+    await claimRequest(c, first.id, FEATURES);
+    expect(await again()).toMatchObject({ ok: false, statusCode: 409 });
+    await answerRequest(c, first.id, { decision: 'works' });
+    expect(await again()).toMatchObject({ ok: true });
+  });
+
   test('counts in the requester’s waiting requests, and is theirs whatever projects they read', async () => {
     const c = await caller();
-    for (let i = 0; i < MAX_WAITING_REQUESTS; i++) await testRequest(c.target.id);
+    await testRequest(c.target.id);
+    for (let i = 1; i < MAX_WAITING_REQUESTS; i++) await testRequest((await caller()).target.id);
     expect(
-      await createTestRequest(db as never, { id: 'e'.repeat(32), requesterId: userId, targetId: c.target.id }),
+      await createTestRequest(db as never, {
+        id: 'e'.repeat(32),
+        requesterId: userId,
+        targetId: (await caller()).target.id,
+      }),
     ).toMatchObject({ ok: false, statusCode: 429 });
     const [first] = await db.select().from(schema.runRequests);
     const noProject = buildAccessSummary(InstanceRole.MEMBER, []);

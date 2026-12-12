@@ -33,8 +33,8 @@ instance tells the others to drop it. An app can also ask for its requests inste
 
 **Send a test request** asks one of your own apps that runs tests, when it is not unreachable, to show you it hears
 the instance. Nothing runs: the app reads no project files and starts no browser. Its window names the instance and
-who sent the request, with **It works** and **Not now**. The row follows the request without a reload, and the button
-stays off until the request ends:
+who sent the request, with **It works** and **Not now**. The row follows the request without a reload, and an app takes
+one test request at a time, whichever page sends it:
 
 - **Sent**: the request waits for the app.
 - **Shown in the app**: the app took it and shows its window.

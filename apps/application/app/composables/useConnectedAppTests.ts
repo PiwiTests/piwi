@@ -35,8 +35,9 @@ export function useConnectedAppTests() {
             // Another test was sent to this app meanwhile.
             if (sent.value[Number(targetId)]?.id === view.id) sent.value = { ...sent.value, [targetId]: fresh };
           } catch (error) {
-            // A failed read is tried again at the next turn; a request Piwi answers is gone stops being followed.
-            if (refetchFailure(error) === 'gone' && sent.value[Number(targetId)]?.id === view.id) {
+            // A failed read is tried again at the next turn; a request Piwi answers is gone, or no longer the caller's to
+            // read (signed out, sign-in turned off), stops being followed.
+            if (refetchFailure(error) !== 'failed' && sent.value[Number(targetId)]?.id === view.id) {
               const { [Number(targetId)]: _gone, ...rest } = sent.value;
               sent.value = rest;
             }

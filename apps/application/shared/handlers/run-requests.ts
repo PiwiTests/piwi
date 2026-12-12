@@ -490,12 +490,12 @@ export const testRequestBodySchema = z.object({ targetId: id }).strict();
 
 export type CreateTestRequestResult =
   | { ok: true; row: RunRequestRow }
-  | { ok: false; statusCode: 404 | 422 | 429; message: string };
+  | { ok: false; statusCode: 404 | 409 | 422 | 429; message: string };
 
 /**
  * Store a test request for one of the requester's own apps (`targetId`): no project, no test, the default options and
  * an empty source, checked by the one parser. It waits for a claim as long as any request, counts in the requester's
- * cap of waiting requests, and only that app is offered it.
+ * cap of waiting requests, and only that app is offered it, one test request at a time.
  */
 export async function createTestRequest(
   db: DrizzleDB,
@@ -507,6 +507,18 @@ export async function createTestRequest(
     .from(runTargets)
     .where(and(eq(runTargets.id, input.targetId), eq(runTargets.userId, input.requesterId)));
   if (!target) return { ok: false, statusCode: 404, message: 'No connected app of yours has this id' };
+  const [open] = await db
+    .select({ id: runRequests.id })
+    .from(runRequests)
+    .where(
+      and(
+        eq(runRequests.targetId, target.id),
+        eq(runRequests.kind, 'test'),
+        inArray(runRequests.state, ['waiting', ...ACTIVE_STATES]),
+      ),
+    )
+    .limit(1);
+  if (open) return { ok: false, statusCode: 409, message: 'A test request to this app has not ended yet' };
   // The name is read again at each offer, from the requester: it only has to pass the parser here.
   const request = parseRunRequest({ id: input.id, kind: 'test', projectId: null, sentBy: 'requester' });
   if (!request.ok) return { ok: false, statusCode: 422, message: request.problems.join(' ') };

@@ -16,13 +16,14 @@ defineRouteMeta({
     tags: ['Run requests'],
     summary: 'Send a test request to one of your connected apps',
     description:
-      'Stores a test request (kind `test`) for one of the caller’s own connected apps that run tests (the desktop app, Piwi Runner), named by `targetId`: the app shows it in its window, naming the instance and the caller, and the person answers **It works** or **Not now** there. Nothing runs and no project is involved: the request has no project, no test and no source. Follow it with `GET /api/run-requests/{id}`: `waiting` until the app claims it, `claimed` while the app shows it, then `ended` with outcome `passed` after **It works**, `declined` after **Not now**, `expired` when the app did not claim it within 2 minutes. An app that cannot answer a test request is never offered one: the request keeps waiting, with `detail` saying to update the app, until it expires. It counts in the caller’s 5 waiting requests and in the rate limit of `POST /api/run-requests`. Needs sign-in turned on and a signed-in session (an API key is refused); **Run on my machine** need not be on for any project.',
+      'Stores a test request (kind `test`) for one of the caller’s own connected apps that run tests (the desktop app, Piwi Runner), named by `targetId`: the app shows it in its window, naming the instance and the caller, and the person answers **It works** or **Not now** there. An app takes one test request at a time. Nothing runs and no project is involved: the request has no project, no test and no source. Follow it with `GET /api/run-requests/{id}`: `waiting` until the app claims it, `claimed` while the app shows it, then `ended` with outcome `passed` after **It works**, `declined` after **Not now**, `expired` when the app did not claim it within 2 minutes. An app that cannot answer a test request is never offered one: the request keeps waiting, with `detail` saying to update the app, until it expires. It counts in the caller’s 5 waiting requests and in the rate limit of `POST /api/run-requests`. Needs sign-in turned on and a signed-in session (an API key is refused); **Run on my machine** need not be on for any project.',
     'x-required-permission': 'signed-in',
     responses: {
       200: { description: 'The stored request, as `GET /api/run-requests/{id}` answers it' },
       400: { description: 'The body names no `targetId`' },
       403: { description: 'Sign-in is off, or the caller used an API key' },
       404: { description: 'No connected app of the caller has this id' },
+      409: { description: 'A test request to this app has not ended yet' },
       429: { description: 'Too many requests from this user, or 5 of theirs are already waiting' },
     },
   },
