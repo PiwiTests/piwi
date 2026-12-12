@@ -15,6 +15,12 @@
 ; line itself: the template declares `$UpdateMode` after the hooks file. In the
 ; install section, the folder the template made for the files is removed when
 ; empty.
+;
+; The template defines MANUFACTURER and PRODUCTNAME after the hooks file, and a
+; function body reads a define where it is written, so the macro names neither:
+; PIWI_PUBLISHER is the publisher Tauri gives both apps, the second part of
+; their identifiers (`io.piwitests.*`), and `$(^Name)` the installer's product.
+!define PIWI_PUBLISHER "piwitests"
 
 !macro PIWI_REFUSE_BESIDE name message
   Push $0
@@ -41,7 +47,7 @@
         ReadRegStr $2 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "DisplayName"
         ${If} $2 == "${name}"
           ReadRegStr $2 HKLM "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$1" "Publisher"
-          ${If} $2 == "${MANUFACTURER}"
+          ${If} $2 == "${PIWI_PUBLISHER}"
             StrCpy $2 1
             ${Break}
           ${EndIf}
@@ -51,7 +57,7 @@
       SetRegView default
     ${EndIf}
     ${If} $2 == 1
-      DetailPrint "${name} is installed on this computer: not installing ${PRODUCTNAME}."
+      DetailPrint "${name} is installed on this computer: not installing $(^Name)."
       MessageBox MB_ICONSTOP|MB_OK "${message}" /SD IDOK
       Pop $2
       Pop $1

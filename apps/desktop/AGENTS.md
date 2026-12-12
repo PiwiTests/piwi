@@ -160,7 +160,8 @@ shell and are feature-equivalent.
   relations, and the start-on-login move (`login_item.rs`, whose test holds the three to `FORMER_PRODUCT_NAME`). Never
   change `upgradeCode`; `runner.conf.json` drops all of these (`apps/runner/tests/bundle-config.test.ts`).
 - **Piwi Desktop and Piwi Runner are never installed side by side.** Each `.exe` refuses while the other app is
-  installed (`windows/refuse-beside.nsh`, first in each hooks file's `NSIS_HOOK_PREINSTALL`), and each `.deb` and
+  installed (`windows/refuse-beside.nsh`, first as the window opens and in `NSIS_HOOK_PREINSTALL`, naming no template
+  define, which a function reads before the template sets it), and each `.deb` and
   `.rpm` conflicts with the other's package; the `.msi` and the `.dmg` do not check
   (`apps/runner/tests/bundle-config.test.ts`).
 - **The installer art is rendered, never edited by hand**: `npm run installer-art` (`scripts/installer-art.mjs`) draws

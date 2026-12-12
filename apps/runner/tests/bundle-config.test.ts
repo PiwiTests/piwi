@@ -96,6 +96,17 @@ describe("Piwi Runner's merged bundle config", () => {
     }
   });
 
+  test('the refusal finds the other app’s .msi by the publisher Tauri gives both apps, never a template define', () => {
+    const refusal = fs.readFileSync(path.join(shell, 'windows', 'refuse-beside.nsh'), 'utf8');
+    const publisher = /^!define PIWI_PUBLISHER "([^"]+)"$/m.exec(refusal)?.[1];
+    for (const config of [desktop, runner]) {
+      expect(config.bundle.publisher).toBeUndefined();
+      expect(config.identifier.split('.')[1]).toBe(publisher);
+    }
+    const macro = refusal.slice(refusal.indexOf('!macro PIWI_REFUSE_BESIDE'));
+    expect(macro).not.toMatch(/\$\{(MANUFACTURER|PRODUCTNAME|BUNDLEID|MAINBINARYNAME)\}/);
+  });
+
   test('answers piwi-runner links alone, and the desktop app keeps piwi', () => {
     expect(desktop.plugins['deep-link'].desktop.schemes).toEqual(['piwi']);
     expect(runner.plugins['deep-link'].desktop.schemes).toEqual(['piwi-runner']);
