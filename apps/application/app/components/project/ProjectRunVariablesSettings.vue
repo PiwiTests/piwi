@@ -61,13 +61,11 @@ if (asked && (asked.name === 'TZ' || asked.name === 'LANG')) {
       settled = true;
       const offer = ciOffer(name);
       if (offer && offer.value === asked.value) applyPrefill(name, offer.value);
-      dropPrefillQuery();
     },
     { immediate: true },
   );
-} else {
-  dropPrefillQuery();
 }
+dropPrefillQuery();
 
 /** The rows to save: those with a name or a value, the name without spaces around it. */
 const written = computed<RunVariable[]>(() =>
