@@ -32,7 +32,7 @@
 // A release's update files are uploaded after the release is listed, Runner's
 // last: when the manifest is missing, lacks this platform or names an older
 // version while GitHub lists a newer release published within
-// `PUBLISHING_WINDOW`, the tray says the newer version is being published.
+// `PUBLISHING_WINDOW_SECS`, the tray says the newer version is being published.
 // Past that window it says what the check found.
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -194,12 +194,11 @@ async fn fetch_release_page(
     .await
 }
 
-/// The version of the newest release GitHub lists, which can be listed before
-/// its update files are uploaded.
 /// How long after a release is published its update files may still be on their way.
 const PUBLISHING_WINDOW_SECS: i64 = 6 * 60 * 60;
 
-/// The newest release's version, when it was published within `PUBLISHING_WINDOW_SECS`.
+/// The newest release's version, when it was published within `PUBLISHING_WINDOW_SECS`, a clock behind GitHub's
+/// counting it as just published.
 async fn newest_release_publishing() -> Result<Option<Version>, String> {
     let release: GithubRelease = github_json(&github_client()?, &format!("{RELEASES_API}/latest")).await?;
     let version =
@@ -211,7 +210,7 @@ async fn newest_release_publishing() -> Result<Option<Version>, String> {
         .published_at
         .as_deref()
         .and_then(github_time_secs)
-        .is_some_and(|at| (0..PUBLISHING_WINDOW_SECS).contains(&(now - at)));
+        .is_some_and(|at| now - at < PUBLISHING_WINDOW_SECS);
     Ok(recent.then_some(version))
 }
 

@@ -161,8 +161,8 @@ const SHELL_ONLY = new Set(['NODE_ENV', 'NODE_COMPILE_CACHE', 'NUXT_PUBLIC_DESKT
 
 /**
  * `source` without what the desktop shell gave the process that reads a request (its tokens, its secret key, its
- * server's address and database), which leaves the environment the shell starts a run in. A project's config reads
- * only that.
+ * server's address and database): every `PIWI_*`, `NITRO_*` and `SHELL_ONLY` variable, a value of the person's own
+ * under one of those names included, which the run the shell starts still has.
  */
 export function configReadEnv(source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   return Object.fromEntries(
