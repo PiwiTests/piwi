@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm';
-import { projects } from '../../server/database/schema';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { environments, projects } from '../../server/database/schema';
 import { storedRunVariables, type RunVariable } from '#shared/run-variables';
 import { ciRunVariableOffers, type CiRunVariables } from '#shared/ci-run-variables';
 import type { DrizzleDB } from './db';
@@ -13,6 +13,16 @@ export async function readProjectRunVariables(db: DrizzleDB, projectId: number):
     .from(projects)
     .where(eq(projects.id, projectId));
   return row ? storedRunVariables(row.runVariables) : null;
+}
+
+/** The run variables of the project's environments still in its pickers, in their order. */
+async function readEnvironmentRunVariables(db: DrizzleDB, projectId: number) {
+  const rows = await db
+    .select({ name: environments.name, runVariables: environments.runVariables })
+    .from(environments)
+    .where(and(eq(environments.projectId, projectId), isNull(environments.archivedAt)))
+    .orderBy(asc(environments.position), asc(environments.id));
+  return rows.map((row) => ({ name: row.name, runVariables: storedRunVariables(row.runVariables) }));
 }
 
 /**
@@ -29,6 +39,6 @@ export async function readCiRunVariables(db: DrizzleDB, projectId: number): Prom
   if (!latest) return { run: null, offers: [] };
   return {
     run: { id: latest.runId, branch, startTime: latest.startTime },
-    offers: ciRunVariableOffers(latest.runner, current),
+    offers: ciRunVariableOffers(latest.runner, current, await readEnvironmentRunVariables(db, projectId)),
   };
 }

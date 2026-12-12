@@ -9,6 +9,7 @@
  */
 import type { CiRunVariableName } from '#shared/ci-run-variables';
 import { offerMatchesSuspect, runVariableQuery } from '#shared/ci-run-variables';
+import { listInWords } from '~/utils/assistant/replies';
 
 const props = defineProps<{
   projectId: number | null | undefined;
@@ -31,6 +32,7 @@ const fromVariable = computed(() =>
 const open = ref(false);
 
 const isTimeZone = computed(() => props.name === 'TZ');
+const setByList = computed(() => listInWords(offer.value?.setBy ?? []));
 const noun = computed(() => (isTimeZone.value ? 'time zone' : 'locale'));
 const assignment = computed(() => (offer.value ? `${offer.value.name}=${offer.value.value}` : ''));
 const configLine = computed(() =>
@@ -86,6 +88,10 @@ async function accept() {
           <p v-if="offer.current">
             It replaces <code>{{ offer.name }}={{ offer.current }}</code
             >.
+          </p>
+          <p v-if="offer.setBy.length" data-ci-run-variable-set-by>
+            Runs on {{ setByList }} keep the {{ noun }} {{ offer.setBy.length === 1 ? 'its' : 'their' }} own run
+            variables set: an environment’s are set over the project’s.
           </p>
           <p>
             <template v-if="isTimeZone">On Windows a browser may not follow <code>TZ</code></template>

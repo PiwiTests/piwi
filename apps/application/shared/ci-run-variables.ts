@@ -25,6 +25,17 @@ export interface CiRunVariableOffer {
   current: string | null;
   /** The browser's own setting for the Playwright config (`use.timezoneId`, `use.locale`), which Windows needs. */
   browserOption: { key: 'timezoneId' | 'locale'; value: string };
+  /**
+   * The project's environments whose own run variables set it (for `LANG`, `LANG` or `LC_ALL`), by name: their runs
+   * keep their own value, set over the project's.
+   */
+  setBy: string[];
+}
+
+/** A project's environment, as far as the offers read it. */
+export interface CiRunVariableEnvironment {
+  name: string;
+  runVariables: readonly RunVariable[];
 }
 
 /** What `GET /api/projects/:id/ci-run-variables` answers. */
@@ -59,12 +70,19 @@ function langOfLocale(locale: string | null | undefined): string | null {
   return `${match[1]}${match[2] ? `_${match[2]}` : ''}.UTF-8`;
 }
 
-/** Whether `value` is a time zone `Intl` knows by name (`UTC`, `Europe/Paris`), not a path such as `:/etc/localtime`. */
+/** A time zone's name as the tz database spells it: each part starts with a capital (`UTC`, `America/New_York`). */
+const TZ_NAME = /^[A-Z][A-Za-z0-9_+-]*(?:\/[A-Z][A-Za-z0-9_+-]*)*$/;
+
+/**
+ * Whether `value` is a time zone `Intl` knows by name, spelled as the tz database spells it (`UTC`, `Europe/Paris`,
+ * `Etc/UTC`): never a path (`:/etc/localtime`), an offset (`+01:00`) or a name in another case (`europe/paris`), which
+ * a machine reads as UTC and Playwright refuses as a `timezoneId`.
+ */
 function isNamedTimeZone(value: string): boolean {
-  if (value.startsWith(':') || value.includes('..')) return false;
+  if (!TZ_NAME.test(value)) return false;
   try {
-    new Intl.DateTimeFormat('en-US', { timeZone: value });
-    return true;
+    const resolved = new Intl.DateTimeFormat('en-US', { timeZone: value }).resolvedOptions().timeZone;
+    return resolved === value || resolved.toLowerCase() !== value.toLowerCase();
   } catch {
     return false;
   }
@@ -113,10 +131,18 @@ function ciLang(runner: CiRunner): { value: string; source: 'LC_ALL' | 'LANG' | 
 /**
  * The run variables CI's runner is offered as, `TZ` then `LANG`, each only when its value can be a run variable's and
  * `current`, the project's run variables, does not already set it to that value. `LANG` is not offered while they set
- * `LC_ALL`, which wins over it.
+ * `LC_ALL`, which wins over it. Each names the `environments` whose own run variables set it over the project's.
  */
-export function ciRunVariableOffers(runner: CiRunner, current: readonly RunVariable[]): CiRunVariableOffer[] {
+export function ciRunVariableOffers(
+  runner: CiRunner,
+  current: readonly RunVariable[],
+  environments: readonly CiRunVariableEnvironment[] = [],
+): CiRunVariableOffer[] {
   const currentOf = (name: string) => current.find((variable) => variable.name === name)?.value ?? null;
+  const setBy = (...names: string[]) =>
+    environments
+      .filter((environment) => environment.runVariables.some((variable) => names.includes(variable.name)))
+      .map((environment) => environment.name);
   const offers: CiRunVariableOffer[] = [];
   const timeZone = ciTimeZone(runner);
   if (timeZone && currentOf('TZ') !== timeZone.value) {
@@ -126,6 +152,7 @@ export function ciRunVariableOffers(runner: CiRunner, current: readonly RunVaria
       source: timeZone.source,
       current: currentOf('TZ'),
       browserOption: { key: 'timezoneId', value: namedTimeZone(runner.timeZone) ?? timeZone.value },
+      setBy: setBy('TZ'),
     });
   }
   const lang = ciLang(runner);
@@ -137,6 +164,7 @@ export function ciRunVariableOffers(runner: CiRunner, current: readonly RunVaria
       source: lang.source,
       current: currentOf('LANG'),
       browserOption: { key: 'locale', value: locale },
+      setBy: setBy('LANG', 'LC_ALL'),
     });
   }
   return offers;

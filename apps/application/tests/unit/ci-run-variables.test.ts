@@ -41,6 +41,7 @@ describe('CI’s time zone and locale as run variables', () => {
         source: 'timeZone',
         current: null,
         browserOption: { key: 'timezoneId', value: 'UTC' },
+        setBy: [],
       },
       {
         name: 'LANG',
@@ -48,8 +49,35 @@ describe('CI’s time zone and locale as run variables', () => {
         source: 'LANG',
         current: null,
         browserOption: { key: 'locale', value: 'en-US' },
+        setBy: [],
       },
     ]);
+  });
+
+  it('names the environments whose own run variables set it over the project’s', () => {
+    const offers = ciRunVariableOffers(
+      ciRunner,
+      [],
+      [
+        { name: 'Staging', runVariables: [{ name: 'TZ', value: 'Europe/Paris' }] },
+        { name: 'Local', runVariables: [{ name: 'LC_ALL', value: 'fr_FR.UTF-8' }] },
+        { name: 'CI', runVariables: [] },
+      ],
+    );
+    expect(offers.map((offer) => [offer.name, offer.setBy])).toEqual([
+      ['TZ', ['Staging']],
+      ['LANG', ['Local']],
+    ]);
+  });
+
+  it('offers no time zone that is not spelled as the tz database spells it', () => {
+    for (const tzVariable of ['utc', 'europe/paris', 'EUROPE/PARIS', '+01:00', ':/etc/localtime']) {
+      expect(ciTimeZoneValue({ timeZone: null, tzVariable })).toBeNull();
+    }
+    expect(ciTimeZoneValue({ timeZone: null, tzVariable: 'Etc/UTC' })).toBe('Etc/UTC');
+    expect(ciTimeZoneValue({ timeZone: null, tzVariable: 'America/Argentina/Buenos_Aires' })).toBe(
+      'America/Argentina/Buenos_Aires',
+    );
   });
 
   it('offers nothing the project’s run variables already hold, and names what they hold instead', () => {

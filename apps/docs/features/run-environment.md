@@ -97,8 +97,9 @@ When a flaky test's failures share CI's time zone or locale and its passes anoth
 tab has **Use CI's time zone** (or **Use CI's locale**); so does a requested run's runner time zone or locale in the
 **Changes** tab. The value is the one the runner of the project's latest CI run on the default branch recorded, and the
 button shows only to a member who can manage the project, while the run variables do not already hold it. It saves
-nothing: it says what `TZ` or `LANG` does, names the `use.timezoneId` or `use.locale` line a browser on Windows needs,
-and opens the run variables setting with the variable filled in, for you to save.
+nothing: it says what `TZ` or `LANG` does, names the `use.timezoneId` or `use.locale` line a browser on Windows needs
+and the environments whose own run variables set it over the project's, and opens the run variables setting with the
+variable filled in, for you to save.
 
 [Fails on CI, passes locally](/recipes/fails-on-ci) walks through it from the run page to the fix.
 
