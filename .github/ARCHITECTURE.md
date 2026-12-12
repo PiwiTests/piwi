@@ -45,9 +45,9 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
   - `Dashboard unit tests`, on the docs reference pages it generates first, with the coverage comment;
   - `Reporter tests`, under `xvfb-run`, then the integration runs of the AI steps and of the capture fixtures, with the
     coverage comment;
-  - `Reporter tests (Playwright floor)`: the same suite on the oldest Playwright the reporter supports
-    (`scripts/playwright-floor.mjs --install`), where a spec that needs a later version skips itself, on an Ubuntu
-    that Playwright has Chromium builds for (24.04);
+  - `Reporter tests (Playwright floor)`: the reporter's typecheck and the same suite on the oldest Playwright the
+    reporter supports (`scripts/playwright-floor.mjs --install`), where a spec that needs a later version skips
+    itself, on an Ubuntu that Playwright has Chromium builds for (24.04);
   - `Reporter tests (Playwright latest)`: the suite and the two integration runs on the latest Playwright release
     (`scripts/playwright-floor.mjs --install latest`), which stops after reading the version while the lockfile holds
     that release or when the release is outside the reporter's peer range;

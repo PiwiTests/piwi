@@ -57,6 +57,18 @@
     <label>Button label <button type="button">Inner button</button></label>
     <span id="combo-label">Pick a fruit</span>
     <input role="combobox" aria-labelledby="combo-label" value="Apple" />
+    <span id="tab-first">Tab</span><span id="tab-last">separated</span>
+    <button type="button" aria-labelledby="tab-first&#9;tab-last&#10;">Whitespace refs</button>
+    <span id="desc-first">Tab</span><span id="desc-last">described</span>
+    <button type="button" aria-describedby="desc-first&#9;desc-last">Described by two</button>
+    <span id="flavor-label">Flavor</span>
+    <div role="listbox" id="flavor-list">
+      <div role="option">Lemon</div>
+      <div role="option" aria-selected="TRUE">Mint</div>
+    </div>
+    <button type="button" aria-labelledby="flavor-label flavor-list">Pick flavor</button>
+    <span id="element-ref">Element reference</span>
+    <button type="button" id="element-labelled">Unreferenced</button>
 
     <!-- Roles: conflicts, inheritance, explicit tokens -->
     <a href="/go" role="button">Link acting as button</a>
@@ -65,6 +77,7 @@
     <div role="none">Plain none</div>
     <div role="invalid-role button">First valid token</div>
     <div role="  switch  " aria-checked="false">Padded role</div>
+    <div role="Button" tabindex="0">Capital role</div>
     <!-- States written in another case, as some templates write a boolean -->
     <button type="button" aria-expanded="True">Capital expanded</button>
     <button type="button" aria-pressed="TRUE">Capital pressed</button>
@@ -204,6 +217,7 @@
     <div data-testid="quote'd">Test id with quote</div>
 
     <script>
+      document.getElementById('element-labelled').ariaLabelledByElements = [document.getElementById('element-ref')];
       document.getElementById('host-text').attachShadow({ mode: 'open' }).innerHTML =
         '<span>Shadow</span> <b>words</b>';
       document.getElementById('unassigned-host').attachShadow({ mode: 'open' }).innerHTML = '<span>Checkout</span>';

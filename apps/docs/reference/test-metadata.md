@@ -74,6 +74,11 @@ Piwi recognizes it, an imported report as `import`, and a run a person asked for
 by the server from the request token that started it: a `request` the reporter sends is dropped. You rarely set them
 yourself.
 
+A run started with [run variables](/features/run-variables) (by the desktop app, Piwi Runner or an editor) also gets
+`PIWI_RUN_VARIABLE_NAMES`, the names of its project's and its environment's run variables separated by commas, never
+their values. The runner snapshot records which of `TZ`, `LANG`, `LC_ALL` and `LC_TIME` it names as
+`runVariableNames`.
+
 A run whose workers connect to an editor or the desktop app, which steer it at their breakpoints (a run either of them
 started, or one [started in a terminal](/features/terminal-runs) that follows an editor), also records
 `piwiInteractive`: the editor's name (else the `PIWI_ORIGIN` its launcher set) as `client`, and the run's name there

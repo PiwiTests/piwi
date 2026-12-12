@@ -5,11 +5,13 @@ import {
   REFUSED_RUN_VARIABLE_NAMES,
   REFUSED_RUN_VARIABLE_PREFIXES,
   RUN_VARIABLE_LIMITS,
+  RUN_VARIABLE_NAMES_VARIABLE,
 } from '@piwitests/core/run-variables';
 
 /**
  * The desktop shell checks a project's run variables again before it sets them on a process
- * (`apps/desktop/src-tauri/src/run_variables.rs`): its refused names, prefixes and limits are core's.
+ * (`apps/desktop/src-tauri/src/run_variables.rs`): its refused names, prefixes and limits are core's, and so is the
+ * variable that passes their names to the reporter.
  */
 
 const rust = readFileSync(
@@ -44,5 +46,9 @@ describe('the shell refuses the run variables core refuses', () => {
     expect(rustNumber('MAX_RUN_VARIABLES')).toBe(RUN_VARIABLE_LIMITS.count);
     expect(rustNumber('MAX_NAME_CHARS')).toBe(RUN_VARIABLE_LIMITS.nameChars);
     expect(rustNumber('MAX_VALUE_UNITS')).toBe(RUN_VARIABLE_LIMITS.valueChars);
+  });
+
+  test('the same variable for their names', () => {
+    expect(rust).toContain(`const NAMES_VARIABLE: &str = "${RUN_VARIABLE_NAMES_VARIABLE}";`);
   });
 });

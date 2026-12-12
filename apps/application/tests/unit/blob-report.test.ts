@@ -5,6 +5,7 @@ import { buildZip } from '../../server/utils/trace-zip';
 import { buildBlobReport } from '../utils/blob-report-fixture';
 import { MAX_RUN_ERRORS } from '@piwitests/core/run-errors';
 import { MAX_TEST_OUTPUT_CHARS } from '@piwitests/core/test-output';
+import type { FlatStep } from '@piwitests/core/step-analysis';
 
 /** The parser reads entries through an injected reader; on the server that is the ZIP. */
 const parse = (archive: Buffer) => parseBlobReport(openArchive(archive).readEntry);
@@ -573,5 +574,55 @@ describe("a blob report's test output and its errors outside any test", () => {
 
     expect(parsed.runErrors).toEqual([]);
     expect(parsed.cases[0]!.case).toMatchObject({ stdout: null, stderr: null });
+  });
+});
+
+describe('a blob report of a context that finds only visible elements', () => {
+  const reported = "getByRole('button').visible().first().visible()";
+  const clickOf = (parsed: Awaited<ReturnType<typeof parse>>, title: string) =>
+    (parsed.cases.find((c) => c.case.title === title)!.case.steps as FlatStep[]).find((step) => step.title === 'Click');
+  const contextOptions = (locateOnlyVisible: boolean) => ({
+    name: 'piwi-context-options',
+    contentType: 'application/json',
+    body: JSON.stringify({ locateOnlyVisible }),
+  });
+
+  test("reads each call's locator as the test wrote it, as the capture fixtures' attachment says", async () => {
+    const parsed = await parse(
+      buildBlobReport({
+        tests: [
+          {
+            testId: 'a',
+            title: 'finds only visible elements',
+            attempts: [{ status: 'passed', clickLocator: reported, inlineAttachments: [contextOptions(true)] }],
+          },
+          {
+            testId: 'b',
+            title: 'finds every element',
+            attempts: [{ status: 'passed', clickLocator: reported, inlineAttachments: [contextOptions(false)] }],
+          },
+          { testId: 'c', title: 'ran without the fixtures', attempts: [{ status: 'passed', clickLocator: reported }] },
+        ],
+      }),
+    );
+    expect(clickOf(parsed, 'finds only visible elements')).toMatchObject({ subtitle: "getByRole('button').first()" });
+    expect(clickOf(parsed, 'finds every element')).toMatchObject({ subtitle: reported });
+    expect(clickOf(parsed, 'ran without the fixtures')).toMatchObject({ subtitle: reported });
+  });
+
+  test('reads the attachment an archive older than Playwright 1.53 keeps on the test end', async () => {
+    const parsed = await parse(
+      buildBlobReport({
+        attachmentsOnTestEnd: true,
+        tests: [
+          {
+            testId: 'a',
+            title: 'finds only visible elements',
+            attempts: [{ status: 'passed', clickLocator: reported, inlineAttachments: [contextOptions(true)] }],
+          },
+        ],
+      }),
+    );
+    expect(clickOf(parsed, 'finds only visible elements')).toMatchObject({ subtitle: "getByRole('button').first()" });
   });
 });

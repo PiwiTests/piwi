@@ -24,6 +24,7 @@ import {
   PIWI_SHARE_LIVE_ENV,
   readBool,
   PIWI_RESOURCES_RESULTS_ENV,
+  PIWI_TEST_RETRIES_ENV,
   type DotEnvUse,
   type IgnoredEnvValue,
 } from '../internal/config/env.js';
@@ -62,6 +63,7 @@ import {
   sourceLineReader,
 } from '../internal/support/source-snippet.js';
 import { detectCi, resolveRunLabel } from '../internal/support/ci.js';
+import { TEST_RETRIES_PREFIX, failureOverlayArmed, testRetryRules } from '../internal/capture/inspect-on-failure.js';
 import { parallelIndexOf, workerIndexOf } from '../internal/support/worker-index.js';
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
 import { readSelectionStamp } from '../internal/support/selection-env.js';
@@ -106,7 +108,13 @@ import {
   readSetupInfo,
   type SetupInfo,
 } from '../internal/support/setup-file.js';
-import { privateTempDir, readPrivateFile } from '../internal/support/private-file.js';
+import {
+  keepPrivateFileLive,
+  privateTempDir,
+  readPrivateFile,
+  sweepStalePrivateFiles,
+  writePrivateFile,
+} from '../internal/support/private-file.js';
 import {
   LIVE_VIEW_ENV,
   formatLiveViewEnv,
@@ -400,6 +408,10 @@ export class PiwiDashboardReporter {
   private testFixtures = new Map<string, string[]>();
   /** The file workers append their shutdown census to, set in `onBegin`. */
   private resourcesFile: string | null = null;
+  /** The file of each test's retry rules the workers read (`writeTestRetries`), while the run lasts. */
+  private testRetriesFile: string | null = null;
+  /** Marks `testRetriesFile` in use each hour, so another run's sweep leaves it however long the run lasts. */
+  private testRetriesLive: ReturnType<typeof setInterval> | null = null;
   /** Samples the run's processes and the machine from `onBegin` to `onEnd`. */
   private sampler: RunSampler | null = null;
   /** Posts what the sampler and the censuses add while someone has the run open on the dashboard. */
@@ -834,6 +846,31 @@ export class PiwiDashboardReporter {
     this.logger.warn(`Could not balance the shards (${why}): Playwright splits this run.`);
   }
 
+  /** Write each test's retry rules for the workers (`PIWI_TEST_RETRIES`), removed in `onEnd`. */
+  private writeTestRetries(tests: readonly TestCase[]): void {
+    sweepStalePrivateFiles(TEST_RETRIES_PREFIX);
+    const file = path.join(privateTempDir(), `${TEST_RETRIES_PREFIX}${process.pid}-${Date.now()}.json`);
+    try {
+      writePrivateFile(file, JSON.stringify(testRetryRules(tests)));
+      process.env[PIWI_TEST_RETRIES_ENV] = file;
+      this.testRetriesFile = file;
+      this.testRetriesLive = setInterval(() => keepPrivateFileLive(file), 60 * 60 * 1000);
+      this.testRetriesLive.unref();
+    } catch (error) {
+      this.logger.debug(`Test retries not written: ${errorMessage(error)}`);
+    }
+  }
+
+  /** Remove the file `writeTestRetries` wrote, and its variable, once the run's workers are done. */
+  private removeTestRetries(): void {
+    if (this.testRetriesLive) clearInterval(this.testRetriesLive);
+    this.testRetriesLive = null;
+    if (!this.testRetriesFile) return;
+    fs.rmSync(this.testRetriesFile, { force: true });
+    if (process.env[PIWI_TEST_RETRIES_ENV] === this.testRetriesFile) delete process.env[PIWI_TEST_RETRIES_ENV];
+    this.testRetriesFile = null;
+  }
+
   /** Playwright reporter hook: called once at the start of the test run */
   onBegin(config: FullConfig, suite: Suite): void {
     const argv = runnerArgv(config);
@@ -857,6 +894,8 @@ export class PiwiDashboardReporter {
     }
     // The workers, which start after this hook, read the boolean variables as the reporter does.
     normalizeBoolEnv(process.env);
+    // A failure-time overlay waits for the test's last attempt, which its own retry rules decide.
+    if (!this.mergingReports && failureOverlayArmed(process.env)) this.writeTestRetries(tests);
     // A requested run's workers reach neither the config's server nor its credentials.
     if (namesRequestedRun(process.env)) applyRequestedRunEnv(process.env);
     // A run started in a terminal attaches to its hub, the editor whose workspace holds it, else the desktop app whose
@@ -1895,6 +1934,7 @@ export class PiwiDashboardReporter {
    * ID and `externalId.onDuplicate` is `'fail'`.
    */
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | void> {
+    this.removeTestRetries();
     this.terminalProgress?.end();
     this.terminalProgress = null;
     this.stopNotes?.stop();

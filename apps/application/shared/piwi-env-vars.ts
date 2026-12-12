@@ -34,6 +34,8 @@
  * the Playwright process to stamp the run's origin and name: the app reads them
  * only as the run's `piwiOrigin` and `piwiRunRef` metadata
  * (`shared/run-eligibility.ts`), and the test metadata reference documents them.
+ * `PIWI_RUN_VARIABLE_NAMES`, the names of a run's run variables, is the same:
+ * the app reads it only as the runner snapshot's `runVariableNames`.
  */
 
 import {

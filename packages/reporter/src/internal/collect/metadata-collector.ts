@@ -202,11 +202,9 @@ function ownRunRef(): string {
  * (Playwright 1.61 and later), which counts the command line's `--fail-on-flaky-tests` and a config `wrapConfig` did
  * not wrap, else Piwi's own `failOnFlakyTests` option, which `wrapConfig` passes on to Playwright.
  */
-export function failsOnFlakyTests(
-  config: { failOnFlakyTests?: unknown },
-  options: { failOnFlakyTests?: unknown },
-): boolean {
-  return typeof config.failOnFlakyTests === 'boolean' ? config.failOnFlakyTests : options?.failOnFlakyTests === true;
+export function failsOnFlakyTests(config: object, options: { failOnFlakyTests?: unknown }): boolean {
+  const resolved = 'failOnFlakyTests' in config ? config.failOnFlakyTests : undefined;
+  return typeof resolved === 'boolean' ? resolved : options?.failOnFlakyTests === true;
 }
 
 /**

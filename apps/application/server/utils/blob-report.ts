@@ -16,7 +16,9 @@
  */
 
 import {
+  CONTEXT_OPTIONS_ATTACHMENT,
   collectStepMetrics,
+  contextOptionsFindOnlyVisible,
   extractTestStepEvents,
   extractWaitEvents,
   type TestErrorLike,
@@ -162,6 +164,11 @@ interface ResultAccumulator {
   stdout: Array<string | Uint8Array>;
   /** What the attempt wrote to stderr (`onStdIO`), in order: text, or bytes. */
   stderr: Array<string | Uint8Array>;
+  /**
+   * Whether the test's context found only visible elements, as the capture fixtures' `piwi-context-options` attachment
+   * says; null without one. A blob report keeps no project's `use` (`locateOnlyVisible`), only this attachment.
+   */
+  contextOnlyVisible: boolean | null;
 }
 
 /** A test as declared in the `onProject` suite tree. */
@@ -379,6 +386,15 @@ function resultErrors(errors: unknown, resolver: PathResolver): TestErrorLike[] 
 function applyAttachments(acc: ResultAccumulator, attachments: unknown): void {
   if (!Array.isArray(attachments)) return;
   for (const raw of attachments as Record<string, unknown>[]) {
+    if (
+      raw.name === CONTEXT_OPTIONS_ATTACHMENT &&
+      raw.contentType === 'application/json' &&
+      typeof raw.base64 === 'string'
+    ) {
+      const json = base64Bytes(raw.base64);
+      const said = json && contextOptionsFindOnlyVisible(new TextDecoder().decode(json));
+      if (typeof said === 'boolean') acc.contextOnlyVisible = said;
+    }
     // An inline `body` attachment carries no archive entry — nothing to store.
     if (typeof raw.path !== 'string' || !raw.path) continue;
     const ref: BlobAttachmentRef = {
@@ -491,6 +507,7 @@ export async function parseBlobReport(readEntry: ArchiveEntryReader): Promise<Pa
         attachments: [],
         stdout: [],
         stderr: [],
+        contextOnlyVisible: null,
       });
       continue;
     }
@@ -547,6 +564,7 @@ export async function parseBlobReport(readEntry: ArchiveEntryReader): Promise<Pa
       if (acc && Array.isArray(result.attachments)) {
         acc.traces = [];
         acc.attachments = [];
+        acc.contextOnlyVisible = null;
         applyAttachments(acc, result.attachments);
       }
 
@@ -559,7 +577,12 @@ export async function parseBlobReport(readEntry: ArchiveEntryReader): Promise<Pa
       const expectedStatus = typeof test.expectedStatus === 'string' ? test.expectedStatus : null;
       const status = classifyStatus(rawStatus, annotations, expectedStatus);
 
-      const metrics = collectStepMetrics(acc?.rootSteps ?? [], resultErrors(result.errors, resolver));
+      const metrics = collectStepMetrics(
+        acc?.rootSteps ?? [],
+        resultErrors(result.errors, resolver),
+        [],
+        acc?.contextOnlyVisible ?? false,
+      );
       const stepEvents = [
         ...extractTestStepEvents(acc?.rootSteps ?? [], new Date(acc?.startedAt ?? 0)),
         ...extractWaitEvents(acc?.rootSteps ?? []),

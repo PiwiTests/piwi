@@ -360,3 +360,29 @@ export function withRunVariables(command: string, variables: readonly RunVariabl
   if (shell === 'bash') return `${runVariableAssignments(set, 'bash')} ${command}`;
   return `${set.map((variable) => `$env:${variable.name}=${powerShellQuote(variable.value)};`).join(' ')} ${command}`;
 }
+
+/**
+ * The variable a target that applies run variables sets on the Playwright process beside them: their names,
+ * comma-separated, never their values. The reporter reads it to say which of the variables its runner snapshot records
+ * the run variables set (`runnerRunVariableNames` in `./wire`).
+ */
+export const RUN_VARIABLE_NAMES_VARIABLE = 'PIWI_RUN_VARIABLE_NAMES';
+
+/** The names of `variables` as {@link RUN_VARIABLE_NAMES_VARIABLE} carries them: `TENANT,TZ`. */
+export function runVariableNamesValue(variables: readonly Pick<RunVariable, 'name'>[]): string {
+  return variables.map((variable) => variable.name).join(',');
+}
+
+/**
+ * The names {@link RUN_VARIABLE_NAMES_VARIABLE} carries: each one a variable name, once, at most
+ * {@link RUN_VARIABLE_LIMITS.merged} of them; anything else in the list is left out.
+ */
+export function parseRunVariableNames(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  const names: string[] = [];
+  for (const part of raw.split(',', RUN_VARIABLE_LIMITS.merged)) {
+    const name = part.trim();
+    if (NAME.test(name) && !names.includes(name)) names.push(name);
+  }
+  return names;
+}

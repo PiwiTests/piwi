@@ -3,7 +3,9 @@
  * Project settings → Run variables: up to 10 environment variables, `NAME=value`, that every run Piwi starts for the
  * project gets (the desktop app's runs, Run on my machine, the editors' runs) and every command it gives to copy
  * starts with. The section checks each name and value with core's rules as they are typed, refuses the names that
- * change which code runs or where results go, and says that a value is never a secret.
+ * change which code runs or where results go, and says that a value is never a secret. A `?runVariable=NAME=value`
+ * query, the link of `CiRunVariableButton`, fills that variable in, unsaved, and says so, only when it is `TZ` or `LANG`
+ * with the value CI's offer holds now (`useCiRunVariables`); the query is dropped once read, whatever it held.
  */
 import {
   RUN_VARIABLE_LIMITS,
@@ -13,6 +15,7 @@ import {
   type RunVariable,
 } from '@piwitests/core/run-variables';
 import type { ProjectWithTestRuns } from '~~/types/api';
+import { parseRunVariableQuery, withRunVariable, type CiRunVariableName } from '#shared/ci-run-variables';
 
 const props = defineProps<{ project: ProjectWithTestRuns }>();
 const emit = defineEmits<{ saved: [] }>();
@@ -21,7 +24,48 @@ const stored = () => ({ rows: (props.project.runVariables ?? []).map((v) => ({ n
 const { state, dirty } = useStoredForm(stored);
 const { saving, save } = useProjectPatch(() => props.project.id);
 const { remember } = useProjectRunVariables(() => props.project.id);
+const { answer: ciAnswer, offer: ciOffer, forget: forgetCiOffers } = useCiRunVariables(() => props.project.id);
 const shellKey = COMMAND_SHELL_KEY;
+
+/** The variable the page was opened to fill in (`NAME=value`) once CI's offer confirms it, and when it could not be. */
+const route = useRoute();
+const router = useRouter();
+const prefilled = ref<string | null>(null);
+const prefillFull = ref<string | null>(null);
+const asked = parseRunVariableQuery(route.query.runVariable);
+
+function dropPrefillQuery() {
+  if (route.query.runVariable === undefined) return;
+  const { runVariable: _, ...query } = route.query;
+  void router.replace({ query, hash: route.hash });
+}
+
+function applyPrefill(name: CiRunVariableName, value: string) {
+  const assignment = `${name}=${value}`;
+  const rows = withRunVariable(state.value.rows, { name, value });
+  if (rows.length > RUN_VARIABLE_LIMITS.count) {
+    prefillFull.value = assignment;
+    return;
+  }
+  state.value.rows = rows;
+  prefilled.value = assignment;
+}
+
+if (asked && (asked.name === 'TZ' || asked.name === 'LANG')) {
+  const name: CiRunVariableName = asked.name;
+  let settled = false;
+  watch(
+    ciAnswer,
+    (answer) => {
+      if (settled || !answer) return;
+      settled = true;
+      const offer = ciOffer(name);
+      if (offer && offer.value === asked.value) applyPrefill(name, offer.value);
+    },
+    { immediate: true },
+  );
+}
+dropPrefillQuery();
 
 /** The rows to save: those with a name or a value, the name without spaces around it. */
 const written = computed<RunVariable[]>(() =>
@@ -69,6 +113,9 @@ async function submit() {
   const saved = await save({ runVariables: variables }, 'Run variables saved');
   if (!saved) return;
   remember(variables);
+  forgetCiOffers(props.project.id);
+  prefilled.value = null;
+  prefillFull.value = null;
   emit('saved');
 }
 </script>
@@ -87,6 +134,14 @@ async function submit() {
           The desktop app's runs, Run on my machine and the editors' runs get them, and every command Piwi gives to copy
           starts with them. They are shown wherever the command is: never put a secret here, keep it in each machine's
           own <code>.env</code>.
+        </p>
+
+        <p v-if="prefilled && dirty" class="text-sm text-highlighted" data-testid="run-variables-prefilled">
+          <code>{{ prefilled }}</code> is filled in from the project’s CI: save the changes to apply it.
+        </p>
+        <p v-if="prefillFull" class="text-sm text-highlighted" data-testid="run-variables-prefill-full">
+          <code>{{ prefillFull }}</code> from the project’s CI is not filled in: the project already has
+          {{ RUN_VARIABLE_LIMITS.count }} run variables. Remove one, then add it.
         </p>
 
         <div class="space-y-2" data-testid="run-variables-rows">

@@ -243,7 +243,7 @@ describe('baseUrlTargets', () => {
     expect(topLevelProjects(config.projects, PW, undefined, new Set([cleanup, e2e, api]))).toEqual([setup]);
   });
 
-  it('asks the file filters only of a project whose base URL no project kept checks already', () => {
+  it('asks the file filters of every project with a base URL to check', () => {
     const setup = { name: 'setup', teardown: 'cleanup', use: { baseURL: 'https://seed.example.test' } };
     const cleanup = { name: 'cleanup', use: { baseURL: 'http://admin:9000' } };
     const e2e = { name: 'e2e', dependencies: ['setup'], use: { baseURL: 'https://staging.example.test' } };
@@ -267,25 +267,65 @@ describe('baseUrlTargets', () => {
     const names = (set: Set<{ name?: string }>) => [...set].map((p) => p.name).sort();
     const top = reader(['setup', 'cleanup', 'e2e']);
     expect(names(ruledOutProjects(projects, PW, undefined, false, top))).toEqual(['cleanup', 'e2e', 'setup']);
-    // e2e ruled out leaves its setup top-level, and that one its teardown; api-firefox shares api's base URL, and
-    // docs has none.
-    expect(top.asked).toEqual(['e2e', 'setup', 'cleanup', 'api']);
+    // e2e ruled out leaves its setup top-level, and that one its teardown; docs has no base URL.
+    expect(top.asked).toEqual(['e2e', 'setup', 'cleanup', 'api', 'api-firefox']);
     const whole = reader(['setup', 'cleanup', 'e2e']);
     expect(names(ruledOutProjects(projects, PW, undefined, true, whole))).toEqual(['cleanup', 'e2e', 'setup']);
-    expect(whole.asked).toEqual(['setup', 'cleanup', 'e2e', 'api']);
+    expect(whole.asked).toEqual(['setup', 'cleanup', 'e2e', 'api', 'api-firefox']);
     // The setup and its teardown match none either, but the e2e project kept brings them in: they are checked.
     const kept = reader(['setup', 'cleanup']);
     const out = ruledOutProjects(projects, PW, undefined, true, kept);
-    expect(kept.asked).toEqual(['setup', 'cleanup', 'e2e', 'api']);
+    expect(kept.asked).toEqual(['setup', 'cleanup', 'e2e', 'api', 'api-firefox']);
     expect(baseUrlTargets({ projects }, PW, {}, undefined, true, out).map((t) => t.url)).toEqual([
       'https://seed.example.test',
       'http://admin:9000',
       'https://staging.example.test',
       'https://api.example.test',
     ]);
-    // A walk past its bounds rules out nothing.
+    // A project sharing a kept project's base URL, which the filters leave empty, is neither named nor noted.
+    const grid = {
+      ...apiAgain,
+      use: { ...apiAgain.use, connectOptions: { wsEndpoint: 'ws://grid.example.test:3000/' } },
+    };
+    const shared = [api, grid];
+    const gridOut = ruledOutProjects(shared, PW, undefined, false, reader(['api-firefox']));
+    expect(baseUrlTargets({ projects: shared }, PW, {}, undefined, false, gridOut)).toMatchObject([
+      { url: 'https://api.example.test', projects: ['api'], remoteBrowser: false },
+    ]);
+    // The project whose walk runs past its bounds is not ruled out.
     const gaveUp = { gaveUp: false, leavesEmpty: () => ((gaveUp.gaveUp = true), true) };
     expect([...ruledOutProjects(projects, PW, undefined, false, gaveUp)]).toEqual([]);
+    // A walk past its bounds on a project whose base URL is checked keeps those ruled out before it.
+    const down = { name: 'e2e', use: e2e.use };
+    const early = [down, api];
+    const earlyReader = {
+      gaveUp: false,
+      leavesEmpty(project: object) {
+        const { name } = project as { name: string };
+        if (name === 'api') this.gaveUp = true;
+        return name === 'e2e';
+      },
+    };
+    const earlyOut = ruledOutProjects(early, PW, undefined, false, earlyReader);
+    expect([...earlyOut].map((project) => project.name)).toEqual(['e2e']);
+    // A walk that runs past its bounds on a project sharing a kept project's base URL keeps those ruled out before it.
+    const alone = { name: 'e2e', use: e2e.use };
+    const late = [alone, api, apiAgain];
+    const lateReader = {
+      asked: [] as string[],
+      gaveUp: false,
+      leavesEmpty(project: object) {
+        const { name } = project as { name: string };
+        this.asked.push(name);
+        if (name === 'api-firefox') this.gaveUp = true;
+        return name === 'e2e';
+      },
+    };
+    const lateOut = ruledOutProjects(late, PW, undefined, false, lateReader);
+    expect(lateReader.asked).toEqual(['e2e', 'api', 'api-firefox']);
+    expect(baseUrlTargets({ projects: late }, PW, {}, undefined, false, lateOut).map((t) => t.url)).toEqual([
+      'https://api.example.test',
+    ]);
   });
 
   it('flags a base URL a remote browser reaches from its own network', () => {

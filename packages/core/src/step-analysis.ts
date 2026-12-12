@@ -413,6 +413,28 @@ export function hideTypedStepTitle(title: string, category?: string | null): str
   return category && OWN_CATEGORIES.has(category) ? title : hideStepTitleUrl(hideTypedText(title), category);
 }
 
+/** The attachment the capture fixtures write when a test's context finds only visible elements and its project does not say so. */
+export const CONTEXT_OPTIONS_ATTACHMENT = 'piwi-context-options';
+
+/**
+ * Whether a project's `use` makes its contexts find only visible elements (`locateOnlyVisible`, Playwright 1.66+), set
+ * as its own option or, as Playwright's fixture falls back to, in `contextOptions`.
+ */
+export function projectFindsOnlyVisible(use: unknown): boolean {
+  const options = use as { locateOnlyVisible?: unknown; contextOptions?: { locateOnlyVisible?: unknown } } | undefined;
+  return (options?.locateOnlyVisible ?? options?.contextOptions?.locateOnlyVisible) === true;
+}
+
+/** What a `piwi-context-options` attachment's JSON says of `locateOnlyVisible`, or null when it cannot be read. */
+export function contextOptionsFindOnlyVisible(json: string): boolean | null {
+  try {
+    const options = JSON.parse(json) as { locateOnlyVisible?: unknown } | null;
+    return typeof options === 'object' && options !== null ? options.locateOnlyVisible === true : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Recursively flatten a nested step tree into a flat list, depth first, each
  * step recording its `depth` so the tree can be rebuilt. Uses Playwright's

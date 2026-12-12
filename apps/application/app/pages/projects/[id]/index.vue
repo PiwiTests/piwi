@@ -608,9 +608,10 @@ watch(
 );
 
 // Reflect the active tab in the URL (replace, so tab switches don't stack history).
-// A tab's own keys leave with it: the Settings section, the Coverage tab's view and the keys of its views.
+// A tab's own keys leave with it: the Settings section and the run variable it fills in, the Coverage tab's view and
+// the keys of its views.
 const TAB_QUERY_KEYS: Partial<Record<TabValue, string[]>> = {
-  settings: ['section'],
+  settings: ['section', 'runVariable'],
   coverage: ['view', ...Object.values(COVERAGE_VIEW_KEYS).flat()],
 };
 watch(activeTab, (tab) => {

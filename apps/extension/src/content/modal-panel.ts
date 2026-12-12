@@ -1,3 +1,5 @@
+import { deepActiveElement } from './page-modals.js';
+
 /** What can take the focus by Tab inside a panel. */
 const FOCUSABLE = 'a[href], button, input, select, textarea, summary, [tabindex]';
 
@@ -8,13 +10,6 @@ function tabStops(panel: HTMLElement): HTMLElement[] {
   );
 }
 
-/** The element with the focus, inside open and closed shadow roots alike as far as they can be read. */
-function focusedElement(): HTMLElement | null {
-  let active = document.activeElement;
-  while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
-  return active as HTMLElement | null;
-}
-
 /**
  * Makes `panel`, a `role="dialog"` already on the page, modal: `aria-modal`,
  * the focus on its first control (on the panel when it has none), and Tab and
@@ -23,7 +18,7 @@ function focusedElement(): HTMLElement | null {
  * panel calls it as it closes.
  */
 export function holdFocus(panel: HTMLElement): () => void {
-  const previous = focusedElement();
+  const previous = deepActiveElement() as HTMLElement | null;
   panel.setAttribute('aria-modal', 'true');
   if (!panel.hasAttribute('tabindex')) panel.tabIndex = -1;
   const onKeyDown = (e: KeyboardEvent) => {

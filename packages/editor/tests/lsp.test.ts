@@ -1824,6 +1824,8 @@ describe('the Piwi language server', () => {
         env: { TENANT: 'acme', PIWI_ORIGIN: 'editor', PIWI_ORIGIN_REF: command!.ref },
       });
       expect(Object.keys(command!.env!)[0]).toBe('TENANT');
+      // Their names, never their values, so the run's runner snapshot can say which ones the run variables set.
+      expect(command!.env!.PIWI_RUN_VARIABLE_NAMES).toBe('TENANT');
       // Allowed once, the same values run without asking again.
       expect(await runArgs()).not.toBeNull();
       expect(asked).toHaveLength(2);

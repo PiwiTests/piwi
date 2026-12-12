@@ -7,6 +7,7 @@ import { deployedCommitOf } from '@piwitests/core/deployed-commit';
 import {
   ENVIRONMENT_SNAPSHOTS_MAX,
   ENVIRONMENT_STRING_MAX,
+  runnerRunVariableNames,
   type EnvironmentKind,
   type WireBrowserEnvironment,
   type WireEnvironmentSnapshot,
@@ -128,7 +129,8 @@ function readShardIndex(value: unknown): number | null {
 
 /**
  * One delivered snapshot rebuilt from its listed fields only, its strings cut to `ENVIRONMENT_STRING_MAX`; null when
- * it is not a snapshot of a known kind. Nothing outside the field lists is kept.
+ * it is not a snapshot of a known kind. Nothing outside the field lists is kept, but a runner's `runVariableNames`:
+ * which of `TZ` and the locale variables the run's run variables set, only those names, kept when there is one.
  */
 export function sanitizeEnvironmentSnapshot(value: unknown): WireEnvironmentSnapshot | null {
   if (!value || typeof value !== 'object') return null;
@@ -139,6 +141,10 @@ export function sanitizeEnvironmentSnapshot(value: unknown): WireEnvironmentSnap
   for (const field of ENVIRONMENT_FIELDS[kind]) out[field.key] = readField(raw[field.key], field.type);
   if (kind === 'runner' || kind === 'browser') out.shardIndex = readShardIndex(raw.shardIndex);
   if (kind === 'runner' && raw.imported === true) out.imported = true;
+  if (kind === 'runner') {
+    const fromRunVariables = runnerRunVariableNames(raw.runVariableNames);
+    if (fromRunVariables) out.runVariableNames = fromRunVariables;
+  }
   if (kind === 'browser') {
     const project = readField(raw.project, 'string');
     if (typeof project !== 'string' && raw.project !== '') return null;
@@ -190,6 +196,30 @@ export function environmentDigest(snapshot: WireEnvironmentSnapshot): string {
  * read: shown as `unset`, so setting `TZ` shows as a change. An imported snapshot read none of them.
  */
 const UNSET_WHEN_NULL = new Set(['tzVariable', 'langVariables', 'container']);
+
+/**
+ * The runner fields a run variable sets, by the variables that set them: `TZ` sets the variable's row and the time
+ * zone, which Node.js reads from it on every platform; the locale variables set their row alone, since the locale
+ * follows them on Linux and macOS only.
+ */
+const RUNNER_FIELDS_SET_BY: Record<string, readonly string[]> = {
+  timeZone: ['TZ'],
+  tzVariable: ['TZ'],
+  langVariables: ['LANG', 'LC_ALL', 'LC_TIME'],
+};
+
+/** Said beside a runner field the run's run variables set. */
+export const SET_BY_RUN_VARIABLES = 'set by run variables';
+
+/**
+ * Whether the run's run variables set a runner field of `snapshot`: its `runVariableNames` hold a variable that
+ * sets it. False for any other field, for another kind, and for a snapshot that does not say.
+ */
+export function setByRunVariables(snapshot: WireEnvironmentSnapshot | null | undefined, key: string): boolean {
+  if (snapshot?.kind !== 'runner' || !snapshot.runVariableNames?.length) return false;
+  const names = snapshot.runVariableNames;
+  return (RUNNER_FIELDS_SET_BY[key] ?? []).some((name) => names.includes(name));
+}
 
 /** A snapshot's field as display text: null when not recorded. */
 export function environmentValue(snapshot: WireEnvironmentSnapshot | null | undefined, key: string): string | null {
@@ -300,6 +330,10 @@ export interface SnapshotDiffEntry {
   before: string | null;
   after: string | null;
   group: 'runner' | 'browser' | 'server';
+  /** The baseline's run variables set this runner field (`setByRunVariables`). */
+  beforeFromRunVariables?: boolean;
+  /** This run's run variables set this runner field. */
+  afterFromRunVariables?: boolean;
 }
 
 /** Said after the values of a field the shards of one run disagree on. */
@@ -328,7 +362,8 @@ function combinedValue(
  * The compared fields of the runner, each browser (by project) and each server (by origin) that changed between two
  * runs. A field one run did not record is not a change, nor is an imported runner's, nor a version whose build
  * metadata alone changed (`withoutBuildMetadata`); informational fields are left out. Each entry shows the values as
- * recorded, or as compared with `shown: 'compared'`.
+ * recorded, or as compared with `shown: 'compared'`, and says on which side the run's run variables set it
+ * (`setByRunVariables`), which is never a change on its own.
  */
 export function computeSnapshotDiff(
   before: readonly WireEnvironmentSnapshot[],
@@ -353,12 +388,15 @@ export function computeSnapshotDiff(
       if (prevCompared === null || currCompared === null || prevCompared === currCompared) continue;
       const prev = shown === 'compared' ? prevCompared : combinedValue(a, field);
       const curr = shown === 'compared' ? currCompared : combinedValue(b, field);
+      const setBy = (list: readonly WireEnvironmentSnapshot[]) => list.some((s) => setByRunVariables(s, field.key));
       diff.push({
         key: `${group}.${field.key}${scope ? `@${scope}` : ''}`,
         label: scope ? `${field.label} · ${scope}` : field.label,
         before: prev,
         after: curr,
         group,
+        ...(setBy(a) ? { beforeFromRunVariables: true } : {}),
+        ...(setBy(b) ? { afterFromRunVariables: true } : {}),
       });
     }
   };
