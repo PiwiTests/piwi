@@ -910,12 +910,13 @@ function foldersRunning(except?: HeldRequest): string[] {
 
 /**
  * Plan a held request's run in `folder`, reading the browsers it needs only when its command is the one the person
- * clicked **Run** on (`browsersFor`).
+ * clicked **Run** on (`browsersFor`), both plans with the variables and the command held as it starts.
  */
 async function planHeld(held: HeldRequest, folder: string | null): Promise<RequestPlan> {
-  const plan = await planRequestedRun(held.request, folder, foldersRunning(held), held.variables);
-  if (!plan.runnable || held.browsersFor === null || plan.display !== held.browsersFor) return plan;
-  return planRequestedRun(held.request, folder, foldersRunning(held), held.variables, browsersNeeded);
+  const { variables, browsersFor } = held;
+  const plan = await planRequestedRun(held.request, folder, foldersRunning(held), variables);
+  if (!plan.runnable || browsersFor === null || plan.display !== browsersFor) return plan;
+  return planRequestedRun(held.request, folder, foldersRunning(held), variables, browsersNeeded);
 }
 
 /** Whether `held` is still held as `id` and waits for the person's answer: not being answered, nor run. */
@@ -939,6 +940,7 @@ export async function planAgain(id: string): Promise<RunRequestPromptView | null
 /** Reads a held request's run variables again when the last read was not answered. */
 async function readVariablesAgain(held: HeldRequest): Promise<void> {
   if (held.variables.ok || !held.variables.unreadable || !state.host) return;
+  held.browsersFor = null;
   held.variables = await state.host.runVariables(held.request.id);
 }
 
@@ -996,7 +998,9 @@ export async function answerRunRequest(
   try {
     if (decision === 'run') {
       const folder = linksHere().get(held.request.projectId) ?? null;
-      // Read again: a variable changed since the window showed the command changes the command.
+      // Read again: a variable changed since the window showed the command changes the command, and no plan reads the
+      // browsers until the command they give is checked and confirmed.
+      held.browsersFor = null;
       held.variables = await host.runVariables(id);
       // Stopped, dropped or disconnected while they were read: the window no longer shows it.
       if (state.held.get(id) !== held || held.stopRequested || state.host !== host) {
