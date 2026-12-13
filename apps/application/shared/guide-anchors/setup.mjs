@@ -266,6 +266,12 @@ export const SETUP_EXEMPTIONS = [
   },
   {
     rule: 'page',
+    key: '/desktop/runs',
+    reason:
+      'The Runs window page has no dashboard layout and opens only in a window of the desktop app, for the runs its Local runs tray starts.',
+  },
+  {
+    rule: 'page',
     key: '/desktop/lane-trace',
     reason:
       'The trace view of a running test opens only in the desktop app, from Inspect of a lane of its Local runs tray, while the test runs.',
