@@ -260,9 +260,15 @@ export const SETUP_EXEMPTIONS = [
   },
   {
     rule: 'page',
-    key: '/desktop/run-worker',
+    key: '/desktop/run-page',
     reason:
-      'The worker page has no dashboard layout and opens only in a window of the desktop app, for a worker of its Local runs tray.',
+      'The page window has no dashboard layout and opens only in a window of the desktop app, for a page of a run its Local runs tray started.',
+  },
+  {
+    rule: 'page',
+    key: '/desktop/runs',
+    reason:
+      'The Runs window page has no dashboard layout and opens only in a window of the desktop app, for the runs its Local runs tray starts.',
   },
   {
     rule: 'page',

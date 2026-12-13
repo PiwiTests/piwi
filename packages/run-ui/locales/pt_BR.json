@@ -839,14 +839,157 @@
   "runui_laneInspect": {
     "message": "Inspecionar"
   },
-  "runui_workerWindowFailed": {
-    "message": "Não foi possível abrir a janela"
+  "runui_laneAssist": {
+    "message": "Ajudar",
+    "description": "Toggle button over a watched worker's page while its test runs: pressed, the person's clicks and keys on the image reach the page as the test goes on. A button: keep it short."
   },
-  "runui_workerOpenWindowTitle": {
-    "message": "Abrir em uma janela, mantida acima das outras"
+  "runui_laneAssistTitle": {
+    "message": "Seus cliques e teclas na imagem chegam à página enquanto o teste roda. A tentativa é marcada como assistida e fica fora das pontuações de instabilidade. Esc na imagem encerra.",
+    "description": "Tooltip of the Assist button (runui_laneAssist): what it does while a test runs, and that the attempt it helps counts in no flaky score."
   },
-  "runui_workerOpenWindowLabel": {
-    "message": "Abrir este worker em uma janela, mantida acima das outras"
+  "runui_assistYou": {
+    "message": "Você ajuda o teste: seus cliques e teclas chegam à página dele.",
+    "description": "Line under a watched worker's page while this window assists its running test (runui_laneAssist)."
+  },
+  "runui_assistHint": {
+    "message": "Seus cliques, a roda e suas teclas na visualização vão para a página do teste enquanto ele roda. Esc na visualização desliga Ajudar.",
+    "description": "Line under a watched worker’s page while this window assists its running test (runui_laneAssist): what reaches the page, and how to stop."
+  },
+  "runui_takeOver": {
+    "message": "Assumir",
+    "description": "Button beside Pause on a running worker: pauses its test at the next call and turns Interact on there, so the person drives the page."
+  },
+  "runui_takeOverTitle": {
+    "message": "Pausa o teste na próxima chamada e liga Interagir ali: seus cliques e teclas vão para a página dele até você devolvê-lo.",
+    "description": "Tooltip of the Take over button (runui_takeOver)."
+  },
+  "runui_takeOverWaits": {
+    "message": "Você assume quando a chamada em andamento terminar. Enquanto isso, ajude o teste pela página dele.",
+    "description": "Line under a worker after Take over (runui_takeOver) while the pause waits for a long call, such as an expect, to end; the Assist button on its page works meanwhile."
+  },
+  "runui_giveBackResume": {
+    "message": "Devolver e retomar",
+    "description": "Button at the stop a Take over (runui_takeOver) reached: turns Interact off and resumes the test."
+  },
+  "runui_giveBackResumeTitle": {
+    "message": "Desliga Interagir e retoma o teste de onde você deixou a página dele.",
+    "description": "Tooltip of the Give back and resume button (runui_giveBackResume)."
+  },
+  "runui_pageList": {
+    "message": "Lista da página",
+    "description": "Label of the list a page's <select> opens, which the live view draws over the page in place of the browser's: choosing an option chooses it on the page."
+  },
+  "runui_pageMenu": {
+    "message": "Menu da página",
+    "description": "Label of the page's context menu, which the live view draws over the page where a right click opened the browser's."
+  },
+  "runui_menuBack": {
+    "message": "Voltar",
+    "description": "Entry of the page's context menu (runui_pageMenu): goes back in the page's history."
+  },
+  "runui_menuForward": {
+    "message": "Avançar",
+    "description": "Entry of the page's context menu (runui_pageMenu): goes forward in the page's history."
+  },
+  "runui_menuReload": {
+    "message": "Recarregar",
+    "description": "Entry of the page's context menu (runui_pageMenu): reloads the page."
+  },
+  "runui_menuSelectAll": {
+    "message": "Selecionar tudo",
+    "description": "Entry of the page's context menu (runui_pageMenu): selects all of the page's text."
+  },
+  "runui_assistedBy": {
+    "message": "Assistido por $who$",
+    "description": "Line under a watched worker's page while someone else assists its running test (runui_laneAssist): their clicks and keys reach the page. $who$ names the tool or person.",
+    "placeholders": {
+      "who": {
+        "content": "$1",
+        "example": "Piwi Picker"
+      }
+    }
+  },
+  "runui_lanePages": {
+    "message": "Páginas do teste"
+  },
+  "runui_laneFollow": {
+    "message": "Seguir o teste"
+  },
+  "runui_laneFollowTitle": {
+    "message": "Mostrar a página que o teste mostra, conforme ela muda"
+  },
+  "runui_lanePinTitle": {
+    "message": "$url$: clique para mostrar esta página, seja qual for a página que o teste mostra. Ela não recebe cliques nem teclas.",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example.com/cart"
+      }
+    }
+  },
+  "runui_laneUnpinTitle": {
+    "message": "$url$: clique para voltar a seguir o teste",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example.com/cart"
+      }
+    }
+  },
+  "runui_laneShownPage": {
+    "message": "o teste mostra esta página"
+  },
+  "runui_pageWindowFailed": {
+    "message": "Não foi possível abrir a janela da página"
+  },
+  "runui_pageWindowOpenTitle": {
+    "message": "Abrir a página em uma janela, no tamanho real"
+  },
+  "runui_pageWindowOpenWorker": {
+    "message": "Abrir a página do worker $number$ em uma janela",
+    "description": "Name screen readers give the icon button that opens the page worker $number$'s test shows in a window of its own, at its real size. $number$ is the worker's number.",
+    "placeholders": {
+      "number": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "runui_pageWindowOpenPage": {
+    "message": "Abrir $url$ em uma janela",
+    "description": "Name screen readers give the icon button beside a page in the row of a watched worker's pages (runui_lanePages): it opens that page in a window of its own, at its real size. $url$ is the page's address.",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example/cart"
+      }
+    }
+  },
+  "runui_pageWindowRealSize": {
+    "message": "Tamanho real"
+  },
+  "runui_pageWindowRealSizeTitle": {
+    "message": "Ajustar esta janela ao viewport da página"
+  },
+  "runui_pageWindowFollows": {
+    "message": "Segue o teste"
+  },
+  "runui_pageWindowFollowsTitle": {
+    "message": "A página com que esta janela se abriu foi fechada: ela mostra a página que o teste mostra."
+  },
+  "runui_pageWindowScaled": {
+    "message": "$size$ a $percent$",
+    "description": "A page window's page size while the page shows smaller than its real size: $size$ is its viewport (1280×720), $percent$ the share of its real size it shows at (80%).",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "80%"
+      },
+      "size": {
+        "content": "$2",
+        "example": "1280×720"
+      }
+    }
   },
   "runui_workerCannotPause": {
     "message": "Este teste nunca para: $reason$",
@@ -1177,5 +1320,107 @@
   },
   "runui_runsWaiting": {
     "message": "Um teste espera em uma parada"
+  },
+  "runui_runsWindowTitle": {
+    "message": "Janela de execuções",
+    "description": "Title of the window that shows a whole run live, each worker's page as a tile, its timeline under them. The window's title begins with it."
+  },
+  "runui_runsWindowRun": {
+    "message": "Execução",
+    "description": "Label of the list that picks which run the Runs window shows."
+  },
+  "runui_runsWindowNone": {
+    "message": "Nenhuma execução em andamento. Cada execução que o app inicia aparece aqui, com a página de cada worker ao vivo.",
+    "description": "The Runs window while no run goes and none ended since it opened."
+  },
+  "runui_runsWindowEnded": {
+    "message": "Esta execução terminou.",
+    "description": "The Runs window once the run it shows ended, when its process did not say how it came out."
+  },
+  "runui_runsWindowEndedOutcome": {
+    "message": "Esta execução terminou: $outcome$.",
+    "description": "The Runs window once the run it shows ended. $outcome$ is how it came out, as its process counted it (Failed · 3 of 12 tests failed).",
+    "placeholders": {
+      "outcome": {
+        "content": "$1",
+        "example": "Failed · 3 of 12 tests failed"
+      }
+    }
+  },
+  "runui_runsWindowAllWorkers": {
+    "message": "Todos os workers",
+    "description": "Button over the worker shown large in the Runs window: shows every worker as a tile again."
+  },
+  "runui_runsWindowShowLarge": {
+    "message": "Mostrar o worker $number$ em tamanho grande",
+    "description": "Name of a worker's tile in the Runs window, which shows that worker large when clicked. $number$ is the worker's number.",
+    "placeholders": {
+      "number": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "runui_runsWindowWorkersLabel": {
+    "message": "Workers",
+    "description": "Accessible name of the grid of worker tiles in the Runs window."
+  },
+  "runui_runsWindowSettings": {
+    "message": "Configurações",
+    "description": "Button of the Runs window that opens its settings."
+  },
+  "runui_runsWindowSettingsTitle": {
+    "message": "Configurações da janela de execuções",
+    "description": "Title of the Runs window's settings."
+  },
+  "runui_runsWindowTileFps": {
+    "message": "Quadros por segundo, cada bloco",
+    "description": "Label of the setting of how many frames a second each worker's tile shows."
+  },
+  "runui_runsWindowTileFpsHint": {
+    "message": "Menos quadros deixam mais da máquina para os testes.",
+    "description": "Under the tiles' frames a second setting."
+  },
+  "runui_runsWindowFocusedFps": {
+    "message": "Quadros por segundo, o worker mostrado em tamanho grande",
+    "description": "Label of the setting of how many frames a second the worker shown large shows."
+  },
+  "runui_runsWindowOpenOnRun": {
+    "message": "Abrir esta janela no início de cada execução",
+    "description": "Checkbox of the Runs window's settings: the app opens the window each time it starts a run."
+  },
+  "runui_tileIdle": {
+    "message": "Aguardando o próximo teste",
+    "description": "In a worker's tile of the Runs window, while the worker runs no test."
+  },
+  "runui_tileNoFrame": {
+    "message": "Aguardando a página",
+    "description": "In a worker's tile of the Runs window, before the first image of its page comes."
+  },
+  "runui_timelineLabel": {
+    "message": "Linha do tempo",
+    "description": "Heading of the Runs window's timeline: each test's attempts on its worker's row."
+  },
+  "runui_timelineEmpty": {
+    "message": "Cada teste aparece aqui enquanto roda, na linha do seu worker.",
+    "description": "The Runs window's timeline before any test began."
+  },
+  "runui_timelineRunning": {
+    "message": "Em execução",
+    "description": "In the tooltip of a test's bar on the timeline: the test still runs."
+  },
+  "runui_timelineRetry": {
+    "message": "nova tentativa $retry$",
+    "description": "In the tooltip of a test's bar on the timeline: which retry this attempt is. $retry$ is its number, from 1.",
+    "placeholders": {
+      "retry": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "runui_runsWindowConnecting": {
+    "message": "Conectando às execuções…",
+    "description": "The Runs window while its stream of the runs has not opened yet."
   }
 }

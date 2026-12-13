@@ -697,6 +697,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/watch-running-test',
       },
       {
+        title: 'Assist a running test',
+        summary:
+          "Your clicks and keys on the page of a test running on your machine, from the desktop app's tray, while it goes on: one person at a time, shown to every viewer, the attempt left out of flaky scores.",
+        needs: ['desktop', 'fixtures'],
+        where: "Assist on a watched worker's page in the desktop app's Local runs tray",
+        doc: 'features/assist-running-test',
+      },
+      {
         title: 'End the test',
         summary:
           'End a stopped test where it stands, from the editor, the pause bar, Piwi Picker, the desktop app or an agent: the call it stopped before never runs, and Playwright reports the test as skipped.',
@@ -1044,6 +1052,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         needs: ['desktop'],
         where: 'Desktop app → Local runs',
         doc: 'features/local-runs-tray',
+      },
+      {
+        title: 'Runs window in the desktop app',
+        summary:
+          "Every worker of a run live as a tile, each at the pace and size it shows at, one worker large with its controls on a click, and the run's timeline of tests per worker under them.",
+        needs: ['desktop', 'fixtures'],
+        where: 'Desktop app → Local runs → Runs window',
+        doc: 'features/desktop-runs-window',
       },
       {
         title: 'Run on my machine',

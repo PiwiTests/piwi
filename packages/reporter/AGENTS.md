@@ -80,9 +80,13 @@ responsibilities.
      worker answers what the editor asks (`takes` and `features` in its `run-attach`). Three limits hold: a frame
      goes to the editor service alone, never stored nor attached, its secret fields painted over, and a headed stop's
      pause bar where `page-view.ts` can paint it; trusted input plays only while that stop's view, or the lane view
-     showing it, is watched; and every call's and stop's title a worker sends goes through `shownTitle`
-     (`lane-layers.ts`: `hideTypedText`, `hideSecretsInText`, then `hideKnownValues` with the values the attempt knows
-     as it is sent) ([each message and its test](ARCHITECTURE.md#side-effects), under **The editor's run connection**);
+     showing it, is watched, and input to a running test (`assist`) only from the person assisting it while the lane
+     view is on, the attempt then marked `piwi-assisted` (`tests/run-channel-assist.spec.ts`), the page read through
+     `internalCall` as it plays for what the view draws (`view-overlays.ts`: a `<select>`'s list, never one whose
+     `autocomplete` names a secret, a `contextmenu` listener for a second after a right click, the cursor and tooltip,
+     labels hidden as titles are; `tests/view-overlays.spec.ts`); and every call's and stop's title a worker sends
+     goes through `shownTitle` (`lane-layers.ts`: `hideTypedText`, `hideSecretsInText`, then `hideKnownValues` with
+     the values the attempt knows as it is sent) ([each message and its test](ARCHITECTURE.md#side-effects), under **The editor's run connection**);
    - with `PIWI_LIVE_VIEW` (set in `onBegin`; outside CI, `none:<why>` for a run without one), each worker's event
      stream to the instance (`internal/capture/live-view.ts`, framed as `@piwitests/core/live-view`): opened in the
      background in a CI run, and outside CI only while the run channel shares the run (**Share live**) or, for a run no
@@ -126,6 +130,7 @@ responsibilities.
    (`withoutFieldSecrets`), painted over in the image as the live view's are, over the boxes Playwright measures too
    (`maskedImage`), in every frame, none of a page zoomed in, and never sent as an element's
    (`tests/agent-page.spec.ts`).
+
 4. **The desktop discovery file.** The desktop shell writes `~/.piwi/desktop.json` (`apps/desktop/src-tauri/src/lib.rs`)
    and this package reads its `url`, `token` and `pid` (`internal/config/desktop.ts`), and for a run started in a
    terminal its `runChannel`, `send`, `projects` and `hubSince` (`readDesktopHub`, `internal/config/hub.ts`)

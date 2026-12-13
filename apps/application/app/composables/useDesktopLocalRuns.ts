@@ -56,6 +56,7 @@ import { commandWithEnvironment, type RunVariableShell } from '#shared/run-varia
 import { environmentMismatch, pickOf, type DesktopEnvironmentChoice } from '#shared/desktop-environments';
 import { desktopJobVerdict, flakeLabJobReport, localRunOriginKind, newLocalRunRef } from '~/utils/desktop-job';
 import {
+  desktopArgsAttended,
   desktopFailedExecution,
   desktopFailedStep,
   desktopRunOf,
@@ -63,6 +64,7 @@ import {
   desktopShellIdOf,
   type DesktopRunCount,
 } from '~/utils/desktop-run-view';
+import { desktopRunsWindowOpensOnRun, openDesktopRunsWindow } from '~/utils/desktop-runs-window';
 import { runOutputWindowName } from '~/utils/run-output-channel';
 import type { HubProgress } from '@piwitests/core/run-hub';
 import type { TestRunDetails } from '~~/types/api';
@@ -1204,7 +1206,7 @@ export function useDesktopLocalRuns() {
     const options = { ...getProjectOptions(input.projectId), ...input.options };
     const steps = buildLocalRunPlan(input.cases, options);
     if (steps.length === 0) return null;
-    return spawn({
+    const run = spawn({
       kind: 'tests',
       projectId: input.projectId,
       projectLabel: input.projectLabel,
@@ -1216,6 +1218,11 @@ export function useDesktopLocalRuns() {
       environment: input.environment,
       confirmed: input.confirmed,
     });
+    // A run a person attends opens the Runs window, while its Settings say so.
+    if (steps.every((step) => desktopArgsAttended(step.args)) && desktopRunsWindowOpensOnRun()) {
+      void openDesktopRunsWindow();
+    }
+    return run;
   }
 
   /**

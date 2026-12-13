@@ -265,11 +265,11 @@ What the package does to a user's run, process by process.
   through an internal call, at its viewport scaled to fit 1280 by 800, JPEG quality 60,
   unless a client that came first, the test's video or its trace's images, set its own
   size and quality, which every later client gets; the view stops its own client alone,
-  and the video stays whole). One frame at a time waits for its acknowledgment, an
-  interval at most (`FrameAcks`), so a browser the view alone holds paints ten a second at
-  most; a frame that comes while one waits (another client acknowledged the one before)
-  is acknowledged at once, so none the view drops is held. Each goes as `frame` with the
-  viewport in CSS pixels; one like
+  and the video stays whole). Each frame waits for its acknowledgment until an interval
+  after the one before it (`FrameAcks`), across the frames Playwright keeps in flight
+  (about five on Chromium), so a browser the view alone holds paints ten a second at most;
+  a frame that comes while eight wait (another client acknowledges every frame) is
+  acknowledged at once. Each goes as `frame` with the viewport in CSS pixels; one like
   the frame before is dropped. One over 384 KB is dropped too, and an image of the page at
   quality 30 goes in its place, two a second at most; when that one is over 384 KB as well,
   the viewers hear once why no frame goes (`frame` with `refused`), until one goes again.
@@ -399,6 +399,26 @@ What the package does to a user's run, process by process.
   the worker's tests and stops: each frame goes as `lane-frame` with the test it shows and
   the stop the worker stands at (none while it runs), and none goes between two tests. At a
   stop the lane view shows, `input` and the actions in the page take it as that stop's view.
+- `bytes`, to a worker whose `run-attach` lists it in `features`, says the service reads
+  images as run records: each `frame` and `lane-frame` then goes as the JPEG's bytes behind
+  a JSON header (`encodeRunRecord`, `tellFrame`), else as a line, in base64.
+- `pins`, to a worker whose `run-attach` lists `pages` in `features`, while its lane view is
+  on: the pages its viewers pin, each shown by a sink of its own (`LaneSink.pin`) whose
+  frames go as `lane-frame` with `page` and `pinned`. It also asks for `lane-pages`: the
+  lane's open pages (`lanePages`, ids by `lanePageId`), sent as they open, close, navigate or
+  the lane shows another. The lane feed opens one view per page a sink asks for, so a page
+  pinned and shown is filmed once.
+- `pace`, to a worker whose `run-attach` lists it in `features`, while its lane view is on:
+  the most frames a second and the largest size the lane view's viewers ask, and each pinned
+  page's (`applyPace`). Each sink takes them (`paced`) and is asked again (`asked()`), the
+  lane feed opening a page's view again when what its sinks ask together changed. Until it
+  hears one, and for a pinned page it names none for, a sink goes at a stop's own view's pace
+  (`DEFAULT_LANE_PACE`).
+- The editor's sinks take a sharper image of a page that stood still (`stillQuality`,
+  `STILL_QUALITY` 90): once a frame the page painted went and none came for 300 ms, the page
+  view takes one screenshot, a second apart at most, scaled down to the view's size at that
+  quality when larger, through `screen` as any frame (`PageFrame.still`). A sink that does
+  not ask for one (the team instance's) gets none.
 - `input` plays a viewer's mouse, wheel, key and text events (`@piwitests/core/run-view`:
   Playwright's key names alone, nothing evaluated) with `page.mouse` and `page.keyboard`
   through internal calls: trusted input that reaches whatever is at the point, Piwi's
@@ -418,6 +438,14 @@ What the package does to a user's run, process by process.
   seconds takes none of the message's presses. The message lets go of its own hold as it
   ends while its stop holds; once the stop ended, it sends neither. An agent's action holds
   the bar inert by its own token the same way, and lets go as it ends (`actOnRef`).
+- `assist` (a `request`, with the running test's id and `on`) lets one person's input reach
+  the page of a lane while its test runs, with no stop: only while the lane view is on and
+  no stop holds, the test the request names still the running one. Its `assist-input`
+  plays on the lane's page as `input` does, at the same rate, none while a stop holds, and
+  what it holds down is let go as Assist ends: off or the test's end; none plays once the
+  lane view is off. The attempt is
+  then assisted (`attemptAssisted`): the capture fixtures add the `piwi-assisted`
+  annotation as the test ends, and the reporter adds it to the test's later attempts too.
 - At a stop no bar shows, Pick a locator, Record, Assert and Assert a region run in
   the page while its view is watched (`viewHere` in `pause-at.ts`), driven through that
   input. They end with the view or the stop, leaving nothing of theirs in the page (the

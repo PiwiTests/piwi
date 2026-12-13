@@ -39,6 +39,7 @@ import {
   DRIVE_STOP_REQUEST,
   LANE_FRAME_NOTIFICATION,
   LANE_LAYER_NOTIFICATION,
+  LANE_PIN_REQUEST,
   LANE_VIEW_REQUEST,
   OPEN_TRACE_REQUEST,
   PAGE_INPUT_REQUEST,
@@ -47,6 +48,7 @@ import {
   type CiLayer,
   type CiWatchParams,
   type LaneFrame,
+  type LanePinParams,
   type LaneViewLayer,
   type LaneViewParams,
   type OpenTraceParams,
@@ -79,6 +81,7 @@ import {
   laneLayersAsked,
   laneLayersMessage,
   laneLayersNote,
+  lanePagesRow,
   laneShown,
   layersAfterAnswer,
   NO_LANE_LAYERS,
@@ -189,6 +192,8 @@ export function createWorkerPanel(
   const ciAsks = new CiAsks();
   /** The lane's state the note under the caption was said in, when a CI lane's button gave it; null otherwise. */
   let noteState: string | null = null;
+  /** A page of the slot asked for (`piwi/lanePin`) waits for the service's answer: the row of pages is off meanwhile. */
+  let pinAsking = false;
   /** Interact is on: kept through the slot's next stops while the watch goes on, off at a stop that takes no input. */
   let interacting = false;
   /** The stop Interact was last on for, which Interact going off gives back. */
@@ -261,7 +266,9 @@ export function createWorkerPanel(
       return;
     }
     const stop = lane.stop;
-    const input = !!stop && stop.takes.includes('input') && accepted;
+    // A page pinned in place of the one its test shows takes no input and no pick.
+    const pinned = !!lane.worker?.pinned;
+    const input = !!stop && stop.takes.includes('input') && accepted && !pinned;
     const current = !!imageOf && frameIsCurrent(imageOf, lane.worker);
     view = {
       image,
@@ -269,7 +276,7 @@ export function createWorkerPanel(
       note: refused ?? note,
       lane: true,
       stale: !!image && !current,
-      pick: stop && current && picksOnImage(stop.takes, image) ? { shown } : null,
+      pick: stop && current && !pinned && picksOnImage(stop.takes, image) ? { shown } : null,
       live: {
         shown,
         on: !!watching,
@@ -283,6 +290,7 @@ export function createWorkerPanel(
       trace: lane.worker && canOpenTrace(lane.worker) ? { asking: traceAsks.asking(target) } : null,
       // At a stop, its controls, as on the paused page.
       controls: stop ? { shown, items: stopLensControls(stop) } : null,
+      pages: accepted ? lanePagesRow(lane.worker, pinAsking) : null,
     };
     offerTrace();
     if (!panel) return;
@@ -537,6 +545,24 @@ export function createWorkerPanel(
     return answer ?? { ok: false, message: NO_ANSWER };
   };
 
+  /**
+   * A button of the row of pages: the slot's page `page` shown in place of the one its test shows, or its test's again
+   * (`piwi/lanePin`), Interact off first; the row is off until the service answers, and a refusal says why under the
+   * caption. The service's next session says which page the view pins (`RunWorker.pinned`).
+   */
+  const pin = async (page: string | null) => {
+    const slot = target;
+    if (!slot || !watching || !accepted || pinAsking) return;
+    interactOff();
+    pinAsking = true;
+    draw();
+    const params: LanePinParams = { ...slot, ...(page === null ? {} : { page }) };
+    const answer = await lc.sendRequest<RunControlResult>(LANE_PIN_REQUEST, params).catch(() => null);
+    pinAsking = false;
+    if (target === slot && !answer?.ok) note = answer?.message ?? NO_ANSWER;
+    draw();
+  };
+
   /** A click on the image at a stop: the element under it picked on the stopped page, as on the paused page. */
   const pick = async (message: unknown) => {
     const click = imageClickOf(message);
@@ -588,6 +614,7 @@ export function createWorkerPanel(
       return;
     }
     if (m.type === 'trace') return void openTrace();
+    if (m.type === 'pin' && (m.page === null || typeof m.page === 'string')) return void pin(m.page);
     if (m.type === 'view' && typeof m.on === 'boolean') {
       wantOn = m.on;
       return void watch(m.on);
@@ -595,7 +622,7 @@ export function createWorkerPanel(
     if (m.type === 'interact' && typeof m.on === 'boolean') {
       // Interact on only routes the page's input: the person's first click, key, wheel or pick drives the stop.
       const stop = lane.stop;
-      if (m.on && accepted && stop?.takes.includes('input')) {
+      if (m.on && accepted && stop?.takes.includes('input') && !lane.worker?.pinned) {
         interacting = true;
         interactAt = stop;
       } else interactOff();
@@ -733,6 +760,7 @@ export function createWorkerPanel(
         interactOff();
         stopWatching();
         target = { ref, lane: slot };
+        pinAsking = false;
         shown++;
         image = null;
         imageOf = null;
@@ -806,8 +834,9 @@ export function createWorkerPanel(
         watching = null;
         accepted = false;
       }
-      // Interact stays on through the slot's stops that take input and the stretches between them.
-      if (!laneKeepsInteract(interacting, lane.stop)) interactOff();
+      // Interact stays on through the slot's stops that take input and the stretches between them, never on a page
+      // pinned in place of the test's.
+      if (!laneKeepsInteract(interacting, lane.stop) || lane.worker?.pinned) interactOff();
       else if (lane.stop) interactAt = lane.stop;
       if (watching && panel?.visible) writePage(pageLog.lane(now, target.ref, target.lane));
       if ((lane.stop?.stop.since ?? null) === before) return draw();

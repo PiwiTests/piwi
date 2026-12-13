@@ -32,6 +32,8 @@ async function storeWith(input: {
   vi.stubGlobal('useRouter', () => ({ push: () => {} }));
   vi.stubGlobal('tauriCore', () => ({
     invoke: (cmd: string) => {
+      // A run a person attends opens the Runs window, which starts no process.
+      if (cmd === 'desktop_open_runs_window') return Promise.resolve(null);
       invoked.push(cmd);
       input.onSpawn?.();
       return input.shellIds ? Promise.resolve(++shellId) : new Promise(() => {});

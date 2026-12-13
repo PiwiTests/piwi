@@ -13,12 +13,60 @@ export const MAX_VIEW_WIDTH = 1280;
 export const MAX_VIEW_HEIGHT = 800;
 /** The JPEG quality a view asks for. */
 export const VIEW_QUALITY = 60;
+/** The JPEG quality of the sharper image a view sends of a page that stood still. */
+export const STILL_QUALITY = 90;
 /** The longest frame sent, in bytes of JPEG: a longer one is dropped. */
 export const MAX_VIEW_FRAME = 384 * 1024;
 /** The longest frame's data, in characters of base64. */
 export const MAX_VIEW_FRAME_BASE64 = 4 * Math.ceil(MAX_VIEW_FRAME / 3);
 /** The most frames a view sends a second: a faster page has its latest frame sent at that pace, the others dropped. */
 export const MAX_VIEW_FPS = 10;
+/** The most frames a lane's viewer asks a second (`LanePace`): a focused lane, or a page in a window of its own. */
+export const MAX_LANE_FPS = 15;
+/** The frames a second a lane shown among others asks, as a tile. */
+export const TILE_LANE_FPS = 5;
+/** The smallest frame a lane's viewer asks, in pixels each way (`LanePace`). */
+export const MIN_LANE_SIDE = 64;
+
+/**
+ * How a viewer shows a lane's frames: the most it takes a second (1 to `MAX_LANE_FPS`), and the largest frame it draws,
+ * in device pixels (`MIN_LANE_SIDE` to `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`): the CSS pixels it draws at times the
+ * screen's pixel ratio. The worker sends the frames of a page at the fastest pace and the largest size its viewers ask.
+ */
+export interface LanePace {
+  fps: number;
+  width: number;
+  height: number;
+}
+
+/** The pace of a viewer that asks none: a stop's own view's (`MAX_VIEW_FPS`, `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`). */
+export const DEFAULT_LANE_PACE: LanePace = { fps: MAX_VIEW_FPS, width: MAX_VIEW_WIDTH, height: MAX_VIEW_HEIGHT };
+/** The pace of a lane a viewer shows alone, at the largest size: `MAX_LANE_FPS`, `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`. */
+export const FOCUSED_LANE_PACE: LanePace = { fps: MAX_LANE_FPS, width: MAX_VIEW_WIDTH, height: MAX_VIEW_HEIGHT };
+
+/** A pace a viewer may ask (`LanePace`), checked field by field; null for anything else. */
+export function readLanePace(value: unknown): LanePace | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { fps, width, height } = value as Record<string, unknown>;
+  const within = (n: unknown, min: number, max: number): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
+  return within(fps, 1, MAX_LANE_FPS) &&
+    within(width, MIN_LANE_SIDE, MAX_VIEW_WIDTH) &&
+    within(height, MIN_LANE_SIDE, MAX_VIEW_HEIGHT)
+    ? { fps, width, height }
+    : null;
+}
+
+/** What the viewers of one page ask together: the fastest pace and the largest size; `DEFAULT_LANE_PACE` for none. */
+export function fastestLanePace(paces: readonly LanePace[]): LanePace {
+  if (!paces.length) return DEFAULT_LANE_PACE;
+  return {
+    fps: Math.max(...paces.map((pace) => pace.fps)),
+    width: Math.max(...paces.map((pace) => pace.width)),
+    height: Math.max(...paces.map((pace) => pace.height)),
+  };
+}
+
 /** The most input events one message carries. */
 export const MAX_VIEW_EVENTS = 50;
 /** The most input events played in a second, for each stop: a message past it is refused whole. */
@@ -58,7 +106,87 @@ export type ViewInput =
    * Text typed as one insertion, without key events: what no key name writes (`é`, an emoji, a paste). No control
    * character but a tab and a line break (`isViewTextControl`).
    */
-  | { type: 'text'; text: string };
+  | { type: 'text'; text: string }
+  /** The option at `index` chosen in the list of a `<select>` the input opened (`ViewOverlay`'s `list`). */
+  | { type: 'choose'; index: number }
+  /** An entry of the page's context menu the input opened (`ViewOverlay`'s `menu`). */
+  | { type: 'menu'; action: ViewMenuAction };
+
+/** What the page's context menu, as a view draws it, does. */
+export type ViewMenuAction = 'back' | 'forward' | 'reload' | 'select-all';
+const MENU_ACTIONS: readonly string[] = ['back', 'forward', 'reload', 'select-all'];
+
+/** The most options of a `<select>` a view's list shows. */
+export const MAX_VIEW_OPTIONS = 500;
+/** The longest label of an option, or tooltip, a view shows, in characters: a longer one is cut. */
+export const MAX_VIEW_LABEL = 300;
+
+/** The CSS cursors a view shows over the page: any other shows as `default`. */
+export const VIEW_CURSORS = [
+  'default',
+  'none',
+  'context-menu',
+  'help',
+  'pointer',
+  'progress',
+  'wait',
+  'cell',
+  'crosshair',
+  'text',
+  'vertical-text',
+  'alias',
+  'copy',
+  'move',
+  'no-drop',
+  'not-allowed',
+  'grab',
+  'grabbing',
+  'all-scroll',
+  'col-resize',
+  'row-resize',
+  'n-resize',
+  'e-resize',
+  's-resize',
+  'w-resize',
+  'ne-resize',
+  'nw-resize',
+  'se-resize',
+  'sw-resize',
+  'ew-resize',
+  'ns-resize',
+  'nesw-resize',
+  'nwse-resize',
+  'zoom-in',
+  'zoom-out',
+] as const;
+export type ViewCursor = (typeof VIEW_CURSORS)[number];
+
+/** An option of a `<select>`'s list: its label, its group's (empty for none), and whether it can be chosen. */
+export interface ViewOption {
+  label: string;
+  group: string;
+  disabled: boolean;
+}
+
+/**
+ * What the page shows that its frames never carry, as the input that made it answers it, for the view to draw: the
+ * cursor and the tooltip where the pointer stopped (`pointer`); the list of a `<select>` a press opened, under its box
+ * (`list`, in CSS pixels of the viewport), which a `choose` answers; the browser's context menu at a point (`menu`),
+ * whose entries a `menu` event plays, Back and Forward where the page's history has them.
+ */
+export type ViewOverlay =
+  | { kind: 'pointer'; cursor: ViewCursor; title: string }
+  | {
+      kind: 'list';
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      fontSize: number;
+      selected: number;
+      options: ViewOption[];
+    }
+  | { kind: 'menu'; x: number; y: number; back: boolean; forward: boolean };
 
 /**
  * Playwright's key names: the codes of its US keyboard layout (`KeyA`, `Digit1`, `Enter`, `ArrowLeft`), the modifiers
@@ -285,7 +413,58 @@ function readEvent(value: unknown): ViewInput | string {
     }
     return { type, text };
   }
-  return 'is of a type other than mouse, wheel, key or text.';
+  if (type === 'choose') {
+    const { index } = value;
+    return Number.isInteger(index) && isNumber(index, 0, MAX_VIEW_OPTIONS - 1)
+      ? { type, index: index as number }
+      : `needs the index of an option, from 0 to ${MAX_VIEW_OPTIONS - 1}.`;
+  }
+  if (type === 'menu') {
+    return typeof action === 'string' && MENU_ACTIONS.includes(action)
+      ? { type, action: action as ViewMenuAction }
+      : 'is a menu event whose action is not back, forward, reload or select-all.';
+  }
+  return 'is of a type other than mouse, wheel, key, text, choose or menu.';
+}
+
+/** A label a view shows: a string of at most `MAX_VIEW_LABEL` characters; null otherwise. */
+function readLabel(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= MAX_VIEW_LABEL ? value : null;
+}
+
+/** An overlay a worker's answer carries, checked field by field; null when it is not one. */
+export function readViewOverlay(value: unknown): ViewOverlay | null {
+  if (!isObject(value)) return null;
+  if (value.kind === 'pointer') {
+    const { cursor } = value;
+    const title = readLabel(value.title);
+    if (typeof cursor !== 'string' || !(VIEW_CURSORS as readonly string[]).includes(cursor) || title === null) {
+      return null;
+    }
+    return { kind: 'pointer', cursor: cursor as ViewCursor, title };
+  }
+  if (value.kind === 'menu') {
+    const { x, y, back, forward } = value;
+    if (!isViewPoint(x, y) || typeof back !== 'boolean' || typeof forward !== 'boolean') return null;
+    return { kind: 'menu', x: x as number, y: y as number, back, forward };
+  }
+  if (value.kind !== 'list') return null;
+  const { x, y, width, height, fontSize, selected, options } = value;
+  if (!isNumber(x, -MAX_VIEW_COORD, MAX_VIEW_COORD) || !isNumber(y, -MAX_VIEW_COORD, MAX_VIEW_COORD)) return null;
+  if (!isNumber(width, 0, MAX_VIEW_COORD) || !isNumber(height, 0, MAX_VIEW_COORD) || !isNumber(fontSize, 1, 100)) {
+    return null;
+  }
+  if (!Array.isArray(options) || !options.length || options.length > MAX_VIEW_OPTIONS) return null;
+  if (!Number.isInteger(selected) || !isNumber(selected, -1, options.length - 1)) return null;
+  const read: ViewOption[] = [];
+  for (const option of options) {
+    if (!isObject(option) || typeof option.disabled !== 'boolean') return null;
+    const label = readLabel(option.label);
+    const group = readLabel(option.group);
+    if (label === null || group === null) return null;
+    read.push({ label, group, disabled: option.disabled });
+  }
+  return { kind: 'list', x, y, width, height, fontSize, selected: selected as number, options: read };
 }
 
 /**
@@ -433,17 +612,24 @@ export class LatestPacer<T> {
   }
 }
 
+/** The most screencast frames a view holds unacknowledged: more than Playwright keeps in flight for one client. */
+export const MAX_HELD_FRAMES = 8;
+
+type HeldFrame = { timer: ReturnType<typeof setTimeout>; resolve: () => void };
+
 /**
- * When a view acknowledges its page's screencast frames: one each `intervalMs` at most, so a browser that waits for a
- * frame's acknowledgment before it paints the next one (Chromium, Firefox) paints no more for the view alone. `next()`
- * is what the screencast's `onFrame` returns for a frame: nothing, to acknowledge it at once, or a promise that settles
- * once it is acknowledged. One frame waits at a time, one interval at most: a frame that comes while one waits was
- * not waited for (another client of the page's screencast, a test's video or its trace's images, acknowledged the one
- * before at once), and is acknowledged at once, so no frame the view does not send is held.
+ * When a view acknowledges its page's screencast frames: one each `intervalMs` at most, so a browser that waits for
+ * frames' acknowledgments before it paints more (Chromium, Firefox) paints no more for the view alone. Playwright keeps
+ * several frames of a client in flight (about five on Chromium), so a frame that comes while others wait waits too,
+ * until an interval after the one before it: acknowledged at once, it would let the browser paint another. `next()` is
+ * what the screencast's `onFrame` returns for a frame: nothing, to acknowledge it at once, or a promise that settles
+ * once it is acknowledged. `MAX_HELD_FRAMES` wait at most: a frame that comes while that many wait was not waited for
+ * (another client of the page's screencast, a test's video or its trace's images, acknowledges each frame at once), and
+ * is acknowledged at once, so the frames held stay few whatever the browser paints.
  */
 export class FrameAcks {
   private due = -Infinity;
-  private waiting: { timer: ReturnType<typeof setTimeout>; resolve: () => void } | null = null;
+  private readonly waiting = new Set<HeldFrame>();
   private closed = false;
 
   constructor(
@@ -452,33 +638,33 @@ export class FrameAcks {
   ) {}
 
   next(): Promise<void> | undefined {
-    if (this.closed || this.waiting) return undefined;
+    if (this.closed || this.waiting.size >= MAX_HELD_FRAMES) return undefined;
     const now = this.now();
-    this.due = Math.min(Math.max(now, this.due + this.intervalMs), now + this.intervalMs);
+    // An interval after the frame before, which waits `waiting.size` intervals at most.
+    this.due = Math.min(Math.max(now, this.due + this.intervalMs), now + this.intervalMs * (this.waiting.size + 1));
     if (this.due <= now) return undefined;
+    const wait = this.due - now;
     return new Promise<void>((resolve) => {
-      const timer = setTimeout(() => this.release(), this.due - now);
-      (timer as { unref?: () => void }).unref?.();
-      this.waiting = { timer, resolve };
+      const held: HeldFrame = { timer: setTimeout(() => this.release(held), wait), resolve };
+      (held.timer as { unref?: () => void }).unref?.();
+      this.waiting.add(held);
     });
   }
 
-  /** Whether a frame waits for its acknowledgment. */
-  get holding(): boolean {
-    return this.waiting !== null;
+  /** How many frames wait for their acknowledgment. */
+  get holding(): number {
+    return this.waiting.size;
   }
 
-  /** The frame waiting is acknowledged now, and every later one at once. */
+  /** The frames waiting are acknowledged now, and every later one at once. */
   close(): void {
     this.closed = true;
-    this.release();
+    for (const held of this.waiting) this.release(held);
   }
 
-  private release(): void {
-    const waiting = this.waiting;
-    this.waiting = null;
-    if (!waiting) return;
-    clearTimeout(waiting.timer);
-    waiting.resolve();
+  private release(held: HeldFrame): void {
+    if (!this.waiting.delete(held)) return;
+    clearTimeout(held.timer);
+    held.resolve();
   }
 }

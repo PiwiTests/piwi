@@ -1395,29 +1395,54 @@ const REPRO_SCENE_STEPS = (() => {
  */
 /**
  * The bundled server's hub of the runs the desktop shell starts, played in the page for a desktop scene: its stream
- * (`/api/desktop/runs/events`) is an EventSource of the scene's, which `window.__hub.send` speaks on, every other
- * stream the browser's own; its commands (`/api/desktop/runs/commands`) are answered by `answer`. Installed before the
- * page loads.
+ * (`/api/desktop/runs/events`) is a body of the scene's, which `window.__hub.send` speaks on, each message a line and
+ * each frame a run record of its message and the bytes of its base64 `data`, as the server writes them; every other
+ * request is the browser's own. Its commands (`/api/desktop/runs/commands`) are answered by `answer`. Installed before
+ * the page loads.
  */
 async function playDesktopRunHub(page, answer) {
   await page.addInitScript(() => {
-    const Real = window.EventSource;
+    const realFetch = window.fetch.bind(window);
+    const encoder = new TextEncoder();
     const open = [];
-    function HubStream(url, init) {
-      if (!String(url).includes('/api/desktop/runs/events')) return new Real(url, init);
-      const stream = { readyState: 1, closed: false, onmessage: null, onerror: null };
-      stream.close = () => {
+    const record = (head, data) => {
+      const json = encoder.encode(JSON.stringify(head));
+      const bytes = new Uint8Array(9 + json.length + data.length);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(1, json.length);
+      bytes.set(json, 5);
+      view.setUint32(5 + json.length, data.length);
+      bytes.set(data, 9 + json.length);
+      return bytes;
+    };
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes('/api/desktop/runs/events')) return realFetch(input, init);
+      let controller;
+      const stream = { closed: false };
+      const body = new ReadableStream({
+        start: (c) => void (controller = c),
+        cancel: () => void (stream.closed = true),
+      });
+      stream.push = (bytes) => controller.enqueue(bytes);
+      init?.signal?.addEventListener('abort', () => {
         stream.closed = true;
-        stream.readyState = 2;
-      };
+        controller.error(new DOMException('The stream was closed.', 'AbortError'));
+      });
       open.push(stream);
-      return stream;
-    }
-    Object.assign(HubStream, { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
-    window.EventSource = HubStream;
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    };
     window.__hub = {
       send: (event) => {
-        for (const stream of open) if (!stream.closed) stream.onmessage?.({ data: JSON.stringify(event) });
+        const { data, ...head } = event;
+        const image = (head.type === 'frame' || head.type === 'lane-frame') && typeof data === 'string';
+        const bytes = image
+          ? record(
+              head,
+              Uint8Array.from(atob(data), (c) => c.charCodeAt(0)),
+            )
+          : encoder.encode(`${JSON.stringify(event)}\n`);
+        for (const stream of open) if (!stream.closed) stream.push(bytes);
       },
       open: () => open.filter((stream) => !stream.closed).length,
     };
@@ -9347,28 +9372,28 @@ const SCENES = [
     },
   },
   {
-    name: 'desktop-worker-window',
+    name: 'desktop-page-window',
     description:
-      'A worker of a run the desktop app started, in a window of its own kept above the others (Open in a window): its test, where it stands, its controls and its page',
+      'A page window (desktop app): a page of a running test in a window of its own, smaller than its viewport to fit the window, its bar naming the worker, its test, the page’s address, its size and the share shown, with Real size',
+    tags: ['desktop'],
     mode: 'desktop',
     link: { path: '/home/dev/code/acme-checkout', exists: true },
-    route: '/desktop/run-worker?ref=desktop-41&lane=0',
-    viewport: { width: 520, height: 680 },
+    route: '/desktop/run-page?ref=desktop-41&lane=0',
+    viewport: { width: 960, height: 640 },
     async run({ page, goto, settle, shoot }) {
       const image = await shopPageJpeg(page.context());
-      await playDesktopRunHub(page, (command) =>
-        command.type === 'pausedPage' ? { image: { mime: 'image/jpeg', data: image, width: 1280, height: 800 } } : {},
-      );
-      await goto('/desktop/run-worker?ref=desktop-41&lane=0');
+      await playDesktopRunHub(page, () => ({}));
+      await goto('/desktop/run-page?ref=desktop-41&lane=0');
       await page.waitForFunction(() => window.__hub?.open() === 1);
       const root = '/home/dev/code/acme-checkout';
       const uri = `file://${root}/tests/checkout.spec.ts`;
       const worker = {
         worker: 0,
         parallelIndex: 0,
-        state: 'stopped',
+        state: 'running',
         pausing: false,
-        intents: ['assert-region', 'mock', 'view', 'input', 'pick-at'],
+        intents: ['mock', 'view', 'input', 'pick-at', 'watch'],
+        stop: null,
         test: {
           id: 't1',
           title: ['checkout', 'pays with a saved card'],
@@ -9378,17 +9403,10 @@ const SCENES = [
           retry: 0,
           cannotPause: null,
         },
-        stop: {
-          reason: 'page-pause',
-          title: "Click getByRole('button', { name: 'Pay now' })",
-          uri,
-          line: 17,
-          character: 4,
-          locator: "getByRole('button', { name: 'Pay now' })",
-          bar: false,
-          since: 's1',
-          intents: ['assert-region', 'mock', 'view', 'input', 'pick-at'],
-        },
+        pages: [
+          { page: 'p1', url: 'http://localhost:3000/checkout?step=2', width: 1280, height: 800, shown: true },
+          { page: 'p2', url: 'https://pay.example.com/', width: 500, height: 400, shown: false },
+        ],
       };
       const session = {
         ref: 'desktop-41',
@@ -9401,12 +9419,159 @@ const SCENES = [
       };
       await page.evaluate(() => window.__hub.send({ type: 'hello', viewer: 'f'.repeat(32) }));
       await page.evaluate((s) => window.__hub.send({ type: 'session', session: s }), session);
-      await page
-        .locator('[data-shot="desktop-run-worker"]')
-        .getByRole('img', { name: /stopped before/ })
-        .waitFor();
+      await page.evaluate(() => window.__hub.send({ type: 'listed' }));
+      const shown = page.locator('[data-shot="desktop-page-window"]');
+      await shown.waitFor();
+      await page.evaluate(
+        (data) =>
+          window.__hub.send({
+            type: 'lane-frame',
+            ref: 'desktop-41',
+            lane: 0,
+            worker: 0,
+            test: 't1',
+            since: null,
+            width: 1280,
+            height: 800,
+            data,
+          }),
+        image,
+      );
+      await shown.locator('img').waitFor();
       await settle();
       await shoot('');
+    },
+  },
+  {
+    name: 'desktop-runs-window',
+    description:
+      'Runs window (desktop app): a run of four workers as tiles, each page live, the run’s timeline under them; then one worker large on a click, the others beside it; then at the window’s smallest width',
+    tags: ['desktop', 'docs'],
+    out: 'docs',
+    colorScheme: 'light',
+    outputs: ['desktop-runs-window.png', 'desktop-runs-window-focused.png'],
+    mode: 'desktop',
+    route: '/desktop/runs',
+    viewport: { width: 1280, height: 860 },
+    async run({ page, goto, settle, shoot }) {
+      const shop = await shopPageJpeg(page.context());
+      const signIn = await (async () => {
+        const shot = await page.context().newPage();
+        await shot.setViewportSize({ width: 1280, height: 800 });
+        await shot.setContent(`<!doctype html><style>
+          body { margin: 0; font: 22px system-ui, sans-serif; color: #1f2937; background: #f9fafb }
+          header { background: #4c1d95; color: #fff; padding: 22px 40px; font-weight: 700; font-size: 28px; text-align: center }
+          form { margin: 80px auto; width: 460px; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 36px }
+          input { display: block; width: 100%; box-sizing: border-box; margin: 10px 0 22px; padding: 14px; font: inherit; border: 1px solid #d1d5db; border-radius: 8px }
+          button { width: 100%; padding: 16px; font: inherit; font-weight: 600; color: #fff; background: #6d28d9; border: 0; border-radius: 10px }
+        </style><header>Acme shop</header><form><h1>Sign in</h1><label>Email<input value="dev@acme.test"></label>
+          <label>Password<input type="password" value="secret"></label><button>Sign in</button></form>`);
+        const data = (await shot.screenshot({ type: 'jpeg', quality: 70 })).toString('base64');
+        await shot.close();
+        return data;
+      })();
+      await playDesktopRunHub(page, () => ({}));
+      await goto('/desktop/runs');
+      await page.waitForFunction(() => window.__hub?.open() === 1);
+      const root = '/home/dev/code/acme-checkout';
+      const uri = `file://${root}/tests/checkout.spec.ts`;
+      const tests = [
+        ['checkout', 'pays with a saved card'],
+        ['account', 'signs in with a password'],
+        ['cart', 'keeps items after a reload'],
+        ['account', 'resets a forgotten password'],
+      ];
+      const workers = tests.map((title, lane) => ({
+        worker: lane,
+        parallelIndex: lane,
+        state: 'running',
+        pausing: false,
+        intents: ['mock', 'view', 'input', 'pick-at', 'watch'],
+        stop: null,
+        test: { id: `t${lane}`, title, uri, line: 10 + lane * 12, project: 'chromium', retry: 0, cannotPause: null },
+      }));
+      const started = Date.now() - 95_000;
+      const session = {
+        ref: 'desktop-41',
+        root,
+        label: 'acme-checkout',
+        command: null,
+        project: 'checkout-web',
+        workers,
+        ended: false,
+        started,
+      };
+      await page.evaluate(() => window.__hub.send({ type: 'hello', viewer: 'f'.repeat(32) }));
+      await page.evaluate((s) => window.__hub.send({ type: 'session', session: s }), session);
+      const ended = [
+        [0, 'cart › adds an item', 2, 14, 'passed'],
+        [1, 'account › signs out', 1, 11, 'passed'],
+        [2, 'search › finds a mug', 3, 19, 'failed'],
+        [3, 'cart › empties the cart', 2, 9, 'passed'],
+        [0, 'checkout › applies a coupon', 15, 41, 'passed'],
+        [1, 'account › edits the profile', 12, 37, 'passed'],
+        [2, 'search › finds a mug', 20, 33, 'passed'],
+        [3, 'checkout › shows the total', 10, 58, 'passed'],
+        [2, 'cart › removes an item', 34, 66, 'skipped'],
+      ];
+      let n = 0;
+      const attempt = (lane, title, from, to, status, retry = 0) =>
+        page.evaluate((event) => window.__hub.send(event), {
+          type: 'attempt',
+          ref: 'desktop-41',
+          started,
+          attempt: {
+            n: n++,
+            lane,
+            test: `${lane}-${title}`,
+            retry,
+            title,
+            project: 'chromium',
+            began: started + from * 1000,
+            ended: to === null ? null : started + to * 1000,
+            status: to === null ? null : status,
+            ok: to === null ? null : status !== 'failed',
+            pausedMs: 0,
+          },
+        });
+      for (const [lane, title, from, to, status] of ended) {
+        await attempt(lane, title, from, to, status, title === 'search › finds a mug' && from === 20 ? 1 : 0);
+      }
+      const running = [42, 38, 67, 59];
+      for (const [lane, title] of tests.entries()) await attempt(lane, title.join(' › '), running[lane], null, null);
+      const frame = (lane) =>
+        page.evaluate((event) => window.__hub.send(event), {
+          type: 'lane-frame',
+          ref: 'desktop-41',
+          lane,
+          worker: lane,
+          test: `t${lane}`,
+          since: null,
+          width: 1280,
+          height: 800,
+          data: lane % 2 ? signIn : shop,
+        });
+      const tiles = page.getByTestId('runs-window-tile');
+      await tiles.nth(3).waitFor();
+      for (const lane of [0, 1, 2, 3]) await frame(lane);
+      for (const lane of [0, 1, 2, 3]) await tiles.nth(lane).locator('img').waitFor();
+      await settle();
+      await shoot('');
+
+      await tiles.nth(0).getByRole('button', { name: 'Show worker 1 large' }).click();
+      await page.locator('[data-shot="desktop-run-worker"]').waitFor();
+      await frame(0);
+      for (const lane of [1, 2, 3]) await frame(lane);
+      await page.locator('[data-shot="desktop-run-lane"]').getByRole('img').first().waitFor();
+      await settle();
+      await shoot('focused');
+
+      await page.getByRole('button', { name: 'All workers' }).click();
+      await page.setViewportSize({ width: 480, height: 860 });
+      await tiles.nth(3).waitFor();
+      for (const lane of [0, 1, 2, 3]) await frame(lane);
+      await settle();
+      await shoot('narrow');
     },
   },
   {
@@ -11356,9 +11521,14 @@ const SCENES = [
   {
     name: 'desktop-run-workers',
     description:
-      'Local runs tray (desktop app): a run of two workers, one stopped at its page.pause() with its page watched live, the other running, at the tray’s width, at 390 px and in dark mode',
+      'Local runs tray (desktop app): a run of two workers, one stopped at its page.pause() with its page watched live, the other running, at the tray’s width, at 390 px and in dark mode; then the running worker watched, its tab showing its page live',
     tags: ['desktop'],
-    outputs: ['desktop-run-workers.png', 'desktop-run-workers-narrow.png', 'desktop-run-workers-dark.png'],
+    outputs: [
+      'desktop-run-workers.png',
+      'desktop-run-workers-narrow.png',
+      'desktop-run-workers-dark.png',
+      'desktop-run-workers-tabs.png',
+    ],
     mode: 'desktop',
     link: { path: '/home/dev/code/acme-checkout', exists: true },
     localRunId: 41,
@@ -11407,7 +11577,7 @@ const SCENES = [
         parallelIndex: 1,
         state: 'running',
         pausing: false,
-        intents,
+        intents: [...intents, 'watch'],
         test: test('t2', ['checkout', 'refunds a returned mug'], 31),
         stop: null,
       };
@@ -11447,6 +11617,30 @@ const SCENES = [
       await page.evaluate(() => document.documentElement.classList.add('dark'));
       await settle();
       await shoot('dark', { of: '[aria-label="Local runs"]', pad: 0 });
+
+      // The running worker watched: its tab shows its page live above its name.
+      await page.evaluate(() => document.documentElement.classList.remove('dark'));
+      await tray.getByRole('tab', { name: /worker 2/ }).click();
+      const second = tray.locator('[data-worker="desktop-41|1"]');
+      await second.getByRole('button', { name: 'Watch', exact: true }).click();
+      await page.evaluate(
+        (data) =>
+          window.__hub.send({
+            type: 'lane-frame',
+            ref: 'desktop-41',
+            lane: 1,
+            worker: 1,
+            test: 't2',
+            since: null,
+            width: 1280,
+            height: 800,
+            data,
+          }),
+        image,
+      );
+      await tray.getByTestId('desktop-run-tab-thumb').locator('img').waitFor();
+      await settle();
+      await shoot('tabs', { of: '[aria-label="Local runs"]', pad: 0 });
     },
   },
   {

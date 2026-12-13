@@ -96,13 +96,13 @@ const WINDOW_STATE_FLAGS: StateFlags =
 
 /// The key the window-state plugin keeps a window's state under: the
 /// dashboard window's own, and one for each kind of window opened at run time
-/// (`aux-<n>`, `output-<name>_<n>`, `worker-<run>-<lane>`), so the next one
-/// opens where the last was.
+/// (`aux-<n>`, `output-<name>_<n>`, `page-<run>-<lane>[-<page>]`), so the next
+/// one opens where the last was.
 fn window_state_key(label: &str) -> &str {
     if label.starts_with("aux-") {
         "aux"
-    } else if label.starts_with(WORKER_WINDOW_PREFIX) {
-        "worker"
+    } else if label.starts_with(PAGE_WINDOW_PREFIX) {
+        "page"
     } else if output_window_name(label).is_some() {
         "output"
     } else {
@@ -2519,9 +2519,10 @@ async fn desktop_open_output_window(app: tauri::AppHandle, name: String) -> Resu
     Ok(label)
 }
 
-/// Label prefix of a worker's window ([`desktop_open_worker_window`]):
-/// `worker-<run>-<lane>`, one per lane of a run.
-const WORKER_WINDOW_PREFIX: &str = "worker-";
+/// Label prefix of a page window ([`desktop_open_page_window`]):
+/// `page-<run>-<lane>` for the page a lane's test shows, `page-<run>-<lane>-<page>`
+/// for one of its pages.
+const PAGE_WINDOW_PREFIX: &str = "page-";
 
 /// Whether `value` is a run's name on the hub (`PIWI_RUN_REF`): 1 to 64
 /// letters, digits, `_` and `-`, which a window label takes as it is.
@@ -2532,34 +2533,110 @@ fn is_run_ref(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// Open a worker of a run in a window of its own, kept above the others, and
-/// return its label: the dashboard's `/desktop/run-worker` page for the run
-/// named `run_ref` and its lane `lane` (Playwright's `parallelIndex`, which the
-/// worker that replaces a failed one keeps), its status, controls and live
-/// view. The page reads the runs' hub itself, behind the desktop guard as
-/// the dashboard window does: the window holds no IPC grant (the capabilities
-/// name the main window only) and stays on the sidecar's origin. A window
-/// already open on that lane comes forward instead.
+/// Whether `value` names a page of a lane's worker (`isLanePageId` in
+/// `@piwitests/core/run-channel`): `p` and a number from 1, of at most nine
+/// digits.
+fn is_lane_page_id(value: &str) -> bool {
+    let digits = value.strip_prefix('p').unwrap_or("");
+    (1..=9).contains(&digits.len()) && !digits.starts_with('0') && digits.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The smallest and the largest inner size of a page window, in logical
+/// pixels: the page's viewport and the window's bar over it are asked within.
+const PAGE_WINDOW_MIN: (u32, u32) = (320, 240);
+const PAGE_WINDOW_MAX: (u32, u32) = (3840, 2400);
+
+/// The size a page window is asked to take, within its bounds.
+fn page_window_size(width: u32, height: u32) -> tauri::LogicalSize<f64> {
+    tauri::LogicalSize::new(
+        f64::from(width.clamp(PAGE_WINDOW_MIN.0, PAGE_WINDOW_MAX.0)),
+        f64::from(height.clamp(PAGE_WINDOW_MIN.1, PAGE_WINDOW_MAX.1)),
+    )
+}
+
+/// Open a page of a running test in a window of its own at the size asked (its
+/// viewport and the window's bar, in logical pixels, which the person can
+/// resize), and return its label: the dashboard's `/desktop/run-page` page for
+/// the run named `run_ref`, its lane `lane` (Playwright's `parallelIndex`,
+/// which the worker that replaces a failed one keeps) and `page`, one of the
+/// lane's pages, or none for the page its test shows. The page reads the runs'
+/// hub itself, behind the desktop guard as the dashboard window does: the
+/// window holds no IPC grant (the capabilities name the main window only) and
+/// stays on the sidecar's origin. A window already open on that page comes
+/// forward at the size asked instead. The window takes where the last page
+/// window was, and the size asked.
 #[tauri::command]
-async fn desktop_open_worker_window(app: tauri::AppHandle, run_ref: String, lane: u32) -> Result<String, String> {
+async fn desktop_open_page_window(
+    app: tauri::AppHandle,
+    run_ref: String,
+    lane: u32,
+    page: Option<String>,
+    width: u32,
+    height: u32,
+) -> Result<String, String> {
     if !is_run_ref(&run_ref) {
         return Err("invalid run".into());
     }
-    let label = format!("{WORKER_WINDOW_PREFIX}{run_ref}-{lane}");
+    if page.as_deref().is_some_and(|page| !is_lane_page_id(page)) {
+        return Err("invalid page".into());
+    }
+    let size = page_window_size(width, height);
+    let label = match &page {
+        Some(page) => format!("{PAGE_WINDOW_PREFIX}{run_ref}-{lane}-{page}"),
+        None => format!("{PAGE_WINDOW_PREFIX}{run_ref}-{lane}"),
+    };
     if let Some(window) = app.get_webview_window(&label) {
+        let _ = window.set_size(size);
         bring_to_front(&window);
         return Ok(label);
     }
     let port = live_sidecar_port(&app).ok_or("the server is not running")?;
-    let url = tauri::Url::parse(&format!(
-        "{}/desktop/run-worker?ref={run_ref}&lane={lane}",
-        sidecar_origin(port)
-    ))
-    .map_err(|e| e.to_string())?;
+    let query = match &page {
+        Some(page) => format!("ref={run_ref}&lane={lane}&page={page}"),
+        None => format!("ref={run_ref}&lane={lane}"),
+    };
+    let url = tauri::Url::parse(&format!("{}/desktop/run-page?{query}", sidecar_origin(port)))
+        .map_err(|e| e.to_string())?;
     let window = tauri::WebviewWindowBuilder::new(&app, &label, tauri::WebviewUrl::External(url))
         .title(APP_NAME)
-        .inner_size(520.0, 680.0)
-        .always_on_top(true)
+        .inner_size(size.width, size.height)
+        .min_inner_size(f64::from(PAGE_WINDOW_MIN.0), f64::from(PAGE_WINDOW_MIN.1))
+        .zoom_hotkeys_enabled(RUNTIME_WINDOW_ZOOM)
+        .on_document_title_changed(|window, title| {
+            let _ = window.set_title(&title);
+        })
+        .on_navigation(move |url| is_sidecar_url(url, port))
+        .build()
+        .map_err(|e| e.to_string())?;
+    // The window-state plugin gave it the last page window's place and size: the page's size wins.
+    let _ = window.set_size(size);
+    keep_window_if_live(live_sidecar_port(&app), port, || {
+        let _ = window.close();
+    })?;
+    Ok(label)
+}
+
+/// Label of the Runs window ([`desktop_open_runs_window`]): one window.
+const RUNS_WINDOW_LABEL: &str = "runs";
+
+/// Open the Runs window, or bring it forward when it is open, and return its
+/// label: the dashboard's `/desktop/runs` page, every worker of a run the
+/// shell starts live, each a tile, with the run's timeline. The page reads the
+/// runs' hub itself, behind the desktop guard as the dashboard window does: the
+/// window holds no IPC grant (the capabilities name the main window only) and
+/// stays on the sidecar's origin.
+#[tauri::command]
+async fn desktop_open_runs_window(app: tauri::AppHandle) -> Result<String, String> {
+    if let Some(window) = app.get_webview_window(RUNS_WINDOW_LABEL) {
+        bring_to_front(&window);
+        return Ok(RUNS_WINDOW_LABEL.into());
+    }
+    let port = live_sidecar_port(&app).ok_or("the server is not running")?;
+    let url = tauri::Url::parse(&format!("{}/desktop/runs", sidecar_origin(port))).map_err(|e| e.to_string())?;
+    let window = tauri::WebviewWindowBuilder::new(&app, RUNS_WINDOW_LABEL, tauri::WebviewUrl::External(url))
+        .title(APP_NAME)
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(480.0, 360.0)
         .zoom_hotkeys_enabled(RUNTIME_WINDOW_ZOOM)
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(&title);
@@ -2570,7 +2647,7 @@ async fn desktop_open_worker_window(app: tauri::AppHandle, run_ref: String, lane
     keep_window_if_live(live_sidecar_port(&app), port, || {
         let _ = window.close();
     })?;
-    Ok(label)
+    Ok(RUNS_WINDOW_LABEL.into())
 }
 
 /// Close the run output windows opened under `name`
@@ -3626,7 +3703,8 @@ pub fn run() {
             desktop_open_in_ide,
             desktop_open_window,
             desktop_open_output_window,
-            desktop_open_worker_window,
+            desktop_open_page_window,
+            desktop_open_runs_window,
             desktop_close_output_window,
             desktop_close_other_output_windows,
             desktop_bring_to_front,
@@ -4173,7 +4251,7 @@ mod tests {
     use super::{
         crash_decision, CrashDecision,
         clamp_log_line, collect_open_args, compose_tooltip, debug_mode_requested, discovery_body, discovery_hub_fields,
-        download_file_name, is_run_ref,
+        download_file_name, is_lane_page_id, is_run_ref, page_window_size,
         connect_proving_token, connection_is_open, decode_hex, head_has_connection_close, health_ok, response_body_len, health_response_proves, proof_matches, proof_of, ide_launcher_args, is_known_launcher,
         is_output_window_name, is_sidecar_url, is_truthy_flag, main_window_may_navigate,
         output_window_name, port_refusal, prepare_compile_cache, progress_bar_status, read_installer_port,
@@ -4864,7 +4942,7 @@ mod tests {
     }
 
     #[test]
-    fn a_worker_window_names_a_run_by_its_hub_ref_alone() {
+    fn a_page_window_names_a_run_by_its_hub_ref_and_a_page_by_its_id_alone() {
         for ok in ["desktop-7", "terminal-41-1730000000000-unattended", "ed_1"] {
             assert!(is_run_ref(ok), "{ok}");
         }
@@ -4872,6 +4950,19 @@ mod tests {
         for bad in ["", "a/b", "a b", "a?worker=1", "x\u{0}", long.as_str()] {
             assert!(!is_run_ref(bad), "{bad}");
         }
+        for ok in ["p1", "p42", "p999999999"] {
+            assert!(is_lane_page_id(ok), "{ok}");
+        }
+        for bad in ["", "p", "p0", "p01", "p1000000000", "q1", "p1&lane=2", "p-1", "P1"] {
+            assert!(!is_lane_page_id(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_page_window_takes_the_size_asked_within_its_bounds() {
+        assert_eq!(page_window_size(1280, 761), tauri::LogicalSize::new(1280.0, 761.0));
+        assert_eq!(page_window_size(10, 10), tauri::LogicalSize::new(320.0, 240.0));
+        assert_eq!(page_window_size(99_999, 99_999), tauri::LogicalSize::new(3840.0, 2400.0));
     }
 
     #[test]
@@ -4947,8 +5038,8 @@ mod tests {
         assert_eq!(window_state_key("main"), "main");
         assert_eq!(window_state_key("aux-0"), "aux");
         assert_eq!(window_state_key("aux-17"), "aux");
-        assert_eq!(window_state_key("worker-desktop-41-0"), "worker");
-        assert_eq!(window_state_key("worker-terminal-12-1700000000000-unattended-3"), "worker");
+        assert_eq!(window_state_key("page-desktop-41-0"), "page");
+        assert_eq!(window_state_key("page-terminal-12-1700000000000-unattended-3-p2"), "page");
         assert_eq!(window_state_key("output-run-12_3"), "output");
         // Not a run output window's label: kept as it is.
         assert_eq!(window_state_key("output-"), "output-");

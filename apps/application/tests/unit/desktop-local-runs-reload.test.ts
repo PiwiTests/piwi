@@ -48,6 +48,8 @@ async function pageWith(storage: Map<string, string>, shellRuns: ShellRuns = { r
       invoked.push({ cmd, args });
       if (cmd === 'desktop_local_runs') return Promise.resolve(shellRuns);
       if (cmd === 'desktop_close_other_output_windows') return Promise.resolve(null);
+      // A run a person attends opens the Runs window, which answers no id.
+      if (cmd === 'desktop_open_runs_window') return Promise.resolve(null);
       return Promise.resolve(++shellId);
     },
   }));

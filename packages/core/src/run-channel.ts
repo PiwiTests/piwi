@@ -21,7 +21,9 @@
  * on. A person shares the run on the team instance's run page from the editor's surfaces (`share`, **Share live**):
  * each worker then opens its live view stream there (`@piwitests/core/live-view`), and says how it stands (`live`).
  * Each message is one line of JSON, at most `MAX_HANDOFF_LINE` long (`lineReader`), checked field by field on both
- * sides. A side ignores a message it cannot read.
+ * sides. A worker the service told it reads them (`bytes`) sends each image of a page as a run record instead
+ * (`encodeRunRecord`): the image's bytes behind its message, which the service reads among the lines
+ * (`runChannelReader`). A side ignores a message it cannot read.
  */
 import {
   isLaneThumbData,
@@ -35,7 +37,10 @@ import {
   type LaneThumb,
   type PageEvent,
 } from './live-layers';
+import { MAX_HANDOFF_LINE } from './ide-recorder';
+import { hideSecretsInUrl } from './mask';
 import {
+  MAX_LIVE_HEADER,
   parseLiveAsk,
   parseLiveAskAnswer,
   readLiveCallLog,
@@ -43,7 +48,19 @@ import {
   type LiveAskAnswer,
   type LiveCallLog,
 } from './live-view';
-import { isViewFrameData, isViewKeyCombo, isViewPoint, isViewSize, readViewInput, type ViewInput } from './run-view';
+import {
+  MAX_VIEW_FRAME,
+  isViewFrameData,
+  isViewKeyCombo,
+  isViewPoint,
+  isViewSize,
+  readLanePace,
+  readViewInput,
+  readViewOverlay,
+  type LanePace,
+  type ViewInput,
+  type ViewOverlay,
+} from './run-view';
 
 export const RUN_CHANNEL_ENV = 'PIWI_RUN_CHANNEL';
 
@@ -183,13 +200,95 @@ export type RunTake = RunIntent | RunQuery | RunViewTake | RunAgentTake | RunCon
  * (`waiting`) and end the test there as asked (`give-up`); bring the test's window to the front at a stop its pause
  * bar shows (`front`, **Show the browser**); send the layers of its lane view a viewer asks beside the images
  * (`layers`: the message `layers`, the request `text`, its `lane-layer` messages); say where its running attempt's
- * trace grows (`trace`: the request `trace`); and say where in the user's code each call of its running test begins,
- * as asked (`positions`: the message `positions`, its `position` messages).
+ * trace grows (`trace`: the request `trace`); say where in the user's code each call of its running test begins,
+ * as asked (`positions`: the message `positions`, its `position` messages); send each image of a page as a run
+ * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`); and, while its lane
+ * view is on, list the pages of its lane and show the ones its viewers pin (`pages`: the messages `lane-pages` and
+ * `pins`, a `lane-frame`'s `page` and `pinned`); send each page's frames at the pace and size its viewers ask
+ * (`pace`: the message `pace`); and take a person's input on its running test's page while the service lets one assist
+ * it (`assist`: the requests `assist` and `assist-input`), marking that attempt as assisted.
  */
-export type RunFeature = 'view-lane' | 'give-up' | 'front' | 'layers' | 'trace' | 'positions';
+export type RunFeature =
+  | 'view-lane'
+  | 'give-up'
+  | 'front'
+  | 'layers'
+  | 'trace'
+  | 'positions'
+  | 'bytes'
+  | 'pages'
+  | 'pace'
+  | 'assist';
 
 /** Everything a worker does beyond `takes`: a worker of an older reporter lists fewer, or none. */
-export const RUN_FEATURES: readonly RunFeature[] = ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions'];
+export const RUN_FEATURES: readonly RunFeature[] = [
+  'view-lane',
+  'give-up',
+  'front',
+  'layers',
+  'trace',
+  'positions',
+  'bytes',
+  'pages',
+  'pace',
+  'assist',
+];
+
+/** The longest test id `assist` and `assist-input` name: Playwright's ids are far shorter. */
+const MAX_ASSIST_TEST_ID = 256;
+
+/** The most pages a `lane-pages` lists, the page shown always among them. */
+export const MAX_LANE_PAGES = 16;
+
+/** The most pages of a lane its viewers pin at once (`pins`). */
+export const MAX_LANE_PINS = 4;
+
+/** The longest address of a page a `lane-pages` carries, its credentials hidden. */
+export const MAX_LANE_PAGE_URL = 2048;
+
+/** The pace and size of a page of the lane its viewers pin (`pace`'s `pins`). */
+export type LanePinPace = LanePace & { page: string };
+
+/** A page of a lane, as `lane-pages` lists it and a `lane-frame` names it (`page`): `p` and a number of the worker's. */
+export function isLanePageId(value: unknown): value is string {
+  return typeof value === 'string' && /^p[1-9]\d{0,8}$/.test(value);
+}
+
+/**
+ * An open page of a worker's lane: its id (`isLanePageId`), its address with its credentials hidden (at most
+ * `MAX_LANE_PAGE_URL` characters), its viewport (null for a page without one), and whether the lane shows it now.
+ */
+export interface LanePage {
+  page: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+  shown: boolean;
+}
+
+/** The pages of a `lane-pages`, each checked, its address cut and its credentials hidden again; null when not a list. */
+export function readLanePages(value: unknown): LanePage[] | null {
+  if (!Array.isArray(value)) return null;
+  const pages: LanePage[] = [];
+  const seen = new Set<string>();
+  for (const entry of value.slice(0, MAX_LANE_PAGES)) {
+    if (!isObject(entry) || !isLanePageId(entry.page) || seen.has(entry.page)) continue;
+    const { page, url, width, height, shown } = entry;
+    if (typeof url !== 'string' || typeof shown !== 'boolean') continue;
+    const viewport =
+      width === null && height === null ? null : isViewSize(width, height) ? { width, height } : undefined;
+    if (viewport === undefined) continue;
+    seen.add(page);
+    pages.push({
+      page,
+      url: hideSecretsInUrl(url.slice(0, MAX_LANE_PAGE_URL)),
+      width: (viewport?.width as number | undefined) ?? null,
+      height: (viewport?.height as number | undefined) ?? null,
+      shown,
+    });
+  }
+  return pages;
+}
 
 /** The most `position` messages a worker sends a second, the latest call begun in each while is told at its end. */
 export const POSITIONS_PER_SECOND = 4;
@@ -299,6 +398,14 @@ export const RUN_INTENT_NAMES: Record<RunIntent, string> = {
 export interface IntentAnswer {
   ok: boolean;
   message: string;
+}
+
+/**
+ * The answer to `input` and `assist-input`: and what the page showed that its frames do not carry, for the view to
+ * draw (`ViewOverlay`), from a reporter that reads it; absent when the input showed nothing new.
+ */
+export interface InputAnswer extends IntentAnswer {
+  overlay?: ViewOverlay;
 }
 
 /** The most responses a worker keeps for its test: the latest ones. */
@@ -582,10 +689,12 @@ export type RunToHub =
   /** The answer to `locator`. */
   | { type: 'answer'; request: number; what: 'locator'; value: LocatorAnswer }
   /**
-   * The answer to `view`, `view-lane`, `input`, `front` and `text`: whether the view started or stopped, the input was
-   * played, the test's window came to the front, the page's text is on its way, or why not.
+   * The answer to `view`, `view-lane`, `front`, `text` and `assist`: whether the view started or stopped, the test's
+   * window came to the front, the page's text is on its way, the person assists the test or no longer does, or why not.
    */
-  | { type: 'answer'; request: number; what: 'view' | 'view-lane' | 'input' | 'front' | 'text'; value: IntentAnswer }
+  | { type: 'answer'; request: number; what: 'view' | 'view-lane' | 'front' | 'text' | 'assist'; value: IntentAnswer }
+  /** The answer to `input` and `assist-input`: whether the input was played, or why not. */
+  | { type: 'answer'; request: number; what: 'input' | 'assist-input'; value: InputAnswer }
   /** The answer to `pick-at`. */
   | { type: 'answer'; request: number; what: 'pick-at'; value: PickAtAnswer }
   /** The answer to `snapshot`. */
@@ -619,13 +728,32 @@ export type RunToHub =
    * shows). None goes between two tests. Sent at most `MAX_VIEW_FPS` a second, never stored; the latest one is sent
    * again as `view-lane` asks again for a view on.
    */
-  | { type: 'lane-frame'; test: string; stop: number | null; width: number; height: number; data: string }
+  | {
+      type: 'lane-frame';
+      test: string;
+      stop: number | null;
+      width: number;
+      height: number;
+      data: string;
+      /**
+       * The page it shows (`isLanePageId`), from a worker that lists `pages`; `pinned` for a page a viewer pinned
+       * (`pins`), whose frames go to that viewer alone.
+       */
+      page?: string;
+      pinned?: true;
+    }
   /**
    * The lane view sends no frame now, and why (`refused`, at most 500 characters): each image of the page is too long,
    * a lighter one included, or the page shows what masks this reporter cannot read hide. Sent once until a frame goes
    * again; nothing is said of a test with no page to show.
    */
   | { type: 'lane-frame'; test: string | null; stop: number | null; refused: string }
+  /**
+   * The open pages of the worker's lane (`LanePage`, at most `MAX_LANE_PAGES`), to a service that asked for them
+   * (`pins`), while its lane view is on: sent as one opens, closes, navigates or the lane shows another, and again as
+   * `view-lane` asks on again; empty between two tests (`test` null).
+   */
+  | { type: 'lane-pages'; test: string | null; pages: LanePage[] }
   /**
    * A layer of the worker's lane view (`LaneLayerData`), while its lane view is on and `layers` asked for it, for the
    * test `test` (Playwright's id; null for the text of a page no test shows): never stored, each layer bounded as
@@ -663,6 +791,25 @@ export type HubToRun =
    * worker that listed them.
    */
   | { type: 'attached'; holds: RunHold[]; host?: string }
+  /**
+   * The service reads images as bytes, to a worker that lists `bytes` in `features`: from then on the worker sends each
+   * `frame` and `lane-frame` that carries an image as a run record (`encodeRunRecord`).
+   */
+  | { type: 'bytes' }
+  /**
+   * The pages of the lane its viewers pin (`LanePage.page`, at most `MAX_LANE_PINS`), to a worker that lists `pages` in
+   * `features`, while its lane view is on: each shown as its own, beside the page the lane shows, its frames going as
+   * `lane-frame` with `page` and `pinned` until a `pins` leaves it out, it closes or the lane view ends. It also asks
+   * for `lane-pages`, sent at once and as they change while the lane view is on.
+   */
+  | { type: 'pins'; pages: string[] }
+  /**
+   * How the lane's viewers show its frames, to a worker that lists `pace` in `features`, while its lane view is on: the
+   * fastest pace and the largest size the viewers of the page the lane shows ask (`lane`), and of each page they pin
+   * (`pins`), whose frames go at that pace at most, fitting that size. Until one comes, and for a pinned page it leaves
+   * out, frames go as a stop's own view sends them (`DEFAULT_LANE_PACE`).
+   */
+  | { type: 'pace'; lane: LanePace; pins: LanePinPace[] }
   /** The run's breakpoints from now on, in place of `PIWI_PAUSE_AT` and of the ones sent before. */
   | { type: 'breakpoints'; places: Place[] }
   /** Stop before the next call of the running test, or of the next test. */
@@ -745,6 +892,18 @@ export type HubToRun =
    * (`page.mouse`, `page.keyboard`), at most `MAX_VIEW_EVENT_RATE` events a second; answered once it was played.
    */
   | { type: 'request'; request: number; what: 'input'; stop: number; events: ViewInput[] }
+  /**
+   * To a worker that lists `assist` in `features`: a person assists the running test `test` (`on`), its attempt marked
+   * as assisted from then on, or no longer does, the buttons and keys their input holds released. Refused while the
+   * worker runs another test or stands at a stop; answered at once.
+   */
+  | { type: 'request'; request: number; what: 'assist'; test: string; on: boolean }
+  /**
+   * To a worker that lists `assist`, while a person assists its running test `test`: play their input on the page its
+   * lane shows, in order, as trusted input (`page.mouse`, `page.keyboard`) through internal calls, at most
+   * `MAX_VIEW_EVENT_RATE` events a second; refused at a stop, whose input names it. Answered once it was played.
+   */
+  | { type: 'request'; request: number; what: 'assist-input'; test: string; events: ViewInput[] }
   /**
    * At the stop `stop`: the element under the point `x`, `y` of its page (CSS pixels of its viewport), ranked as the
    * pause bar's Pick a locator ranks one, its locator sent where a pick goes.
@@ -1181,7 +1340,14 @@ export function parseRunToHub(line: string): RunToHub | null {
         if (outlined !== undefined) value.outlined = outlined;
         return { type: 'answer', request, what, value };
       }
-      if (what === 'view' || what === 'view-lane' || what === 'input' || what === 'front' || what === 'text') {
+      if (what === 'input' || what === 'assist-input') {
+        const said = readAnswer(answered);
+        if (!said) return null;
+        // An overlay this version cannot read is left out: the answer stays.
+        const overlay = isObject(answered) ? readViewOverlay(answered.overlay) : null;
+        return { type: 'answer', request, what, value: overlay ? { ...said, overlay } : said };
+      }
+      if (what === 'view' || what === 'view-lane' || what === 'front' || what === 'text' || what === 'assist') {
         const said = readAnswer(answered);
         return said ? { type: 'answer', request, what, value: said } : null;
       }
@@ -1239,7 +1405,21 @@ export function parseRunToHub(line: string): RunToHub | null {
         return { type: 'lane-frame', test: shown, stop, refused: refused.slice(0, 500) };
       }
       if (!shown || !isViewSize(width, height) || !isViewFrameData(data)) return null;
-      return { type: 'lane-frame', test: shown, stop, width: width as number, height: height as number, data };
+      return {
+        type: 'lane-frame',
+        test: shown,
+        stop,
+        width: width as number,
+        height: height as number,
+        data,
+        ...framePage(value),
+      };
+    }
+    case 'lane-pages': {
+      const { test } = value;
+      if (test !== null && (typeof test !== 'string' || !test || test.length > 256)) return null;
+      const pages = readLanePages(value.pages);
+      return pages ? { type: 'lane-pages', test: test as string | null, pages } : null;
     }
     case 'lane-layer': {
       const { test } = value;
@@ -1294,6 +1474,157 @@ function isPageUrl(value: unknown): value is string {
   }
 }
 
+/** The first byte of a run record, which no line of JSON begins with. */
+export const RUN_RECORD_MARK = 0;
+
+/** The page a `lane-frame` names, and whether a viewer pinned it, when they are as `lane-pages` names pages. */
+function framePage(value: Record<string, unknown>): { page?: string; pinned?: true } {
+  if (!isLanePageId(value.page)) return {};
+  return value.pinned === true ? { page: value.page, pinned: true } : { page: value.page };
+}
+
+/** A frame a worker sends as a run record: its message, and the bytes of its image (`data`), a JPEG. */
+export type RunFrameRecord =
+  | { type: 'frame'; stop: number; width: number; height: number; data: Uint8Array }
+  | {
+      type: 'lane-frame';
+      test: string;
+      stop: number | null;
+      width: number;
+      height: number;
+      data: Uint8Array;
+      page?: string;
+      pinned?: true;
+    };
+
+/**
+ * The run record of a frame: `RUN_RECORD_MARK`, then a live message of `@piwitests/core/live-view` (its header's length
+ * as a 32-bit unsigned big-endian number, the header as UTF-8 JSON, its data's length the same way, then the data), the
+ * frame's message without its image as the header and the image as the data.
+ */
+export function encodeRunRecord(record: RunFrameRecord): Uint8Array {
+  const { data, ...message } = record;
+  return encodeRecord(message, data);
+}
+
+/**
+ * A run record of any message and its bytes, framed as `encodeRunRecord` frames a worker's: `RUN_RECORD_MARK`, the
+ * header's length, the message as UTF-8 JSON, the data's length, then the data. `runChannelReader` reads it among lines.
+ */
+export function encodeRecord(header: object, data: Uint8Array): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(header));
+  const bytes = new Uint8Array(9 + json.length + data.length);
+  const view = new DataView(bytes.buffer);
+  bytes[0] = RUN_RECORD_MARK;
+  view.setUint32(1, json.length);
+  bytes.set(json, 5);
+  view.setUint32(5 + json.length, data.length);
+  bytes.set(data, 9 + json.length);
+  return bytes;
+}
+
+/**
+ * A run record a worker sent, its header and its bytes checked as `parseRunToHub` checks the message as a line, its
+ * image from 1 byte to `MAX_VIEW_FRAME`; null when it is not one.
+ */
+export function readRunRecord(header: Record<string, unknown>, data: Uint8Array): RunFrameRecord | null {
+  const { type, test, stop, width, height } = header;
+  if (data.length < 1 || data.length > MAX_VIEW_FRAME || !isViewSize(width, height)) return null;
+  const size = { width: width as number, height: height as number };
+  if (type === 'frame') return isInt(stop, 1) ? { type, stop, ...size, data } : null;
+  if (type !== 'lane-frame' || (stop !== null && !isInt(stop, 1))) return null;
+  const shown = typeof test === 'string' && test && test.length <= 256 ? test : null;
+  return shown ? { type, test: shown, stop, ...size, data, ...framePage(header) } : null;
+}
+
+/**
+ * A reader of a run connection as it arrives, in chunks of any size: each line of JSON goes to `onLine` without its end
+ * (a blank one left out), each run record to `onRecord` as its header and a copy of its bytes, in the order they came.
+ * A line longer than `MAX_HANDOFF_LINE`, a record whose header is longer than `MAX_LIVE_HEADER` or not a JSON object,
+ * or whose data is longer than `MAX_VIEW_FRAME`, calls `onOverflow`, and nothing more is read. The bytes not read yet
+ * wait as the chunks they came in, joined once a line or a record is whole.
+ */
+export function runChannelReader(
+  onLine: (line: string) => void,
+  onRecord: (header: Record<string, unknown>, data: Uint8Array) => void,
+  onOverflow: () => void,
+): (chunk: Uint8Array) => void {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  /** How many bytes of the line in waiting were searched for its end already. */
+  let searched = 0;
+  let broken = false;
+  const decoder = new TextDecoder();
+  /** The first `length` bytes waiting, as one array of their own; taken out of the chunks when `remove`. */
+  const first = (length: number, remove: boolean): Uint8Array => {
+    const out = new Uint8Array(length);
+    let at = 0;
+    let index = 0;
+    while (at < length) {
+      const part = chunks[index]!;
+      const n = Math.min(part.length, length - at);
+      out.set(part.subarray(0, n), at);
+      at += n;
+      if (!remove) index++;
+      else if (n === part.length) chunks.shift();
+      else chunks[0] = part.subarray(n);
+    }
+    if (remove) size -= length;
+    return out;
+  };
+  /** Where the line in waiting ends (its newline), across the chunks; -1 while it has not come. */
+  const lineEnd = (): number => {
+    let offset = 0;
+    for (const part of chunks) {
+      if (offset + part.length > searched) {
+        const at = part.indexOf(10, Math.max(0, searched - offset));
+        if (at >= 0) return offset + at;
+      }
+      offset += part.length;
+    }
+    searched = size;
+    return -1;
+  };
+  const fail = (): void => {
+    broken = true;
+    chunks.length = 0;
+    size = 0;
+    onOverflow();
+  };
+  return (chunk) => {
+    if (broken || !chunk.length) return;
+    chunks.push(chunk);
+    size += chunk.length;
+    while (size && !broken) {
+      if (chunks[0]![0] === RUN_RECORD_MARK) {
+        if (size < 5) return;
+        const headerLength = new DataView(first(5, false).buffer).getUint32(1);
+        if (headerLength > MAX_LIVE_HEADER) return fail();
+        if (size < 9 + headerLength) return;
+        const dataLength = new DataView(first(9 + headerLength, false).buffer).getUint32(5 + headerLength);
+        if (dataLength > MAX_VIEW_FRAME) return fail();
+        if (size < 9 + headerLength + dataLength) return;
+        first(5, true);
+        const header = readJson(decoder.decode(first(headerLength, true)));
+        if (!header) return fail();
+        first(4, true);
+        const data = first(dataLength, true);
+        searched = 0;
+        onRecord(header, data);
+        continue;
+      }
+      const end = lineEnd();
+      if (end < 0) {
+        if (size > MAX_HANDOFF_LINE) fail();
+        return;
+      }
+      const line = decoder.decode(first(end + 1, true).subarray(0, end));
+      searched = 0;
+      if (line.trim()) onLine(line);
+    }
+  };
+}
+
 /**
  * A line the editor service sent, checked field by field; null when it is not one, `unknown` for a type, a control
  * action or a request this version does not know.
@@ -1303,6 +1634,26 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
   if (!value) return null;
   const unknown = (what: string): UnknownMessage => ({ type: 'unknown', what: what.slice(0, 64) });
   switch (value.type) {
+    case 'pins': {
+      const { pages } = value;
+      if (!Array.isArray(pages) || pages.length > MAX_LANE_PINS || !pages.every(isLanePageId)) return null;
+      return { type: 'pins', pages: [...new Set(pages)] };
+    }
+    case 'bytes':
+      return { type: 'bytes' };
+    case 'pace': {
+      const lane = readLanePace(value.lane);
+      const { pins } = value;
+      if (!lane || !Array.isArray(pins) || pins.length > MAX_LANE_PINS) return null;
+      const read: LanePinPace[] = [];
+      for (const pin of pins) {
+        const pace = readLanePace(pin);
+        const page = (pin as { page?: unknown } | null)?.page;
+        if (!pace || !isLanePageId(page) || read.some((known) => known.page === page)) return null;
+        read.push({ ...pace, page });
+      }
+      return { type: 'pace', lane, pins: read };
+    }
     case 'attached': {
       const holds = readHolds(value.holds);
       if (!holds) return null;
@@ -1339,6 +1690,14 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
         return typeof value.on === 'boolean' ? { type: 'request', request, what, on: value.on } : null;
       }
       if (what === 'text' || what === 'trace') return { type: 'request', request, what };
+      if (what === 'assist' || what === 'assist-input') {
+        const { test } = value;
+        if (typeof test !== 'string' || !test || test.length > MAX_ASSIST_TEST_ID) return null;
+        if (what === 'assist')
+          return typeof value.on === 'boolean' ? { type: 'request', request, what, test, on: value.on } : null;
+        const events = readViewInput(value.events);
+        return typeof events === 'string' ? null : { type: 'request', request, what, test, events };
+      }
       if (typeof what !== 'string') return null;
       if (!isIntent(what) && !(QUERIES as readonly string[]).includes(what)) return unknown(`request ${what}`);
       if (!isInt(stop, 1)) return null;
@@ -1440,6 +1799,22 @@ export function endedAtStopIn(
   annotations: ReadonlyArray<{ type: string; description?: string | null }> | null | undefined,
 ): boolean {
   return (annotations ?? []).some((a) => a.type === 'skip' && a.description === ENDED_AT_STOP_REASON);
+}
+
+/**
+ * The annotation of an attempt a person assisted while it ran (Assist): their input reached its page, so its outcome
+ * says nothing of the test's own stability, and the dashboard keeps it out of flaky scores.
+ */
+export const ASSISTED_ANNOTATION = 'piwi-assisted';
+
+/** What the annotation of an assisted attempt says (`ASSISTED_ANNOTATION`). */
+export const ASSISTED_DESCRIPTION = 'A person’s input reached the page while the test ran (Assist).';
+
+/** Whether a result's annotations hold the mark of an attempt a person assisted (`ASSISTED_ANNOTATION`). */
+export function assistedIn(
+  annotations: ReadonlyArray<{ type: string; description?: string | null }> | null | undefined,
+): boolean {
+  return (annotations ?? []).some((a) => a.type === ASSISTED_ANNOTATION);
 }
 
 /**

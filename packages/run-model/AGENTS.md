@@ -5,7 +5,10 @@ Rules for working inside `packages/run-model/` (`@piwitests/run-model`): the dec
 share about a run they follow. Its modules: `attention` (what the runs ask of the person), `stop` (what a stop takes,
 its place, its error), `status` (a worker's status and tab), `controls`, `outcome` (how a run came out beyond its
 status: its tests ended at a stop), `presence` (who has a run open, watches or drives), `tabs` (the worker shown),
-`layers` (a watched lane's layers under its page: why it waits, its events, its text, its filmstrip), `view-input`
+`layers` (a watched lane's layers under its page: why it waits, its events, its text, its filmstrip), `timeline` (a
+run's attempts as the hub tells them, and their rows by lane), `grid` (the Runs window's columns, a tile's pace from
+the size it shows at, the window's settings), `pages` (how a
+row of a lane's open pages names each, which the editor service sends both editors too), `view-input`
 (the live view's input, also the VS Code paused page's), `ci` (the CI runs in progress, a test of one held at its
 failure for its controllers, which the editor service says too, one paused for them, and the controls a surface
 offers on a CI lane), `words`, and `speakers` (the words in each of

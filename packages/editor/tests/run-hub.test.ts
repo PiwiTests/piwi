@@ -346,7 +346,20 @@ describe('the handshake', () => {
       client: 'Test Editor',
       roots: [dir],
       keepaliveMs: KEEPALIVE_MS,
-      features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'trace', 'share-window'],
+      features: [
+        'peers',
+        'lanes',
+        'hold',
+        'presence',
+        'stop',
+        'layers',
+        'trace',
+        'pages',
+        'pace',
+        'attempts',
+        'assist',
+        'share-window',
+      ],
     });
     client.socket.close();
   });
@@ -517,6 +530,7 @@ describe('the commands', () => {
         ],
         ended: false,
         hold: { on: false, by: 'start' },
+        started: expect.any(Number),
       });
       worker.begin();
       await waitFor(() => (client.session(ref)?.workers[0]?.state === 'running' ? true : undefined));
@@ -994,6 +1008,8 @@ function ownHub(
     intentsOf: () => [],
     stopIntentsOf: () => [],
     presenceFor: () => null,
+    startedOf: () => null,
+    attemptsOf: () => [],
     presentOn: () => undefined,
     unwatchAll: () => {},
   } as unknown as RunSessions;
@@ -1043,7 +1059,9 @@ describe('stopping a whole run', () => {
     }))!;
     try {
       const { welcome, answer } = await stopOn(own, 'ed-1');
-      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers'] });
+      expect(welcome).toMatchObject({
+        features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'pages', 'pace', 'attempts', 'assist'],
+      });
       expect(answer).toEqual({ type: 'answer', id: 4, ok: true, message: 'Test Editor stops the run.' });
       expect(stopped).toEqual(['ed-1']);
     } finally {
@@ -1060,7 +1078,9 @@ describe('stopping a whole run', () => {
       await new Promise((resolve) => socket.on('open', resolve));
       socket.send(JSON.stringify({ type: 'hello', token: own.token }));
       const welcome = await waitFor(() => heard.find((m) => m.type === 'welcome'));
-      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'layers'] });
+      expect(welcome).toMatchObject({
+        features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace', 'attempts', 'assist'],
+      });
       socket.send(JSON.stringify({ type: 'share', id: 5, on: true, scope: 'window' }));
       expect(await waitFor(() => heard.find((m) => m.type === 'answer'))).toEqual({
         type: 'answer',
@@ -1078,7 +1098,9 @@ describe('stopping a whole run', () => {
     const own = (await ownHub(() => ({ command: null, label: null, project: null })))!;
     try {
       const { welcome, answer } = await stopOn(own, 'ed-1');
-      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'layers'] });
+      expect(welcome).toMatchObject({
+        features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace', 'attempts', 'assist'],
+      });
       expect(answer).toEqual({
         type: 'answer',
         id: 4,
@@ -1259,6 +1281,8 @@ describe('what the hub sends', () => {
       intentsOf: () => [],
       stopIntentsOf: () => [],
       presenceFor: () => null,
+      startedOf: () => null,
+      attemptsOf: () => [],
       presentOn: () => undefined,
       unwatchAll: () => {},
     } as unknown as RunSessions;
@@ -1307,6 +1331,8 @@ describe('what the hub sends', () => {
       intentsOf: () => [],
       stopIntentsOf: () => [],
       presenceFor: () => null,
+      startedOf: () => null,
+      attemptsOf: () => [],
       presentOn: () => undefined,
       unwatchAll: () => {},
     } as unknown as RunSessions;
@@ -1437,6 +1463,8 @@ describe('the runs that ended just before a connection subscribed', () => {
       presenceFor: () => null,
       presentOn: () => undefined,
       unwatchAll: () => {},
+      startedOf: () => null,
+      attemptsOf: () => [],
     } as unknown as RunSessions;
     const own = (await ownHub(() => ({ command: null, label: null, project: null }), undefined, undefined, {
       sessions,

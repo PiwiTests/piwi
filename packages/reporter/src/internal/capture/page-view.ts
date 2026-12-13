@@ -10,7 +10,7 @@ import { callMethod, internalCall } from './quiet-capture.js';
  * (`run-channel.ts`) and the run page's view on the team instance (`live-view.ts`). The size and quality a view asks
  * for apply unless another client of the page's one screencast came first (a test's video, its trace's images), whose
  * size and quality every later client gets; the view's end stops its own client alone, so that one stays whole. Its
- * frames are acknowledged at the view's pace (`FrameAcks`), one held at a time. Playwright gives a page one screencast
+ * frames are acknowledged at the view's pace (`FrameAcks`), one an interval. Playwright gives a page one screencast
  * client of its own: where the view cannot hold it (the test runs one itself, another view of the page holds it), an
  * image of the page every `shotMs`, its caret as the page shows it. Every image the view takes itself is at the size it
  * asks of the screencast: a screenshot that `screen` scales down as it paints it, the lighter one scaled here. A test
@@ -30,8 +30,11 @@ import { callMethod, internalCall } from './quiet-capture.js';
  * with: when its screencast gives the view none within `FIRST_FRAME_MS` (a screencast that sends a frame only as the
  * page changes, or one a test's video started first, with none to give yet), or `screen` sends none for the latest and
  * no other comes within `shotMs`, an image of the page goes in its place, at the size the view asks, `STILL_SHOTS`
- * times at most until the page paints anew, `OWED_STILL_SHOTS` while `screen` owes the viewers why none goes. Nothing
- * here stores a frame.
+ * times at most until the page paints anew, `OWED_STILL_SHOTS` while `screen` owes the viewers why none goes. A view
+ * that asks for a sharper image of a page that stood still (`still`), while it holds the screencast, takes one once a
+ * frame the page painted went and none came for `STILL_MS`, `STILL_GAP_MS` apart at most, at the view's size or
+ * smaller, its quality and its length as `still` says, through `screen` as any frame (`PageFrame.still`). Nothing here
+ * stores a frame.
  */
 
 /** How much earlier than the time Playwright names (its paint, or its dispatch) a screencast frame may show the page. */
@@ -52,6 +55,10 @@ const STILL_SHOTS = 3;
  * the mask's count of screenshots that showed another viewport to reach its refusal after the usual tries.
  */
 const OWED_STILL_SHOTS = STILL_SHOTS + MAX_MISMATCHED_SHOTS;
+/** How long a page paints nothing new before a view that asks for it takes a sharper image of it (`still`). */
+const STILL_MS = 300;
+/** The least time between two sharper images of a still page. */
+const STILL_GAP_MS = 1000;
 
 type Started = { dispose?: () => Promise<unknown> } | undefined;
 type Screencast = {
@@ -295,6 +302,8 @@ export interface PageFrame {
    * paints it, in the one pass that decodes and encodes it.
    */
   fit?: { width: number; height: number };
+  /** A sharper image of a page that stood still (`PageViewOptions.still`), which goes to the sinks that ask for one. */
+  still?: true;
 }
 
 export interface PageViewOptions {
@@ -308,6 +317,11 @@ export interface PageViewOptions {
   spacing?(frame: PageFrame): number;
   /** The longest frame sent, in bytes of JPEG. */
   maxFrameBytes: number;
+  /**
+   * The JPEG quality, and the longest in bytes, of the sharper image taken of a page that stood still; none taken when
+   * left out, nor one longer, nor one larger than the size the view asks.
+   */
+  still?: { quality: number; maxBytes: number };
   /** The JPEG quality of the lighter image taken in place of a frame too long to send. */
   lightQuality: number;
   /**
@@ -400,6 +414,10 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
   let stills = 0;
   let stillTimer: ReturnType<typeof setTimeout> | null = null;
   let stillShot: Promise<void> | null = null;
+  /** The sharper image of a still page: its wait, when the last one was taken, and its take. */
+  let sharpTimer: ReturnType<typeof setTimeout> | null = null;
+  let sharpAt = -Infinity;
+  let sharpShot: Promise<void> | null = null;
   /** The image taken afresh as the masks changed, on its way. */
   let refreshing: Promise<void> | null = null;
   /** The latest frame sent, or why no frame goes: kept for a viewer that comes later, in memory, until the end. */
@@ -443,8 +461,13 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     });
     paintMs = bar.length && painting && jpegCodec() ? Date.now() - painting : 0;
     if (shown && typeof shown !== 'string') {
-      // A frame the page painted went: a still page that shows nothing later is tried afresh.
-      if (frame.data === paintedLast) stills = 0;
+      if (frame.still) return deliver({ ...shown, still: true });
+      // A frame the page painted went: a still page that shows nothing later is tried afresh, and a sharper image of it
+      // taken once it stands still.
+      if (frame.data === paintedLast) {
+        stills = 0;
+        sharpLater();
+      }
       return deliver(shown);
     }
     if (shown) refuse(shown);
@@ -570,6 +593,41 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     onFrame(shot.data, shot.width, shot.height, at, false, shot.fit);
     return true;
   };
+  /**
+   * A sharper image of the page goes `STILL_MS` from now, `STILL_GAP_MS` after the last one at the earliest, unless the
+   * page gave the view a frame meanwhile, while the view holds the screencast and asks for one (`still`). One larger than
+   * the view's size is scaled down to it here, at the sharper quality; one longer than `still` allows goes nowhere.
+   */
+  const sharpLater = (): void => {
+    const still = options.still;
+    if (!still || closed || shooting) return;
+    if (sharpTimer) clearTimeout(sharpTimer);
+    const before = given;
+    sharpTimer = setTimeout(
+      () => {
+        sharpTimer = null;
+        if (closed || shooting || sharpShot || stillShot || given !== before || !options.live()) return;
+        const at = Date.now();
+        sharpAt = at;
+        sharpShot = takeImage(still.quality)
+          .then((shot) => {
+            if (!shot || closed || given !== before) return;
+            const fit = shot.fit;
+            const scaled = fit ? thumbnailOf(shot.data, { ...fit, ...still }) : shot;
+            if (!scaled || scaled.data.length > still.maxBytes) return;
+            if (fit && (scaled.width > fit.width || scaled.height > fit.height)) return;
+            // The screencast paints the page again as the image is taken: that image stands for it.
+            imaged = true;
+            pacer.offer({ data: scaled.data, width: shot.width, height: shot.height, at, still: true });
+          })
+          .finally(() => {
+            sharpShot = null;
+          });
+      },
+      Math.max(STILL_MS, sharpAt + STILL_GAP_MS - Date.now()),
+    );
+    sharpTimer.unref?.();
+  };
   /** Whether the view tries another image of a still page: `STILL_SHOTS`, or more while `screen` owes a reason. */
   const stillLeft = (): boolean =>
     stills < STILL_SHOTS || (stills < OWED_STILL_SHOTS && options.owesReason?.() === true);
@@ -631,7 +689,7 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     shooting = true;
     void shoot();
   };
-  /** The view's acknowledgments: one frame each interval waits for its own, the others none. */
+  /** The view's acknowledgments: one an interval, across the frames Playwright keeps in flight. */
   const acks = new FrameAcks(interval);
   const holders = HOLDERS.get(page) ?? new Set<Holder>();
   HOLDERS.set(page, holders);
@@ -719,10 +777,11 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
       pacer.close();
       if (shots) clearTimeout(shots);
       if (stillTimer) clearTimeout(stillTimer);
+      if (sharpTimer) clearTimeout(sharpTimer);
       holders.delete(holder);
-      // A lighter image, a timed one, an image of a still page or one taken afresh, and a frame in `screen`, on their
-      // way are the view's last calls to the page.
-      await Promise.all([lighter, timed, stillShot, refreshing, screened]);
+      // A lighter image, a timed one, an image of a still page, a sharper one or one taken afresh, and a frame in
+      // `screen`, on their way are the view's last calls to the page.
+      await Promise.all([lighter, timed, stillShot, sharpShot, refreshing, screened]);
       const stop = end;
       end = null;
       if (stop && !page.isClosed()) await stop().catch(() => undefined);

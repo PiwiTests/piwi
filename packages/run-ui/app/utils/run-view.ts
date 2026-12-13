@@ -54,7 +54,9 @@ export interface DesktopLaneAt {
 export interface DesktopRunInputTarget {
   ref: string;
   worker: number;
-  since: string;
+  /** The stop the input drives; null for the running test `test` a person assists (Assist). */
+  since: string | null;
+  test?: string;
   clickCounts: boolean;
   acting: boolean;
 }
@@ -62,7 +64,7 @@ export interface DesktopRunInputTarget {
 /** The image of a live view as its component exposes it (`DesktopRunLiveImage`). */
 export interface DesktopLiveImageHandle {
   /** Shows a JPEG frame once decoded, the latest alone waiting meanwhile; `shown` runs as it shows. */
-  draw(frame: { width: number; height: number; data: string }, shown?: () => void): void;
+  draw(frame: { width: number; height: number; data: Blob }, shown?: () => void): void;
   /** Shows none of the frames waiting or decoding: the image keeps the one it shows. */
   drop(): void;
   /** Shows nothing, and drops the frame waiting. */

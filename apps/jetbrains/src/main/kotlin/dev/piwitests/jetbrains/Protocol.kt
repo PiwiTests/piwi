@@ -1344,6 +1344,28 @@ data class RunWorker(
     val watchers: List<RunPresence>? = null,
     /** Its reporter answers a trace ask: `piwi/openTrace` opens its running test's trace so far; null otherwise. */
     val traces: Boolean? = null,
+    /** The open pages of its test while its slot is watched, from a reporter that lists them; null otherwise. */
+    val pages: List<RunLanePage>? = null,
+    /**
+     * The page of `pages` the Worker tab's view of its slot shows in place of the one its test shows (`piwi/lanePin`);
+     * null while it shows its test's. The service lets go of it as the page closes or another worker takes the slot.
+     */
+    val pinned: String? = null,
+)
+
+/**
+ * An open page of a worker's slot: its id (`p1`, `p2`…), its address with its credentials hidden, its viewport (null
+ * for a page without one), whether its test shows it, and how a row of them names it: `name` (host and path, at most 48
+ * characters) and `size` (`1280×720`, null for a page without a viewport).
+ */
+data class RunLanePage(
+    val page: String = "",
+    val url: String = "",
+    val width: Int? = null,
+    val height: Int? = null,
+    val shown: Boolean = false,
+    val name: String = "",
+    val size: String? = null,
 )
 
 /**
@@ -1577,6 +1599,13 @@ data class LaneViewParams(
 )
 
 /**
+ * `piwi/lanePin`: the Worker tab shows the page `page` of the slot it watches (a `RunWorker.pages` entry's `page`) in
+ * place of the one its test shows, its test's again when `page` is null. The view then takes no input at a stop.
+ * Refused for a slot it does not watch, a worker whose reporter lists no pages, a closed page and a fifth page pinned.
+ */
+data class LanePinParams(val ref: String, val lane: Int, val page: String? = null)
+
+/**
  * `piwi/openTrace`: **Open the trace so far** for the slot `lane` of the run `ref` (its `RunWorker.parallelIndex`): the
  * service starts Playwright's trace viewer, on the machine the run runs on, on the running test's trace up to now.
  * Answered with `RunControlResult`, its message said to the person; the trace's path never reaches the IDE.
@@ -1682,7 +1711,8 @@ data class RunningCall(val test: String = "", val title: String = "", val uri: S
 
 /**
  * `piwi/laneFrame`: a frame of the slot the IDE watches, of the worker `worker` while its test `test` runs, or at the
- * stop `since` names; or why it has none now (`refused`).
+ * stop `since` names; or why it has none now (`refused`). From a reporter that lists its pages, `page` names the page it
+ * shows, and `pinned` says it is the one the view pins (`piwi/lanePin`).
  */
 data class LaneFrame(
     val ref: String,
@@ -1694,6 +1724,8 @@ data class LaneFrame(
     val width: Int? = null,
     val height: Int? = null,
     val refused: String? = null,
+    val page: String? = null,
+    val pinned: Boolean? = null,
 )
 
 /**
@@ -1952,6 +1984,9 @@ interface PiwiLanguageServer : LanguageServer {
 
     @JsonRequest("piwi/laneView")
     fun laneView(params: LaneViewParams): CompletableFuture<RunControlResult?>
+
+    @JsonRequest("piwi/lanePin")
+    fun lanePin(params: LanePinParams): CompletableFuture<RunControlResult?>
 
     @JsonRequest("piwi/ciWatch")
     fun ciWatch(params: CiWatchParams): CompletableFuture<RunControlResult?>

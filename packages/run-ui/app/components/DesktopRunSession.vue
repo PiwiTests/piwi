@@ -8,7 +8,9 @@
  *
  * A run of several workers shows one at a time, as Piwi Picker's Runs window does: a tab each (`role="tablist"`),
  * named by its lane and marked with its state's icon and tone (`tabStatus`), the arrow keys, Home and End moving
- * between them (one tab stop), and a `tabpanel` each, named by its tab. Which one shows is the hub's to follow
+ * between them (one tab stop), and a `tabpanel` each, named by its tab. A tab shows its worker's page live above its
+ * name while the window watches the lane (`DesktopRunLaneThumb`, at the Runs window's tile pace), so the lanes the
+ * person watches stay in sight from any tab. Which one shows is the hub's to follow
  * (`useDesktopRunHub`, `tabsAfter`); the person's choice holds until a stop is answered there, or, while that worker
  * runs and nobody watches it, until a new stop comes. The workers not shown stay drawn, hidden, so their views, answers
  * and lists stay as they were, and a run that goes from several workers to one, or back, keeps each worker drawn. When
@@ -25,6 +27,7 @@ const props = defineProps<{ session: HubSession; named?: boolean }>();
 const emit = defineEmits<{ announce: [text: string] }>();
 
 const hub = useDesktopRunHub();
+const runsSettings = useRunsWindowSettings();
 const words = useRunUiWords();
 const { t } = words;
 /** Who else has the run open while it runs, said only while the window hears the hub. */
@@ -56,6 +59,7 @@ const tabList = computed(() =>
       words: words.say(status.message.key, status.message.args),
       icon: DESKTOP_RUN_ICONS[status.icon],
       tone: status.tone,
+      watched: hub.watchesLane(props.session.ref, worker.parallelIndex),
       style: colored ? { '--tone': DESKTOP_TONE_COLORS[status.tone] } : undefined,
     };
   }),
@@ -223,7 +227,7 @@ watch(shown, async (lane, before) => {
           :key="tab.lane"
           type="button"
           role="tab"
-          class="desktop-run-tab inline-flex shrink-0 items-center gap-1.5 rounded-t-md px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+          class="desktop-run-tab inline-flex shrink-0 flex-col justify-end gap-1 rounded-t-md px-2.5 py-1.5 text-xs focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
           :class="
             tab.lane === shown
               ? 'font-semibold text-highlighted shadow-[inset_0_-2px_0_var(--ui-text-highlighted)]'
@@ -239,8 +243,20 @@ watch(shown, async (lane, before) => {
           @click="choose(tab.lane)"
           @keydown="onTabKey($event, index)"
         >
-          <UIcon :name="tab.icon" class="size-3.5 shrink-0" aria-hidden="true" />
-          {{ tab.name }}
+          <DesktopRunLaneThumb
+            v-if="tab.watched"
+            class="h-[45px] w-18 rounded-sm"
+            :session="session"
+            :worker="tab.worker"
+            :fps="runsSettings.tileFps"
+            :alt="tab.name"
+            quiet
+            data-testid="desktop-run-tab-thumb"
+          />
+          <span class="inline-flex items-center gap-1.5">
+            <UIcon :name="tab.icon" class="size-3.5 shrink-0" aria-hidden="true" />
+            {{ tab.name }}
+          </span>
         </button>
       </div>
       <div

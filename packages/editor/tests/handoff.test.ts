@@ -13,6 +13,7 @@ import { pathToFileURL } from 'node:url';
 import { chromium, type Browser } from '@playwright/test';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { formatRecordChannel } from '@piwitests/core/ide-recorder';
+import { encodeRunRecord, type RunFrameRecord } from '@piwitests/core/run-channel';
 import { recordFromHere } from '../../reporter/src/internal/capture/record-handoff';
 import type { RecordingUpdate } from '../src/protocol';
 import { RecordChannel, handoffLauncher, type Handoff } from '../src/recorder/handoff';
@@ -251,6 +252,34 @@ describe('recording from a paused test', () => {
       });
       expect(asked).toBe(1);
       expect(channel!.value).toBe(formatRecordChannel({ path: channel!.path, token: channel!.token }));
+    } finally {
+      channel?.close();
+    }
+  });
+
+  test('reads run records on a worker’s run connection alone, among its lines', async () => {
+    const heard: Array<string | RunFrameRecord> = [];
+    const channel = await RecordChannel.open({ onAttach: () => {}, onRun: () => (line) => heard.push(line) });
+    const data = new Uint8Array([0xff, 0xd8, 0x00, 0x0a, 0xd9]);
+    const frame = encodeRunRecord({ type: 'frame', stop: 2, width: 800, height: 600, data });
+    const closed = (socket: net.Socket) => new Promise<void>((resolve) => socket.on('close', () => resolve()));
+    try {
+      // A record before any first line closes the connection.
+      const early = net.connect(channel!.path);
+      early.on('connect', () => early.write(frame));
+      await closed(early);
+      expect(heard).toEqual([]);
+
+      const worker = net.connect(channel!.path);
+      const attach = { type: 'run-attach', token: channel!.token, ref: 'r', cwd: PROJECT, workerIndex: 0 };
+      worker.on('connect', () => {
+        worker.write(`${JSON.stringify({ ...attach, parallelIndex: 0, pid: 1, playwright: '1.64.1', takes: [] })}\n`);
+        worker.write(frame);
+        worker.write('{"type":"test-end"}\n');
+      });
+      for (let i = 0; i < 100 && heard.length < 2; i++) await new Promise((r) => setTimeout(r, 10));
+      expect(heard).toEqual([{ type: 'frame', stop: 2, width: 800, height: 600, data }, '{"type":"test-end"}']);
+      worker.destroy();
     } finally {
       channel?.close();
     }

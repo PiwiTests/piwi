@@ -35,8 +35,10 @@ import * as path from 'node:path';
 import type * as net from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  MAX_LANE_PINS,
   RUN_INTENT_NAMES,
   checkoutCommitOf,
+  isLanePageId,
   parseRunMainToHub,
   parseRunToHub,
   type ActAnswer,
@@ -44,7 +46,9 @@ import {
   type HubToMain,
   type HubToRun,
   isPageOfInstance,
+  type InputAnswer,
   type IntentAnswer,
+  type LanePage,
   type LocatorAnswer,
   type MockAnswer,
   type PickAtAnswer,
@@ -60,14 +64,30 @@ import {
   type RunLiveState,
   type RunQuery,
   type RunTake,
+  type RunFrameRecord,
   type RunToHub,
   type SnapshotAnswer,
   type TraceAnswer,
 } from '@piwitests/core/run-channel';
 import { parseLiveAskAnswer } from '@piwitests/core/live-view';
 import { emptyLane, reduceLane, type Lane, type LaneEvent } from '@piwitests/core/live-lane';
-import { LANE_LAYERS, LANE_TEXTS_PER_SECOND, type LaneLayer } from '@piwitests/core/live-layers';
-import { isViewPoint, type ViewInput } from '@piwitests/core/run-view';
+import {
+  LANE_LAYERS,
+  LANE_TEXTS_PER_SECOND,
+  LANE_THUMB_HEIGHT,
+  LANE_THUMB_WIDTH,
+  type LaneLayer,
+} from '@piwitests/core/live-layers';
+import {
+  DEFAULT_LANE_PACE,
+  TILE_LANE_FPS,
+  fastestLanePace,
+  isViewPoint,
+  readLanePace,
+  type LanePace,
+  type ViewInput,
+  type ViewOverlay,
+} from '@piwitests/core/run-view';
 import type {
   HoldRunParams,
   PausedImage,
@@ -96,7 +116,15 @@ import type {
   NoticeKey,
   OpenTraceParams,
 } from './protocol.js';
-import { MAX_HUB_PRESENCE, type HubAction, type HubAnswerCode } from '@piwitests/core/run-hub';
+import {
+  MAX_HUB_ATTEMPTS,
+  MAX_HUB_MESSAGE,
+  MAX_HUB_PRESENCE,
+  type HubAction,
+  type HubAnswerCode,
+  type HubAttempt,
+} from '@piwitests/core/run-hub';
+import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { relativeTo } from './workspace.js';
 import { breakpointLines, runToLine } from './recorder/page-candidates.js';
 import { checkTraceFile, hasDisplay, type TraceViewerLauncher } from './trace-viewer.js';
@@ -168,18 +196,42 @@ export type ViewFrame = { ref: string; worker: number; since: string } & (
       /** The page's viewport, in CSS pixels. */
       width: number;
       height: number;
-      /** A JPEG, base64. */
-      data: string;
+      data: FrameData;
     }
   | { refused: string }
 );
+
+/**
+ * A frame's JPEG as the hub holds it: the bytes of a worker's run record, or the base64 of a worker's line. Each
+ * viewer takes it as it sends it on (`frameText`, `frameBytes`).
+ */
+export type FrameData = string | Uint8Array;
+
+/** The base64 of each frame's bytes made so far: once a frame, however many viewers take it as text. */
+const frameTexts = new WeakMap<Uint8Array, string>();
+
+/** A frame's JPEG in base64. */
+export function frameText(data: FrameData): string {
+  if (typeof data === 'string') return data;
+  let text = frameTexts.get(data);
+  if (text === undefined) {
+    text = Buffer.from(data.buffer, data.byteOffset, data.length).toString('base64');
+    frameTexts.set(data, text);
+  }
+  return text;
+}
+
+/** A frame's JPEG as bytes. */
+export function frameBytes(data: FrameData): Uint8Array {
+  return typeof data === 'string' ? Buffer.from(data, 'base64') : data;
+}
 
 /**
  * A frame of a lane a viewer watches (`watchLane`): the worker's page at the stop `since` names, null while the test it
  * shows (`test`, Playwright's id) runs; or why none comes.
  */
 export type LaneViewFrame = { ref: string; lane: number; worker: number; since: string | null } & (
-  | { test: string; width: number; height: number; data: string }
+  | { test: string; width: number; height: number; data: FrameData; page?: string; pinned?: true }
   | { test: string | null; refused: string }
 );
 
@@ -188,6 +240,9 @@ export type LaneViewFrame = { ref: string; lane: number; worker: number; since: 
  * sent it: the shape of `piwi/laneLayer`.
  */
 export type { LaneViewLayer };
+
+/** What input answered, and what the page showed that its frames do not carry (`ViewOverlay`), for a hub's view. */
+export type InputResult = RunControlResult & { overlay?: ViewOverlay };
 
 /**
  * Who watches the live view of a stop: each frame of it goes to `frame`, while it watches; the frames of a lane it
@@ -278,6 +333,10 @@ export interface LaneParams {
   lane: number;
   on: boolean;
   layers?: readonly LaneLayer[];
+  /** The page of the lane it shows in place of the page the lane shows (`LanePage.page`); the lane's when left out. */
+  page?: string;
+  /** How fast and how large it shows the lane's frames; a stop's own view's pace (`DEFAULT_LANE_PACE`) when left out. */
+  pace?: LanePace;
 }
 
 /**
@@ -349,6 +408,11 @@ const NO_ANSWER_YET = 'The test did not answer.';
 const LATE_ANSWER_MS = 60_000;
 /** The most lanes of a run watched at once: a run's workers, and a few more Playwright may start. */
 const MAX_WATCHED_LANES = 64;
+/**
+ * The pace of the page a lane shows while every viewer of the lane pins another: a tile's, at the size of the filmstrip's
+ * thumbnails, which it takes from those frames.
+ */
+const LEAST_LANE_PACE: LanePace = { fps: TILE_LANE_FPS, width: LANE_THUMB_WIDTH, height: LANE_THUMB_HEIGHT };
 /** How long after a worker was asked for its page's text another ask shares that one's answer. */
 const LANE_TEXT_MS = 1000 / LANE_TEXTS_PER_SECOND;
 /** The answer to an ask of the page's text the layers just made, which the worker takes as it hears them. */
@@ -535,6 +599,11 @@ export interface RunSessionsOptions {
   wantsPositions?(): boolean;
   /** A worker said where its lane's running test is: the call, and its place in the run's code. */
   position?(at: { ref: string; lane: number; worker: number }, call: RunningCall): void;
+  /**
+   * An attempt of a test of the run `ref`, which began at `started`, began or ended (`HubAttempt.ended`), for the run's
+   * timeline.
+   */
+  attempt?(ref: string, started: number, attempt: HubAttempt): void;
   paceMs?: number;
   burstMs?: number;
   lingerMs?: number;
@@ -580,6 +649,14 @@ interface Worker {
   lane: { started: Promise<IntentAnswer>; on: boolean } | null;
   /** The layers its lane's viewers ask together as it last heard them (`layers`), comma-separated. */
   layersSent: string;
+  /** The pages its lane's viewers pin as it last heard them (`pins`), comma-separated; null since its lane view began. */
+  pinsSent: string | null;
+  /** The pace its lane's viewers ask as it last heard it (`pace`), as JSON; null since its lane view began. */
+  paceSent: string | null;
+  /** The attempt of the test it runs, for the run's timeline; null between two tests. */
+  attempt: HubAttempt | null;
+  /** Its lane's open pages as it last said them (`lane-pages`), while its lane view is on; null otherwise. */
+  pages: LanePage[] | null;
   /**
    * Its page's text as last asked of it, by a `text` request or by `layers` listing `text` anew: when, its answer, and
    * whether that answer is still to come. Another ask meanwhile, or within `laneTextMs` of it, shares its answer.
@@ -596,6 +673,8 @@ interface Worker {
   driver: Viewer | null;
   /** The person who drove its stop and asked for a Step or a Run to: they drive the stop it comes to. */
   carried: Viewer | null;
+  /** Who assists its running test (`assist`): their input reaches the page while it runs. Null while nobody does. */
+  assistant: Viewer | null;
   /** The stops its attach listed as held only while the service shows them (`RunAttach.holds`); null for none listed. */
   asksHolds: readonly RunHold[] | null;
   /** How its run stands on the team instance's live view, as it last said (`live`); null before it said. */
@@ -673,12 +752,33 @@ interface Session {
   laneStates: Map<number, HubLane>;
   /** The layers each viewer of a lane asked for, by lane. */
   laneLayers: Map<number, Map<Viewer, ReadonlySet<LaneLayer>>>;
+  /** The page each viewer of a lane pinned (`LaneParams.page`), by lane; a viewer that pinned none is not listed. */
+  lanePins: Map<number, Map<Viewer, string>>;
+  /** The pace each viewer of a lane asked (`LaneParams.pace`), by lane; a viewer that asked none is not listed. */
+  lanePaces: Map<number, Map<Viewer, LanePace>>;
   /** The run's own connection (`run-begin`), while it is open: the run goes on between its workers. */
   main: net.Socket | null;
   /** How far the run is, as its own process said; null before it said, and from a reporter that predates it. */
   progress: RunProgress | null;
   /** The run's page on the instance, as its own process named it (`run-page`); null before, or without one. */
   page: RunPage | null;
+  /** When the session opened, in ms since the epoch: the start of the run's timeline. */
+  started: number;
+  /** The run's attempts, the latest `MAX_HUB_ATTEMPTS`, and how many began: the next one's number. */
+  attempts: HubAttempt[];
+  attemptsBegun: number;
+  /** The tests a person assisted: each attempt of theirs from then on is assisted too (`HubAttempt.assisted`). */
+  assistedTests: Set<string>;
+}
+
+/** Why a worker's running test cannot be assisted: its reporter predates it. */
+const ASSIST_NEEDS_UPDATE = 'Update the reporter to assist a running test.';
+
+/** Who watches a worker's page, who drives its stop and who assists its running test, as one viewer hears it. */
+interface WorkerPresence {
+  watchers: RunPresence[];
+  driver: RunPresence | null;
+  assistant: RunPresence | null;
 }
 
 /**
@@ -691,6 +791,8 @@ type Asked =
   | 'text'
   | 'trace'
   | 'front'
+  | 'assist'
+  | 'assist-input'
   | Exclude<RunTake, 'input-clicks' | 'events' | 'agent' | 'end' | 'share'>
   | AgentQuery;
 
@@ -711,6 +813,10 @@ function requestOf(request: number, what: Asked, stop: number, extra: RequestExt
       return { type: 'request', request, what, stop, on: extra.on ?? false };
     case 'input':
       return { type: 'request', request, what, stop, events: extra.events ?? [] };
+    case 'assist':
+      return { type: 'request', request, what, test: extra.test ?? '', on: extra.on ?? false };
+    case 'assist-input':
+      return { type: 'request', request, what, test: extra.test ?? '', events: extra.events ?? [] };
     case 'pick-at':
       return { type: 'request', request, what, stop, x: extra.x ?? 0, y: extra.y ?? 0 };
     case 'snapshot':
@@ -747,6 +853,7 @@ interface RequestExtra {
   ref?: string;
   action?: RunActAction;
   value?: string | null;
+  test?: string;
 }
 
 /** The lines a client names, as files and 0-based lines: a place that names no file's line is left out. */
@@ -880,10 +987,16 @@ export class RunSessions {
       lanes: new Map(),
       laneStates: new Map(),
       laneLayers: new Map(),
+      lanePins: new Map(),
+      lanePaces: new Map(),
       main: null,
       progress: null,
       page: null,
       starting: false,
+      started: Date.now(),
+      attempts: [],
+      attemptsBegun: 0,
+      assistedTests: new Set(),
     };
     this.sessions.set(ref, session);
     // A terminal's run a person attends starts with the editor's breakpoints, as lines of its code: the files as they
@@ -983,11 +1096,12 @@ export class RunSessions {
    * A worker connected with `attach`: it joins its run's session, a new one when none runs, hears which of the stops it
    * holds only then the service shows (`attached`, to a worker that lists them: a failure's, unless its run holds none),
    * with what the service is called when it is not the editor (`host`), and the breakpoints sent for the run since it
-   * started. Returns where its next lines go. A connection naming the index of a worker connected now is closed:
+   * started; then, a worker that lists `bytes`, that its images may come as run records (`bytes`). Returns where its
+   * next lines and records go. A connection naming the index of a worker connected now is closed:
    * another process the run's environment reached (a test running Playwright itself) takes no worker's place. The
    * workers of a command that ended are let go with its session (`commandEnded`), so those of a rerun start a new one.
    */
-  attach(socket: net.Socket, attach: RunAttach): (line: string) => void {
+  attach(socket: net.Socket, attach: RunAttach): (line: string | RunFrameRecord) => void {
     let session = this.sessions.get(attach.ref);
     const holder = session?.workers.get(attach.workerIndex);
     if (holder && !holder.socket.destroyed) {
@@ -1027,22 +1141,30 @@ export class RunSessions {
       reporter: attach.reporter,
       lane: null,
       layersSent: '',
+      pinsSent: null,
+      paceSent: null,
+      attempt: null,
+      pages: null,
       textAsk: null,
       requests: new Map(),
       view: null,
       askedBy: null,
       driver: null,
       carried: null,
+      assistant: null,
       asksHolds: attach.holds ?? null,
       live: null,
       positionsOn: false,
     };
     session.workers.set(worker.index, worker);
+    // The pages of the lane's worker before it are not its pages: their pins let go.
+    this.letGoOfPins(session, worker.parallelIndex);
     this.hear(session, worker, { type: 'joined', worker: worker.index });
     // A worker of that index whose connection closed, before its close was heard.
     if (holder) this.closeWorker(holder);
     socket.on('close', () => this.detach(own, worker));
     this.tellHolds(session, worker);
+    if (worker.features.has('bytes')) this.send(worker, { type: 'bytes' });
     const breakpoints = this.breakpoints.get(attach.ref);
     if (breakpoints) this.sendBreakpoints(worker, attach.ref, breakpoints, session.root);
     if (this.followedRuns.has(attach.ref) && worker.takes.has('events'))
@@ -1111,17 +1233,15 @@ export class RunSessions {
    * app, any of the app's windows): who has the run open, who watches each worker's page, and who drives each worker's
    * stop. Null for a run that is not live.
    */
-  presenceFor(
-    ref: string,
-    viewer: Viewer,
-  ): { presence: RunPresence[]; workers: Map<number, { watchers: RunPresence[]; driver: RunPresence | null }> } | null {
+  presenceFor(ref: string, viewer: Viewer): { presence: RunPresence[]; workers: Map<number, WorkerPresence> } | null {
     const session = this.sessions.get(ref);
     if (!session) return null;
-    const workers = new Map<number, { watchers: RunPresence[]; driver: RunPresence | null }>();
+    const workers = new Map<number, WorkerPresence>();
     for (const worker of session.workers.values()) {
       workers.set(worker.index, {
         watchers: this.watchersOf(session, worker, viewer),
         driver: worker.stop && worker.driver?.who ? presenceOf(worker.driver, viewer) : null,
+        assistant: worker.assistant?.who ? presenceOf(worker.assistant, viewer) : null,
       });
     }
     return { presence: this.presenceIn(session, viewer), workers };
@@ -1138,7 +1258,7 @@ export class RunSessions {
     const workers = [...session.workers.values()].map(
       (w) =>
         `${w.index}:${ids(session.lanes.get(w.parallelIndex) ?? [])}/${ids(w.view?.viewers ?? [])}/` +
-        `${w.driver ? id(w.driver) : ''}`,
+        `${w.driver ? id(w.driver) : ''}/${w.assistant ? id(w.assistant) : ''}`,
     );
     return `${ids(this.present)}|${this.followedRuns.has(session.ref)}|${workers.join(';')}`;
   }
@@ -1642,8 +1762,17 @@ export class RunSessions {
   private watching(worker: Worker, viewer: Viewer | null): boolean {
     if (!viewer || !worker.stop) return false;
     if (worker.view?.stop === worker.stop.id && worker.view.viewers.has(viewer)) return true;
-    // The lane shows a stop of its running test alone: one outside a test is no frame of it.
-    return !!worker.lane?.on && !!worker.test && !!this.laneOf(worker)?.has(viewer);
+    // The lane shows a stop of its running test alone: one outside a test is no frame of it. A viewer that pinned a page
+    // of the lane watches that page, not the stop's.
+    return !!worker.lane?.on && !!worker.test && !!this.laneOf(worker)?.has(viewer) && !this.pinOf(worker, viewer);
+  }
+
+  /** The page of a worker's lane `viewer` pinned; undefined for none. */
+  private pinOf(worker: Worker, viewer: Viewer): string | undefined {
+    for (const session of this.sessions.values()) {
+      if (session.workers.get(worker.index) === worker) return session.lanePins.get(worker.parallelIndex)?.get(viewer);
+    }
+    return undefined;
   }
 
   /** The viewers of a worker's lane; undefined when nobody watches it. */
@@ -1655,13 +1784,18 @@ export class RunSessions {
   }
 
   /**
-   * Whether a lane's frame still goes to `viewer`: it watches the lane, the frame's worker is connected, and the stop
-   * the frame shows (`since`) is the one that worker stands at; a frame of a test running names none.
+   * Whether a lane's frame still goes to `viewer`: it watches the lane, the frame's worker is connected, the frame shows
+   * the page it pinned (`pinnedFor`), and the stop the frame shows (`since`) is the one that worker stands at; a frame
+   * of a test running names none.
    */
-  laneFrameGoes(viewer: Viewer, frame: Pick<LaneViewFrame, 'ref' | 'lane' | 'worker' | 'since'>): boolean {
+  laneFrameGoes(
+    viewer: Viewer,
+    frame: Pick<LaneViewFrame, 'ref' | 'lane' | 'worker' | 'since'> & { page?: string; pinned?: true },
+  ): boolean {
     const session = this.sessions.get(frame.ref);
     const worker = session?.workers.get(frame.worker);
     if (!session?.lanes.get(frame.lane)?.has(viewer) || !worker?.lane) return false;
+    if (!pinnedFor(session.lanePins.get(frame.lane)?.get(viewer), frame)) return false;
     return frame.since === null || worker.stop?.view.since === frame.since;
   }
 
@@ -1692,6 +1826,25 @@ export class RunSessions {
         message: 'Update the reporter to watch a running test: this one shows a stopped test alone.',
       };
     }
+    const page = params.page;
+    if (page !== undefined && !isLanePageId(page))
+      return { ok: false, message: 'The command names no page of the lane.' };
+    const pace = params.pace === undefined ? undefined : readLanePace(params.pace);
+    if (pace === null) return { ok: false, message: 'The command names a pace the lane cannot take.' };
+    if (page !== undefined && worker && !worker.features.has('pages')) {
+      return { ok: false, message: 'Update the reporter to pin a page: this one shows the page its test is on alone.' };
+    }
+    // Once the worker lists its pages, a pin names one of them.
+    if (page !== undefined && worker?.pages && !worker.pages.some((each) => each.page === page)) {
+      return { ok: false, message: 'The worker has no such page open.' };
+    }
+    const pins = session.lanePins.get(lane) ?? new Map<Viewer, string>();
+    if (page !== undefined && pins.get(viewer) !== page) {
+      const others = new Set([...pins].filter(([who]) => who !== viewer).map(([, pinned]) => pinned));
+      if (!others.has(page) && others.size >= MAX_LANE_PINS) {
+        return { ok: false, message: `The viewers of this worker pin ${MAX_LANE_PINS} pages already.` };
+      }
+    }
     // As many lanes as the run has workers, and a few more Playwright may start: a lane past them is no lane.
     if (!session.lanes.has(lane) && session.lanes.size >= MAX_WATCHED_LANES) {
       return { ok: false, message: `This run has no worker ${lane + 1} to watch.` };
@@ -1700,6 +1853,16 @@ export class RunSessions {
     session.lanes.set(lane, viewers);
     const came = !viewers.has(viewer);
     viewers.add(viewer);
+    const repinned = pins.get(viewer) !== page;
+    if (page === undefined) pins.delete(viewer);
+    else pins.set(viewer, page);
+    if (pins.size) session.lanePins.set(lane, pins);
+    else session.lanePins.delete(lane);
+    const paces = session.lanePaces.get(lane) ?? new Map<Viewer, LanePace>();
+    if (pace === undefined) paces.delete(viewer);
+    else paces.set(viewer, pace);
+    if (paces.size) session.lanePaces.set(lane, paces);
+    else session.lanePaces.delete(lane);
     const layered = session.laneLayers.get(lane) ?? new Map<Viewer, ReadonlySet<LaneLayer>>();
     session.laneLayers.set(lane, layered);
     const before = layered.get(viewer);
@@ -1712,9 +1875,18 @@ export class RunSessions {
     const own = worker.lane;
     // A viewer that comes to a lane view on, or newly asks for those layers: the worker sends again what it sent last,
     // the frame and the layers it keeps.
-    if (own?.on && (came || again)) void this.ask(worker, 'view-lane', undefined, { on: true });
+    if (own?.on && (came || again || repinned)) void this.ask(worker, 'view-lane', undefined, { on: true });
     const starting = own ? own.started : this.startLane(worker);
     this.sendLayers(session, worker);
+    if (own?.on) this.sendPins(session, worker);
+    this.sendPace(session, worker);
+    // A viewer that pins another page no longer watches the test's: it gives back the stop it drove, and its Assist.
+    if (repinned && page !== undefined) {
+      this.letGo(session, worker, viewer);
+      if (worker.assistant === viewer) void this.endAssist(session, worker, true);
+    }
+    // The editor's client hears its own pin (`RunWorker.pinned`).
+    if (repinned) this.changed(session);
     const answer = await starting;
     if (answer.ok || !session.lanes.get(lane)?.has(viewer)) return answer;
     // A worker that left before it answered: the viewer watches the next one Playwright starts in the lane.
@@ -1733,8 +1905,18 @@ export class RunSessions {
       (answer) => {
         const said = answer ?? { ok: false, message: 'The test did not answer.' };
         if (worker.lane?.started !== started) return said;
-        if (said.ok) worker.lane.on = true;
-        else {
+        if (said.ok) {
+          worker.lane.on = true;
+          // The pins and the pace end with each lane view: the worker hears them again, the pins asking for the
+          // lane's pages.
+          worker.pinsSent = null;
+          worker.paceSent = null;
+          const session = [...this.sessions.values()].find((s) => s.workers.get(worker.index) === worker);
+          if (session) {
+            this.sendPins(session, worker);
+            this.sendPace(session, worker);
+          }
+        } else {
           worker.lane = null;
           this.stopLane(worker);
         }
@@ -1766,6 +1948,9 @@ export class RunSessions {
     if (worker.socket.destroyed) return;
     if (worker.features.has('layers') && worker.layersSent) this.send(worker, { type: 'layers', layers: [] });
     worker.layersSent = '';
+    worker.pinsSent = null;
+    worker.paceSent = null;
+    worker.pages = null;
     this.send(worker, { type: 'request', request: ++this.lastRequest, what: 'view-lane', on: false });
   }
 
@@ -1790,6 +1975,86 @@ export class RunSessions {
     this.send(worker, { type: 'layers', layers });
   }
 
+  /**
+   * Tell a worker that lists `pages`, its lane view on, which pages its lane's viewers pin, when that changed since it
+   * last heard it, or as its lane view begins: it then sends the lane's pages as they change (`lane-pages`).
+   */
+  private sendPins(session: Session, worker: Worker): void {
+    if (!worker.features.has('pages') || !worker.lane?.on || worker.socket.destroyed) return;
+    const pages = [...new Set(session.lanePins.get(worker.parallelIndex)?.values() ?? [])].sort();
+    if (worker.pinsSent === pages.join()) return;
+    worker.pinsSent = pages.join();
+    this.send(worker, { type: 'pins', pages });
+  }
+
+  /**
+   * Tell a worker that lists `pace`, its lane view on, how fast and how large its lane's viewers show each page, when
+   * that changed since it last heard it, or as its lane view begins: the page the lane shows at the fastest pace and the
+   * largest size of the viewers that pin none, each viewer that asked none at a stop's own view's pace
+   * (`DEFAULT_LANE_PACE`), or at `LEAST_LANE_PACE` while every viewer pins a page; each pinned page at those of the
+   * viewers that pin it.
+   */
+  private sendPace(session: Session, worker: Worker): void {
+    if (!worker.features.has('pace') || !worker.lane?.on || worker.socket.destroyed) return;
+    const lane = worker.parallelIndex;
+    const asked = session.lanePaces.get(lane);
+    const pins = session.lanePins.get(lane);
+    const following: LanePace[] = [];
+    const pinned = new Map<string, LanePace[]>();
+    for (const viewer of session.lanes.get(lane) ?? []) {
+      const pace = fastestLanePace(asked?.has(viewer) ? [asked.get(viewer)!] : []);
+      const page = pins?.get(viewer);
+      if (page === undefined) following.push(pace);
+      else pinned.set(page, [...(pinned.get(page) ?? []), pace]);
+    }
+    const message = {
+      type: 'pace' as const,
+      lane: following.length ? fastestLanePace(following) : LEAST_LANE_PACE,
+      pins: [...pinned.keys()].sort().map((page) => ({ page, ...fastestLanePace(pinned.get(page)!) })),
+    };
+    const sent = JSON.stringify(message);
+    if (worker.paceSent === sent) return;
+    worker.paceSent = sent;
+    this.send(worker, message);
+  }
+
+  /** Let go of the pins of a lane's pages, those `gone` names alone when given; true when one let go. */
+  private letGoOfPins(session: Session, lane: number, gone: (page: string) => boolean = () => true): boolean {
+    const pins = session.lanePins.get(lane);
+    if (!pins) return false;
+    const before = pins.size;
+    for (const [viewer, page] of pins) if (gone(page)) pins.delete(viewer);
+    if (!pins.size) session.lanePins.delete(lane);
+    return pins.size !== before;
+  }
+
+  /** The open pages of a run's lane as its worker last listed them, while its lane view is on; null otherwise. */
+  lanePages(ref: string, lane: number): readonly LanePage[] | null {
+    const session = this.sessions.get(ref);
+    const worker = session && [...session.workers.values()].find((w) => w.parallelIndex === lane);
+    return worker?.lane?.on ? worker.pages : null;
+  }
+
+  /** The attempts of the run `ref` so far, the latest `MAX_HUB_ATTEMPTS`; none for a run the service does not hold. */
+  attemptsOf(ref: string): readonly HubAttempt[] {
+    return this.sessions.get(ref)?.attempts ?? [];
+  }
+
+  /** When the run `ref` began, in ms since the epoch: its session's opening; null for a run the service does not hold. */
+  startedOf(ref: string): number | null {
+    return this.sessions.get(ref)?.started ?? null;
+  }
+
+  /** The page of a run's lane `viewer` pinned (`watchLane`'s `page`); undefined for none. */
+  lanePinOf(viewer: Viewer, ref: string, lane: number): string | undefined {
+    return this.sessions.get(ref)?.lanePins.get(lane)?.get(viewer);
+  }
+
+  /** The most frames a second `viewer` asked of a lane of the run `ref`: a stop's own view's when it asked none. */
+  laneFpsOf(viewer: Viewer, ref: string, lane: number): number {
+    return (this.sessions.get(ref)?.lanePaces.get(lane)?.get(viewer) ?? DEFAULT_LANE_PACE).fps;
+  }
+
   /** A viewer stops watching a lane: the last one to go has its worker stop the lane view. */
   private unwatchLane(session: Session, lane: number, viewer: Viewer): void {
     const viewers = session.lanes.get(lane);
@@ -1797,12 +2062,25 @@ export class RunSessions {
     const layered = session.laneLayers.get(lane);
     layered?.delete(viewer);
     if (!layered?.size) session.laneLayers.delete(lane);
+    const pins = session.lanePins.get(lane);
+    pins?.delete(viewer);
+    if (!pins?.size) session.lanePins.delete(lane);
+    const paces = session.lanePaces.get(lane);
+    paces?.delete(viewer);
+    if (!paces?.size) session.lanePaces.delete(lane);
     for (const worker of session.workers.values()) {
-      if (worker.parallelIndex === lane) this.letGo(session, worker, viewer);
+      if (worker.parallelIndex === lane) {
+        this.letGo(session, worker, viewer);
+        if (worker.assistant === viewer) this.endAssist(session, worker, true);
+      }
     }
     if (viewers.size) {
       for (const worker of session.workers.values()) {
-        if (worker.parallelIndex === lane && worker.lane) this.sendLayers(session, worker);
+        if (worker.parallelIndex === lane && worker.lane) {
+          this.sendLayers(session, worker);
+          this.sendPins(session, worker);
+          this.sendPace(session, worker);
+        }
       }
       this.changed(session);
       return;
@@ -2061,7 +2339,7 @@ export class RunSessions {
    * Play a viewer's input on the page of the stop it names, which it watches: refused for a viewer that does not watch
    * it and for a reporter that does not take it. Answers once the worker played it, or why not.
    */
-  async input(params: StopParams & { since: string }, viewer: Viewer, events: ViewInput[]): Promise<RunControlResult> {
+  async input(params: StopParams & { since: string }, viewer: Viewer, events: ViewInput[]): Promise<InputResult> {
     const at = this.stopped(params);
     if ('message' in at) return at;
     const refused = this.refusesQuery(at.worker, 'input');
@@ -2069,8 +2347,85 @@ export class RunSessions {
     if (!this.watching(at.worker, viewer)) return { ok: false, message: NEEDS_VIEW };
     // A person's click, key, text or wheel drives the stop, taking it from the agent; a pointer passing over does not.
     if (events.some((e) => !(e.type === 'mouse' && e.action === 'move'))) this.drive(at.session, at.worker, viewer);
-    const answer = (await this.ask(at.worker, 'input', at.worker.stop!.id, { events })) as IntentAnswer | null;
+    const answer = (await this.ask(at.worker, 'input', at.worker.stop!.id, { events })) as InputAnswer | null;
     return answer ?? { ok: false, message: 'The test did not answer.' };
+  }
+
+  /**
+   * The hub's `assist`: `viewer`, a person watching the lane `lane` of the run `ref`, assists its running test (`on`),
+   * their input reaching its page while it runs (`assistInput`) until the test ends, they stop watching the lane, give
+   * it up or leave; or gives it up. One viewer at a time, refused at a stop (whose own input plays there) and for a
+   * worker whose reporter does not take it. Answers once the worker heard it.
+   */
+  async assist(params: { ref: string; lane: number }, viewer: Viewer, on: boolean): Promise<RunControlResult> {
+    const session = this.sessions.get(params.ref);
+    const running = session ? this.laneRunning(params.ref, params.lane) : null;
+    const worker = running ? session!.workers.get(running.worker) : undefined;
+    if (!session || !worker?.test) {
+      return on ? { ok: false, message: 'No test runs in this lane now.' } : { ok: true, message: '' };
+    }
+    if (!on) {
+      if (worker.assistant === viewer) await this.endAssist(session, worker, true);
+      return { ok: true, message: '' };
+    }
+    if (!worker.features.has('assist')) return { ok: false, message: ASSIST_NEEDS_UPDATE };
+    if (!viewer.who || viewer === AGENT_VIEWER) return { ok: false, message: 'Assist is a person’s.' };
+    if (worker.stop) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
+    if (this.pinOf(worker, viewer)) {
+      return { ok: false, message: 'Show the page the test is on to assist it: input goes to that page.' };
+    }
+    if (!worker.lane?.on || !this.laneOf(worker)?.has(viewer)) {
+      return { ok: false, message: 'Watch the lane to assist its test.' };
+    }
+    if (worker.assistant === viewer) return { ok: true, message: '' };
+    if (worker.assistant) {
+      const name = worker.assistant.who?.name ?? 'Someone';
+      return { ok: false, message: `${name.charAt(0).toUpperCase()}${name.slice(1)} assists this test now.` };
+    }
+    worker.assistant = viewer;
+    this.changed(session);
+    const test = worker.test.id;
+    const answer = (await this.ask(worker, 'assist', 0, { test, on: true })) as IntentAnswer | null;
+    if (answer?.ok) {
+      session.assistedTests.add(test);
+      const attempt = worker.attempt;
+      if (attempt?.test === test && !attempt.assisted) {
+        attempt.assisted = true;
+        this.options.attempt?.(session.ref, session.started, { ...attempt });
+      }
+      return answer;
+    }
+    if (worker.assistant === viewer) {
+      worker.assistant = null;
+      this.changed(session);
+    }
+    return answer ?? { ok: false, message: 'The test did not answer.' };
+  }
+
+  /**
+   * The hub's `input` naming a running test: play the input of the viewer who assists it on the page its lane shows.
+   * Refused for anyone else, once the test ended, and at a stop, whose input names it.
+   */
+  async assistInput(
+    params: { ref: string; worker: number; test: string },
+    viewer: Viewer,
+    events: ViewInput[],
+  ): Promise<InputResult> {
+    const worker = this.sessions.get(params.ref)?.workers.get(params.worker);
+    if (!worker || worker.test?.id !== params.test) return { ok: false, message: 'The test ended.' };
+    if (worker.assistant !== viewer) return { ok: false, message: 'Assist the test first.' };
+    if (worker.stop) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
+    const answer = (await this.ask(worker, 'assist-input', 0, { test: params.test, events })) as InputAnswer | null;
+    return answer ?? { ok: false, message: 'The test did not answer.' };
+  }
+
+  /** Nobody assists the worker's running test any more; `tell` tells its worker, which lets go of what the input holds. */
+  private async endAssist(session: Session, worker: Worker, tell: boolean): Promise<void> {
+    const test = worker.test;
+    worker.assistant = null;
+    this.changed(session);
+    if (tell && test && worker.features.has('assist'))
+      await this.ask(worker, 'assist', 0, { test: test.id, on: false });
   }
 
   /**
@@ -2286,6 +2641,8 @@ export class RunSessions {
       ...(found.features.has('front') ? (['front'] as const) : []),
       ...(found.takes.has('end') ? (['end'] as const) : []),
       ...(found.features.has('view-lane') ? (['watch'] as const) : []),
+      // Assist its running test, at a hub whose host takes a person's input there.
+      ...(found.features.has('assist') && found.test && !found.stop ? (['assist'] as const) : []),
       // End the test while a Pause waits for its call.
       ...(found.waiting ? (['give-up'] as const) : []),
     ];
@@ -2303,7 +2660,7 @@ export class RunSessions {
     const watching = this.watching(found, viewer);
     const inWindow = found.stop.view.bar || watching;
     return this.intentsOf(ref, worker).filter((what) =>
-      what === 'watch'
+      what === 'watch' || what === 'assist'
         ? false
         : what === 'input' || what === 'input-clicks'
           ? watching
@@ -2481,9 +2838,9 @@ export class RunSessions {
     this.sessions.clear();
   }
 
-  private read(session: Session, worker: Worker, line: string): void {
+  private read(session: Session, worker: Worker, line: string | RunFrameRecord): void {
     if (session.workers.get(worker.index) !== worker) return;
-    const message = parseRunToHub(line);
+    const message = typeof line === 'string' ? parseRunToHub(line) : line;
     if (!message) return;
     switch (message.type) {
       case 'test-begin': {
@@ -2496,7 +2853,9 @@ export class RunSessions {
           retry: message.retry,
           cannotPause: message.cannotPause,
         };
+        worker.assistant = null;
         this.hear(session, worker, { type: 'test-begin', test, endsPause: !!message.cannotPause });
+        this.beginAttempt(session, worker, test);
         worker.view = null;
         this.options.heard?.(session.ref, worker.index, { type: 'test-begin', test }, session.root);
         return this.changed(session);
@@ -2573,16 +2932,15 @@ export class RunSessions {
         });
         worker.view = null;
         worker.askedBy = null;
+        worker.assistant = null;
+        const ok = message.status === (expected ?? 'passed');
+        if (worker.attempt?.test === message.testId)
+          this.endAttempt(session, worker, message.status, ok, message.pausedMs);
         this.changed(session);
         return this.options.heard?.(
           session.ref,
           worker.index,
-          {
-            type: 'test-end',
-            status: message.status,
-            pausedMs: message.pausedMs,
-            ok: message.status === (expected ?? 'passed'),
-          },
+          { type: 'test-end', status: message.status, pausedMs: message.pausedMs, ok },
           session.root,
         );
       }
@@ -2610,8 +2968,31 @@ export class RunSessions {
         const frame: LaneViewFrame =
           'refused' in message
             ? { ...at, test: message.test, refused: message.refused }
-            : { ...at, test: message.test, width: message.width, height: message.height, data: message.data };
-        for (const viewer of viewers) viewer.laneFrame?.(frame);
+            : {
+                ...at,
+                test: message.test,
+                width: message.width,
+                height: message.height,
+                data: message.data,
+                ...(message.page ? { page: message.page } : {}),
+                ...(message.pinned ? { pinned: true as const } : {}),
+              };
+        const pins = session.lanePins.get(worker.parallelIndex);
+        for (const viewer of viewers) if (pinnedFor(pins?.get(viewer), frame)) viewer.laneFrame?.(frame);
+        return;
+      }
+      case 'lane-pages': {
+        // The lane's pages, while its lane view is on: its viewers see them listed, and pin one.
+        if (!worker.lane?.on || !worker.features.has('pages')) return;
+        worker.pages = message.pages;
+        // A pin of a page that closed lets go: its viewers see the page the test shows again, sent at once.
+        const open = new Set(message.pages.map((page) => page.page));
+        if (this.letGoOfPins(session, worker.parallelIndex, (page) => !open.has(page))) {
+          this.sendPins(session, worker);
+          this.sendPace(session, worker);
+          void this.ask(worker, 'view-lane', undefined, { on: true });
+        }
+        this.changed(session);
         return;
       }
       case 'lane-layer': {
@@ -2731,6 +3112,44 @@ export class RunSessions {
     return new Date(session.stoppedAt).toISOString();
   }
 
+  /** An attempt began in a worker's lane: the run keeps it, the latest `MAX_HUB_ATTEMPTS`, and the hub tells it. */
+  private beginAttempt(session: Session, worker: Worker, test: RunTest): void {
+    this.endAttempt(session, worker, 'interrupted', false, 0);
+    const title = test.title.join(' › ');
+    const attempt: HubAttempt = {
+      n: session.attemptsBegun++,
+      lane: worker.parallelIndex,
+      test: test.id,
+      retry: test.retry,
+      title: title.length > MAX_HUB_MESSAGE ? `${title.slice(0, MAX_HUB_MESSAGE - 1)}…` : title,
+      project: test.project,
+      began: Date.now(),
+      ended: null,
+      status: null,
+      ok: null,
+      pausedMs: 0,
+      ...(session.assistedTests.has(test.id) ? { assisted: true as const } : {}),
+    };
+    worker.attempt = attempt;
+    session.attempts.push(attempt);
+    if (session.attempts.length > MAX_HUB_ATTEMPTS) session.attempts.shift();
+    this.options.attempt?.(session.ref, session.started, { ...attempt });
+  }
+
+  /** The attempt a worker runs ended, with Playwright's status, or as the worker left (`interrupted`). */
+  private endAttempt(session: Session, worker: Worker, status: string, ok: boolean, pausedMs: number): void {
+    const attempt = worker.attempt;
+    if (!attempt) return;
+    worker.attempt = null;
+    Object.assign(attempt, {
+      ended: Math.max(Date.now(), attempt.began),
+      status,
+      ok,
+      pausedMs: Math.max(0, Math.round(pausedMs) || 0),
+    });
+    this.options.attempt?.(session.ref, session.started, { ...attempt });
+  }
+
   /** What `worker` said of its lane: the lane as it stands after it (`@piwitests/core/live-lane`). */
   private hear(session: Session, worker: Worker, event: HubLaneEvent): void {
     const lanes = session.laneStates;
@@ -2757,8 +3176,12 @@ export class RunSessions {
     if (session.workers.get(worker.index) !== worker) return;
     this.hear(session, worker, { type: 'left', worker: worker.index });
     session.workers.delete(worker.index);
+    this.endAttempt(session, worker, 'interrupted', false, 0);
     this.closeWorker(worker);
     if (session.ended) return;
+    if (![...session.workers.values()].some((other) => other.parallelIndex === worker.parallelIndex)) {
+      this.letGoOfPins(session, worker.parallelIndex);
+    }
     this.changed(session, true);
     this.options.heard?.(session.ref, worker.index, { type: 'left' }, session.root);
     if (session.workers.size || (session.main && !session.main.destroyed)) return;
@@ -2776,6 +3199,7 @@ export class RunSessions {
     session.workers.clear();
     session.lanes.clear();
     session.laneLayers.clear();
+    session.lanePaces.clear();
     session.main?.destroy();
     session.main = null;
     // A run that ends before its process said how: its command ended, or nothing connected for a while.
@@ -2788,7 +3212,10 @@ export class RunSessions {
         this.endedAtStop.delete(oldest);
       }
     }
-    for (const worker of workers) this.closeWorker(worker);
+    for (const worker of workers) {
+      this.endAttempt(session, worker, 'interrupted', false, 0);
+      this.closeWorker(worker);
+    }
     if (this.sessions.get(session.ref) === session) {
       this.sessions.delete(session.ref);
       // A rerun under the ref starts from its own start's Hold failures.
@@ -2850,6 +3277,7 @@ export class RunSessions {
           showsWindow: worker.features.has('front'),
           ...(worker.features.has('trace') && session.root !== null && this.opensTraces ? { traces: true } : {}),
           ...watchersField(this.watchersOf(session, worker, null)),
+          ...(worker.pages && worker.lane?.on ? pagesField(session, worker, worker.pages) : {}),
         })),
       ended: session.ended,
       ...(session.terminal ? { terminal: true } : {}),
@@ -2928,6 +3356,33 @@ export class RunSessions {
     const relative = root ? relativeTo(worker.cwd, absolute) : null;
     return pathToFileURL(relative ? path.join(root!, relative) : absolute).href;
   }
+}
+
+/**
+ * A worker's open pages as the editor's client hears them, each named as a row shows it, with the page its own worker
+ * view pins (`RunWorker.pages`, `RunWorker.pinned`): the client's viewers are the editor's.
+ */
+function pagesField(
+  session: Session,
+  worker: Worker,
+  pages: readonly LanePage[],
+): Pick<RunSession['workers'][number], 'pages' | 'pinned'> {
+  const field: Pick<RunSession['workers'][number], 'pages' | 'pinned'> = {
+    pages: pages.map((page) => ({ ...page, name: lanePageName(page), size: lanePageSize(page) })),
+  };
+  for (const [viewer, page] of session.lanePins.get(worker.parallelIndex) ?? []) {
+    if (viewer.who?.kind === 'editor') field.pinned = page;
+  }
+  return field;
+}
+
+/**
+ * Whether a lane's frame goes to a viewer that pinned `pin` (undefined for none): a frame of a pinned page to its
+ * pinners alone, any other to the viewers that pinned none.
+ */
+function pinnedFor(pin: string | undefined, frame: object): boolean {
+  const { page, pinned } = frame as { page?: string; pinned?: true };
+  return pin === (pinned ? page : undefined);
 }
 
 /** The lane `parallelIndex` of a run as it stands while the worker `index` is its worker; null otherwise. */

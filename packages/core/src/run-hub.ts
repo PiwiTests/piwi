@@ -35,8 +35,30 @@ import {
   type RunPage,
 } from './run-channel';
 import { readLaneLayers, type LaneLayer } from './live-layers';
-import { checkoutCommitOf, readLaneLayerData, type LaneLayerData } from './run-channel';
-import { isViewFrameData, isViewPoint, isViewSize, readViewInput, type ViewInput } from './run-view';
+import {
+  checkoutCommitOf,
+  isLanePageId,
+  readLaneLayerData,
+  readLanePages,
+  type LaneLayerData,
+  type LanePage,
+} from './run-channel';
+import {
+  isViewFrameData,
+  isViewPoint,
+  isViewSize,
+  MAX_LANE_FPS,
+  MAX_VIEW_FRAME,
+  MAX_VIEW_HEIGHT,
+  MAX_VIEW_WIDTH,
+  MIN_LANE_SIDE,
+  readLanePace,
+  readViewInput,
+  readViewOverlay,
+  type LanePace,
+  type ViewInput,
+  type ViewOverlay,
+} from './run-view';
 
 /** The WebSocket's path. */
 export const HUB_PATH = '/piwi/hub';
@@ -66,6 +88,8 @@ export const MAX_HUB_WARNINGS = 16;
 export const MAX_HUB_PEERS = 64;
 /** The most tools a run's or a worker's presence names: the hub names the first ones. */
 export const MAX_HUB_PRESENCE = 16;
+/** The most attempts of a run the hub keeps for a connection that subscribes later (`attempt`): the latest ones. */
+export const MAX_HUB_ATTEMPTS = 2000;
 
 /**
  * What a hub does beyond what every hub does, as `welcome` and the desktop app's live answer list it: it names the
@@ -76,16 +100,46 @@ export const MAX_HUB_PRESENCE = 16;
  * tool that started it does (`stop`: the command `stop`, for a run `canStopRun` names), sends a watched lane's
  * layers beside its frames (`layers`: `watch`'s `layers`, its messages `lane-layer`), and opens a lane's running test's
  * trace so far in Playwright's trace viewer on its machine (`trace`: the command `openTrace`, for a worker whose
- * `traces` says its reporter answers where the trace grows), and shares each run of its editor window live until the
- * person stops (`share-window`: `share` with `scope: 'window'`, its state the message `share-window`). A reader keeps
+ * `traces` says its reporter answers where the trace grows), lists a watched lane's pages and shows the one a
+ * connection pins (`pages`: a worker's `pages`, `watch`'s `page`, a `lane-frame`'s `page`), sends each connection's
+ * frames of a lane at the pace and size it asks (`pace`: `watch`'s `pace`), tells each attempt of a run's tests as it
+ * begins and ends, the ones before to a connection that subscribes later (`attempts`: the message `attempt`, the
+ * session's `started`), and shares each run of its editor window live until the person stops (`share-window`: `share`
+ * with `scope: 'window'`, its state the message `share-window`), and lets one connection assist a watched lane's running
+ * test, its input reaching the page while the test runs (`assist`: the command `assist`, `input` without a stop, a
+ * worker's `assistant`). A reader keeps
  * those it knows; a hub that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop`
  * out, one whose host cannot start the trace viewer leaves `trace` out, and one whose host is no editor window leaves
  * `share-window` out.
  */
-export type HubFeature = 'peers' | 'lanes' | 'hold' | 'presence' | 'stop' | 'layers' | 'trace' | 'share-window';
+export type HubFeature =
+  | 'peers'
+  | 'lanes'
+  | 'hold'
+  | 'presence'
+  | 'stop'
+  | 'layers'
+  | 'trace'
+  | 'pages'
+  | 'pace'
+  | 'attempts'
+  | 'assist'
+  | 'share-window';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
-export const HUB_FEATURES: readonly HubFeature[] = ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'trace'];
+export const HUB_FEATURES: readonly HubFeature[] = [
+  'peers',
+  'lanes',
+  'hold',
+  'presence',
+  'stop',
+  'layers',
+  'trace',
+  'pages',
+  'pace',
+  'attempts',
+  'assist',
+];
 
 /** The features a reader of this version knows: `HUB_FEATURES`, and `share-window`, an editor window's alone. */
 const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window'];
@@ -242,7 +296,8 @@ export type HubWindowAction = 'front';
  * live view's actions, Show the browser (`front`) at a stop its pause bar shows, and End the test (`end`, the `runControl` that skips the rest of the test), which a stop at a
  * failure leaves out: Resume ends it as it failed. `watch` is the worker's, stopped or not: its lane can be watched
  * while it runs (`watch`, at a hub whose features list `lanes`); `give-up` too, while a Pause waits for the call its
- * test runs: End the test there (`runControl` `give-up`).
+ * test runs: End the test there (`runControl` `give-up`); and `assist`, while its test runs and the connection watches
+ * its lane, from a reporter that takes a person's input on a running test (the command `assist`).
  */
 export type HubAction =
   | HubIntent
@@ -252,7 +307,8 @@ export type HubAction =
   | HubWindowAction
   | 'end'
   | 'watch'
-  | 'give-up';
+  | 'give-up'
+  | 'assist';
 
 /**
  * The actions that write code at a stop, in the editor: the intents', Mock a request, and an agent's (the editor's MCP
@@ -279,6 +335,7 @@ export const HUB_ACTIONS: readonly HubAction[] = [
   'end',
   'watch',
   'give-up',
+  'assist',
 ];
 
 /**
@@ -318,6 +375,17 @@ export interface HubWorker {
    * `trace`. Absent for a reporter that does not, and from a hub that predates it.
    */
   traces?: true;
+  /**
+   * The open pages of its test while its lane is watched, from a reporter that lists them (`LanePage`), at a hub whose
+   * features list `pages`: `watch`'s `page` pins one. Absent otherwise.
+   */
+  pages?: LanePage[];
+  /**
+   * Who assists its running test now, one at a time, as every viewer of the run hears it: their input reaches the page
+   * while the test runs, and the attempt is marked as assisted. Absent while nobody does, and from a hub without
+   * `assist`.
+   */
+  assistant?: HubPresence;
 }
 
 /**
@@ -391,6 +459,11 @@ export interface HubSession {
    * absent before, for a run that reports to none, and from a service or a reporter that predates it.
    */
   page?: RunPage;
+  /**
+   * When the run began by the hub's clock, in ms since the epoch: the start of its timeline. Absent from a hub without
+   * `attempts`.
+   */
+  started?: number;
   /**
    * Whether a failure no pause bar shows waits at its line in this run (**Hold failures**), and who said so: absent
    * for a run nobody attends, whose failures always go on at once, and from a hub without the `hold` feature, whose
@@ -522,6 +595,12 @@ export type HubCommand =
    */
   | { type: 'input'; id: number; ref: string; worker: number | null; since: string; events: ViewInput[] }
   /**
+   * While this connection assists the running test `test` of the worker `worker` (the command `assist`), at a hub
+   * whose features list `assist`: play the events on the page its lane shows, in order, as a person's input, with the
+   * limits of a stop's input. Refused at a stop, whose input names it (`since`), and once the test ended.
+   */
+  | { type: 'input'; id: number; ref: string; worker: number; since: null; test: string; events: ViewInput[] }
+  /**
    * At the stop `since` names: the element under the point `x`, `y` of any image of its page (CSS pixels of its
    * viewport, as the image's `width` and `height` name it), its locator sent to the editor where a pick goes, in
    * place of the locator on the stopped line; the answer's `locator`.
@@ -544,9 +623,23 @@ export type HubCommand =
    * show, input, `pick-at` and the actions a viewer may start are this connection's as with `view`. `layers`, at a hub
    * whose features list `layers`, are the lane's layers this connection takes beside its frames from now on
    * (`HubLaneLayerMessage`, `@piwitests/core/live-layers`), none without it; a later `watch` on changes them, and one
-   * that lists `text` asks for the page's text now.
+   * that lists `text` asks for the page's text now. `page`, at a hub whose features list `pages`, pins one of the lane's
+   * pages (`HubWorker.pages`): the connection's frames of the lane show it in place of the page the lane shows, and
+   * take no input; a later `watch` on without it shows the lane's page again. `pace`, at a hub whose features list
+   * `pace`, is how fast and how large this connection shows the lane's frames (`LanePace`), as the worker of a reporter
+   * that takes it sends them: a later `watch` on changes it, and one without it asks a stop's own view's pace
+   * (`DEFAULT_LANE_PACE`).
    */
-  | { type: 'watch'; id: number; ref: string; lane: number; on: boolean; layers?: LaneLayer[] }
+  | {
+      type: 'watch';
+      id: number;
+      ref: string;
+      lane: number;
+      on: boolean;
+      layers?: LaneLayer[];
+      page?: string;
+      pace?: LanePace;
+    }
   /**
    * Open the running test's trace so far of the lane `lane` (Playwright's `parallelIndex`) of the run in Playwright's
    * trace viewer, on the hub's machine (**Open the trace so far**), at a hub whose features list `trace`: the hub asks
@@ -555,7 +648,15 @@ export type HubCommand =
    * files share. The answer says what came of it in a sentence, never a file. Refused for a worker whose `traces` is
    * absent, with no test running, or for an attempt the runner does not trace or that wrote no trace yet.
    */
-  | { type: 'openTrace'; id: number; ref: string; lane: number };
+  | { type: 'openTrace'; id: number; ref: string; lane: number }
+  /**
+   * Assist the running test of the lane `lane` (Playwright's `parallelIndex`) of a run (`on`), at a hub whose features
+   * list `assist`: this connection's input reaches its page while it runs (`input` naming the test), until the test
+   * ends, the connection stops watching the lane, gives it up (`on: false`) or closes. One connection at a time, shown
+   * to every viewer (the worker's `assistant`), and the attempt is marked as assisted. Refused for a worker whose
+   * `intents` lack `assist`, while another connection assists it, and at a stop, whose own input plays there.
+   */
+  | { type: 'assist'; id: number; ref: string; lane: number; on: boolean };
 
 /** What `parseHubCommand` reads: a command, or one answered as refused. */
 export type ParsedHubCommand =
@@ -612,6 +713,8 @@ export interface HubAnswer {
   locator?: string | null;
   /** For `pick-at`: whether an editor took the locator; absent when the run's reporter does not say. */
   taken?: boolean;
+  /** For `input`: what the page showed that its frames do not carry, for the view to draw; absent for nothing new. */
+  overlay?: ViewOverlay;
 }
 
 /** Sent once `hello` was accepted: the service the connection reached. */
@@ -697,6 +800,8 @@ export interface HubLaneFrameMessage {
   width: number;
   height: number;
   data: string;
+  /** The page it shows (`HubWorker.pages`), from a reporter that lists them. */
+  page?: string;
 }
 
 /**
@@ -750,6 +855,45 @@ export interface HubShareWindowMessage {
   on: boolean;
 }
 
+/**
+ * An attempt of a test of a run, for the run's timeline: its number in the run, from 0, which the same attempt keeps as
+ * it ends; the lane it ran in (Playwright's `parallelIndex`); Playwright's id of the test and which attempt it is (0 for
+ * the first); its titles joined with ` › `, cut to `MAX_HUB_MESSAGE`; its Playwright project (empty for a config
+ * without projects); when it began and ended by the hub's clock, in ms since the epoch (`ended` null while it runs);
+ * Playwright's status once it ended (`passed`, `failed`, `timedOut`, `skipped`, `interrupted` for a worker that left
+ * first), and whether that is the status it was expected to end with (`ok`), both null while it runs; how long it
+ * stood at stops (`pausedMs`); and whether a person assisted it or an earlier attempt of its test (`assisted`), so its
+ * result never reads as flaky.
+ */
+export interface HubAttempt {
+  n: number;
+  lane: number;
+  test: string;
+  retry: number;
+  title: string;
+  project: string;
+  began: number;
+  ended: number | null;
+  status: string | null;
+  ok: boolean | null;
+  pausedMs: number;
+  assisted?: true;
+}
+
+/**
+ * An attempt of a run (`ref`, which began at `started`, as its session says), sent by a hub whose features list
+ * `attempts` to each subscribed connection as it begins and as it ends, and after the runs `subscribe` answers with,
+ * each run's attempts so far (the latest `MAX_HUB_ATTEMPTS`). It may come before its run's `session`. A reader keeps a
+ * run's attempts by their number; one of another `started` is of a rerun under the same ref, whose attempts replace
+ * them.
+ */
+export interface HubAttemptMessage {
+  type: 'attempt';
+  ref: string;
+  started: number;
+  attempt: HubAttempt;
+}
+
 /** What the hub sends. */
 export type HubMessage =
   | HubWelcome
@@ -763,6 +907,7 @@ export type HubMessage =
   | HubLaneLayerMessage
   | HubPeersMessage
   | HubShareWindowMessage
+  | HubAttemptMessage
   | { type: 'keepalive' };
 
 /** A live hub, as the Send to editor endpoint's `GET …/live` lists it. */
@@ -888,6 +1033,8 @@ const REF = /^[\w-]{1,64}$/;
 const ACTIONS: readonly string[] = ['pause', 'step', 'resume', 'finish', 'end', 'give-up'];
 /** Why a command that answers a stop and names none is refused. */
 const NEEDS_STOP = 'The command needs the stop it answers.';
+/** Why input to a running test (Assist) is refused when the test it names is not a test's id. */
+const NEEDS_TEST = 'Input to a running test names it: its id, of 256 characters at most.';
 
 /** The token of a `hello`; null for any other message. */
 export function parseHubHello(text: string): string | null {
@@ -941,11 +1088,31 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
     if (typeof value.on !== 'boolean') {
       return invalid('watch needs on: true to watch the lane, false to stop watching it.');
     }
-    if (value.layers === undefined) return { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on };
+    if (value.page !== undefined && !isLanePageId(value.page)) {
+      return invalid('watch names the page it pins as the worker lists it: p1, p2…');
+    }
+    const page = value.page === undefined ? {} : { page: value.page as string };
+    const pace = value.pace === undefined ? null : readLanePace(value.pace);
+    if (value.pace !== undefined && !pace) {
+      return invalid(
+        `watch names its pace as frames a second, 1 to ${MAX_LANE_FPS}, and the largest frame it draws, ` +
+          `${MIN_LANE_SIDE} to ${MAX_VIEW_WIDTH} by ${MAX_VIEW_HEIGHT} pixels: { fps, width, height }.`,
+      );
+    }
+    const paced = pace ? { pace } : {};
+    if (value.layers === undefined)
+      return { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, ...page, ...paced };
     const layers = readLaneLayers(value.layers);
     return layers
-      ? { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, layers }
+      ? { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, layers, ...page, ...paced }
       : invalid('watch names its layers in a list: calls, events, text, filmstrip.');
+  }
+  if (value.type === 'assist') {
+    if (typeof value.ref !== 'string' || !REF.test(value.ref)) return invalid('The command needs the ref of a run.');
+    if (!isInt(value.lane, 0)) return invalid('assist needs the lane: a parallelIndex, from 0.');
+    return typeof value.on === 'boolean'
+      ? { type: 'assist', id, ref: value.ref, lane: value.lane, on: value.on }
+      : invalid('assist needs on: true to assist the test, false to give it back.');
   }
   if (value.type === 'openTrace') {
     if (typeof value.ref !== 'string' || !REF.test(value.ref)) return invalid('The command needs the ref of a run.');
@@ -1009,9 +1176,15 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
         ? { type: 'view', id, ref, worker, since, on: value.on }
         : invalid('view needs on: true to watch the stop, false to stop watching it.');
     case 'input': {
-      if (since === null) return invalid(NEEDS_STOP);
+      const { test } = value;
+      if (since === null && test === undefined) return invalid(NEEDS_STOP);
       const events = readViewInput(value.events);
-      return typeof events === 'string' ? invalid(events) : { type: 'input', id, ref, worker, since, events };
+      if (typeof events === 'string') return invalid(events);
+      if (since !== null) return { type: 'input', id, ref, worker, since, events };
+      if (typeof test !== 'string' || !test || test.length > 256) return invalid(NEEDS_TEST);
+      return worker === null
+        ? invalid('Input to a running test needs its worker.')
+        : { type: 'input', id, ref, worker, since: null, test, events };
     }
     case 'pick-at': {
       if (since === null) return invalid(NEEDS_STOP);
@@ -1061,46 +1234,80 @@ function readImage(value: unknown): HubImage | null | undefined {
 
 /** A frame of a live view, or why none comes, field by field; null when it is neither. */
 function readFrame(value: Record<string, unknown>): HubFrameMessage | HubFrameRefusal | null {
-  const { ref, worker, since, width, height, data, refused } = value;
-  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(worker, 0) || str(since, 64) === null || !since) return null;
+  const { ref, worker, since, data, refused } = value;
   if (refused !== undefined) {
+    if (typeof ref !== 'string' || !REF.test(ref) || !isInt(worker, 0) || str(since, 64) === null || !since)
+      return null;
     return typeof refused === 'string' && refused.trim() && refused.length <= MAX_HUB_MESSAGE
       ? { type: 'frame', ref, worker, since: since as string, refused }
       : null;
   }
-  if (!isViewSize(width, height) || !isViewFrameData(data)) return null;
-  return {
-    type: 'frame',
-    ref,
-    worker,
-    since: since as string,
-    width: width as number,
-    height: height as number,
-    data,
-  };
+  const head = readFrameHead(value);
+  return head && isViewFrameData(data) ? { ...head, data } : null;
+}
+
+/** A frame of a stop's live view without its image, field by field; null when it is not one. */
+function readFrameHead(value: Record<string, unknown>): Omit<HubFrameMessage, 'data'> | null {
+  const { ref, worker, since, width, height } = value;
+  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(worker, 0) || str(since, 64) === null || !since) return null;
+  if (!isViewSize(width, height)) return null;
+  return { type: 'frame', ref, worker, since: since as string, width: width as number, height: height as number };
 }
 
 /** A frame of a lane, or why none comes, field by field; null when it is neither. */
 function readLaneFrame(value: Record<string, unknown>): HubLaneFrameMessage | HubLaneFrameRefusal | null {
-  const { ref, lane, worker, test, since, width, height, data, refused } = value;
-  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(lane, 0) || !isInt(worker, 0)) return null;
-  if (since !== null && (str(since, 64) === null || !since)) return null;
-  if (test !== null && (str(test, 256) === null || !test)) return null;
-  const at = { ref, lane, worker, test: test as string | null, since: since as string | null };
+  const { refused, data } = value;
   if (refused !== undefined) {
-    return typeof refused === 'string' && refused.trim() && refused.length <= MAX_HUB_MESSAGE
+    const at = laneFrameAt(value);
+    return at && typeof refused === 'string' && refused.trim() && refused.length <= MAX_HUB_MESSAGE
       ? { type: 'lane-frame', ...at, refused }
       : null;
   }
-  if (at.test === null || !isViewSize(width, height) || !isViewFrameData(data)) return null;
+  const head = readLaneFrameHead(value);
+  return head && isViewFrameData(data) ? { ...head, data } : null;
+}
+
+/** Where a frame of a lane stands, field by field: its run, lane, worker, test and stop; null when it is not one. */
+function laneFrameAt(
+  value: Record<string, unknown>,
+): { ref: string; lane: number; worker: number; test: string | null; since: string | null } | null {
+  const { ref, lane, worker, test, since } = value;
+  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(lane, 0) || !isInt(worker, 0)) return null;
+  if (since !== null && (str(since, 64) === null || !since)) return null;
+  if (test !== null && (str(test, 256) === null || !test)) return null;
+  return { ref, lane, worker, test: test as string | null, since: since as string | null };
+}
+
+/** A frame of a lane without its image, field by field; null when it is not one. */
+function readLaneFrameHead(value: Record<string, unknown>): Omit<HubLaneFrameMessage, 'data'> | null {
+  const at = laneFrameAt(value);
+  const { width, height } = value;
+  if (!at || at.test === null || !isViewSize(width, height)) return null;
   return {
     type: 'lane-frame',
     ...at,
     test: at.test,
     width: width as number,
     height: height as number,
-    data,
+    ...(isLanePageId(value.page) ? { page: value.page } : {}),
   };
+}
+
+/**
+ * A frame of a stop or a lane without its image (`HubFrameMessage`, `HubLaneFrameMessage`): what a transport that
+ * takes images as bytes carries as a run record's header (`encodeRecord`), the JPEG as its data.
+ */
+export type HubImageHead = Omit<HubFrameMessage, 'data'> | Omit<HubLaneFrameMessage, 'data'>;
+
+/**
+ * A frame a hub sent as a run record, its header checked field by field as `parseHubMessage` checks the message as a
+ * line, its image from 1 byte to `MAX_VIEW_FRAME`; null when it is not one.
+ */
+export function readHubImageRecord(header: Record<string, unknown>, data: Uint8Array): HubImageHead | null {
+  if (data.length < 1 || data.length > MAX_VIEW_FRAME || header.refused !== undefined) return null;
+  if (header.type === 'frame') return readFrameHead(header);
+  if (header.type === 'lane-frame') return readLaneFrameHead(header);
+  return null;
 }
 
 /** A layer of a lane, field by field; null when it is not one. */
@@ -1223,6 +1430,10 @@ function readWorker(value: unknown): HubWorker | null {
       ? {}
       : { watchers: readPresenceList(value.watchers)! }),
     ...(value.traces === true ? { traces: true as const } : {}),
+    ...(readLanePages(value.pages)?.length ? { pages: readLanePages(value.pages)! } : {}),
+    ...(value.assistant === undefined || !readPresence(value.assistant)
+      ? {}
+      : { assistant: readPresence(value.assistant)! }),
   };
 }
 
@@ -1269,7 +1480,33 @@ function readSession(value: unknown): HubSession | null {
   if (hold) session.hold = hold;
   const presence = value.presence === undefined ? null : readPresenceList(value.presence);
   if (presence?.length) session.presence = presence;
+  if (isInt(value.started, 0, Number.MAX_SAFE_INTEGER)) session.started = value.started;
   return session;
+}
+
+/** An attempt of a run's test, field by field; null when it is not one. */
+function readAttempt(value: unknown): HubAttempt | null {
+  if (!isObject(value)) return null;
+  const { n, lane, test, retry, title, project, began, ended, status, ok, pausedMs, assisted } = value;
+  if (![n, lane, retry, pausedMs].every((v) => isInt(v, 0)) || !isInt(began, 0, Number.MAX_SAFE_INTEGER)) return null;
+  if (str(test, 256) === null || str(title, MAX_HUB_MESSAGE) === null || str(project, 200) === null) return null;
+  const done = ended !== null;
+  if (done ? !isInt(ended, began, Number.MAX_SAFE_INTEGER) : status !== null || ok !== null) return null;
+  if (done && (str(status, 64) === null || !status || typeof ok !== 'boolean')) return null;
+  return {
+    n: n as number,
+    lane: lane as number,
+    test: test as string,
+    retry: retry as number,
+    title: title as string,
+    project: project as string,
+    began: began as number,
+    ended: ended as number | null,
+    status: status as string | null,
+    ok: ok as boolean | null,
+    pausedMs: pausedMs as number,
+    ...(assisted === true ? { assisted: true as const } : {}),
+  };
 }
 
 const PROGRESS_STATUSES: readonly string[] = ['running', 'passed', 'failed', 'timedout', 'interrupted', 'other'];
@@ -1371,6 +1608,11 @@ export function parseHubMessage(text: string): HubMessage | null {
         answer.locator = value.locator as string | null;
       }
       if (typeof value.taken === 'boolean') answer.taken = value.taken;
+      if (value.overlay !== undefined) {
+        const overlay = readViewOverlay(value.overlay);
+        if (!overlay) return null;
+        answer.overlay = overlay;
+      }
       if (value.image === undefined) return answer;
       const image = readImage(value.image);
       return image === undefined ? null : { ...answer, image };
@@ -1393,6 +1635,15 @@ export function parseHubMessage(text: string): HubMessage | null {
         : null;
     case 'share-window':
       return typeof value.on === 'boolean' ? { type: 'share-window', on: value.on } : null;
+    case 'attempt': {
+      const attempt = readAttempt(value.attempt);
+      return typeof value.ref === 'string' &&
+        REF.test(value.ref) &&
+        attempt &&
+        isInt(value.started, 0, Number.MAX_SAFE_INTEGER)
+        ? { type: 'attempt', ref: value.ref, started: value.started, attempt }
+        : null;
+    }
     case 'keepalive':
       return { type: 'keepalive' };
     default:

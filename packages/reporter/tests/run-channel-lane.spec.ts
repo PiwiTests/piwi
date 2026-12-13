@@ -5,15 +5,21 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { formatRecordChannel, lineReader } from '@piwitests/core/ide-recorder';
-import { parseRunToHub, type HubToRun, type RunToHub } from '@piwitests/core/run-channel';
+import { formatRecordChannel } from '@piwitests/core/ide-recorder';
+import {
+  parseRunToHub,
+  readRunRecord,
+  runChannelReader,
+  type HubToRun,
+  type RunToHub,
+} from '@piwitests/core/run-channel';
 import { MAX_VIEW_FPS } from '@piwitests/core/run-view';
 import { jpegBand, startServer, type FakeServer, withoutCi } from './_helpers.js';
 
 /**
  * The lane view of a worker, in a real Playwright run through the built package: a fake editor service on the socket
- * the run names asks the worker's lane once, as Piwi Picker's Runs window does when a person clicks Watch on a running
- * row, and hears its frames through the worker's tests and its stop, plays a click at the stop through them, sees the
+ * the run names tells the worker it reads images as run records (`bytes`), asks the worker's lane once, as Piwi
+ * Picker's Runs window does when a person clicks Watch on a running row, and hears its frames through the worker's tests and its stop, plays a click at the stop through them, sees the
  * page's secret field painted over, and hears no frame once it turned the view off. A worker of a headed project then
  * stops with its pause bar drawn: the lane's frames have the bar painted over, no click on its band is played, aimed
  * at the bar's buttons, and a button's release always plays, none of the bar's buttons answering a release alone.
@@ -126,6 +132,8 @@ let server: FakeServer;
 let hub: net.Server;
 let folder = '';
 const heard: Heard[] = [];
+/** How many images came as run records, and how many as lines. */
+const imagesHeard = { records: 0, lines: 0 };
 let socket: net.Socket | null = null;
 /** Playwright's id of each test, by title. */
 const ids: Record<string, string> = {};
@@ -200,6 +208,7 @@ const laneFrames = (test?: string) =>
 /** The editor's side: the lane view on from the worker's attach, a click at the stop, and the view off at `third`. */
 async function onMessage(message: RunToHub): Promise<void> {
   if (message.type === 'run-attach') {
+    socket!.write(`${JSON.stringify({ type: 'bytes' } as HubToRun)}\n`);
     await ask({ what: 'view-lane', on: true });
     return;
   }
@@ -324,16 +333,25 @@ beforeAll(async () => {
   const socketPath = path.join(folder, 'channel.sock');
   hub = net.createServer((connection) => {
     socket = connection;
-    connection.setEncoding('utf8');
     connection.on('error', () => connection.destroy());
+    const hear = (message: RunToHub) => {
+      heard.push({ at: Date.now(), message });
+      void onMessage(message).catch(() => undefined);
+    };
     connection.on(
       'data',
-      lineReader(
+      runChannelReader(
         (line) => {
           const message = parseRunToHub(line);
           if (!message) return;
-          heard.push({ at: Date.now(), message });
-          void onMessage(message).catch(() => undefined);
+          if (message.type === 'frame' || message.type === 'lane-frame') imagesHeard.lines++;
+          hear(message);
+        },
+        (header, data) => {
+          const record = readRunRecord(header, data);
+          if (!record) return;
+          imagesHeard.records++;
+          hear({ ...record, data: Buffer.from(data).toString('base64') });
         },
         () => connection.destroy(),
       ),
@@ -431,7 +449,14 @@ describe('the lane view of a worker', () => {
       ['headed', 'passed'],
     ]);
     const attach = heard.find(({ message: m }) => m.type === 'run-attach')?.message;
-    expect(attach).toMatchObject({ features: ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions'] });
+    expect(attach).toMatchObject({
+      features: ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes', 'pages', 'pace', 'assist'],
+    });
+  });
+
+  it('sends every image as a run record once the service says it reads them', () => {
+    expect(imagesHeard.records).toBeGreaterThan(0);
+    expect(imagesHeard.lines).toBe(0);
   });
 
   it('sends the frames of each test it runs from one request, each naming its test, at the view’s pace', () => {

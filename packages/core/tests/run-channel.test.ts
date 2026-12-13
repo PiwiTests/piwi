@@ -1,7 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import { RECORD_CHANNEL_ENV } from '../src/ide-recorder';
-import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
+import { MAX_LIVE_HEADER } from '../src/live-view';
+import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64, type ViewInput } from '../src/run-view';
 import {
+  MAX_LANE_PAGES,
+  MAX_LANE_PAGE_URL,
+  MAX_LANE_PINS,
+  RUN_RECORD_MARK,
+  encodeRunRecord,
+  readRunRecord,
+  runChannelReader,
   MAX_KEPT_BODY,
   MAX_KEPT_RESPONSES,
   MAX_LIVE_WHY,
@@ -243,6 +251,22 @@ describe('the run channel', () => {
       for (const value of [null, { ok: true }, { ok: 'yes', message: '' }, { message: 'x' }]) {
         expect(parseRunToHub(line({ ...started, value })), JSON.stringify(value)).toBeNull();
       }
+    });
+
+    test('reads what an input showed that the frames do not carry, and leaves out one it cannot read', () => {
+      const played = { type: 'answer', request: 5, what: 'input', value: { ok: true, message: 'Played.' } };
+      const pointer = { kind: 'pointer', cursor: 'pointer', title: 'Opens the help' };
+      expect(parseRunToHub(line({ ...played, value: { ...played.value, overlay: pointer } }))).toEqual({
+        ...played,
+        value: { ...played.value, overlay: pointer },
+      });
+      const menu = { kind: 'menu', x: 4, y: 8, back: true, forward: false };
+      expect(
+        parseRunToHub(line({ ...played, what: 'assist-input', value: { ...played.value, overlay: menu } })),
+      ).toEqual({ ...played, what: 'assist-input', value: { ...played.value, overlay: menu } });
+      expect(
+        parseRunToHub(line({ ...played, value: { ...played.value, overlay: { kind: 'pointer', cursor: 'url(x)' } } })),
+      ).toEqual(played);
     });
 
     test('reads the responses a test kept, each field checked, and refuses a list it cannot read whole', () => {
@@ -958,7 +982,18 @@ describe('the run channel', () => {
         features: ['view-lane'],
       } satisfies RunToHub;
       expect(parseRunToHub(line(attach))).toEqual(attach);
-      expect(RUN_FEATURES).toEqual(['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions']);
+      expect(RUN_FEATURES).toEqual([
+        'view-lane',
+        'give-up',
+        'front',
+        'layers',
+        'trace',
+        'positions',
+        'bytes',
+        'pages',
+        'pace',
+        'assist',
+      ]);
       expect(parseRunToHub(line({ ...attach, features: ['fly', 'view-lane'] }))).toMatchObject({
         features: ['view-lane'],
       });
@@ -1017,6 +1052,29 @@ describe('the run channel', () => {
       expect(parseHubToRun(line({ type: 'request', request: 0, what: 'view-lane', on: true }))).toBeNull();
       const answer = { type: 'answer', request: 7, what: 'view-lane', value: { ok: true, message: 'On.' } };
       expect(parseRunToHub(line(answer))).toEqual(answer);
+    });
+
+    test('reads a request to assist a running test and its input, which name the test and no stop', () => {
+      for (const on of [true, false]) {
+        const asked = { type: 'request', request: 8, what: 'assist', test: 'a1b2-c3', on } satisfies HubToRun;
+        expect(parseHubToRun(line(asked))).toEqual(asked);
+      }
+      const events: ViewInput[] = [{ type: 'mouse', action: 'click', x: 10, y: 20, button: 'left', clickCount: 1 }];
+      const input = { type: 'request', request: 9, what: 'assist-input', test: 'a1b2-c3', events } satisfies HubToRun;
+      expect(parseHubToRun(line(input))).toEqual(input);
+      for (const wrong of [
+        { type: 'request', request: 8, what: 'assist', test: 'a1b2-c3' },
+        { type: 'request', request: 8, what: 'assist', test: '', on: true },
+        { type: 'request', request: 8, what: 'assist', test: 'x'.repeat(257), on: true },
+        { type: 'request', request: 9, what: 'assist-input', test: 'a1b2-c3', events: [{ type: 'code' }] },
+        { type: 'request', request: 9, what: 'assist-input', events },
+      ]) {
+        expect(parseHubToRun(line(wrong)), JSON.stringify(wrong).slice(0, 80)).toBeNull();
+      }
+      for (const what of ['assist', 'assist-input'] as const) {
+        const answer = { type: 'answer', request: 8, what, value: { ok: false, message: 'The test went on.' } };
+        expect(parseRunToHub(line(answer))).toEqual(answer);
+      }
     });
 
     test('reads a frame of the lane, of its test and of the stop it stands at, and why none goes', () => {
@@ -1293,5 +1351,179 @@ describe('a job the desktop app runs in a throwaway checkout', () => {
     expect(withoutCheckout('desktop-3-at-0123456789ab-unattended')).toBe('desktop-3-unattended');
     expect(withoutCheckout('desktop-12-unattended')).toBe('desktop-12-unattended');
     expect(withoutCheckout('terminal-1-at-abc1234')).toBe('terminal-1-at-abc1234');
+  });
+});
+
+describe('images as run records', () => {
+  const jpeg = Uint8Array.from({ length: 3000 }, (_, i) => (i * 7) % 256);
+  const laneFrame = { type: 'lane-frame', test: 't1', stop: null, width: 1280, height: 720, data: jpeg } as const;
+  const stopFrame = { type: 'frame', stop: 3, width: 640, height: 400, data: jpeg } as const;
+
+  /** What a reader hears of `chunks`, in order. */
+  function hear(chunks: Uint8Array[]): { lines: string[]; records: unknown[]; overflows: number } {
+    const heard = { lines: [] as string[], records: [] as unknown[], overflows: 0 };
+    const read = runChannelReader(
+      (line) => heard.lines.push(line),
+      (header, data) => heard.records.push(readRunRecord(header, data)),
+      () => heard.overflows++,
+    );
+    for (const chunk of chunks) read(chunk);
+    return heard;
+  }
+
+  const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const joined = (...parts: Uint8Array[]): Uint8Array => {
+    const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    return all;
+  };
+
+  test('are read among the lines, in the order they came, whatever the chunks', () => {
+    const stream = joined(
+      text('{"type":"test-begin"}\n'),
+      encodeRunRecord(laneFrame),
+      text('\n{"type":"position","é":"ü"}\n'),
+      encodeRunRecord(stopFrame),
+    );
+    for (const size of [1, 2, 5, 9, 64, 4096, stream.length]) {
+      const chunks: Uint8Array[] = [];
+      for (let at = 0; at < stream.length; at += size) chunks.push(stream.subarray(at, at + size));
+      const heard = hear(chunks);
+      expect(heard.lines).toEqual(['{"type":"test-begin"}', '{"type":"position","é":"ü"}']);
+      expect(heard.records).toEqual([laneFrame, stopFrame]);
+      expect(heard.overflows).toBe(0);
+    }
+  });
+
+  test('begin with a byte no line of JSON begins with, and carry the image as it was', () => {
+    const record = encodeRunRecord(laneFrame);
+    expect(record[0]).toBe(RUN_RECORD_MARK);
+    const heard = hear([record]);
+    expect((heard.records[0] as { data: Uint8Array }).data).toEqual(jpeg);
+  });
+
+  test('are checked as the message is as a line', () => {
+    const check = (header: Record<string, unknown>, data: Uint8Array = jpeg) => readRunRecord(header, data);
+    expect(check({ type: 'lane-frame', test: 't1', stop: 2, width: 10, height: 10 })).not.toBeNull();
+    expect(check({ type: 'lane-frame', test: '', stop: null, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'lane-frame', test: 't1', stop: 0, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'frame', stop: null, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'frame', stop: 1, width: 0, height: 10 })).toBeNull();
+    expect(check({ type: 'test-begin', stop: 1, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'frame', stop: 1, width: 10, height: 10 }, new Uint8Array(0))).toBeNull();
+    expect(check({ type: 'frame', stop: 1, width: 10, height: 10 }, new Uint8Array(MAX_VIEW_FRAME + 1))).toBeNull();
+  });
+
+  test('stop the reader at a header or an image too long, or a header that is not JSON', () => {
+    const header = (length: number) => {
+      const bytes = new Uint8Array(5);
+      new DataView(bytes.buffer).setUint32(1, length);
+      return bytes;
+    };
+    expect(hear([header(MAX_LIVE_HEADER + 1), text('{"type":"late"}\n')])).toEqual({
+      lines: [],
+      records: [],
+      overflows: 1,
+    });
+    const long = encodeRunRecord({ ...stopFrame, data: new Uint8Array(MAX_VIEW_FRAME + 1) });
+    expect(hear([long.subarray(0, 64)]).overflows).toBe(1);
+    const notJson = joined(header(3), text('abc'), new Uint8Array(4), text('{"type":"late"}\n'));
+    expect(hear([notJson])).toEqual({ lines: [], records: [], overflows: 1 });
+  });
+
+  test('are sent only once the service says it reads them', () => {
+    expect(RUN_FEATURES).toContain('bytes');
+    expect(parseHubToRun('{"type":"bytes"}')).toEqual({ type: 'bytes' });
+  });
+});
+
+describe('a lane’s pages', () => {
+  const page = { page: 'p2', url: 'https://shop.test/cart', width: 1280, height: 720, shown: true };
+
+  test('reads lane-pages, each page checked, its address cut and its credentials hidden', () => {
+    const line = (pages: unknown, test: unknown = 'id-1') => JSON.stringify({ type: 'lane-pages', test, pages });
+    expect(parseRunToHub(line([page]))).toEqual({ type: 'lane-pages', test: 'id-1', pages: [page] });
+    expect(parseRunToHub(line([], null))).toEqual({ type: 'lane-pages', test: null, pages: [] });
+    const popup = { page: 'p3', url: 'about:blank', width: null, height: null, shown: false };
+    expect(parseRunToHub(line([page, popup]))).toMatchObject({ pages: [page, popup] });
+    // A page that is not one, or named twice, is passed over; past `MAX_LANE_PAGES` none is read.
+    const bad = [
+      { ...page, page: 'x2' },
+      { ...page, page: 'p0' },
+      { ...page, width: 0 },
+      { ...page, width: 100, height: null },
+      { ...page, shown: 'yes' },
+      { ...page, url: 3 },
+    ];
+    expect(parseRunToHub(line([...bad, page, page]))).toMatchObject({ pages: [page] });
+    const many = Array.from({ length: MAX_LANE_PAGES + 4 }, (_, i) => ({ ...page, page: `p${i + 1}` }));
+    expect((parseRunToHub(line(many)) as { pages: unknown[] }).pages).toHaveLength(MAX_LANE_PAGES);
+    const secret = parseRunToHub(line([{ ...page, url: 'https://shop.test/?token=hunter2' }]));
+    expect(JSON.stringify(secret)).not.toContain('hunter2');
+    const long = parseRunToHub(line([{ ...page, url: `https://shop.test/${'a'.repeat(MAX_LANE_PAGE_URL)}` }]));
+    expect((long as { pages: Array<{ url: string }> }).pages[0]!.url.length).toBeLessThanOrEqual(MAX_LANE_PAGE_URL);
+    expect(parseRunToHub(line('p1'))).toBeNull();
+    expect(parseRunToHub(line([page], ''))).toBeNull();
+  });
+
+  test('reads the page a lane-frame shows, and whether a viewer pinned it, as a line and as a run record', () => {
+    const frame = { type: 'lane-frame' as const, test: 'id-1', stop: null, width: 800, height: 600, data: '/9j/AA==' };
+    expect(parseRunToHub(JSON.stringify({ ...frame, page: 'p2' }))).toEqual({ ...frame, page: 'p2' });
+    expect(parseRunToHub(JSON.stringify({ ...frame, page: 'p2', pinned: true }))).toEqual({
+      ...frame,
+      page: 'p2',
+      pinned: true,
+    });
+    expect(parseRunToHub(JSON.stringify({ ...frame, page: 'two', pinned: true }))).toEqual(frame);
+    expect(parseRunToHub(JSON.stringify({ ...frame, pinned: true }))).toEqual(frame);
+    const data = new Uint8Array([0xff, 0xd8]);
+    const record = { ...frame, data, page: 'p3', pinned: true as const };
+    const bytes = encodeRunRecord(record);
+    const headerLength = new DataView(bytes.buffer).getUint32(1);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(5, 5 + headerLength)));
+    expect(readRunRecord(header, data)).toEqual(record);
+  });
+
+  test('reads pins, at most MAX_LANE_PINS pages named as lane-pages names them', () => {
+    expect(parseHubToRun(JSON.stringify({ type: 'pins', pages: ['p2', 'p3', 'p2'] }))).toEqual({
+      type: 'pins',
+      pages: ['p2', 'p3'],
+    });
+    expect(parseHubToRun(JSON.stringify({ type: 'pins', pages: [] }))).toEqual({ type: 'pins', pages: [] });
+    const many = Array.from({ length: MAX_LANE_PINS + 1 }, (_, i) => `p${i + 1}`);
+    for (const pages of [many, ['page'], 'p1', [2]]) {
+      expect(parseHubToRun(JSON.stringify({ type: 'pins', pages }))).toBeNull();
+    }
+  });
+
+  test('reads a pace: the lane’s, and each pinned page’s, within the bounds a viewer may ask', () => {
+    const lane = { fps: 5, width: 640, height: 400 };
+    const pinned = { page: 'p2', fps: 15, width: 1280, height: 800 };
+    expect(RUN_FEATURES).toContain('pace');
+    expect(parseHubToRun(JSON.stringify({ type: 'pace', lane, pins: [pinned] }))).toEqual({
+      type: 'pace',
+      lane,
+      pins: [pinned],
+    });
+    expect(parseHubToRun(JSON.stringify({ type: 'pace', lane, pins: [] }))).toEqual({ type: 'pace', lane, pins: [] });
+    const many = Array.from({ length: MAX_LANE_PINS + 1 }, (_, i) => ({ ...pinned, page: `p${i + 1}` }));
+    for (const pace of [
+      { lane: { ...lane, fps: 0 }, pins: [] },
+      { lane: { ...lane, fps: 16 }, pins: [] },
+      { lane: { ...lane, width: 63 }, pins: [] },
+      { lane: { ...lane, height: 801 }, pins: [] },
+      { lane: { ...lane, fps: 2.5 }, pins: [] },
+      { lane, pins: many },
+      { lane, pins: [pinned, pinned] },
+      { lane, pins: [{ ...pinned, page: 'page' }] },
+      { lane },
+      { pins: [] },
+    ]) {
+      expect(parseHubToRun(JSON.stringify({ type: 'pace', ...pace }))).toBeNull();
+    }
   });
 });

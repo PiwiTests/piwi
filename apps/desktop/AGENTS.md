@@ -34,10 +34,11 @@ shell and are feature-equivalent.
     on macOS the new web view then shares the main window's script handlers, and closing it drops the main window's
     IPC. A reload of the dashboard window closes none: its next page asks for them, and closes those no run of it
     shows (`desktop_close_other_output_windows`); the dashboard window's end closes all.
-  - A worker's window (`desktop_open_worker_window`, labeled `worker-<run ref>-<lane>`, the ref checked by
-    `is_run_ref`) shows the dashboard's `/desktop/run-worker` page, kept above the other windows, stays on the
-    sidecar's origin and holds no IPC grant: the page reads the runs' hub through the routes behind the desktop guard,
-    as the dashboard window does.
+  - A page window (`desktop_open_page_window`, labeled `page-<run ref>-<lane>[-<page>]`, the ref checked by
+    `is_run_ref` and the page by `is_lane_page_id`, its size held to `page_window_size`'s bounds) and the Runs window
+    (`desktop_open_runs_window`, labeled `runs`, one window) show the dashboard's `/desktop/run-page` and
+    `/desktop/runs` pages, stay on the sidecar's origin and hold no IPC grant: each page reads the runs' hub through the
+    routes behind the desktop guard, and asks the dashboard window over the `BroadcastChannel` for a page window.
   - The IPC capability (`src-tauri/runtime-capabilities/remote.json`) is added at startup for that origin only, never
     for a port wildcard, and no capability under `src-tauri/capabilities/` grants remote content.
   - A command that turns webview input into a path or a process takes only known values: digits-only project ids,

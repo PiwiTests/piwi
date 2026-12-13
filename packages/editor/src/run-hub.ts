@@ -64,8 +64,10 @@ import {
   parseHubCommand,
   parseHubHello,
   type HubAnswer,
+  type HubAttempt,
   type HubCodeIntent,
   type HubWindowAction,
+  type HubImageHead,
   type HubIntent,
   type HubMessage,
   type HubSession,
@@ -77,6 +79,10 @@ import type { RunControlResult, RunSession } from './protocol.js';
 import { sameToken } from './recorder/handoff.js';
 import {
   answerCodeOf,
+  frameBytes,
+  frameText,
+  type FrameData,
+  type InputResult,
   type LaneViewFrame,
   type LaneViewLayer,
   type RunSessions,
@@ -184,6 +190,11 @@ export interface RunHubOptions {
 export interface HubTransport {
   /** Send one message, as the hub sends a WebSocket's. */
   send(message: HubMessage): void;
+  /**
+   * Send a frame of a stop or a lane as its message without the image and the JPEG's bytes, for a transport that
+   * carries bytes; a transport without it gets the frame through `send`, its JPEG in base64.
+   */
+  image?(head: HubImageHead, data: Uint8Array): void;
   /** What it holds unsent, in bytes: a frame waits while it holds more than 1 MB. */
   buffered(): number;
   /** The hub lets the peer go: it closes, or holds more than `MAX_HUB_BUFFERED` unsent. */
@@ -396,9 +407,12 @@ export class RunHub {
     return {
       ...rest,
       ...(present?.presence.length ? { presence: present.presence } : {}),
-      workers: session.workers.map(({ watchers: _watchers, ...worker }) => {
+      workers: session.workers.map(({ watchers: _watchers, assistant: _assistant, ...worker }) => {
         const own = present?.workers.get(worker.worker);
-        const seen = own?.watchers.length ? { watchers: own.watchers } : {};
+        const seen = {
+          ...(own?.watchers.length ? { watchers: own.watchers } : {}),
+          ...(own?.assistant ? { assistant: own.assistant } : {}),
+        };
         if (!worker.stop) return { ...worker, ...seen };
         const { driver: _driver, ...stop } = worker.stop;
         return {
@@ -427,24 +441,28 @@ export class RunHub {
    * stop it shows.
    */
   private frame(connection: Connection, frame: ViewFrame): void {
-    this.pace(connection, `${frame.ref} ${frame.worker}`, frame, (latest) => {
+    this.pace(connection, `${frame.ref} ${frame.worker}`, frame, MAX_VIEW_FPS, (latest) => {
       // A frame of a stop that ended, or that the connection stopped watching, waits no more.
-      if (this.options.sessions.viewing(connection.viewer, latest.ref, latest.worker, latest.since)) {
-        this.send(connection, { type: 'frame', ...latest });
-      }
+      if (!this.options.sessions.viewing(connection.viewer, latest.ref, latest.worker, latest.since)) return;
+      if ('refused' in latest) return this.send(connection, { type: 'frame', ...latest });
+      const { data, ...head } = latest;
+      this.sendImage(connection, { type: 'frame', ...head }, data);
     });
   }
 
   /**
-   * A frame of a lane a connection watches: paced as a stop's frames are, and sent only while it watches the lane and
-   * its worker stands where the frame shows.
+   * A frame of a lane a connection watches: paced as a stop's frames are, at the pace the connection asked of the lane
+   * (`laneFpsOf`), and sent only while it watches the lane and its worker stands where the frame shows.
    */
   private laneFrame(connection: Connection, frame: LaneViewFrame): void {
-    this.pace(connection, `${frame.ref} lane ${frame.lane}`, frame, (latest) => {
+    const fps = this.options.sessions.laneFpsOf(connection.viewer, frame.ref, frame.lane);
+    this.pace(connection, `${frame.ref} lane ${frame.lane}`, frame, fps, (latest) => {
       // A frame of a stop that ended, of a worker that left, or of a lane no longer watched waits no more.
-      if (this.options.sessions.laneFrameGoes(connection.viewer, latest)) {
-        this.send(connection, { type: 'lane-frame', ...latest });
-      }
+      if (!this.options.sessions.laneFrameGoes(connection.viewer, latest)) return;
+      const { pinned: _pinned, ...frame } = latest as LaneViewFrame & { pinned?: true };
+      if ('refused' in frame) return this.send(connection, { type: 'lane-frame', ...frame });
+      const { data, ...head } = frame;
+      this.sendImage(connection, { type: 'lane-frame', ...head }, data);
     });
   }
 
@@ -458,18 +476,25 @@ export class RunHub {
   }
 
   /**
-   * Send `frame` at most `MAX_VIEW_FPS` a second for its `key`, the latest one once the connection's socket left less
-   * than `MAX_VIEW_BUFFERED` unread; `MAX_VIEW_PACERS` keys at most, the oldest let go.
+   * Send `frame` at most `fps` a second for its `key`, the latest one once the connection's socket left less than
+   * `MAX_VIEW_BUFFERED` unread; `MAX_VIEW_PACERS` keys at most, the oldest let go. A key whose pace changed starts
+   * afresh at the new one.
    */
-  private pace<T>(connection: Connection, key: string, frame: T, send: (latest: T) => void): void {
-    let pacer = connection.frames.get(key) as LatestPacer<T> | undefined;
+  private pace<T>(connection: Connection, key: string, frame: T, fps: number, send: (latest: T) => void): void {
+    const paced = `${key} ${fps}`;
+    let pacer = connection.frames.get(paced) as LatestPacer<T> | undefined;
     if (!pacer) {
+      for (const [other, old] of connection.frames) {
+        if (!other.startsWith(`${key} `)) continue;
+        old.close();
+        connection.frames.delete(other);
+      }
       pacer = new LatestPacer<T>({
-        intervalMs: 1000 / MAX_VIEW_FPS,
+        intervalMs: 1000 / fps,
         busy: () => connection.transport.buffered() > MAX_VIEW_BUFFERED,
         send,
       });
-      connection.frames.set(key, pacer as LatestPacer<ViewFrame> | LatestPacer<LaneViewFrame>);
+      connection.frames.set(paced, pacer as LatestPacer<ViewFrame> | LatestPacer<LaneViewFrame>);
       for (const [oldest, old] of connection.frames) {
         if (connection.frames.size <= MAX_VIEW_PACERS) break;
         old.close();
@@ -477,6 +502,16 @@ export class RunHub {
       }
     }
     pacer.offer(frame);
+  }
+
+  /**
+   * An attempt of a run's test began or ended: every subscribed connection hears it, with when its run began
+   * (`started`), for the run's timeline.
+   */
+  attempt(ref: string, started: number, attempt: HubAttempt): void {
+    for (const connection of this.connections) {
+      if (connection.subscribed) this.send(connection, { type: 'attempt', ref, started, attempt });
+    }
   }
 
   /** What an action that writes code came to: every subscribed connection hears its sentence, never its code. */
@@ -682,6 +717,13 @@ export class RunHub {
           for (const session of live) {
             this.send(connection, { type: 'session', session: this.forViewer(this.view(session), connection) });
           }
+          for (const session of live) {
+            const started = sessions.startedOf(session.ref);
+            if (started === null) continue;
+            for (const attempt of sessions.attemptsOf(session.ref)) {
+              this.send(connection, { type: 'attempt', ref: session.ref, started, attempt });
+            }
+          }
           if (command.recent) {
             // Oldest first, as they ended; none of a ref that runs again now.
             for (const { session } of this.recentRuns().reverse()) {
@@ -756,8 +798,20 @@ export class RunHub {
           if (!connection.input.take(command.events.length)) {
             return reply({ ok: false, message: `Too much input: ${MAX_VIEW_EVENT_RATE} events a second at most.` });
           }
-          const { ref, worker, since } = command;
-          return reply(await sessions.input({ ref, worker, since }, connection.viewer, command.events));
+          let played: InputResult;
+          if (command.since === null) {
+            const { ref, worker, test } = command;
+            played = await sessions.assistInput({ ref, worker, test }, connection.viewer, command.events);
+          } else {
+            const { ref, worker, since } = command;
+            played = await sessions.input({ ref, worker, since }, connection.viewer, command.events);
+          }
+          return reply(played, played.overlay ? { overlay: played.overlay } : {});
+        }
+        case 'assist': {
+          const { ref, lane, on } = command;
+          reply(await sessions.assist({ ref, lane }, connection.viewer, on));
+          return this.resend(connection, ref);
         }
         case 'pick-at': {
           const { ref, worker, since, x, y } = command;
@@ -796,8 +850,11 @@ export class RunHub {
           // The answer is a sentence: the trace's path stays with the hub.
           return reply(await sessions.openTrace({ ref: command.ref, lane: command.lane }));
         case 'watch': {
-          const { ref, lane, on, layers } = command;
-          const answer = await sessions.watchLane({ ref, lane, on, ...(layers ? { layers } : {}) }, connection.viewer);
+          const { ref, lane, on, layers, page, pace } = command;
+          const answer = await sessions.watchLane(
+            { ref, lane, on, ...(layers ? { layers } : {}), ...(page ? { page } : {}), ...(pace ? { pace } : {}) },
+            connection.viewer,
+          );
           reply(answer);
           // A watch that lists the page's text asks for it now, merged with an ask the run sessions just made.
           if (answer.ok && on && layers?.includes('text')) void sessions.laneText({ ref, lane }, connection.viewer);
@@ -824,14 +881,17 @@ export class RunHub {
   /** A session as the Runs page reads it. */
   private view(session: RunSession): HubSession {
     const info = this.options.runInfo(session.ref, session.root);
+    const started = this.options.sessions.startedOf(session.ref);
     return {
       ref: session.ref,
       root: session.root,
       label: info.label,
       command: cut(info.command, MAX_HUB_COMMAND),
       project: cut(info.project, MAX_HUB_PROJECT),
-      workers: session.workers.map(({ takes: _takes, waiting, traces, ...worker }) => ({
+      workers: session.workers.map(({ takes: _takes, waiting, traces, pinned: _pinned, pages, ...worker }) => ({
         ...worker,
+        // The page labels and the pin are the editor client's: a hub connection hears the pages as the worker lists them.
+        ...(pages?.length ? { pages: pages.map(({ name: _name, size: _size, ...page }) => page) } : {}),
         ...(traces ? { traces: true as const } : {}),
         // Each surface names the stop's line where it stands now, as the editor does.
         ...(worker.stop
@@ -860,6 +920,7 @@ export class RunHub {
       ...(session.progress ? { progress: session.progress } : {}),
       ...(session.page ? { page: session.page } : {}),
       ...(session.hold ? { hold: { ...session.hold } } : {}),
+      ...(started === null ? {} : { started }),
     };
   }
 
@@ -888,6 +949,13 @@ export class RunHub {
   /** Send a message through the connection's transport, which drops one that left too much unsent. */
   private send(connection: Connection, message: HubMessage): void {
     connection.transport.send(message);
+  }
+
+  /** A frame, as bytes to a transport that carries them, else its JPEG in base64 within the message. */
+  private sendImage(connection: Connection, head: HubImageHead, data: FrameData): void {
+    const { transport } = connection;
+    if (transport.image) transport.image(head, frameBytes(data));
+    else transport.send({ ...head, data: frameText(data) });
   }
 
   /** Each WebSocket that said hello hears a keepalive; one that did not answer the last ping is dropped. */

@@ -16,7 +16,8 @@
  * is kept, in memory, until the view ends or the lane is no longer watched. Commands go to
  * `POST /api/desktop/runs/commands`, naming the stream (`viewer`); `show` says which runs hold their failures (**Hold failures**), so a failure
  * no pause bar shows is held in them, and is said again as the stream opens again; `watch` says which lanes the window
- * shows now: those watched that a listener shows while the window is not hidden, said again as the stream opens again.
+ * shows now: those watched that a listener shows while the window is not hidden, said again as the stream opens again,
+ * each at the fastest pace its listeners show it at (a tile's, the lane shown large's), said again as that changes.
  * Each time the window shows a lane again, its view goes up (`laneView`): a frame of an earlier view, the one kept
  * included, is the page as it last showed. Each `watch` of a lane asks its layers (`@piwitests/run-model/layers`): every
  * one but the page's text, which the person asks for (`askLaneText`, which takes it now and follows it after, and
@@ -46,6 +47,7 @@ import {
 import { endedAtStopOf } from '@piwitests/run-model/outcome';
 import {
   parseHubMessage,
+  readHubImageRecord,
   type HubAnswer,
   type HubCodeMessage,
   type HubFrameMessage,
@@ -57,6 +59,7 @@ import {
   type HubWorker,
 } from '@piwitests/core/run-hub';
 import type { RunPage } from '@piwitests/core/run-channel';
+import { FOCUSED_LANE_PACE, fastestLanePace, type LanePace } from '@piwitests/core/run-view';
 import type { StopCode } from '@piwitests/editor/run-host';
 import {
   isDesktopRunViewer,
@@ -65,7 +68,9 @@ import {
   type DesktopRunPick,
 } from '@piwitests/editor/shell-run-events';
 import { errorMessage } from '@piwitests/run-ui/text';
+import { samePace } from '@piwitests/run-model/grid';
 import { tabsAdvanced, tabsAfter, tabsChosen, type WorkerTabs } from '@piwitests/run-model/tabs';
+import { takeAttempt, type RunAttempts } from '@piwitests/run-model/timeline';
 import { RUN_ANSWER_KEYS } from '@piwitests/run-model/words';
 import { hasInjectionContext, inject } from 'vue';
 import {
@@ -77,6 +82,7 @@ import {
   desktopWorkerKey,
 } from '../utils/run-view';
 import type { RunViewInspect } from '../utils/run-view-host';
+import { openDesktopRunStream } from '../utils/run-stream';
 import { ENGLISH_RUN_UI_WORDS, RUN_UI_WORDS, type RunUiWords } from '../utils/run-ui-words';
 
 /** A code made at a stop, or a locator picked, in the order they came, each with the number it came as. */
@@ -85,14 +91,21 @@ export type DesktopKept =
   | { serial: number; type: 'pick'; pick: DesktopRunPick };
 
 /** What the hub answered a command, as the window reads it: the hub's answer, or why it never reached the hub. */
-export type DesktopRunAnswer = Pick<HubAnswer, 'ok' | 'message' | 'code' | 'image' | 'requests' | 'locator'>;
+export type DesktopRunAnswer = Pick<
+  HubAnswer,
+  'ok' | 'message' | 'code' | 'image' | 'requests' | 'locator' | 'overlay'
+>;
 
 /** What a code made at a stop came to, for the worker that stands at that stop. */
 export type DesktopCodeOutcome = Omit<HubCodeMessage, 'type'>;
 
-export type DesktopFrame = Omit<HubFrameMessage, 'type'> | Omit<HubFrameRefusal, 'type'>;
+/** A frame of a stop's live view, its JPEG as the stream's bytes (`data`), or why the view sends none now. */
+export type DesktopFrame = (Omit<HubFrameMessage, 'type' | 'data'> & { data: Blob }) | Omit<HubFrameRefusal, 'type'>;
 
-export type DesktopLaneFrame = Omit<HubLaneFrameMessage, 'type'> | Omit<HubLaneFrameRefusal, 'type'>;
+/** A frame of a lane, its JPEG as the stream's bytes (`data`), or why the lane sends none now. */
+export type DesktopLaneFrame =
+  | (Omit<HubLaneFrameMessage, 'type' | 'data'> & { data: Blob })
+  | Omit<HubLaneFrameRefusal, 'type'>;
 
 interface HubState {
   /** The stream is open and the server named it (`hello`). */
@@ -123,6 +136,11 @@ interface HubState {
   endedPages: Record<string, RunPage>;
   /** What the latest code made at a worker's stop came to, by worker (`desktopWorkerKey`). */
   outcomes: Record<string, DesktopCodeOutcome>;
+  /**
+   * Each run's attempts, by ref, as the hub tells them (`attempt`, `@piwitests/run-model/timeline`): its timeline. The
+   * latest `MAX_ENDED_PROGRESS` runs, those that ended included; a stream that opens again keeps them.
+   */
+  attempts: Record<string, RunAttempts>;
   kept: DesktopKept[];
   /** Goes up each time the stream opens again: every view of the stream before ended with it. */
   epoch: number;
@@ -155,6 +173,12 @@ interface HubState {
   laneTexts: Record<string, boolean>;
   /** The lanes whose page's text was asked and has not come yet, by `desktopLaneKey`. */
   laneTextAsking: Record<string, boolean>;
+  /**
+   * The page each lane shows in place of the one its test shows, by `desktopLaneKey`, as the person pinned it
+   * (`pinPage`): one of the worker's pages (`HubWorker.pages`), until they follow the test again or the lane is watched
+   * no more.
+   */
+  lanePins: Record<string, DesktopLanePin>;
   /** The worker tabs of each live run of several workers, by run (ref). A stream that opens again keeps them. */
   tabs: Record<string, WorkerTabs>;
   /**
@@ -172,7 +196,7 @@ interface HubState {
 /** How many ended runs' progress the window keeps (`endedProgress`). */
 const MAX_ENDED_PROGRESS = 50;
 
-/** How long the window waits before it opens a stream the server refused (no hub, too many windows) again. */
+/** How long the window waits before it opens a stream that ended (no hub, too many windows, cut) again. */
 const REOPEN_MS = 5000;
 
 const state = reactive<HubState>({
@@ -185,6 +209,7 @@ const state = reactive<HubState>({
   endedProgress: {},
   endedPages: {},
   outcomes: {},
+  attempts: {},
   kept: [],
   epoch: 0,
   watchLive: {},
@@ -195,12 +220,13 @@ const state = reactive<HubState>({
   laneLayers: {},
   laneTexts: {},
   laneTextAsking: {},
+  lanePins: {},
   tabs: {},
   inspecting: {},
   inspectRefusals: {},
 });
 
-let source: EventSource | null = null;
+let source: { close(): void } | null = null;
 let viewer: string | null = null;
 let wanted = false;
 let reopenTimer: ReturnType<typeof setTimeout> | null = null;
@@ -217,14 +243,27 @@ const latestFrames = new Map<string, DesktopFrame>();
 /** Hears a frame of a lane, and the view of the lane it came in (`laneView`). */
 export type DesktopLaneListener = (frame: DesktopLaneFrame, view: number) => void;
 
-const laneListeners = new Map<string, Set<DesktopLaneListener>>();
+/** A page of a lane's worker the window shows in place of the one its test shows: its id, of that worker alone. */
+export interface DesktopLanePin {
+  worker: number;
+  page: string;
+}
+
+/**
+ * Who hears the frames of each lane, by `desktopLaneKey`, each with the pace it shows them at (`LanePace`): the lane asks
+ * the fastest of them.
+ */
+const laneListeners = new Map<string, Map<DesktopLaneListener, LanePace>>();
 /**
  * The latest frame of each lane the window watches, with the view it came in, in memory alone, until the lane is no
  * longer watched.
  */
-const latestLaneFrames = new Map<string, { frame: Extract<DesktopLaneFrame, { data: string }>; view: number }>();
-/** The lanes the server was told the window watches, on this stream, by `desktopLaneKey`. */
-let lanesTold = new Map<string, { ref: string; lane: number }>();
+const latestLaneFrames = new Map<string, { frame: Extract<DesktopLaneFrame, { data: Blob }>; view: number }>();
+/**
+ * The lanes the server was told the window watches, on this stream, by `desktopLaneKey`, each with the pace it was told
+ * (null until a watch carried one).
+ */
+let lanesTold = new Map<string, { ref: string; lane: number; pace: LanePace | null }>();
 /** A change of the lanes the window shows waits for the end of the tick: a listener that comes back changes none. */
 let lanesQueued: Promise<Map<string, DesktopRunAnswer>> | null = null;
 /** Ends the wait for each lane's page's text `TEXT_WAIT_MS` after its latest ask, by `desktopLaneKey`. */
@@ -387,20 +426,21 @@ function heard(text: string): void {
   else if (message.type === 'code') {
     const { type: _type, ...outcome } = message;
     state.outcomes[desktopWorkerKey(outcome.ref, outcome.worker)] = outcome;
-  } else if (message.type === 'frame') {
-    const { type: _type, ...frame } = message;
-    const key = desktopViewKey(frame.ref, frame.worker, frame.since);
-    const listeners = frameListeners.get(key);
-    if (!listeners?.size) return;
-    latestFrames.set(key, frame);
-    for (const listener of listeners) listener(frame);
-  } else if (message.type === 'lane-frame') {
-    const { type: _type, ...frame } = message;
-    if (!watchesLane(frame.ref, frame.lane)) return;
-    const key = desktopLaneKey(frame.ref, frame.lane);
-    const view = state.laneViews[key] ?? 0;
-    if ('data' in frame) latestLaneFrames.set(key, { frame, view });
-    for (const listener of laneListeners.get(key) ?? []) listener(frame, view);
+  } else if (message.type === 'attempt') {
+    // Kept whole and replaced as an attempt comes: nothing in it is watched field by field.
+    const attempts = markRaw(takeAttempt(state.attempts[message.ref], message.started, message.attempt));
+    if (message.ref in state.attempts) state.attempts[message.ref] = attempts;
+    else keepEnded(state.attempts, message.ref, attempts);
+  } else if (message.type === 'frame' || message.type === 'lane-frame') {
+    // A frame comes as a run record (`heardImage`); a line says why none comes.
+    if (!('refused' in message)) return;
+    if (message.type === 'lane-frame') {
+      const { type: _type, ...refusal } = message;
+      heardLaneFrame(refusal);
+    } else {
+      const { type: _type, ...refusal } = message;
+      heardFrame(refusal);
+    }
   } else if (message.type === 'lane-layer') {
     const { type: _type, ref, lane, ...layer } = message;
     if (!watchesLane(ref, lane)) return;
@@ -564,13 +604,46 @@ function forgetRun(ref: string): void {
   for (const key of inspectsTold.keys()) if (desktopLaneRun(key) === ref) inspectsTold.delete(key);
 }
 
+/** A frame of a stop or a lane the window watches, as a run record of the stream: its message, and its JPEG's bytes. */
+function heardImage(header: Record<string, unknown>, bytes: Uint8Array): void {
+  const head = readHubImageRecord(header, bytes);
+  if (!head) return;
+  const data = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' });
+  if (head.type === 'lane-frame') {
+    const { type: _type, ...frame } = head;
+    heardLaneFrame({ ...frame, data });
+  } else {
+    const { type: _type, ...frame } = head;
+    heardFrame({ ...frame, data });
+  }
+}
+
+function heardFrame(frame: DesktopFrame): void {
+  const key = desktopViewKey(frame.ref, frame.worker, frame.since);
+  const listeners = frameListeners.get(key);
+  if (!listeners?.size) return;
+  latestFrames.set(key, frame);
+  for (const listener of listeners) listener(frame);
+}
+
+function heardLaneFrame(frame: DesktopLaneFrame): void {
+  if (!watchesLane(frame.ref, frame.lane)) return;
+  const key = desktopLaneKey(frame.ref, frame.lane);
+  // A frame of another page than the one pinned was on its way as the pin was told.
+  const pin = state.lanePins[key];
+  if (pin && 'data' in frame && frame.page && frame.page !== pin.page) return;
+  const view = state.laneViews[key] ?? 0;
+  if ('data' in frame) latestLaneFrames.set(key, { frame, view });
+  for (const listener of laneListeners.get(key)?.keys() ?? []) listener(frame, view);
+}
+
 function keep(item: Extract<DesktopRunEvent, { type: 'stop-code' | 'pick' }>): void {
   state.kept = [...state.kept, { ...item, serial: ++serial }].slice(-MAX_KEPT_STOP_CODES);
 }
 
 function open(): void {
-  // No EventSource on the server render: the stream is the window's.
-  if (source || typeof EventSource === 'undefined') return;
+  // No stream on the server render: the stream is the window's.
+  if (source || import.meta.server) return;
   if (!hearsVisibility && typeof document !== 'undefined') {
     hearsVisibility = true;
     document.addEventListener('visibilitychange', () => {
@@ -578,27 +651,27 @@ function open(): void {
       void tellInspectsSoon();
     });
   }
-  const opened = new EventSource('/api/desktop/runs/events');
-  source = opened;
-  opened.onmessage = (event) => heard(String(event.data));
-  opened.onerror = () => {
-    if (source !== opened) return;
-    // Every view and every run shown ended with that stream: the next one names itself again.
-    state.connected = false;
-    state.listed = false;
-    viewer = null;
-    state.viewer = null;
-    // A stream the server refused does not come back by itself: asked again a while later, while it is wanted.
-    if (opened.readyState === EventSource.CLOSED) {
+  const opened = openDesktopRunStream('/api/desktop/runs/events', {
+    line: heard,
+    record: heardImage,
+    ended: () => {
+      if (source !== opened) return;
       source = null;
+      // Every view and every run shown ended with that stream: the next one names itself again.
+      state.connected = false;
+      state.listed = false;
+      viewer = null;
+      state.viewer = null;
+      // Asked again a while later, while it is wanted.
       if (wanted && !reopenTimer) {
         reopenTimer = setTimeout(() => {
           reopenTimer = null;
           if (wanted) open();
         }, REOPEN_MS);
       }
-    }
-  };
+    },
+  });
+  source = opened;
 }
 
 function close(): void {
@@ -631,6 +704,7 @@ function close(): void {
     laneLayers: {},
     laneTexts: {},
     laneTextAsking: {},
+    lanePins: {},
     tabs: {},
     inspecting: {},
     inspectRefusals: {},
@@ -660,12 +734,55 @@ function forgetLane(ref: string, lane: number): void {
   latestLaneFrames.delete(key);
   delete state.laneLayers[key];
   delete state.laneTexts[key];
+  delete state.lanePins[key];
   endTextWait(key);
 }
 
-/** The layers a lane's watch asks of the hub: every one, the page's text once the person asked for it. */
-function layersOf(key: string): ReturnType<typeof laneLayersAsked> {
-  return laneLayersAsked(!!state.laneTexts[key]);
+/** The pace a lane asks: the fastest its listeners show it at, `FOCUSED_LANE_PACE` while none listens. */
+function lanePaceOf(key: string): LanePace {
+  const listeners = laneListeners.get(key);
+  return listeners?.size ? fastestLanePace([...listeners.values()]) : FOCUSED_LANE_PACE;
+}
+
+/**
+ * What a lane's watch asks of the hub: every layer, the page's text once the person asked for it, the page the person
+ * pinned, and the pace its listeners show it at (`lanePaceOf`), kept as told when the lane was.
+ */
+function watchOf(key: string): { layers: ReturnType<typeof laneLayersAsked>; page?: string; pace: LanePace } {
+  const pin = state.lanePins[key];
+  const pace = lanePaceOf(key);
+  const told = lanesTold.get(key);
+  if (told) told.pace = pace;
+  return {
+    layers: laneLayersAsked(!!state.laneTexts[key]),
+    ...(pin ? { page: pin.page } : {}),
+    pace,
+  };
+}
+
+/**
+ * Shows a page of a lane the window watches in place of the one its test shows, or follows the test again (null): the
+ * hub hears the lane's watch again, and the image shows as the page last showed until a frame of the other one comes.
+ * A pin the hub refused leaves the one before. Answers what the hub said.
+ */
+async function pinPage(ref: string, lane: number, pin: DesktopLanePin | null): Promise<DesktopRunAnswer> {
+  const key = desktopLaneKey(ref, lane);
+  const before = state.lanePins[key] ? { ...state.lanePins[key] } : null;
+  if (samePin(before, pin)) return { ok: true, message: '' };
+  if (pin) state.lanePins[key] = { ...pin };
+  else delete state.lanePins[key];
+  if (!lanesTold.has(key)) return { ok: true, message: '' };
+  state.laneViews[key] = (state.laneViews[key] ?? 0) + 1;
+  const answer = await command({ type: 'watch', ref, lane, on: true, ...watchOf(key) });
+  if (!answer.ok && samePin(state.lanePins[key] ?? null, pin)) {
+    if (before) state.lanePins[key] = before;
+    else delete state.lanePins[key];
+  }
+  return answer;
+}
+
+function samePin(a: DesktopLanePin | null, b: DesktopLanePin | null): boolean {
+  return a?.page === b?.page && a?.worker === b?.worker;
 }
 
 /** How long the window says it reads the page's text before it gives up waiting for it. */
@@ -697,7 +814,7 @@ async function askText(ref: string, lane: number, on: boolean): Promise<DesktopR
   const kept = state.laneLayers[key];
   if (!on && kept) state.laneLayers[key] = markRaw({ ...kept, text: null, textRefused: null });
   if (!lanesTold.has(key)) return { ok: true, message: '' };
-  const answer = await command({ type: 'watch', ref, lane, on: true, layers: layersOf(key) });
+  const answer = await command({ type: 'watch', ref, lane, on: true, ...watchOf(key) });
   if (!answer.ok && timer && laneTextTimers.get(key) === timer) endTextWait(key);
   return answer;
 }
@@ -728,8 +845,9 @@ function shownLanes(): Map<string, { ref: string; lane: number }> {
 }
 
 /**
- * Tells the server which lanes the window shows, what changed since it was told last, once this tick ends; answers
- * what the hub said of each lane it was told of. A lane the hub would not show is watched no more, and says why.
+ * Tells the server which lanes the window shows, what changed since it was told last, the pace of a lane it shows
+ * still included, once this tick ends; answers what the hub said of each lane it was told of. A lane the hub would not
+ * show is watched no more, and says why.
  */
 function tellLanesSoon(): Promise<Map<string, DesktopRunAnswer>> {
   lanesQueued ??= Promise.resolve().then(() => {
@@ -744,16 +862,25 @@ async function tellLanes(): Promise<Map<string, DesktopRunAnswer>> {
   const stream = viewer;
   if (!stream) return answers;
   const shown = shownLanes();
+  const repaced = [...shown]
+    .filter(([key]) => {
+      const told = lanesTold.get(key);
+      return !!told && !samePace(told.pace, lanePaceOf(key));
+    })
+    .map(([key, at]) => ({ key, ...at, on: true }));
   const changes = [
     ...[...shown].filter(([key]) => !lanesTold.has(key)).map(([key, at]) => ({ key, ...at, on: true })),
-    ...[...lanesTold].filter(([key]) => !shown.has(key)).map(([key, at]) => ({ key, ...at, on: false })),
+    ...[...lanesTold]
+      .filter(([key]) => !shown.has(key))
+      .map(([key, at]) => ({ key, ref: at.ref, lane: at.lane, on: false })),
   ];
   for (const { key, ref, lane, on } of changes) {
     if (on) {
-      lanesTold.set(key, { ref, lane });
+      lanesTold.set(key, { ref, lane, pace: null });
       state.laneViews[key] = (state.laneViews[key] ?? 0) + 1;
     } else lanesTold.delete(key);
   }
+  changes.push(...repaced);
   await Promise.all(
     changes.map(async ({ key, ref, lane, on }) => {
       const { answer, reached } = await send({
@@ -761,7 +888,7 @@ async function tellLanes(): Promise<Map<string, DesktopRunAnswer>> {
         ref,
         lane,
         on,
-        ...(on ? { layers: layersOf(key) } : {}),
+        ...(on ? watchOf(key) : {}),
       });
       answers.set(key, answer);
       if (!on || answer.ok || viewer !== stream) return;
@@ -915,15 +1042,22 @@ export function useDesktopRunHub() {
     },
     /** Shows the page's text of a lane the window watches, takes it again (`on`), or hides it (`askText`). */
     askLaneText: askText,
+    /** The page of a lane the window shows in place of the one its test shows; null while it follows the test. */
+    lanePin(ref: string, lane: number): DesktopLanePin | null {
+      return state.lanePins[desktopLaneKey(ref, lane)] ?? null;
+    },
+    /** Shows a page of a lane in place of the one its test shows, or follows the test again (null, `pinPage`). */
+    pinPage,
     /**
      * Hears the frames of a lane the window watches, each with the view it came in, the latest one at once when one
-     * came; returns the unsubscribe. While a listener hears it, the window shows the lane, and the hub sends its frames.
+     * came; returns the unsubscribe. While a listener hears it, the window shows the lane, and the hub sends its frames
+     * at the fastest pace its listeners show them at: `pace`, `FOCUSED_LANE_PACE` for a listener that names none.
      */
-    onLaneFrame(ref: string, lane: number, listener: DesktopLaneListener): () => void {
+    onLaneFrame(ref: string, lane: number, listener: DesktopLaneListener, pace?: LanePace): () => void {
       const key = desktopLaneKey(ref, lane);
-      const listeners = laneListeners.get(key) ?? new Set();
+      const listeners = laneListeners.get(key) ?? new Map<DesktopLaneListener, LanePace>();
       laneListeners.set(key, listeners);
-      listeners.add(listener);
+      listeners.set(listener, pace ?? FOCUSED_LANE_PACE);
       void tellLanesSoon();
       const latest = latestLaneFrames.get(key);
       if (latest) listener(latest.frame, latest.view);
@@ -932,6 +1066,16 @@ export function useDesktopRunHub() {
         if (listeners.size === 0) laneListeners.delete(key);
         void tellLanesSoon();
       };
+    },
+    /**
+     * The pace a listener of a lane shows its frames at now (`onLaneFrame`'s `pace`): the hub hears the lane's watch
+     * again, once the tick ends, when the fastest of them changed.
+     */
+    paceLane(ref: string, lane: number, listener: DesktopLaneListener, pace: LanePace): void {
+      const listeners = laneListeners.get(desktopLaneKey(ref, lane));
+      if (!listeners?.has(listener) || samePace(listeners.get(listener) ?? null, pace)) return;
+      listeners.set(listener, pace);
+      void tellLanesSoon();
     },
     /** Whether the window has Inspect of a lane of a run open. */
     inspecting(ref: string, lane: number): boolean {

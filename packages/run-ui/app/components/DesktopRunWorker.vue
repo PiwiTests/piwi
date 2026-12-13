@@ -7,8 +7,10 @@
  * to run and its place, or a failure's error. Its controls (`controlsOf`): **Resume**, **Step** and **Finish** joined,
  * and apart at the row's end **Show the browser** and **End the test**, which ends it there, skipped (Resume alone at a
  * failure); **Pause** while it runs, with **Watch** where its reporter shows its lane (held, saying to update the
- * reporter, where it does not); while a Pause waits for the call the test runs, **End the test**, which gives the call
- * up; then, under **Code**, **Assert a region** and **Mock a request**, whose code comes to the window to copy, held
+ * reporter, where it does not), and **Take over** there, which watches the lane, pauses the test at its next call
+ * and turns Interact on at that stop, where **Give back and resume** turns it off and resumes (while the Pause waits in
+ * a long call, a line offers Assist meanwhile); while a Pause waits for the call the test runs, **End the test**, which
+ * gives the call up; then, under **Code**, **Assert a region** and **Mock a request**, whose code comes to the window to copy, held
  * until the page is watched where the stop takes them only then (`heldUntilWatched`). What a command answered, or what
  * a code made at this stop came to, shows under them, read out, while the worker stands there. Then its page, in its
  * card: the lane's while it is watched (`DesktopRunLaneView`), else the stop's (`DesktopRunStopPage`), who watches it
@@ -24,6 +26,7 @@
  * as text.
  */
 import type { HubKeptRequest, HubSession, HubWorker } from '@piwitests/core/run-hub';
+import type { LanePace } from '@piwitests/core/run-view';
 import { CONTROLS, JOINED, STEERING, controlTitle, controlsOf, type Control } from '@piwitests/run-model/controls';
 import { driverOf, watchersLine } from '@piwitests/run-model/presence';
 import { workerStatus } from '@piwitests/run-model/status';
@@ -38,6 +41,7 @@ import {
 } from '@piwitests/run-model/stop';
 import type { DesktopRunAnswer } from '../composables/useDesktopRunHub';
 import { PLAIN_RUN_VIEW_HOST, RUN_VIEW_HOST } from '../utils/run-view-host';
+import { desktopPageWindowAsk } from '../utils/runs-window';
 import {
   DESKTOP_RUN_HUB,
   DESKTOP_RUN_ICONS,
@@ -54,6 +58,8 @@ const props = defineProps<{
   worker: HubWorker;
   /** A command of the whole run (Pause all, Resume all) is on its way: the buttons wait for it too. */
   runBusy?: boolean;
+  /** The pace its lane's page shows at while it is watched: `FOCUSED_LANE_PACE` when none is named. */
+  lanePace?: LanePace;
 }>();
 const emit = defineEmits<{ announce: [text: string]; busy: [on: boolean] }>();
 
@@ -66,35 +72,25 @@ const since = computed(() => stop.value?.since ?? null);
 const place = computed(() => (stop.value ? stopPlace(stop.value, props.session.root) : null));
 
 /**
- * The window that shows the worker: the app's main window, which alone holds the shell's commands (Open in a window,
- * the editor's launcher), or a worker's window, which holds none. Outside the shell (no window), the main window's.
+ * The window that shows the worker: the app's main window, which alone holds the shell's commands (the editor's
+ * launcher), or another of its windows, which holds none. Outside the shell (no window), the main window's.
  */
 const mainWindow = ref(true);
-/** What the host adds: a worker's own window and the link to a stop's file (`RunViewHost`). */
+/** What the host adds: a page window and the link to a stop's file (`RunViewHost`). */
 const host = inject(RUN_VIEW_HOST, PLAIN_RUN_VIEW_HOST);
-/** Open in a window: offered in the host's main window alone, whose tray shows the worker, where the host has it. */
+/** Open in a window: offered in a window of the shell, where the host opens page windows. */
 const windowable = ref(false);
 onMounted(() => {
   const label = tauriWindowLabel();
   mainWindow.value = label === null || label === 'main';
-  windowable.value = host.workerWindows && !!tauriCore() && label === 'main';
+  windowable.value = !!host.pageWindow && !!tauriCore() && label !== null;
 });
 
 const toast = useToast();
-/** This worker in a window of its own, kept above the others, its status, controls and page live; by its lane. */
+/** The page this worker's test shows, in a window of its own at its real size (a page window), by its lane. */
 async function openWindow() {
-  try {
-    await tauriCore()?.invoke('desktop_open_worker_window', {
-      runRef: props.session.ref,
-      lane: props.worker.parallelIndex,
-    });
-  } catch (error) {
-    toast.add({
-      title: t('runui_workerWindowFailed'),
-      description: errorMessage(error, t('runui_commonUnknownError')),
-      color: 'error',
-    });
-  }
+  const failed = await host.pageWindow?.(desktopPageWindowAsk(props.session.ref, props.worker, null));
+  if (failed) toast.add({ title: t('runui_pageWindowFailed'), description: failed, color: 'error' });
 }
 /**
  * The stop's file in the run's folder, which opens in the editor, relative to it; null for one outside it. The folder
@@ -338,6 +334,57 @@ function giveBack(): void {
   else void drive(false);
 }
 
+// ── Take over ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Take over, beside Pause while the test runs and its lane can be watched. */
+const takeOverShown = computed(() => !stop.value && laneWatch.value === 'watch' && controls.value.includes('pause'));
+/** The test a Take over waits to stop, until it stops there, ends or another test runs. */
+const takingOver = ref<string | null>(null);
+/** The stop a Take over reached, which **Give back and resume** answers. */
+const tookOver = ref<string | null>(null);
+/** The Pause of a Take over waits for a long call to end: Assist works meanwhile. */
+const takeOverWaits = computed(() => !!takingOver.value && !!status.value.waiting);
+const giveBackShown = computed(() => !!since.value && tookOver.value === since.value);
+
+/** Take over: the lane watched, the test pauses at its next call, and Interact goes on at that stop. */
+async function takeOver(): Promise<void> {
+  const test = props.worker.test?.id;
+  if (waiting.value || takingOver.value || !test) return;
+  if (!watchedLane.value) {
+    const watched = await hub.setLaneWatch(props.session.ref, props.worker.parallelIndex, true);
+    if (!watched.ok) return say(watched, null);
+  }
+  takingOver.value = test;
+  const result = await send({ type: 'runControl', action: 'pause', since: null }, null);
+  if (result && !result.ok) {
+    takingOver.value = null;
+    say(result, null);
+  }
+}
+
+watch([since, () => props.worker.test?.id ?? null], ([at, test]) => {
+  if (!takingOver.value) return;
+  if (test !== takingOver.value) {
+    takingOver.value = null;
+    return;
+  }
+  if (at === null) return;
+  takingOver.value = null;
+  tookOver.value = at;
+  interact.value = true;
+});
+
+/** Give back and resume: Interact goes off, its input going first, then the test resumes from the stop. */
+async function giveBackResume(): Promise<void> {
+  const at = since.value;
+  if (waiting.value || !at) return;
+  const page = lanePage.value ?? stopPage.value;
+  if (interact.value && page) await page.interactOff();
+  if (since.value !== at) return;
+  tookOver.value = null;
+  await steer('resume');
+}
+
 /** Drives the stop (`on`: an agent waits until it is given back), or gives it back. */
 async function drive(on: boolean): Promise<void> {
   const at = since.value;
@@ -471,8 +518,8 @@ onBeforeUnmount(() => {
           color="neutral"
           variant="ghost"
           icon="i-lucide-picture-in-picture-2"
-          :title="t('runui_workerOpenWindowTitle')"
-          :aria-label="t('runui_workerOpenWindowLabel')"
+          :title="t('runui_pageWindowOpenTitle')"
+          :aria-label="t('runui_pageWindowOpenWorker', { number: String(worker.parallelIndex + 1) })"
           data-testid="desktop-worker-window"
           @click="openWindow"
         />
@@ -559,12 +606,43 @@ onBeforeUnmount(() => {
         >
           {{ words.say('runs_watch') }}
         </UButton>
+        <UButton
+          v-if="takeOverShown"
+          data-focus="take:over"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-hand"
+          :aria-disabled="waiting || !!takingOver || undefined"
+          :title="t('runui_takeOverTitle')"
+          data-testid="desktop-take-over"
+          @click="takeOver"
+        >
+          {{ t('runui_takeOver') }}
+        </UButton>
+        <UButton
+          v-if="giveBackShown"
+          data-focus="take:back"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-hand-helping"
+          :aria-disabled="waiting || undefined"
+          :title="t('runui_giveBackResumeTitle')"
+          data-testid="desktop-give-back"
+          @click="giveBackResume"
+        >
+          {{ t('runui_giveBackResume') }}
+        </UButton>
         <div v-if="joined.length && steering.length" class="ml-auto flex flex-wrap gap-1.5">
           <UButton v-for="what in steering" :key="what" size="xs" v-bind="look(what).attrs" @click="press(what)">
             {{ look(what).label }}
           </UButton>
         </div>
       </div>
+      <p v-if="takeOverWaits" class="text-xs text-muted" data-testid="desktop-take-over-waits">
+        {{ t('runui_takeOverWaits') }}
+      </p>
       <div
         v-if="code.length"
         role="group"
@@ -621,6 +699,7 @@ onBeforeUnmount(() => {
       :busy="waiting"
       :give-back="giveBackAt"
       :watchers="watchers"
+      :pace="lanePace"
       v-model:interact="interact"
       @said="heardPage"
       @picking="busy = $event"

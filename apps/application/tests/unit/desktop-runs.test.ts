@@ -515,7 +515,19 @@ describe('the hub Piwi Picker reaches', () => {
         client: DESKTOP_HUB_CLIENT,
         roots: [folder],
         startedAt: expect.stringMatching(/^\d{4}-/),
-        features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'trace'],
+        features: [
+          'peers',
+          'lanes',
+          'hold',
+          'presence',
+          'stop',
+          'layers',
+          'trace',
+          'pages',
+          'pace',
+          'attempts',
+          'assist',
+        ],
       },
     ]);
   });
@@ -636,7 +648,19 @@ describe('the hub Piwi Picker reaches', () => {
       client: DESKTOP_HUB_CLIENT,
       roots: [folder],
       keepaliveMs: 200,
-      features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'trace'],
+      features: [
+        'peers',
+        'lanes',
+        'hold',
+        'presence',
+        'stop',
+        'layers',
+        'trace',
+        'pages',
+        'pace',
+        'attempts',
+        'assist',
+      ],
     });
     // Its keepalive, and its closed set of commands.
     await waitFor(() => picker.messages.find((m) => m.type === 'keepalive'));
@@ -862,6 +886,24 @@ describe('the window', () => {
     expect(listed).toBeGreaterThan(run);
     expect(window.events.filter((e) => e.type === 'listed')).toHaveLength(1);
     window.close();
+    worker.socket.destroy();
+  });
+
+  it('hears each attempt of a run for its timeline, as it begins and as the stream opens', async () => {
+    const before = await openWindow();
+    const worker = new Worker(folder).attach('desktop-23');
+    worker.begin();
+    await waitFor(() => runs.sessions.current().some((s) => s.ref === 'desktop-23'));
+    const attemptOf = (events: readonly DesktopRunEvent[]) =>
+      events.find((e) => e.type === 'attempt' && e.ref === 'desktop-23');
+    await waitFor(() => attemptOf(before.events));
+    expect(attemptOf(before.events)).toMatchObject({
+      attempt: { test: 'id-pays', title: 'checkout › pays', lane: 0, ended: null },
+    });
+    const after = await openWindow();
+    await waitFor(() => attemptOf(after.events));
+    before.close();
+    after.close();
     worker.socket.destroy();
   });
 

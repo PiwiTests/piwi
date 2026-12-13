@@ -7,6 +7,7 @@ import { createClient } from '@libsql/client';
 import { and, asc, eq } from 'drizzle-orm';
 import * as schema from '../../server/database/schema.sqlite';
 import { apiError } from '../../server/utils/api-error';
+import { ASSISTED_ANNOTATION, ASSISTED_DESCRIPTION } from '@piwitests/core/run-channel';
 import { durationStats } from '#shared/utils/stats';
 import type { ImportedRunCase, ParsedBlobReport } from '../../server/utils/blob-report';
 import type { ParsedTraceImport } from '../../server/utils/trace-import';
@@ -154,7 +155,9 @@ async function testCaseId(title: string): Promise<number> {
   return row!.id;
 }
 
-type Execution = ReturnType<typeof attempt> | Omit<ReturnType<typeof attempt>, 'attempts' | 'browser'>;
+type Execution = (ReturnType<typeof attempt> | Omit<ReturnType<typeof attempt>, 'attempts' | 'browser'>) & {
+  testAnnotations?: Array<{ type: string; description?: string }>;
+};
 
 /** A streamed run through the server's ingest or the demo's, and how to send it one execution. */
 const streams = {
@@ -654,6 +657,17 @@ describe('the verdict each execution stores', () => {
         const { runId, send } = await streams[ingest]();
         for (const tc of attemptsOf(['failed', 'passed', 'failed'], history)) await send(tc);
         expect(await verdicts(runId, 'pays')).toEqual(['0: false', '1: false', '2: false']);
+        expect(await flakyReadings(runId, 'pays')).toEqual(readEverywhere(false));
+        await db.delete(schema.testRuns).where(eq(schema.testRuns.id, runId));
+      }
+    });
+
+    test('of a pass after a failure that a person assisted, never flaky', async () => {
+      for (const history of [true, false]) {
+        const { runId, send } = await streams[ingest]();
+        const assisted = [{ type: ASSISTED_ANNOTATION, description: ASSISTED_DESCRIPTION }];
+        for (const tc of attemptsOf(['failed', 'passed'], history)) await send({ ...tc, testAnnotations: assisted });
+        expect(await verdicts(runId, 'pays')).toEqual(['0: false', '1: false']);
         expect(await flakyReadings(runId, 'pays')).toEqual(readEverywhere(false));
         await db.delete(schema.testRuns).where(eq(schema.testRuns.id, runId));
       }

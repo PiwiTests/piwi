@@ -231,8 +231,8 @@ the custom messages of `src/protocol.ts`:
   - runs: `piwi/runArgs`, `piwi/runSelection`, `piwi/followCommand`, `piwi/selections`, `piwi/runStatus`,
     `piwi/refreshRun`, `piwi/runId`, `piwi/environments`, `piwi/setEnvironment`;
   - CI runs: `piwi/ciWatch`, `piwi/ciLetGo`, `piwi/ciControl`;
-  - run control: `piwi/runControl`, `piwi/pausedPage`, `piwi/pageView`, `piwi/laneView`, `piwi/pageInput`,
-    `piwi/driveStop`, `piwi/pickAt`, `piwi/stopAction`, `piwi/stopRequests`, `piwi/locatorAtCaret`, `piwi/hub`, `piwi/stopBind`,
+  - run control: `piwi/runControl`, `piwi/pausedPage`, `piwi/pageView`, `piwi/laneView`, `piwi/lanePin`,
+    `piwi/pageInput`, `piwi/driveStop`, `piwi/pickAt`, `piwi/stopAction`, `piwi/stopRequests`, `piwi/locatorAtCaret`, `piwi/hub`, `piwi/stopBind`,
     `piwi/shareRun`, `piwi/answerAsk`, `piwi/agents`;
   - failures: `piwi/failures`, `piwi/agentContext`, `piwi/trace`, `piwi/screenshot`, `piwi/applyPick`;
   - connection: `piwi/status`, `piwi/refresh`, `piwi/desktop`, `piwi/mcp`;
@@ -1077,7 +1077,12 @@ request or ending the watch releases held buttons and keys. Both clients keep in
 hiding, closing or resuming ends their watch. A reporter without `view` keeps the still-image preview.
 
 `piwi/laneView { ref, lane, on }` opts the editor's worker panel into a lane's frames (`piwi/laneFrame`, each naming
-its worker, its test and, at a stop, the stop's `since`), running or stopped. `ClientLaneView` is its `Viewer`,
+its worker, its test and, at a stop, the stop's `since`), running or stopped. `piwi/lanePin { ref, lane, page }` pins
+one of the lane's pages for the lane the panel watches (`ClientLaneView.pin`), refused for a lane it does not watch or a
+page the worker no longer lists (`RunSessions.lanePages`), and with no `page` follows the test again; `piwi/laneView`
+keeps the pin (`lanePinOf`). The pinned page's frames carry `page` and `pinned`. `RunWorker.pages` names each page for
+the panel's row (`RunLanePage.name`, `size`, from `@piwitests/run-model/pages`), and `RunWorker.pinned` says which one
+the editor's view pins. `ClientLaneView` is its `Viewer`,
 sharing `RunSessions.watchLane` with the hub: one lane at a time, its frames sent one at a time, the newest alone
 waiting, none once `laneFrameGoes` says it no longer goes, and its watch ended with the run (`watchesLane`). At a stop
 of the lane's running test, `piwi/pageInput` naming that stop goes to the lane's viewer when the page view does not
@@ -1184,7 +1189,8 @@ free port: `ws://127.0.0.1:<port>/piwi/hub` (`HUB_PATH`).
 **Hello.** The first message must be `{ type: 'hello', token }` with the hub's token within 5 s (`HUB_HELLO_MS`), else
 the connection closes (4001, 4002). The token is random per start, compared in constant time (`sameToken` in
 `recorder/handoff.ts`). The hub answers `welcome`: its pid, version, client, the workspace's first 64 folders,
-`keepaliveMs`, and what it does beyond every hub (`features`: `peers`, `lanes`, `hold`, `presence`, `layers`, `stop`
+`keepaliveMs`, and what it does beyond every hub (`features`: `peers`, `lanes`, `hold`, `presence`, `layers`, `pages`,
+`pace`, `attempts`, `stop`
 where its host can stop a run, `RunHubOptions.stopRun`, and `trace` where its run sessions start the trace viewer on
 a machine that shows its window, `RunSessions.opensTraces`, for a connection not through a forwarded port, and
 `share-window` where its host is an editor window, `RunHubOptions.sharesWindow`; `hubFeatures`). A reader keeps the
@@ -1259,6 +1265,17 @@ again, so a connection that came up just after a run ended hears how it ended. E
 
 What the hub sends fits what `parseHubMessage` reads.
 
+**Attempts.** Each `session` names when its run began (`started`, ms since the epoch: `RunSessions.startedOf`, its
+session's opening). A subscribed connection hears each attempt of a run's tests as it begins and as it ends
+(`RunHub.attempt`, from `RunSessions`' `attempt`): `{ type: 'attempt', ref, started, attempt }`, the attempt's number
+in the run, its lane, test, retry, titles joined and cut at `MAX_HUB_MESSAGE`, project, when it began and ended, its
+status and whether it was expected, and how long it stood at stops (`HubAttempt`). A worker that leaves first ends its
+attempt as `interrupted`. After the runs `subscribe` answers with, each run's attempts so far follow
+(`RunSessions.attemptsOf`): the run keeps its latest 2,000 (`MAX_HUB_ATTEMPTS`) while its session lasts. An attempt
+can come before its run's `session`, which the hub paces, so each carries its run's `started`: the window's timeline
+keeps a run's attempts by number, and one of another `started` is a rerun's, which replaces them
+(`@piwitests/run-model/timeline`).
+
 **Peers.** A subscribed WebSocket connection hears the other live hubs of the machine after its runs (`peers`), and
 again each time the list changes: the hub reads the editors' discovery folder (`RunHubOptions.peers`,
 `readLiveHubs`) every 5 s (`PEERS_MS`) while such a connection is subscribed, and each connection hears a list only
@@ -1297,7 +1314,7 @@ editor's `ClientPageView` and `ClientLaneView` the editor by the name it gave at
 
 - **A run's `presence`**: the surfaces that have the runs open (`presentOn`: a Runs window, or the desktop app's window
   while its tray shows them, that `follow`s them) and the agent while it follows the run, which acting on it does. The
-  desktop app's windows are one tool: a worker's window hears the app's main window as itself (`self`), and the other
+  desktop app's windows are one tool: a page window hears the app's main window as itself (`self`), and the other
   way around, in a run's presence, a worker's watchers and a stop's driver alike.
 - **A worker's `watchers`**: the viewers of its lane and of its stop's live view, each tool once.
 - **A stop's `driver`**: one at a time. The agent drives a stop it asked for, and one it acts on (`page_act`) while no
@@ -1342,10 +1359,58 @@ lane's first viewer and stops it with the last; a worker Playwright starts in th
 with no worker connected now is watched from the next one. A reporter without the feature is refused: its stops alone
 can be watched. Each `lane-frame` names the test it shows and, at a stop, the stop's `since`; it goes to the lane's
 viewers alone, paced as a stop's frames are, and none once its stop ended or its worker left
-(`RunSessions.laneFrameGoes`). The viewers waiting for a lane share one start; a start the worker answers too late, or
-refuses, is turned off again, and a worker that leaves before it answered leaves its viewers watching the next one. At a
+(`RunSessions.laneFrameGoes`). A worker whose `run-attach` lists `bytes` in `features` hears `bytes` as it attaches,
+then sends each image (`frame`, `lane-frame`) as a run record, the JPEG's bytes behind a JSON header, among its lines
+(`encodeRunRecord`, read by `runChannelReader` in `RecordChannel.accept`); a record anywhere but a worker's run
+connection closes it. The service keeps the image as it came (`FrameData`) and hands it on as bytes to a transport that
+takes them (`HubTransport.image`: the desktop window's stream, `serveRunEvents`, writes it as a run record among its
+lines), else in base64 (`frameText`: the WebSocket, the editor's client). The viewers waiting for a lane share one
+start; a start the worker answers too late, or refuses, is turned off again, and a worker that leaves before it answered leaves its viewers watching the next one. At a
 stop of its running test, which the lane's frames show, a viewer of the lane is a viewer of that stop: input, the
 intents in the window and `pick-at` are its, with no `view` of its own. At most 64 lanes of a run are watched at once.
+
+A `watch` can pin one of the lane's pages (`page`, at a hub whose `welcome` lists `pages`; `LaneParams.page`, kept per
+viewer in `Session.lanePins`), for a worker whose `run-attach` lists `pages` in `features`; four distinct pages of a
+lane at most (`MAX_LANE_PINS`). As its lane view begins, the worker hears the pages pinned (`pins`, none at first;
+`sendPins`, `Worker.pinsSent`), which asks it for the lane's pages: it sends `lane-pages` as they open, close, navigate
+or the lane shows another, each page's id, address (credentials hidden again by `readLanePages`) and viewport, kept
+while the lane view is on (`Worker.pages`, `RunWorker.pages`, `HubWorker.pages`). A pinned page's frames come as
+`lane-frame` with `page` and `pinned`, and go to the viewers that pinned it alone; the lane's own frames, which name
+their page too, go to the viewers that pinned none (`pinnedFor`). A viewer that pinned a page watches that page, not a
+stop's: input and the actions at the stop are not its (`watching`). The service lets go of every viewer's pin of a page
+the worker's `lane-pages` no longer lists, and of a lane's pins as another worker takes the slot or its last worker
+leaves (`letGoOfPins`), each telling the worker the pins left (`sendPins`).
+
+A `watch` also names its pace (`pace`, at a hub whose `welcome` lists `pace`; `LaneParams.pace`, kept per viewer in
+`Session.lanePaces`): the most frames it takes a second, 1 to `MAX_LANE_FPS` (15), and the largest frame it draws in
+device pixels, 64 to 1280 by 800 (`readLanePace`). A viewer that names none goes at a stop's own view's pace
+(`DEFAULT_LANE_PACE`: 10 a second, 1280 by 800); the editor's worker panel and the desktop window ask a lane shown alone
+(`FOCUSED_LANE_PACE`). A worker whose `run-attach` lists `pace` in `features` hears, as its lane view begins and when
+it changed (`sendPace`, `Worker.paceSent`), the fastest pace and the largest size of the viewers that pin none, and of
+each pinned page those of its viewers (`fastestLanePace`); while every viewer pins a page, the lane's own page goes at a
+tile's pace and the filmstrip's thumbnail size (`LEAST_LANE_PACE`), which its filmstrip is taken from. The hub paces
+each connection's lane frames at the pace it asked (`laneFpsOf`), a stop's frames at `MAX_VIEW_FPS`.
+
+A viewer of a lane can assist its running test (`assist`, with the lane and `on`; `RunSessions.assist`), at a hub whose
+`welcome` lists `assist`, for a worker whose `run-attach` lists it in `features`, which `HubWorker.intents` names as
+`assist` while a test runs and no stop holds. One person at a time: an agent, a viewer not watching the lane, a second
+person and a test at a stop are refused, and the worker is asked (`request` `assist`, with the test's id) before the
+assistant is kept (`Worker.assistant`, `HubWorker.assistant` marked `self` for its own connection, `forViewer`). While
+it lasts, the assistant's `input` with `since: null` and the test's id goes to the worker as `assist-input`
+(`RunSessions.assistInput`), refused to anyone else, once the test ended and while a stop holds, whose own input plays
+there; the test takes the assistant's input again once the stop is answered. It ends with the test (its `test-begin`
+or `test-end`), the assistant leaving the lane or `assist` off (`endAssist`), the worker then releasing what the
+person held down. A viewer that pins another page gives its Assist back, and one pinning a page is refused it: input
+goes to the page the test is on. The worker marks the attempt `piwi-assisted` (`ASSISTED_ANNOTATION`), and the
+retries after it; the hub marks it too (`HubAttempt.assisted`, `Session.assistedTests`), so the timeline counts a retry
+that passed after it as no flake.
+
+An `input` answer, at a stop or assisting, may carry what the input showed that the frames never carry (`overlay`,
+`ViewOverlay` of `@piwitests/core/run-view`): the cursor and the tooltip where the pointer stopped, a `<select>`'s list
+the worker opened in place of the browser's, or the browser's context menu. The worker's answer (`InputAnswer`) passes
+it to the hub's answer of that `input` alone (`InputResult`), so only the person whose input it was draws it; one it
+cannot read is left out (`readViewOverlay`). Their answers come back as input: `choose`, the index of an option, and
+`menu`, an entry of the menu. The editor client draws none: `piwi/pageInput` answers with `ok` and `message` alone (`ClientPageView`).
 
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a

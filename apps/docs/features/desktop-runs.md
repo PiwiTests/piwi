@@ -26,7 +26,8 @@ with an image of the page. **Resume** lets the test go on, **Step** runs one cal
 runs it to its end without stopping again, and [**End the test**](./end-the-test) skips the rest.
 
 A run of several workers shows one at a time, behind a tab each (**worker 2**), with **Pause all** and **Resume all**,
-as in the [Runs window](./runs-window#the-controls).
+as in the [Runs window](./runs-window#the-controls). A watched worker's tab shows its page live.
+**Open in a window** opens a [page window](./desktop-runs-window#page-windows).
 
 [**Hold failures**](./watch-a-run#hold-failures), a switch on each running run, holds a failing test at its line:
 **Failed at**, its error under it, and **Resume** to let it end as it failed. It is on from the start for
@@ -58,7 +59,7 @@ it stopped, with **Show its page** to open the tray on it again.
 the pointer: its locator shows under the test, with **Copy**.
 
 Under a watched page, the tray shows what pixels cannot ([beside the image](./watch-running-test#beside-the-image)),
-and [**Open the trace so far**](./watch-running-test#open-the-trace-so-far) opens Playwright's trace viewer on the
+and [**Open the trace so far**](./local-traces#open-the-trace-so-far) opens Playwright's trace viewer on the
 test's trace.
 
 **Inspect**, beside it, shows that test's page at each call as [on the run page](./live-inspect), with the locator
@@ -126,8 +127,8 @@ which nobody attends, only one that knows such runs too.
   window, end in an editor: run the test
   from VS Code or a JetBrains IDE to use them.
 - **A linked folder.** A reproduction or a bisect step runs in a throwaway worktree, which no project links: its
-  stops make no code here. With an editor open on the linked folder, the job runs on that editor instead, which offers
-  its code to copy ([A reproduction in your editor](#a-reproduction-in-your-editor)).
+  stops make no code here. With an editor open on the linked folder, the job runs there, its
+  [code to copy](#a-reproduction-in-your-editor).
 - **A file changed since the run started** makes no code: run the test again.
 - **Run to the cursor** stays in the editor, which has the file.
 
@@ -137,7 +138,7 @@ which nobody attends, only one that knows such runs too.
 - [Local runs tray](./local-runs-tray): the tray's runs, their progress, their output and the runs list.
 - [Pause and step from the editor](./editor-run-control): the same stops, in VS Code and the JetBrains IDEs.
 - [Code from a pause](./editor-stop-code): what each action writes.
-- [Runs window](./runs-window#the-desktop-app-s-runs): Piwi Picker's window, paired with the app, for the same runs;
-  the code it starts at their stops comes to this tray.
+- [Runs window](./runs-window#the-desktop-app-s-runs): Piwi Picker's window for the same runs; the code it starts at
+  their stops comes to this tray.
 - [Run control for agents](./agent-run-control): the tools an agent steers the runs with.
 - [Flake Lab](./flake-lab#in-the-desktop-app): **Reproduce this flake** and a flake-aware bisect, run by the app.

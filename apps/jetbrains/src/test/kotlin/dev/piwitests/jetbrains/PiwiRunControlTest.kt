@@ -66,6 +66,7 @@ class PiwiRunControlTest : BasePlatformTestCase() {
     private val editorBreakpoints = CopyOnWriteArrayList<SetBreakpointsParams>()
     private val pages = CopyOnWriteArrayList<PausedPageParams>()
     private val lanes = CopyOnWriteArrayList<LaneViewParams>()
+    private val pins = CopyOnWriteArrayList<LanePinParams>()
     private val traces = CopyOnWriteArrayList<OpenTraceParams>()
     /** A lane whose trace ask waits here until the test lets it go. */
     private val traceGates = java.util.concurrent.ConcurrentHashMap<Int, java.util.concurrent.CountDownLatch>()
@@ -150,6 +151,11 @@ class PiwiRunControlTest : BasePlatformTestCase() {
             override fun laneView(params: LaneViewParams): RunControlResult {
                 lanes += params
                 return RunControlResult(true, "Watching.")
+            }
+
+            override fun lanePin(params: LanePinParams): RunControlResult {
+                pins += params
+                return RunControlResult(true, if (params.page == null) "You see the page the test shows." else "You see the page you chose.")
             }
 
             override fun ciWatch(params: CiWatchParams): RunControlResult = RunControlResult(true, "Watching.")
@@ -1307,6 +1313,47 @@ class PiwiRunControlTest : BasePlatformTestCase() {
             assertFalse(sessions.shown().workerInteract)
             waitFor("the stop given back again") { drives.takeIf { it.size == 2 } }
             assertEquals(DriveStopParams("ed-8", 0, next.since!!, false), drives.last())
+        }
+    }
+
+    /**
+     * The Worker tab lists its slot's pages once its watch is accepted, while its test has more than one open: a press
+     * asks the service for the page, Interact going off, and the page the session says the view pins is pressed, Interact
+     * not offered until Follow the test.
+     */
+    fun testTheWorkerTabListsItsSlotsPagesAndPinsOne() {
+        val spec = file("tests/coupon.spec.ts", coupon)
+        val open = listOf(
+            RunLanePage("p1", "https://shop.test/cart", 1280, 720, true, "shop.test/cart", "1280×720"),
+            RunLanePage("p2", "https://pay.test/", null, null, false, "pay.test", null),
+        )
+        val stop = RunStop("pause", "Click getByRole('button', { name: 'Apply' })", uri(spec), 5, 4, null, false, "2026-10-25T10:00:13.000Z")
+        val input = listOf("view", "input")
+        fun at(pinned: String? = null, pages: List<RunLanePage> = open) =
+            RunSession("ed-13", base.path, listOf(RunWorker(0, 0, "stopped", test(), stop, watchable = true, takes = input, pages = pages, pinned = pinned)))
+        hear(at())
+        watched("ed-13", 0) { window ->
+            val panel = window.contentManager.findContent("Worker 1").component as PausedPagePanel
+            assertEquals(
+                listOf("Follow the test" to true, "the test shows this page: shop.test/cart 1280×720" to false, "pay.test" to false),
+                sessions.shown().workerPages,
+            )
+            val buttons = { UIUtil.findComponentsOfType(panel, JToggleButton::class.java) }
+            buttons().single { it.text == "Interact" }.doClick()
+            assertTrue(panel.interacting)
+            buttons().single { it.accessibleContext.accessibleName == "pay.test" }.doClick()
+            assertFalse(panel.interacting)
+            assertEquals(LanePinParams("ed-13", 0, "p2"), waitFor("the pin asked") { pins.lastOrNull() })
+            hear(at(pinned = "p2"))
+            assertEquals(listOf(false, false, true), sessions.shown().workerPages.map { it.second })
+            assertFalse(sessions.shown().workerInteract)
+            buttons().single { it.accessibleContext.accessibleName == "Follow the test" }.doClick()
+            assertEquals(LanePinParams("ed-13", 0, null), waitFor("the test followed again") { pins.takeIf { it.size == 2 }?.last() })
+            hear(at())
+            assertTrue(sessions.shown().workerInteract)
+            // One page open and none pinned: no row.
+            hear(at(pages = open.take(1)))
+            assertEquals(emptyList<Pair<String, Boolean>>(), sessions.shown().workerPages)
         }
     }
 

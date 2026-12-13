@@ -3,20 +3,24 @@ import type { Browser, Page, WorkerInfo } from '@playwright/test';
 import { RECORD_CHANNEL_ENV, lineReader, parseRecordChannel } from '@piwitests/core/ide-recorder';
 import { LANE_THUMBS_PER_SECOND, MAX_FILMSTRIP, type LaneLayer } from '@piwitests/core/live-layers';
 import { LIVE_CALL_LOGS_PER_SECOND, type LiveCallLog } from '@piwitests/core/live-view';
-import { hideKnownValues, hideSecretsInText } from '@piwitests/core/mask';
+import { hideKnownValues, hideSecretsInText, hideSecretsInUrl } from '@piwitests/core/mask';
 import {
   MAX_RUN_EVENT_RATE,
   RUN_CHANNEL_ENV,
+  MAX_LANE_PAGES,
+  MAX_LANE_PAGE_URL,
   RUN_FEATURES,
   POSITIONS_PER_SECOND,
   RUN_HOLDS,
   RUN_INTENT_NAMES,
   RUN_TAKES,
   TERMINAL_REF_PREFIX,
+  encodeRunRecord,
   parseHubToRun,
   type ActAnswer,
   type BindAnswer,
   type HubToRun,
+  type InputAnswer,
   type IntentAnswer,
   type LaneLayerData,
   type LocatorAnswer,
@@ -25,9 +29,11 @@ import {
   type Place,
   type RefLocatorAnswer,
   type RunActAction,
+  type RunFrameRecord,
   type RunEvent,
   type RunHold,
   type RunActing,
+  type LanePinPace,
   type RunIntent,
   type RunTake,
   type RunToHub,
@@ -37,6 +43,7 @@ import {
   type UnknownMessage,
 } from '@piwitests/core/run-channel';
 import {
+  DEFAULT_LANE_PACE,
   MAX_VIEW_EVENT_RATE,
   MAX_VIEW_FPS,
   MAX_VIEW_FRAME,
@@ -44,9 +51,12 @@ import {
   MAX_VIEW_WIDTH,
   LatestPacer,
   RateWindow,
+  STILL_QUALITY,
   VIEW_QUALITY,
+  type LanePace,
   type ViewButton,
   type ViewInput,
+  type ViewOverlay,
 } from '@piwitests/core/run-view';
 import { runChannelRef, startedByTestRunner } from '../config/hub.js';
 import { PIWI_LOCAL_DEBUG_ENV } from '../config/env.js';
@@ -59,10 +69,13 @@ import { keptRequests, keptResponse } from './kept-responses.js';
 import {
   laneAt,
   laneBarBand,
+  lanePageById,
   lanePageNow,
+  lanePages,
   laneStopped,
   laneWentOn,
   onLanePage,
+  onLanePages,
   subscribeLane,
   type LaneSink,
   type LaneSubscription,
@@ -90,6 +103,7 @@ import { holdBarFrom, newBarHoldToken, pauseBarUp, viewportOf } from './page-vie
 import { PICK_AT_SINCE } from './pick-at.js';
 import { highlightAtStop, type PauseAnswer } from './pause-at.js';
 import { internalCall } from './quiet-capture.js';
+import { freshOverlays, playWithOverlays, pointerAfter, type OverlayState } from './view-overlays.js';
 
 /**
  * The worker's run connection to the editor that started the run: the socket the run's environment names
@@ -165,6 +179,7 @@ const VIEW_FRAMES: Omit<LaneSink, 'busy' | 'send' | 'refuse'> = {
   quality: VIEW_QUALITY,
   fps: MAX_VIEW_FPS,
   maxFrameBytes: MAX_VIEW_FRAME,
+  stillQuality: STILL_QUALITY,
   lightQuality: LIGHT_QUALITY,
   shotMs: SHOT_MS,
 };
@@ -237,6 +252,8 @@ let control: RunControl | null = null;
 let shown = new Set<RunHold>();
 /** What the service the run connection reaches calls itself (`attached`), when it is not the editor. */
 let host: string | null = null;
+/** Whether the service reads images as run records (`bytes`): each frame then goes so. */
+let bytesOn = false;
 let stops = 0;
 let held: HeldStop | null = null;
 /** The outline of a locator's matches in a stopped page, and the stop it belongs to. */
@@ -257,8 +274,20 @@ interface View {
 }
 
 let view: View | null = null;
-/** The lane view, while the editor's viewers watch the worker's lane (`view-lane`). */
+/** The lane view, while the editor's viewers watch the worker's lane (`view-lane`), and its sink. */
 let laneView: LaneSubscription | null = null;
+let laneSink: LaneSink | null = null;
+/** The pages of the lane the editor's viewers pin (`pins`), each shown while the lane view is on, by its id. */
+let pinsAsked: readonly string[] = [];
+const pinViews = new Map<string, { view: LaneSubscription; sink: LaneSink }>();
+/**
+ * The pace and the size the editor's viewers ask of the lane view and of each page pinned (`pace`), while the lane view
+ * is on; null until the editor tells one, each view then going at a stop's own view's (`DEFAULT_LANE_PACE`).
+ */
+let paceAsked: { lane: LanePace; pins: readonly LanePinPace[] } | null = null;
+/** What the editor was told of the lane's pages last (`lane-pages`), once it asked for them (`pins`). */
+let pagesTold: string | null = null;
+let unhearPages: (() => void) | null = null;
 /** The layers the editor asks of the lane view (`layers`), which run while it is on. */
 let layersAsked = new Set<LaneLayer>();
 /** A call log of the lane, with the test it was made in. */
@@ -294,6 +323,8 @@ interface InputState {
   waiting: number;
   buttons: Set<ViewButton>;
   keys: Set<string>;
+  /** What the view draws for the page: the list of a `<select>` it opened, the cursor it was told last. */
+  overlays: OverlayState;
   over: Promise<void>;
   end(): void;
 }
@@ -307,12 +338,22 @@ function freshInput(): InputState {
     waiting: 0,
     buttons: new Set(),
     keys: new Set(),
+    overlays: freshOverlays(),
     over,
     end,
   };
 }
 
 let input = freshInput();
+/**
+ * The running test a person assists (Assist), their input's state, and the page their input last played on, where what
+ * it holds down is let go; null while nobody does.
+ */
+let assisted: { test: string; input: InputState; page: Page | null } | null = null;
+/** The running attempt's test, once a person assisted it: its fixtures mark it (`closeAttemptAssist`). */
+let assistedAttempt: string | null = null;
+/** The running attempt's test once its fixtures decided whether it was assisted: no Assist begins after. */
+let assistClosed: string | null = null;
 /** A pick on an image runs: the next one waits for its answer. */
 let pickingAt = false;
 
@@ -398,6 +439,11 @@ export async function openRunChannel(
   dropPendingPosition();
   layersAsked = new Set();
   host = null;
+  bytesOn = false;
+  pinsAsked = [];
+  pagesTold = null;
+  unhearPages?.();
+  unhearPages = null;
   opening.unref();
   opening.on(
     'data',
@@ -417,6 +463,7 @@ export async function openRunChannel(
     // Nobody hears the views any more.
     if (view) void stopView();
     if (laneView) void stopLaneView();
+    void endAssist();
     if (!held || held.bar) return;
     // A stop no bar can answer goes on: nobody else can.
     console.log(`[piwi] The connection to ${runHost()} closed: the test goes on.`);
@@ -536,11 +583,20 @@ export function runChannelOpen(): boolean {
   return !!socket && !socket.destroyed;
 }
 
+/** Send the editor a frame: as a run record once the service reads them (`bytes`), else as a line, in base64. */
+function tellFrame(record: RunFrameRecord): void {
+  if (!socket || socket.destroyed) return;
+  if (bytesOn) socket.write(encodeRunRecord(record));
+  else tellHub({ ...record, data: Buffer.from(record.data).toString('base64') });
+}
+
 /** Send the editor a message, when the run connection is open. A test's end lets go of the browser it shared. */
 export function tellHub(message: RunToHub): void {
   if (message.type === 'test-begin') {
     testRunning = true;
     runningTestId = message.testId;
+    assistedAttempt = null;
+    assistClosed = null;
     dropPendingPosition();
     laneGeneration++;
     // The filmstrip of the test before goes nowhere any more.
@@ -549,6 +605,7 @@ export function tellHub(message: RunToHub): void {
   if (message.type === 'test-end') {
     testRunning = false;
     runningTestId = null;
+    void endAssist();
     dropPendingPosition();
     void unbind();
   }
@@ -780,42 +837,160 @@ function startLaneView(): IntentAnswer {
   // A connection that closed while the request waited its turn has nobody to show the lane to.
   if (!runChannelOpen()) return { ok: false, message: 'The connection closed.' };
   if (laneView) {
-    // A viewer that came later: the latest frame, call log, filmstrip and text go again.
+    // A viewer that came later: the latest frame, call log, filmstrip, text and pages go again.
     laneView.resend();
+    for (const pinned of pinViews.values()) pinned.view.resend();
     applyLayers(layersAsked);
+    tellPages(true);
     return { ok: true, message: 'The live view is on.' };
   }
   laneGeneration++;
-  laneView = subscribeLane({
+  laneSink = paced(
+    {
+      ...VIEW_FRAMES,
+      busy: framesBackedUp,
+      send: (frame) => {
+        // A frame of the lane names its test: a stop held outside one shows on its own view alone.
+        if (frame.test === null) return;
+        tellFrame({
+          type: 'lane-frame',
+          test: frame.test,
+          stop: frame.stop,
+          width: frame.width,
+          height: frame.height,
+          data: frame.data,
+          page: frame.page,
+        });
+      },
+      refuse: (why, at) => tellHub({ type: 'lane-frame', test: at.test, stop: at.stop, refused: why ?? TOO_HEAVY }),
+    },
+    paceOf(null),
+  );
+  laneView = subscribeLane(laneSink);
+  // The test's filmstrip is taken while the lane view is on, whether a viewer asks for it now or later.
+  laneFilmstrip();
+  applyLayers(layersAsked);
+  if (unhearPages) applyPins(pinsAsked);
+  return { ok: true, message: 'The live view is on.' };
+}
+
+/**
+ * Show the pages of the lane the editor's viewers pin from now on, each as a view of its own beside the lane's while
+ * the lane view is on, and tell the editor the lane's pages, as they change from now on. A page no longer open is
+ * passed over.
+ */
+function applyPins(pages: readonly string[]): void {
+  pinsAsked = pages;
+  unhearPages ??= onLanePages(() => tellPages(false));
+  for (const [id, pinned] of pinViews) {
+    if (laneView && pages.includes(id)) continue;
+    pinViews.delete(id);
+    void within(pinned.view.close(), VIEW_END_MS);
+  }
+  if (!laneView) return;
+  for (const id of pages) {
+    const page = pinViews.has(id) ? null : lanePageById(id);
+    if (!page) continue;
+    const sink = paced(pinSink(page), paceOf(id));
+    pinViews.set(id, { view: subscribeLane(sink), sink });
+  }
+  tellPages(false);
+}
+
+/**
+ * Have the lane view and each pinned page go at the pace and the size the editor's viewers ask from now on, a view
+ * whose pace stays as it was going on as it was.
+ */
+function applyPace(lane: LanePace, pins: readonly LanePinPace[]): void {
+  paceAsked = { lane, pins };
+  if (laneView && laneSink) repace(laneView, laneSink, paceOf(null));
+  for (const [id, pinned] of pinViews) repace(pinned.view, pinned.sink, paceOf(id));
+}
+
+/** Have a view go at a pace from now on, when it goes at another. */
+function repace(view: LaneSubscription, sink: LaneSink, pace: LanePace): void {
+  if (sink.fps === pace.fps && sink.maxWidth === pace.width && sink.maxHeight === pace.height) return;
+  paced(sink, pace);
+  view.asked();
+}
+
+/** The pace the editor's viewers ask of the lane view (`page` null), or of a page pinned. */
+function paceOf(page: string | null): LanePace {
+  if (!paceAsked) return DEFAULT_LANE_PACE;
+  if (page === null) return paceAsked.lane;
+  return paceAsked.pins.find((pin) => pin.page === page) ?? DEFAULT_LANE_PACE;
+}
+
+/** A view's sink at a pace: as many frames a second, and none larger than its size. */
+function paced(sink: LaneSink, pace: LanePace): LaneSink {
+  sink.fps = pace.fps;
+  sink.maxWidth = pace.width;
+  sink.maxHeight = pace.height;
+  return sink;
+}
+
+/** A sink of a page a viewer pinned: its frames go as `lane-frame` with `pinned`, to the viewers that pinned it. */
+function pinSink(page: Page): LaneSink {
+  return {
     ...VIEW_FRAMES,
+    pin: page,
     busy: framesBackedUp,
     send: (frame) => {
-      // A frame of the lane names its test: a stop held outside one shows on its own view alone.
       if (frame.test === null) return;
-      tellHub({
+      tellFrame({
         type: 'lane-frame',
         test: frame.test,
         stop: frame.stop,
         width: frame.width,
         height: frame.height,
-        data: frame.data.toString('base64'),
+        data: frame.data,
+        page: frame.page,
+        pinned: true,
       });
     },
-    refuse: (why, at) => tellHub({ type: 'lane-frame', test: at.test, stop: at.stop, refused: why ?? TOO_HEAVY }),
+    // Why a pinned page sends no image is the lane's word: its viewers wait for a frame.
+    refuse: () => undefined,
+  };
+}
+
+/**
+ * Tell the editor the lane's pages (`lane-pages`), once it asked for them, while the lane view is on: when they changed
+ * since it heard them, or `again` for a viewer that came later.
+ */
+function tellPages(again: boolean): void {
+  if (!unhearPages || !laneView || !runChannelOpen()) return;
+  const pages = lanePages(MAX_LANE_PAGES).map(({ page, id, shown }) => {
+    const viewport = page.viewportSize();
+    return {
+      page: id,
+      url: hideSecretsInUrl(page.url()).slice(0, MAX_LANE_PAGE_URL),
+      width: viewport?.width ?? null,
+      height: viewport?.height ?? null,
+      shown,
+    };
   });
-  // The test's filmstrip is taken while the lane view is on, whether a viewer asks for it now or later.
-  laneFilmstrip();
-  applyLayers(layersAsked);
-  return { ok: true, message: 'The live view is on.' };
+  const told = JSON.stringify([laneAt().test, pages]);
+  if (!again && told === pagesTold) return;
+  pagesTold = told;
+  tellHub({ type: 'lane-pages', test: laneAt().test, pages });
 }
 
 /** Stop the lane view, and end what was driven through it unless the stop's own view still shows it. */
 async function stopLaneView(): Promise<IntentAnswer> {
   const shown = laneView;
   laneView = null;
+  laneSink = null;
   laneGeneration++;
   applyLayers(new Set());
+  // The pins and the pace end with the lane view.
+  pinsAsked = [];
+  paceAsked = null;
+  pagesTold = null;
+  for (const pinned of pinViews.values()) void within(pinned.view.close(), VIEW_END_MS);
+  pinViews.clear();
   endDriven();
+  // Input plays only while the lane view is on.
+  await endAssist();
   if (shown) await within(shown.close(), VIEW_END_MS);
   return { ok: true, message: 'The live view is off.' };
 }
@@ -1049,7 +1224,7 @@ async function openView(page: Page, stop: number): Promise<View | null> {
     busy: framesBackedUp,
     send: (frame) => {
       if (!ours(frame)) return;
-      tellHub({ type: 'frame', stop, width: frame.width, height: frame.height, data: frame.data.toString('base64') });
+      tellFrame({ type: 'frame', stop, width: frame.width, height: frame.height, data: frame.data });
     },
     refuse: (why, at) => {
       if (ours(at)) tellHub({ type: 'frame', stop, refused: why ?? TOO_HEAVY });
@@ -1090,7 +1265,7 @@ async function stopViewOf(holding: HeldStop): Promise<IntentAnswer> {
  * is held inert for the message (`keyMayPlay`), which lets go of it as it ends. A release, of a button or a key, always
  * plays: it may reach the bar, and activates nothing there. The answer says how many were not played.
  */
-function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer> {
+function playInput(holding: HeldStop, events: ViewInput[]): Promise<InputAnswer> {
   const page = holding.page;
   if (!page || !watched(holding.stop)) return Promise.resolve({ ok: false, message: NEEDS_VIEW });
   const own = input;
@@ -1104,9 +1279,10 @@ function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer
   /** Whether the message goes on: its stop still holds and is watched. */
   const going = (): boolean => held === holding && input === own && watched(holding.stop) && !page.isClosed();
   const played = own.playing
-    .then(async (): Promise<IntentAnswer> => {
+    .then(async (): Promise<InputAnswer> => {
       const keys: BarHold = { token: newBarHoldToken(), drawn: null, held: false, sent: false };
       let skipped = 0;
+      let overlay: ViewOverlay | null = null;
       try {
         for (const [i, event] of events.entries()) {
           const wentOn = { ok: false, message: i ? `The stop ended after ${i} of the events.` : WENT_ON };
@@ -1121,7 +1297,10 @@ function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer
             continue;
           }
           try {
-            await internalCall(page, () => playEvent(page, event, own));
+            const shown = await internalCall(page, () =>
+              playWithOverlays(page, event, own.overlays, () => playEvent(page, event, own)),
+            );
+            if (shown) overlay = shown;
           } catch (error) {
             // A page's error may name the address it was at: its credentials stay in the worker.
             return {
@@ -1130,7 +1309,8 @@ function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer
             };
           }
         }
-        return { ok: true, message: playedAnswer(events.length, skipped) };
+        overlay ??= going() ? await overlayAfter(page, events, own) : null;
+        return { ok: true, message: playedAnswer(events.length, skipped), ...(overlay ? { overlay } : {}) };
       } finally {
         // The message lets go of its hold while its stop holds, and sends nothing once it ended.
         if (keys.sent && held === holding && !page.isClosed()) {
@@ -1208,6 +1388,11 @@ async function offPauseBar(page: Page, event: ViewInput, own: InputState): Promi
   return band === null || event.y >= band;
 }
 
+/** The cursor and tooltip where the input left the pointer, read as an internal call; null when they did not change. */
+function overlayAfter(page: Page, events: ViewInput[], own: InputState): Promise<ViewOverlay | null> {
+  return internalCall(page, () => pointerAfter(page, events, own.overlays, own.buttons.size > 0)).catch(() => null);
+}
+
 /** Play one event on the page as trusted input, keeping what it holds down. */
 async function playEvent(page: Page, event: ViewInput, own: InputState): Promise<void> {
   switch (event.type) {
@@ -1241,7 +1426,121 @@ async function playEvent(page: Page, event: ViewInput, own: InputState): Promise
       return page.keyboard.up(event.key);
     case 'text':
       return page.keyboard.insertText(event.text);
+    case 'choose':
+    case 'menu':
+      // What the view drew answers these: `playWithOverlays` plays them.
+      return;
   }
+}
+
+/**
+ * Whether a person assisted the running attempt of the test `testId` (Assist), for its fixtures to mark it: from then
+ * on nobody assists it, and an Assist asked after is refused.
+ */
+export function closeAttemptAssist(testId: string): boolean {
+  assistClosed = testId;
+  if (assisted?.test === testId) void endAssist();
+  return assistedAttempt === testId;
+}
+
+/**
+ * A person assists the running test `test` (`on`), their input reaching the page its lane shows while it runs
+ * (`playAssist`), or no longer does. Refused for a test that no longer runs, at a stop (whose own input plays there) and
+ * while the lane view is off: input plays only on a page a viewer watches.
+ */
+async function assist(test: string, on: boolean): Promise<IntentAnswer> {
+  if (!on) {
+    if (assisted?.test === test) await endAssist();
+    return { ok: true, message: 'Nobody assists the test.' };
+  }
+  if (runningTestId !== test || assistClosed === test) return { ok: false, message: WENT_ON };
+  if (held) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
+  if (!laneView) return { ok: false, message: 'The lane view is off: watch the lane first.' };
+  if (assisted?.test !== test) {
+    await endAssist();
+    assisted = { test, input: freshInput(), page: null };
+  }
+  assistedAttempt = test;
+  return { ok: true, message: 'The test is assisted.' };
+}
+
+/**
+ * Nobody assists the running test any more: the input playing is waited for, and what it holds down is let go on the
+ * page it played on.
+ */
+async function endAssist(): Promise<void> {
+  const ending = assisted;
+  if (!ending) return;
+  assisted = null;
+  const own = ending.input;
+  own.end();
+  await within(own.playing, VIEW_END_MS);
+  const page = ending.page;
+  if (page && !page.isClosed() && (own.buttons.size || own.keys.size)) {
+    await within(
+      internalCall(page, async () => {
+        for (const button of own.buttons) await page.mouse.up({ button });
+        for (const key of own.keys) await page.keyboard.up(key);
+      }),
+      VIEW_END_MS,
+    );
+  }
+}
+
+/**
+ * Play the input of the person assisting the running test `test` on the page its lane shows, in order, after the input
+ * sent before it: refused once the test ended or stands at a stop, while the lane view is off, past
+ * `MAX_VIEW_EVENT_RATE` events a second and with `MAX_INPUT_WAITING` messages waiting.
+ */
+function playAssist(test: string, events: ViewInput[]): Promise<InputAnswer> {
+  const helping = assisted;
+  if (!helping || helping.test !== test || runningTestId !== test) {
+    return Promise.resolve({ ok: false, message: helping ? WENT_ON : 'Assist the test first.' });
+  }
+  if (held) return Promise.resolve({ ok: false, message: 'The test stands at a stop: its input plays there.' });
+  const page = lanePageNow();
+  if (!page || !laneView) return Promise.resolve({ ok: false, message: 'The lane view is off: watch the lane first.' });
+  const own = helping.input;
+  if (own.waiting >= MAX_INPUT_WAITING) {
+    return Promise.resolve({ ok: false, message: 'The page still plays the input sent before: send less at once.' });
+  }
+  if (!own.rate.take(events.length)) {
+    return Promise.resolve({ ok: false, message: `Too much input: ${MAX_VIEW_EVENT_RATE} events a second at most.` });
+  }
+  own.waiting++;
+  helping.page = page;
+  /** Whether the message goes on: the test still runs, assisted, with no stop, on the page the lane shows. */
+  const going = (): boolean =>
+    assisted === helping &&
+    runningTestId === test &&
+    !held &&
+    laneView !== null &&
+    lanePageNow() === page &&
+    !page.isClosed();
+  const played = own.playing
+    .then(async (): Promise<InputAnswer> => {
+      let overlay: ViewOverlay | null = null;
+      for (const [i, event] of events.entries()) {
+        if (!going()) return { ok: false, message: i ? `The test went on after ${i} of the events.` : WENT_ON };
+        try {
+          const shown = await internalCall(page, () =>
+            playWithOverlays(page, event, own.overlays, () => playEvent(page, event, own)),
+          );
+          if (shown) overlay = shown;
+        } catch (error) {
+          // A page's error may name the address it was at: its credentials stay in the worker.
+          return {
+            ok: false,
+            message: hideSecretsInText(`Event ${i + 1} could not be played: ${errorMessage(error)}`),
+          };
+        }
+      }
+      overlay ??= going() ? await overlayAfter(page, events, own) : null;
+      return { ok: true, message: playedAnswer(events.length, 0), ...(overlay ? { overlay } : {}) };
+    })
+    .finally(() => own.waiting--);
+  own.playing = played.catch(() => undefined);
+  return played;
 }
 
 /** The element under a point of the stopped page, one pick at a time. */
@@ -1300,6 +1599,9 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
       shown = new Set(message.holds);
       host = message.host ?? null;
       return;
+    case 'bytes':
+      bytesOn = true;
+      return;
     case 'events':
       eventsOn = message.on;
       eventRate = new RateWindow(MAX_RUN_EVENT_RATE);
@@ -1308,6 +1610,12 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
     case 'positions':
       positionsOn = message.on;
       if (!message.on) dropPendingPosition();
+      return;
+    case 'pins':
+      applyPins(message.pages);
+      return;
+    case 'pace':
+      applyPace(message.lane, message.pins);
       return;
     case 'layers': {
       // A layer asked again sends nothing more: a viewer that came later asks `view-lane` again.
@@ -1349,6 +1657,18 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
         const answered = viewTurn.then(() => (on ? startLaneView() : stopLaneView()));
         viewTurn = answered.catch(() => undefined);
         void answered.then((value) => tellHub({ type: 'answer', request, what: 'view-lane', value }));
+        return;
+      }
+      if (message.what === 'assist') {
+        void assist(message.test, message.on).then((value) =>
+          tellHub({ type: 'answer', request, what: 'assist', value }),
+        );
+        return;
+      }
+      if (message.what === 'assist-input') {
+        void playAssist(message.test, message.events).then((value) =>
+          tellHub({ type: 'answer', request, what: 'assist-input', value }),
+        );
         return;
       }
       if (message.what === 'trace') {

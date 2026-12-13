@@ -5,7 +5,8 @@
  * (on the worker's row of controls while its test runs, in the card's head at a stop) shows the page of the lane's
  * running test as it paints, and of each stop it comes to, through its tests and the workers Playwright starts in it,
  * until it is turned off or the run ends (the run page's **Watch** and **Pause and watch** turn it on too, through
- * `useDesktopRunHub`). The frames are drawn into one image (`DesktopRunLiveImage`), which keeps the last one, dimmed
+ * `useDesktopRunHub`). The frames come at the pace the view names (`pace`: a lane shown alone's by default), and are
+ * drawn into one image (`DesktopRunLiveImage`), which keeps the last one, dimmed
  * and marked as running, until a frame of the page as it is now comes (`laneFrameNow`): across a Step, a Resume and
  * between two tests, as the tray opens again or the window shows again (a frame of an earlier view of the lane), and
  * while the lane says why it sends none. At a stop of a test, the stop takes the clicks, the keys (with **Interact**
@@ -19,15 +20,31 @@
  * build, not Piwi Runner), shows the page of that test at each of its calls under the image (the host's `view`), which
  * the host's server reads while it shows (`setInspect`), following the lane's next tests, until it is turned off or the
  * lane is no longer watched; why the server refused to open it shows under the test, whoever asked
- * (`inspectRefusalOf`).
+ * (`inspectRefusalOf`). While the test has more than one page open and its worker's reporter lists them
+ * (`HubWorker.pages`), a row over the image names each, the one the test shows marked: a click on one shows it in
+ * place of the page the test shows (`pinPage`), which takes no clicks, keys nor pick, until **Follow the test**, a click
+ * on it again, or the page closes; beside each, for a host that opens page windows (`RUN_VIEW_HOST`'s `pageWindow`), a
+ * button opens that page in a window of its own at its real size. **Assist**, while the watched lane runs a test whose
+ * worker takes it (the `assist` intent) and the image shows its page as it is now, sends the clicks and keys on the image
+ * to that page as the test goes on, one person at a time, until it is turned off, Escape on the image, the test ends or
+ * the lane is no longer watched; a stop the test comes to takes its own input meanwhile. Who assists shows under the
+ * image to every viewer (`HubWorker.assistant`).
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
-import { isViewFrameData } from '@piwitests/core/run-view';
+import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
+import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/stop';
 import type { DesktopLaneFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
-import { desktopLaneKey, desktopRunStop, type DesktopLaneAt, type DesktopLiveImageHandle } from '../utils/run-view';
+import {
+  desktopLaneKey,
+  desktopRunStop,
+  type DesktopLaneAt,
+  type DesktopLiveImageHandle,
+  type DesktopRunInputTarget,
+} from '../utils/run-view';
 import { PLAIN_RUN_VIEW_HOST, RUN_VIEW_HOST } from '../utils/run-view-host';
+import { desktopPageWindowAsk } from '../utils/runs-window';
 
 const props = defineProps<{
   session: HubSession;
@@ -38,6 +55,8 @@ const props = defineProps<{
   giveBack: (since: string) => Promise<void>;
   /** Who watches the page, in the card's head. */
   watchers?: string | null;
+  /** The pace the image shows the page at (`LanePace`): `FOCUSED_LANE_PACE` when none is named. */
+  pace?: LanePace;
 }>();
 
 const emit = defineEmits<{
@@ -79,6 +98,62 @@ watch(refusedLane, (refused) => {
 const stop = computed(() => desktopRunStop(props.worker));
 const takes = computed(() => (stop.value ? stopIntents(props.worker, stop.value) : []));
 
+// ── The pages ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The open pages of the lane's running test, while it is watched and its worker's reporter lists them. */
+const pages = computed(() => (watched.value ? (props.worker.pages ?? []) : []));
+/** The page the image shows in place of the one the test shows, of this worker alone; null while it follows the test. */
+const pinned = computed(() => {
+  const pin = hub.lanePin(runRef.value, lane.value);
+  return pin && pin.worker === props.worker.worker ? pin.page : null;
+});
+/** A pin's ask waits for the hub's answer: the row waits with it. */
+const pinning = ref(false);
+
+/** Shows a page of the lane in place of the one the test shows, or follows the test again (null). */
+async function pinTo(page: string | null): Promise<void> {
+  if (pinning.value) return;
+  pinning.value = true;
+  try {
+    // A pinned page takes no input: a stop the window drives is given back first.
+    if (page && interact.value) await interactOff();
+    const answer = await hub.pinPage(runRef.value, lane.value, page ? { worker: props.worker.worker, page } : null);
+    if (!answer.ok) emit('said', answer, {});
+  } finally {
+    pinning.value = false;
+  }
+}
+
+// A pin of a worker that left the lane, or of a page its test closed, follows the test again.
+watch(
+  () => [props.worker.worker, props.worker.pages?.map((page) => page.page).join() ?? null] as const,
+  ([worker, listed]) => {
+    const pin = hub.lanePin(runRef.value, lane.value);
+    if (!pin) return;
+    if (pin.worker !== worker || (listed !== null && !listed.split(',').includes(pin.page))) {
+      void hub.pinPage(runRef.value, lane.value, null);
+    }
+  },
+  { immediate: true },
+);
+
+/** A page window: offered in a window of the shell, where the host opens them. */
+const pageWindow = inject(RUN_VIEW_HOST, PLAIN_RUN_VIEW_HOST).pageWindow;
+const windowable = ref(false);
+onMounted(() => (windowable.value = !!pageWindow && !!tauriCore() && tauriWindowLabel() !== null));
+const toast = useToast();
+
+/** One of the lane's pages in a window of its own, at its real size. */
+async function openPageWindow(page: string): Promise<void> {
+  const failed = await pageWindow?.(desktopPageWindowAsk(runRef.value, props.worker, page));
+  if (failed) toast.add({ title: t('runui_pageWindowFailed'), description: failed, color: 'error' });
+}
+
+/** A page's button's tooltip: its address, and what a click on it does. */
+function pageTitle(page: { page: string; url: string }): string {
+  return t(pinned.value === page.page ? 'runui_laneUnpinTitle' : 'runui_lanePinTitle', { url: page.url });
+}
+
 // ── The frames ────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const liveImage = useTemplateRef<DesktopLiveImageHandle>('liveImage');
@@ -114,7 +189,6 @@ function heard(frame: DesktopLaneFrame, view: number): void {
     liveImage.value?.drop();
     return;
   }
-  if (!isViewFrameData(frame.data)) return;
   const seen = refusals;
   liveImage.value?.draw(frame, () => {
     shown.value = { ...at, view };
@@ -127,7 +201,7 @@ function listen(on: boolean): void {
   unlisten?.();
   unlisten = null;
   if (on) {
-    unlisten = hub.onLaneFrame(runRef.value, lane.value, heard);
+    unlisten = hub.onLaneFrame(runRef.value, lane.value, heard, props.pace ?? FOCUSED_LANE_PACE);
     return;
   }
   shown.value = null;
@@ -139,6 +213,12 @@ function listen(on: boolean): void {
 onMounted(() => listen(watched.value));
 // Once the card is drawn: the frame kept comes at once, into its image.
 watch(watched, listen, { flush: 'post' });
+watch(
+  () => props.pace ?? FOCUSED_LANE_PACE,
+  (pace) => {
+    if (unlisten) hub.paceLane(runRef.value, lane.value, heard, pace);
+  },
+);
 onBeforeUnmount(() => {
   unlisten?.();
   unlisten = null;
@@ -147,21 +227,27 @@ onBeforeUnmount(() => {
 // ── At a stop ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The stop the image shows takes the clicks and keys on it: Interact sends them. */
-const canInteract = computed(() => !!stop.value && current.value && takes.value.includes('input'));
-/** Where the clicks and keys on the image go: the stop it shows, while Interact is on. */
-const inputTarget = computed(() => {
+const canInteract = computed(() => !!stop.value && current.value && !pinned.value && takes.value.includes('input'));
+/** Where the clicks and keys on the image go: the stop it shows, while Interact is on, else the test it assists. */
+const inputTarget = computed((): DesktopRunInputTarget | null => {
   const at = stop.value;
-  return at && canInteract.value && interact.value
-    ? {
-        ref: runRef.value,
-        worker: props.worker.worker,
-        since: at.since,
-        clickCounts: takes.value.includes('input-clicks'),
-        acting: !!at.acting,
-      }
+  if (at) {
+    return canInteract.value && interact.value
+      ? {
+          ref: runRef.value,
+          worker: props.worker.worker,
+          since: at.since,
+          clickCounts: takes.value.includes('input-clicks'),
+          acting: !!at.acting,
+        }
+      : null;
+  }
+  const test = props.worker.test;
+  return assisting.value && current.value && !pinned.value && test
+    ? { ref: runRef.value, worker: props.worker.worker, since: null, test: test.id, clickCounts: true, acting: false }
     : null;
 });
-const pickable = computed(() => !!stop.value && current.value && takes.value.includes('pick-at'));
+const pickable = computed(() => !!stop.value && current.value && !pinned.value && takes.value.includes('pick-at'));
 
 async function pickAt(point: { x: number; y: number }): Promise<void> {
   const since = stop.value?.since;
@@ -190,9 +276,47 @@ function onEscape(event: KeyboardEvent): void {
 onMounted(() => document.addEventListener('keydown', onEscape));
 onBeforeUnmount(() => document.removeEventListener('keydown', onEscape));
 
+// ── Assist ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The watched lane's running test takes a person's input as it runs. */
+const assistable = computed(
+  () => watched.value && !stop.value && !pinned.value && props.worker.intents.includes('assist'),
+);
+/** This window assists the lane's running test. */
+const assisting = computed(() => !!props.worker.assistant?.self);
+/** Who assists the lane's running test, as every viewer reads it; null while nobody does. */
+const assistantLine = computed(() => {
+  const who = props.worker.assistant;
+  if (!who || !watched.value) return null;
+  if (who.self) return t('runui_assistYou');
+  const name =
+    who.kind === 'desktop'
+      ? words.say('runs_presenceDesktop')
+      : who.kind === 'picker'
+        ? words.say('runs_presencePicker')
+        : who.name;
+  return t('runui_assistedBy', { who: name });
+});
+/** Its ask waits for the hub's answer: the button waits with it. */
+const assistAsking = ref(false);
+
+/** Assists the lane's running test, or stops: the input waiting on the image goes first. */
+async function setAssist(on: boolean): Promise<void> {
+  if (assistAsking.value) return;
+  assistAsking.value = true;
+  try {
+    if (!on) await liveImage.value?.release();
+    const answer = await hub.command({ type: 'assist', ref: runRef.value, lane: lane.value, on });
+    if (!answer.ok) emit('said', answer, {});
+  } finally {
+    assistAsking.value = false;
+  }
+}
+
 // ── Watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const interactButton = ref<{ $el: HTMLElement } | null>(null);
+const assistButton = ref<{ $el: HTMLElement } | null>(null);
 
 /** Watch is being turned off, the stop given back first. */
 let leaving = false;
@@ -204,14 +328,21 @@ async function toggle(): Promise<void> {
   // before the watch ends, which would give it back unsaid.
   if (!on) {
     hub.setWatchLive(runRef.value, props.worker.worker, false);
-    if (interact.value) {
+    if (interact.value || assisting.value) {
       leaving = true;
-      await interactOff();
+      if (interact.value) await interactOff();
+      if (assisting.value) await setAssist(false);
       leaving = false;
     }
   }
   void hub.setLaneWatch(runRef.value, lane.value, on);
 }
+
+// A view that goes away while it assists gives the test back: no image of it takes input any more.
+onBeforeUnmount(() => {
+  if (assisting.value && !stop.value)
+    void hub.command({ type: 'assist', ref: runRef.value, lane: lane.value, on: false });
+});
 
 /** The stop the image's input drove last (all but the pointer's moves). */
 const playedAt = ref<string | null>(null);
@@ -282,8 +413,14 @@ watch(
   },
 );
 
-/** Escape on the image: Interact goes off, and the keyboard to its toggle. */
+/** Escape on the image: Interact, or Assist, goes off, and the keyboard to its toggle. */
 async function leave(): Promise<void> {
+  if (!stop.value && assisting.value) {
+    void setAssist(false);
+    await nextTick();
+    assistButton.value?.$el?.focus();
+    return;
+  }
   void interactOff();
   await nextTick();
   interactButton.value?.$el?.focus();
@@ -316,7 +453,23 @@ const note = computed((): { icon?: string; text: string } | null => {
     :data-watching="watched || undefined"
     data-shot="desktop-run-lane"
   >
-    <template v-if="stop || traceable || inspecting" #tools>
+    <template v-if="stop || traceable || inspecting || assistable || assisting" #tools>
+      <UButton
+        v-if="!stop && (assistable || assisting)"
+        ref="assistButton"
+        data-focus="page:assist"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-hand-helping"
+        :aria-pressed="assisting"
+        :aria-disabled="assistAsking || undefined"
+        :class="assisting ? PRESSED_TOGGLE_CLASS : ''"
+        :title="t('runui_laneAssistTitle')"
+        @click="setAssist(!assisting)"
+      >
+        {{ t('runui_laneAssist') }}
+      </UButton>
       <template v-if="stop">
         <UButton
           data-focus="page:watch"
@@ -391,6 +544,58 @@ const note = computed((): { icon?: string; text: string } | null => {
         {{ t('runui_laneInspect') }}
       </UButton>
     </template>
+    <div
+      v-if="pages.length > 1"
+      role="group"
+      :aria-label="t('runui_lanePages')"
+      class="flex flex-wrap items-center gap-1 border-b border-default px-1.5 py-1"
+      data-testid="desktop-lane-pages"
+    >
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-locate"
+        :aria-pressed="!pinned"
+        :aria-disabled="pinning || undefined"
+        :class="pinned ? '' : PRESSED_TOGGLE_CLASS"
+        :title="t('runui_laneFollowTitle')"
+        @click="pinTo(null)"
+      >
+        {{ t('runui_laneFollow') }}
+      </UButton>
+      <template v-for="page in pages" :key="page.page">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :icon="page.shown ? 'i-lucide-monitor-play' : 'i-lucide-app-window'"
+          :aria-pressed="pinned === page.page"
+          :aria-disabled="pinning || undefined"
+          :class="pinned === page.page ? PRESSED_TOGGLE_CLASS : ''"
+          :title="pageTitle(page)"
+          :data-page="page.page"
+          @click="pinTo(pinned === page.page ? null : page.page)"
+        >
+          <span class="max-w-48 truncate">{{ lanePageName(page) }}</span>
+          <span v-if="lanePageSize(page)" class="text-dimmed tabular-nums">{{ lanePageSize(page) }}</span>
+          <span v-if="page.shown" class="sr-only">{{ t('runui_laneShownPage') }}</span>
+        </UButton>
+        <UButton
+          v-if="windowable"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-picture-in-picture-2"
+          class="-ml-1"
+          :title="t('runui_pageWindowOpenTitle')"
+          :aria-label="t('runui_pageWindowOpenPage', { url: page.url })"
+          :data-page-window="page.page"
+          data-testid="desktop-lane-page-window"
+          @click="openPageWindow(page.page)"
+        />
+      </template>
+    </div>
     <DesktopRunLiveImage
       ref="liveImage"
       v-model:picking="picking"
@@ -416,6 +621,14 @@ const note = computed((): { icon?: string; text: string } | null => {
     >
       <UIcon v-if="note.icon" :name="note.icon" class="size-3.5 shrink-0" aria-hidden="true" />
       {{ note.text }}
+    </p>
+    <p
+      v-if="assistantLine"
+      class="flex items-center gap-1.5 border-t border-default px-2.5 py-1.5 text-xs text-muted"
+      data-testid="desktop-lane-assistant"
+    >
+      <UIcon name="i-lucide-hand-helping" class="size-3.5 shrink-0" aria-hidden="true" />
+      {{ assistantLine }}
     </p>
     <component :is="inspect.view" v-if="inspect && inspecting && watched" :session="session" :worker="worker" />
     <template v-if="$slots.foot" #foot>

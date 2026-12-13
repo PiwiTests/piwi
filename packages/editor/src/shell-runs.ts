@@ -43,6 +43,7 @@ import {
   canStopRun,
   parseHubCommand,
   type HubAnswer,
+  type HubImageHead,
   type HubMessage,
   type LiveHub,
 } from '@piwitests/core/run-hub';
@@ -176,6 +177,11 @@ export interface ShellAgentWords {
  */
 export interface DesktopRunSink<Event extends { type: string } = DesktopRunEvent> {
   send(event: Event): void;
+  /**
+   * A frame of a stop or a lane the window watches, as its message without the image and the JPEG's bytes, for a sink
+   * that writes bytes; a sink without it gets the frame through `send`, its JPEG in base64.
+   */
+  image?(head: HubImageHead, data: Uint8Array): void;
   buffered(): number;
   close(): void;
 }
@@ -226,11 +232,12 @@ export interface ShellRunsOptions {
 
 /**
  * Whether the hub's message to a window goes on to its stream: the runs, what each code came to, the frames of the
- * stops (`frame`) and the lanes (`lane-frame`) it watches, and the layers of those lanes it asked for (`lane-layer`). A
- * joined peer hears no `welcome`, and its answers come back to the command that asked.
+ * stops (`frame`) and the lanes (`lane-frame`) it watches, the layers of those lanes it asked for (`lane-layer`), and
+ * the runs' attempts for their timeline (`attempt`). A joined peer hears no `welcome`, and its answers come back to the
+ * command that asked.
  */
 function relayed(message: HubMessage): message is Extract<HubMessage, DesktopRunEvent> {
-  return ['session', 'code', 'frame', 'lane-frame', 'lane-layer'].includes(message.type);
+  return ['session', 'code', 'frame', 'lane-frame', 'lane-layer', 'attempt'].includes(message.type);
 }
 
 /** Whether a process listens on the Unix socket `file`: false only when the connection is refused. */
@@ -432,6 +439,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
           this.sessionChanged(session);
         },
         presenceChanged: (session) => this.hub?.push(session),
+        attempt: (ref, started, attempt) => this.hub?.attempt(ref, started, attempt),
         // The window's stream and Piwi Picker's subscribed connections are the hub's peers alike.
         answersStops: () => !!this.hub?.answersStops(),
         notice: (root, severity, message) => this.notice(root, severity, message),
@@ -799,6 +807,14 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
             this.relaying(viewer, message);
             sink.send(message);
           },
+          ...(sink.image
+            ? {
+                image: (head: HubImageHead, data: Uint8Array) => {
+                  if (sink.buffered() > MAX_HUB_BUFFERED) return close();
+                  sink.image?.(head, data);
+                },
+              }
+            : {}),
           buffered: () => sink.buffered(),
           close,
         },

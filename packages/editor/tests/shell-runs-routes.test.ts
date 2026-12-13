@@ -6,6 +6,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { lineReader } from '@piwitests/core/ide-recorder';
+import { runChannelReader } from '@piwitests/core/run-channel';
 import type { HubAnswer, HubSessionMessage } from '@piwitests/core/run-hub';
 import { linkedSpelling, ShellRuns, type ShellRunsOptions, type ShellRunsWords } from '../src/shell-runs';
 import { serveShellRuns } from '../src/shell-runs-http';
@@ -107,21 +108,17 @@ function call(
   });
 }
 
-/** The window's stream: the events it heard, and its end. */
+/** The window's stream: the events it heard (a frame's run record as its message, its bytes as `data`), and its end. */
 function openStream(headers: Record<string, string> = SHELL) {
   const heard: DesktopRunEvent[] = [];
   return new Promise<{ status: number; heard: DesktopRunEvent[]; close(): void }>((resolve, reject) => {
     const req = http.request(`${base}${DESKTOP_RUN_EVENTS_PATH}`, { headers }, (res) => {
-      let rest = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk: string) => {
-        rest += chunk;
-        const frames = rest.split('\n\n');
-        rest = frames.pop() ?? '';
-        for (const frame of frames) {
-          if (frame.startsWith('data: ')) heard.push(JSON.parse(frame.slice(6)) as DesktopRunEvent);
-        }
-      });
+      const read = runChannelReader(
+        (text) => heard.push(JSON.parse(text) as DesktopRunEvent),
+        (header, data) => heard.push({ ...header, data } as unknown as DesktopRunEvent),
+        () => req.destroy(),
+      );
+      res.on('data', (chunk: Buffer) => read(new Uint8Array(chunk)));
       res.on('error', () => {});
       resolve({ status: res.statusCode ?? 0, heard, close: () => req.destroy() });
     });

@@ -1,11 +1,14 @@
 /**
- * The desktop window's stream of its runs (`GET /api/desktop/runs/events`), on a real socket: what the window has not
+ * The desktop window's stream of its runs (`GET /api/desktop/runs/events`), on a real socket: framed as a worker's run
+ * connection is, a line of JSON for each message and a run record for each frame's bytes; what the window has not
  * read yet is what the stream tells the hub it holds unsent, so a window that stops reading gets no frame past 1 MB and
  * is cut past 32 MB, as a WebSocket of the hub is. The hub's side of it is `desktop-runs.test.ts`.
  */
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runChannelReader } from '@piwitests/core/run-channel';
+import { readHubImageRecord } from '@piwitests/core/run-hub';
 import type { DesktopRunEvent } from '#shared/desktop-runs';
 import type { DesktopRunSink } from '../../server/utils/desktop-runs';
 
@@ -70,16 +73,21 @@ beforeEach(() => {
   hub.windows.length = 0;
 });
 
-/** A window's stream: what it read, and its response, to stop and start reading. */
-function open(): Promise<{ res: http.IncomingMessage; read: () => string; closed: Promise<void> }> {
+/** A window's stream: what it read, as text and as bytes, and its response, to stop and start reading. */
+function open(): Promise<{
+  res: http.IncomingMessage;
+  read: () => string;
+  bytes: () => Buffer;
+  closed: Promise<void>;
+}> {
   return new Promise((resolve, reject) => {
     http
       .get(`${base}/api/desktop/runs/events`, (res) => {
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk) => (text += chunk));
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
         const closed = new Promise<void>((done) => res.on('close', () => done()));
-        resolve({ res, read: () => text, closed });
+        const bytes = () => Buffer.concat(chunks);
+        resolve({ res, read: () => bytes().toString('utf8'), bytes, closed });
       })
       .on('error', reject);
   });
@@ -95,13 +103,38 @@ function fill(sink: DesktopRunSink, bytes: number): number {
 }
 
 describe('the window’s stream of its runs', () => {
-  it('is an event stream that starts with the hello the hub sends', async () => {
+  it('starts with the hello the hub sends, as a line of JSON', async () => {
     const window = await open();
     expect(window.res.statusCode).toBe(200);
-    expect(window.res.headers['content-type']).toBe('text/event-stream');
-    await waitFor(() => window.read().includes(`data: {"type":"hello","viewer":"${'a'.repeat(32)}"}\n\n`));
+    expect(window.res.headers['content-type']).toBe('application/octet-stream');
+    await waitFor(() => window.read().startsWith(`{"type":"hello","viewer":"${'a'.repeat(32)}"}\n`));
     window.res.destroy();
     await waitFor(() => hub.windows[0]?.closed === 1);
+  });
+
+  it('writes a frame as a run record of its message and its bytes, read among the lines', async () => {
+    const window = await open();
+    const { sink } = await waitFor(() => hub.windows[0]);
+    const head = { type: 'lane-frame', ref: 'desktop-7', lane: 0, worker: 0, test: 'id-pays', since: null } as const;
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x0a]);
+    sink.image!({ ...head, width: 800, height: 600, page: 'p2' }, jpeg);
+    sink.send({ type: 'listed' });
+    const heard: unknown[] = [];
+    await waitFor(() => {
+      heard.length = 0;
+      runChannelReader(
+        (line) => heard.push(JSON.parse(line)),
+        (header, data) => heard.push({ head: readHubImageRecord(header, data), data: [...data] }),
+        () => heard.push('overflow'),
+      )(new Uint8Array(window.bytes()));
+      return heard.length === 3;
+    });
+    expect(heard).toEqual([
+      { type: 'hello', viewer: 'a'.repeat(32) },
+      { head: { ...head, width: 800, height: 600, page: 'p2' }, data: [...jpeg] },
+      { type: 'listed' },
+    ]);
+    window.res.destroy();
   });
 
   it('tells the hub what the window has not read, so a frame waits past 1 MB, and none once it reads again', async () => {

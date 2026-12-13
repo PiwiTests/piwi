@@ -57,6 +57,21 @@ cookie's value go hidden. Past 16 MB of them, the view keeps what came and says 
 keeps the actions it read and the details it opened. A reporter older than this feature sends none, and the view says
 so.
 
+## Open the trace so far
+
+**Open the trace so far** opens Playwright's trace viewer on the running test's trace up to now, on the machine the
+run runs on, with a reporter newer than 0.68.0, while the worker runs a test: beside **Watch** in the VS Code panel
+(**Piwi: Open the trace so far**), in the JetBrains **Worker** tab, and in a watched page's head in the Runs window
+and the tray. The editor service or the desktop app's server asks the worker where its trace grows,
+checks that file, and starts the viewer with your project's own Playwright; the path never leaves it, and each tool
+hears why when the viewer does not start. Playwright 1.59 to 1.66 shows the trace as it stood when it opened: close
+it and choose the button again for what came since.
+
+It shows only where it can open: the machine has a display (on Linux, `DISPLAY` or `WAYLAND_DISPLAY` set), the tool
+knows the run's folder, and a Runs window reaches the hub without a forwarded port. The attempt must be traced, from
+its first browser context: `trace: 'on'` or `'retain-on-failure'` (`wrapConfig`'s default) traces every attempt,
+`'on-first-retry'` and `'on-all-retries'` a retry alone.
+
 ## Try it in the demo
 
 <DemoExamples />

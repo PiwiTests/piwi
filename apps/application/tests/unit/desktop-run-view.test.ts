@@ -46,6 +46,7 @@ import { desktopEditorRuns, isUnattendedDesktopRun } from '#shared/desktop-runs'
 import { LIVE_SHARE_MISSING } from '@piwitests/core/live-view';
 import { hideSecretsInText } from '@piwitests/core/mask';
 import { MAX_RUN_FAILURE_TEXT } from '@piwitests/core/run-channel';
+import { FOCUSED_LANE_PACE } from '@piwitests/core/run-view';
 
 /**
  * The desktop window's view of the runs its shell starts: which run of the Local runs tray a hub session is, what a
@@ -537,23 +538,48 @@ describe('what the window gives to copy', () => {
 });
 
 /** The window's EventSource, played by the test. */
-class FakeSource {
-  static CLOSED = 2;
-  static last: FakeSource | null = null;
-  readyState = 1;
-  closed = false;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor(readonly url: string) {
-    FakeSource.last = this;
+/**
+ * The window's stream (`openDesktopRunStream`), as the server writes it: each message a line, each frame a run record
+ * of its message and its JPEG's bytes, whose base64 a test names.
+ */
+const { FakeSource } = vi.hoisted(() => {
+  class FakeSource {
+    static last: FakeSource | null = null;
+    closed = false;
+    constructor(
+      readonly url: string,
+      private readonly handlers: {
+        line(text: string): void;
+        record(header: Record<string, unknown>, data: Uint8Array): void;
+        ended(): void;
+      },
+    ) {
+      FakeSource.last = this;
+    }
+    close() {
+      this.closed = true;
+    }
+    send(message: Record<string, unknown>) {
+      const { data, ...head } = message;
+      if ((head.type === 'frame' || head.type === 'lane-frame') && typeof data === 'string') {
+        this.handlers.record(head, new Uint8Array(Buffer.from(data, 'base64')));
+      } else this.handlers.line(JSON.stringify(message));
+    }
+    end() {
+      this.handlers.ended();
+    }
   }
-  close() {
-    this.closed = true;
-    this.readyState = FakeSource.CLOSED;
-  }
-  send(message: unknown) {
-    this.onmessage?.({ data: JSON.stringify(message) });
-  }
+  return { FakeSource };
+});
+vi.mock('../../../../packages/run-ui/app/utils/run-stream', () => ({
+  openDesktopRunStream: (url: string, handlers: ConstructorParameters<typeof FakeSource>[1]) =>
+    new FakeSource(url, handlers),
+}));
+
+/** The base64 of a frame's bytes as the window heard them. */
+async function base64Of(frame: unknown): Promise<string> {
+  const data = (frame as { data: Blob }).data;
+  return Buffer.from(await data.arrayBuffer()).toString('base64');
 }
 
 describe('the window’s stream of its runs', () => {
@@ -566,7 +592,6 @@ describe('the window’s stream of its runs', () => {
     toasts.length = 0;
     FakeSource.last = null;
     vi.stubGlobal('reactive', reactive);
-    vi.stubGlobal('EventSource', FakeSource);
     vi.stubGlobal('useToast', () => ({ add: (toast: unknown) => toasts.push(toast) }));
     vi.stubGlobal('$fetch', async (url: string, init: { body: Record<string, unknown> }) => {
       expect(url).toBe('/api/desktop/runs/commands');
@@ -682,6 +707,43 @@ describe('the window’s stream of its runs', () => {
     // Its folder stays known, for the place of its codes.
     expect(runs.state.roots['desktop-7']).toBe(ROOT);
     off();
+    runs.want(false);
+  });
+
+  test('keeps each run’s attempts as the hub tells them, a rerun’s in place of the run’s before', async () => {
+    vi.stubGlobal('markRaw', markRaw);
+    const runs = await hub();
+    runs.want(true);
+    const source = FakeSource.last!;
+    source.send({ type: 'hello', viewer: VIEWER });
+    const started = 1_797_000_000_000;
+    const attempt = {
+      n: 0,
+      lane: 0,
+      test: 'abc',
+      retry: 0,
+      title: 'cart › adds a mug',
+      project: 'chromium',
+      began: started + 100,
+      ended: null,
+      status: null,
+      ok: null,
+      pausedMs: 0,
+    };
+    // An attempt may come before its run's session.
+    source.send({ type: 'attempt', ref: 'desktop-7', started, attempt });
+    source.send({ type: 'attempt', ref: 'desktop-7', started, attempt: { ...attempt, n: 1, lane: 1 } });
+    const ended = { ...attempt, ended: started + 900, status: 'passed', ok: true };
+    source.send({ type: 'attempt', ref: 'desktop-7', started, attempt: ended });
+    expect(runs.state.attempts['desktop-7']).toEqual({
+      started,
+      attempts: [ended, { ...attempt, n: 1, lane: 1 }],
+    });
+    // The run ended, its timeline stays; a rerun under the ref starts its own.
+    source.send({ type: 'session', session: sessionOf('desktop-7', [], { ended: true }) });
+    expect(runs.state.attempts['desktop-7']?.attempts).toHaveLength(2);
+    source.send({ type: 'attempt', ref: 'desktop-7', started: started + 60_000, attempt });
+    expect(runs.state.attempts['desktop-7']).toEqual({ started: started + 60_000, attempts: [attempt] });
     runs.want(false);
   });
 
@@ -839,6 +901,51 @@ describe('the window’s stream of its runs', () => {
     expect(lanesSaid()[4]).toEqual({ ref: 'desktop-7', lane: 0, on: false });
     runs.want(false);
     expect(runs.watchesLane('desktop-7', 0)).toBe(false);
+  });
+
+  test('asks a lane at the fastest pace its listeners show it at, again only as that changes', async () => {
+    vi.stubGlobal('document', { hidden: false, addEventListener: () => {} });
+    const runs = await hub();
+    runs.want(true);
+    const source = FakeSource.last!;
+    source.send({ type: 'hello', viewer: VIEWER });
+    await runs.setLaneWatch('desktop-7', 0, true);
+    const paces = () => posted.filter((body) => body.type === 'watch').map((body) => [body.on, body.pace]);
+    const tile = { fps: 5, width: 640, height: 384 };
+    const tileListener = () => {};
+    const offTile = runs.onLaneFrame('desktop-7', 0, tileListener, tile);
+    await vi.waitFor(() => expect(paces()).toEqual([[true, tile]]));
+
+    // The same pace again, or a listener of another lane, asks nothing of this one.
+    runs.paceLane('desktop-7', 0, tileListener, { ...tile });
+    runs.paceLane('desktop-7', 1, tileListener, FOCUSED_LANE_PACE);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(paces()).toHaveLength(1);
+
+    // A view that names no pace shows the lane alone: the lane asks the fastest and largest of the two.
+    const offLarge = runs.onLaneFrame('desktop-7', 0, () => {});
+    await vi.waitFor(() => expect(paces()).toHaveLength(2));
+    expect(paces()[1]).toEqual([true, FOCUSED_LANE_PACE]);
+    // The tile grows while the large view shows: the fastest is the same, and nothing is said.
+    runs.paceLane('desktop-7', 0, tileListener, { fps: 5, width: 1280, height: 704 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(paces()).toHaveLength(2);
+
+    // The large view goes: the lane asks the tile's pace again, as it is now.
+    offLarge();
+    await vi.waitFor(() => expect(paces()).toHaveLength(3));
+    expect(paces()[2]).toEqual([true, { fps: 5, width: 1280, height: 704 }]);
+    runs.paceLane('desktop-7', 0, tileListener, { fps: 2, width: 1280, height: 704 });
+    await vi.waitFor(() => expect(paces()).toHaveLength(4));
+    expect(paces()[3]).toEqual([true, { fps: 2, width: 1280, height: 704 }]);
+
+    // A new stream tells the lane at the pace it shows at now.
+    source.send({ type: 'hello', viewer: 'c'.repeat(32) });
+    await vi.waitFor(() => expect(paces()).toHaveLength(5));
+    expect(paces()[4]).toEqual([true, { fps: 2, width: 1280, height: 704 }]);
+    offTile();
+    await vi.waitFor(() => expect(paces()).toHaveLength(6));
+    expect(paces()[5]).toEqual([false, undefined]);
   });
 
   test('has the server read a lane’s pages for Inspect while a view shows it, again on each stream, until the lane’s watch ends', async () => {
@@ -1017,8 +1124,9 @@ describe('the window’s stream of its runs', () => {
     source.send(frame);
     // Another lane's, not watched, goes to nobody.
     source.send({ ...frame, lane: 1, data: '/9j/AB==' });
-    const { type: _type, ...heard } = frame;
-    expect(seen).toEqual([heard]);
+    const { type: _type, data: _data, ...heard } = frame;
+    expect(seen).toEqual([{ ...heard, data: expect.any(Blob) }]);
+    expect(await base64Of(seen[0])).toBe('/9j/AA==');
     // Why none comes goes to the listener, and is not kept in place of the image.
     const refused = {
       type: 'lane-frame',
@@ -1035,7 +1143,8 @@ describe('the window’s stream of its runs', () => {
     // A listener that comes later, as the tray opens again, gets the latest image at once.
     const later: unknown[] = [];
     const offLater = runs.onLaneFrame('desktop-7', 0, (f) => later.push(f));
-    expect(later).toEqual([expect.objectContaining({ data: '/9j/AA==' })]);
+    expect(later).toHaveLength(1);
+    expect(await base64Of(later[0])).toBe('/9j/AA==');
     offLater();
     // The run ends: its lanes are watched no more, and their images go.
     source.send({ type: 'session', session: sessionOf('desktop-7', [], { ended: true }) });

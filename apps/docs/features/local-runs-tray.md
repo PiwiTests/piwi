@@ -13,9 +13,9 @@ bisect, a [Flake Lab](./flake-lab) run, a bug report's run, a run an agent start
 window, under the page, and opens as a run starts and at each stop. Drag its top edge to resize it, or **Maximize**
 it; the window remembers its height. While it is open, the run page's **On your machine** card points to it.
 **Local runs**, at the foot of the sidebar, opens and closes it, and so do `g` then `t`. Closing it stops nothing.
-This page is about the runs the tray lists: how far each is, **Stop**, **Run again**, the code their stops make, their
-output, a reload and a restart. Each
-run's workers, their stops and their page: [Desktop app runs](./desktop-runs).
+This page is about the runs the tray lists: how far each is, **Stop**, **Run again**, their output, a reload and a
+restart. Each run's workers: [Desktop app runs](./desktop-runs), and all at once in the
+[Runs window](./desktop-runs-window).
 
 <figure>
   <img src="/screenshots/desktop-runs-tray.png" alt="The desktop app's window, the Local runs tray docked under the run page: on its left three runs, the newest counted 5 of 12 tests, 1 failed, and waiting at a stop; on its right that run's worker stopped at its page.pause() with Resume, Step and Finish and its page">

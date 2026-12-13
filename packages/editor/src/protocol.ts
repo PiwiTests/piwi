@@ -6,7 +6,7 @@
  * in VS Code, Code Vision in the JetBrains IDEs.
  */
 import type { LaneLayer } from '@piwitests/core/live-layers';
-import type { LaneLayerData } from '@piwitests/core/run-channel';
+import type { LaneLayerData, LanePage } from '@piwitests/core/run-channel';
 import type { ViewInput } from '@piwitests/core/run-view';
 
 /** A command a summary line runs when clicked. Clients implement each `command` id. */
@@ -2517,6 +2517,19 @@ export interface RunWorker {
   /** The tools that watch its page now, its slot's view or its stop's, each viewer once; absent while none does. */
   watchers?: RunPresence[];
   /**
+   * The open pages of its test while its slot is watched, from a reporter that lists them: each page's id, address
+   * (credentials hidden), viewport, whether its test shows it, and how a row of them names it (`name`, `size`). The
+   * editor's worker view of the slot can pin one (`piwi/lanePin`), the hub's viewers with their `watch`. Absent
+   * otherwise.
+   */
+  pages?: RunLanePage[];
+  /**
+   * The page of `pages` the editor's worker view of its slot shows in place of the one its test shows
+   * (`piwi/lanePin`); absent while it shows its test's. The service lets go of it as the page closes or another worker
+   * takes the slot.
+   */
+  pinned?: string;
+  /**
    * A Pause reached it and it has not stopped yet: it stops before its test's next call that Playwright's debugger
    * stops at (a long call, a `waitForTimeout`, finishes first), or the next test's first one. A client shows
    * **Pausing…**.
@@ -2969,10 +2982,12 @@ export interface LaneViewParams {
 /**
  * `piwi/laneFrame` (notification, server to client): a transient JPEG of the lane the editor watches, of the worker
  * `worker` while its test `test` (Playwright's id) runs, or at the stop `since` names; or why its page has no frame now
- * (`refused`). Never stored; the worker sends none of a test it left, and the service none of a stop that ended.
+ * (`refused`). From a reporter that lists its pages, `page` names the page it shows (`RunWorker.pages`), and `pinned`
+ * says it is the one the view pins (`piwi/lanePin`). Never stored; the worker sends none of a test it left, and the
+ * service none of a stop that ended.
  */
 export type LaneFrame = { ref: string; lane: number; worker: number; test: string | null; since: string | null } & (
-  | { data: string; width: number; height: number }
+  | { data: string; width: number; height: number; page?: string; pinned?: true }
   | { refused: string }
 );
 
@@ -2986,7 +3001,28 @@ export type LaneFrame = { ref: string; lane: number; worker: number; test: strin
  */
 export type LaneViewLayer = { ref: string; lane: number; worker: number; test: string | null } & LaneLayerData;
 
+/**
+ * An open page of a watched slot's test (`RunWorker.pages`): its id, address, viewport and whether its test shows it, as
+ * the worker says them, with its name (host and path, at most 48 characters) and its viewport as a row shows them
+ * (`1280×720`, null for a page without one).
+ */
+export type RunLanePage = LanePage & { name: string; size: string | null };
+
+/**
+ * `piwi/lanePin`: the worker view shows the page `page` of the slot it watches (`LaneViewParams`), a page of
+ * `RunWorker.pages`, in place of the one its test shows, its test's again when `page` is left out. The view then takes
+ * no input at a stop (`piwi/pageInput`). Refused for a slot it does not watch, a worker whose reporter lists no pages,
+ * and a fifth page pinned by the slot's viewers; the pin lasts until the page closes, another worker takes the slot or
+ * the watch ends (`RunWorker.pinned`).
+ */
+export interface LanePinParams {
+  ref: string;
+  lane: number;
+  page?: string;
+}
+
 export const LANE_VIEW_REQUEST = 'piwi/laneView';
+export const LANE_PIN_REQUEST = 'piwi/lanePin';
 export const LANE_FRAME_NOTIFICATION = 'piwi/laneFrame';
 export const LANE_LAYER_NOTIFICATION = 'piwi/laneLayer';
 

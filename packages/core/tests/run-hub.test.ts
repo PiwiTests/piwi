@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { EditorDiscovery } from '../src/editor-discovery';
-import { MAX_STOP_ERROR } from '../src/run-channel';
+import { encodeRecord, MAX_STOP_ERROR, runChannelReader } from '../src/run-channel';
 import {
   canStopRun,
   HUB_FEATURES,
@@ -28,10 +28,11 @@ import {
   MAX_HUB_PRESENCE,
   parseHubMessage,
   parseLiveAnswer,
+  readHubImageRecord,
   type HubMessage,
   type HubSession,
 } from '../src/run-hub';
-import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
+import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
 
 const json = (value: unknown) => JSON.stringify(value);
 
@@ -326,6 +327,22 @@ describe('the hub’s WebSocket', () => {
       },
       { type: 'answer', id: 5, ok: false, message: 'The test went on.', requests: [] },
       {
+        type: 'answer',
+        id: 7,
+        ok: true,
+        message: 'Played.',
+        overlay: {
+          kind: 'list',
+          x: 20,
+          y: 20,
+          width: 200,
+          height: 30,
+          fontSize: 14,
+          selected: 0,
+          options: [{ label: 'France', group: '', disabled: false }],
+        },
+      },
+      {
         type: 'code',
         ref: 'ed-0a1b2c3d',
         worker: 0,
@@ -486,6 +503,7 @@ describe('the hub’s WebSocket', () => {
       { type: 'answer', id: 1, ok: 'yes', message: '' },
       { type: 'answer', id: 1, ok: true, message: 'x', image: { mime: 'image/svg+xml', data: 'PHN2Zz4=' } },
       { type: 'answer', id: 1, ok: true, message: 'x', image: { mime: 'image/jpeg', data: '<svg>' } },
+      { type: 'answer', id: 1, ok: true, message: 'x', overlay: { kind: 'pointer', cursor: 'url(x)', title: '' } },
       { type: 'answer', id: 1, ok: true, message: 'x', requests: {} },
       { type: 'answer', id: 1, ok: true, message: 'x', requests: [{ id: 1, method: 'GET', url: 'u', status: 9 }] },
       { type: 'welcome', pid: 0, version: '1', client: null, roots: [], keepaliveMs: 1 },
@@ -669,12 +687,47 @@ describe('the live view on the hub', () => {
     ).toEqual({
       type: 'invalid',
       id: 2,
-      message: 'Event 2 is of a type other than mouse, wheel, key or text.',
+      message: 'Event 2 is of a type other than mouse, wheel, key, text, choose or menu.',
     });
     const many = Array.from({ length: MAX_VIEW_EVENTS + 1 }, () => events[0]);
     expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', since: 'S', events: many }))).toMatchObject({
       type: 'invalid',
       message: `The input carries ${MAX_VIEW_EVENTS} events at most.`,
+    });
+    // Input with no stop names the running test a person assists, and its worker.
+    expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', worker: 1, test: 'T-1', events }))).toEqual({
+      type: 'input',
+      id: 2,
+      ref: 'ed-1',
+      worker: 1,
+      since: null,
+      test: 'T-1',
+      events,
+    });
+    expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', worker: 1, test: '', events }))).toEqual({
+      type: 'invalid',
+      id: 2,
+      message: 'Input to a running test names it: its id, of 256 characters at most.',
+    });
+    expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', test: 'T-1', events }))).toEqual({
+      type: 'invalid',
+      id: 2,
+      message: 'Input to a running test needs its worker.',
+    });
+    expect(parseHubCommand(json({ type: 'assist', id: 4, ref: 'ed-1', lane: 0, on: true }))).toEqual({
+      type: 'assist',
+      id: 4,
+      ref: 'ed-1',
+      lane: 0,
+      on: true,
+    });
+    expect(parseHubCommand(json({ type: 'assist', id: 4, ref: 'ed-1', lane: -1, on: true }))).toMatchObject({
+      type: 'invalid',
+      message: 'assist needs the lane: a parallelIndex, from 0.',
+    });
+    expect(parseHubCommand(json({ type: 'assist', id: 4, ref: 'ed-1', lane: 0 }))).toMatchObject({
+      type: 'invalid',
+      message: 'assist needs on: true to assist the test, false to give it back.',
     });
     expect(parseHubCommand(json({ type: 'pick-at', id: 3, ref: 'ed-1', worker: 2, since: 'S', x: 20, y: 90 }))).toEqual(
       { type: 'pick-at', id: 3, ref: 'ed-1', worker: 2, since: 'S', x: 20, y: 90 },
@@ -909,6 +962,156 @@ describe('a lane watched on the hub', () => {
       type: 'session',
       session: watched,
     });
+  });
+
+  test('reads a pinned page: watch’s page, the page a lane frame shows, and a worker’s pages', () => {
+    expect(HUB_FEATURES).toContain('pages');
+    const watch = { type: 'watch', id: 3, ref: 'ed-1', lane: 2, on: true };
+    expect(parseHubCommand(json({ ...watch, page: 'p2' }))).toEqual({ ...watch, page: 'p2' });
+    expect(parseHubCommand(json({ ...watch, layers: ['calls'], page: 'p2' }))).toEqual({
+      ...watch,
+      layers: ['calls'],
+      page: 'p2',
+    });
+    for (const page of ['page', 'p0', 2, null]) {
+      expect(parseHubCommand(json({ ...watch, page }))).toMatchObject({ type: 'invalid', id: 3 });
+    }
+    // The pace a connection shows the lane at, at a hub whose features list it.
+    expect(HUB_FEATURES).toContain('pace');
+    const pace = { fps: 5, width: 480, height: 300 };
+    expect(parseHubCommand(json({ ...watch, page: 'p2', pace }))).toEqual({ ...watch, page: 'p2', pace });
+    expect(parseHubCommand(json({ ...watch, layers: ['calls'], pace }))).toEqual({ ...watch, layers: ['calls'], pace });
+    for (const bad of [{ ...pace, fps: 16 }, { ...pace, width: 2000 }, { fps: 5 }, 5, null]) {
+      expect(parseHubCommand(json({ ...watch, pace: bad }))).toMatchObject({
+        type: 'invalid',
+        id: 3,
+        message: expect.stringContaining('watch names its pace'),
+      });
+    }
+    const frame = {
+      type: 'lane-frame',
+      ref: 'ed-1',
+      lane: 1,
+      worker: 4,
+      test: 'abc',
+      since: null,
+      width: 1280,
+      height: 720,
+      data: '/9j/4A==',
+    };
+    expect(parseHubMessage(json({ ...frame, page: 'p3' }))).toEqual({ ...frame, page: 'p3' });
+    expect(parseHubMessage(json({ ...frame, page: 'three' }))).toEqual(frame);
+    const pages = [
+      { page: 'p1', url: 'https://shop.test/', width: 1280, height: 720, shown: true },
+      { page: 'p2', url: 'about:blank', width: null, height: null, shown: false },
+    ];
+    const listed = { ...session, workers: [{ ...session.workers[0]!, pages }] };
+    expect(parseHubMessage(json({ type: 'session', session: listed }))).toEqual({ type: 'session', session: listed });
+    for (const broken of ['p1', [], null]) {
+      const read = parseHubMessage(
+        json({ type: 'session', session: { ...listed, workers: [{ ...listed.workers[0]!, pages: broken }] } }),
+      );
+      expect(read).toEqual({ type: 'session', session });
+    }
+  });
+
+  test('reads an attempt of a run as it runs and once it ended, and the run’s start', () => {
+    expect(HUB_FEATURES).toContain('attempts');
+    const running = {
+      n: 3,
+      lane: 1,
+      test: 'abc',
+      retry: 1,
+      title: 'cart › adds a mug',
+      project: 'chromium',
+      began: 1_797_000_000_000,
+      ended: null,
+      status: null,
+      ok: null,
+      pausedMs: 0,
+    };
+    const ended = { ...running, ended: 1_797_000_004_500, status: 'failed', ok: false, pausedMs: 1200 };
+    for (const attempt of [running, ended, { ...ended, status: 'failed', ok: true }, { ...ended, assisted: true }]) {
+      expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', started: 1_796_999_990_000, attempt }))).toEqual({
+        type: 'attempt',
+        ref: 'ed-1',
+        started: 1_796_999_990_000,
+        attempt,
+      });
+    }
+    for (const attempt of [
+      { ...running, status: 'passed' },
+      { ...ended, ended: running.began - 1 },
+      { ...ended, status: '' },
+      { ...ended, ok: null },
+      { ...running, title: 'x'.repeat(MAX_HUB_MESSAGE + 1) },
+      { ...running, n: -1 },
+      { ...running, began: 1.5 },
+    ]) {
+      expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', started: 1_796_999_990_000, attempt }))).toBeNull();
+    }
+    const strange = parseHubMessage(
+      json({ type: 'attempt', ref: 'ed-1', started: 1, attempt: { ...ended, assisted: 1 } }),
+    );
+    expect(strange).toMatchObject({ attempt: ended });
+    expect(strange).not.toHaveProperty('attempt.assisted');
+    expect(parseHubMessage(json({ type: 'attempt', ref: '../x', started: 0, attempt: running }))).toBeNull();
+    expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', attempt: running }))).toBeNull();
+    expect(parseHubMessage(json({ type: 'session', session: { ...session, started: running.began } }))).toEqual({
+      type: 'session',
+      session: { ...session, started: running.began },
+    });
+    expect(parseHubMessage(json({ type: 'session', session: { ...session, started: 'now' } }))).toEqual({
+      type: 'session',
+      session,
+    });
+  });
+
+  test('reads a frame a hub sent as a run record among its lines, checked as the message would be', () => {
+    const lane = {
+      type: 'lane-frame',
+      ref: 'ed-1',
+      lane: 1,
+      worker: 4,
+      test: 'abc',
+      since: null,
+      width: 1280,
+      height: 720,
+    };
+    const stop = { type: 'frame', ref: 'ed-1', worker: 4, since: 's1', width: 800, height: 600 };
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const heard: Array<{ line?: string; head?: unknown; data?: number[] }> = [];
+    const read = runChannelReader(
+      (line) => heard.push({ line }),
+      (header, data) => heard.push({ head: readHubImageRecord(header, data), data: [...data] }),
+      () => heard.push({ line: 'overflow' }),
+    );
+    const parts = [
+      new TextEncoder().encode('{"type":"listed"}\n'),
+      encodeRecord({ ...lane, page: 'p2' }, jpeg),
+      new TextEncoder().encode('\n'),
+      encodeRecord(stop, jpeg),
+    ];
+    const all = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    // Read in pieces of any length, it reads the same.
+    for (let i = 0; i < all.length; i += 7) read(all.subarray(i, i + 7));
+    expect(heard).toEqual([
+      { line: '{"type":"listed"}' },
+      { head: { ...lane, page: 'p2' }, data: [...jpeg] },
+      { head: stop, data: [...jpeg] },
+    ]);
+    expect(readHubImageRecord({ ...lane, page: 'two' }, jpeg)).toEqual(lane);
+    expect(readHubImageRecord(lane, new Uint8Array(0))).toBeNull();
+    expect(readHubImageRecord(lane, new Uint8Array(MAX_VIEW_FRAME + 1))).toBeNull();
+    expect(readHubImageRecord({ ...lane, refused: 'Too long.' }, jpeg)).toBeNull();
+    expect(readHubImageRecord({ ...lane, ref: 'not a ref!' }, jpeg)).toBeNull();
+    expect(readHubImageRecord({ ...stop, since: null }, jpeg)).toBeNull();
+    expect(readHubImageRecord({ ...lane, type: 'session' }, jpeg)).toBeNull();
   });
 });
 

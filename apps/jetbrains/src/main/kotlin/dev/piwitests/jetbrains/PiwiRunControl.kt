@@ -261,6 +261,8 @@ class PiwiRunSessions(private val project: Project) : Disposable {
     /** The Worker tab, and the slot it watches (a run's ref, a parallel index); on the event thread. */
     private var workerTab: Content? = null
     private var laneTarget: Pair<String, Int>? = null
+    /** A pin of the Worker tab's row of pages waits for the service's answer: the row is off until it comes. */
+    private var pinAsking = false
     @Volatile private var watchingLane: LaneViewParams? = null
     /**
      * The slots (a run's ref and a lane) whose Open the trace so far waits for the service's answer: that slot's button
@@ -346,6 +348,8 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         override fun driveStop(params: DriveStopParams) = existingServer()?.driveStop(params)?.orNull()
 
         override fun laneView(params: LaneViewParams) = existingServer()?.laneView(params)?.orNull()
+
+        override fun lanePin(params: LanePinParams) = existingServer()?.lanePin(params)?.orNull()
 
         override fun ciWatch(params: CiWatchParams) = existingServer()?.ciWatch(params)?.orNull()
         override fun ciLetGo(params: CiLetGoParams) = existingServer()?.ciLetGo(params)?.orNull()
@@ -822,6 +826,7 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             if (ciTarget == null) laneAt(worker, lane.stop)
             worker.layers?.note(Glue.laneLayersNote(lane.worker))
             worker.traceable(Glue.canOpenTrace(lane.worker), target in traceAsking)
+            drawPages()
             // The service ends the view with the run, and Watch is off for the next.
             if (sessions[target.first] == null && (watchingLane != null || worker.liveWanted)) {
                 watchingLane = null
@@ -1042,6 +1047,7 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             (liveWorkerTab()?.component as? PausedPagePanel)?.controlTexts.orEmpty(),
             (liveWorkerTab()?.component as? PausedPagePanel)?.interactOffered == true,
             livePage()?.displayName,
+            (liveWorkerTab()?.component as? PausedPagePanel)?.pageButtons.orEmpty(),
         )
     }
 
@@ -1070,6 +1076,8 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         val workerInteract: Boolean = false,
         /** The Paused page tab's name: the worker of the stop it shows. */
         val pageTab: String? = null,
+        /** The Worker tab's row of pages, each button by its accessible name and whether it is pressed. */
+        val workerPages: List<Pair<String, Boolean>> = emptyList(),
     )
 
     /** A stop's page: the Worker tab, selected, while it shows the stop's slot in sight; else the Paused page tab. */
@@ -1342,6 +1350,10 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             layersFor(panel).note(Glue.laneLayersNote(shown))
             panel.openTrace = { openTrace() }
             panel.traceable(Glue.canOpenTrace(shown), (ref to lane) in traceAsking)
+            pinAsking = false
+            panel.pinPage = { page -> pinPage(page) }
+            panel.pages(null)
+            panel.pinnedPage(false)
             panel.configureLive(true, true, true) { on -> watchLane(on) }
             laneStopKey = LANE_UNDRAWN
             laneAt(panel, Glue.laneShown(sessions[ref], lane, stops()).stop)
@@ -1517,6 +1529,10 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             panel.openCiPlace = { openCiPlace() }
             panel.openTrace = null
             panel.traceable(false, false)
+            pinAsking = false
+            panel.pinPage = null
+            panel.pages(null)
+            panel.pinnedPage(false)
             layersFor(panel, ci = true)
             laneStopKey = LANE_UNDRAWN
             panel.controls(null) { DefaultActionGroup() }
@@ -1658,6 +1674,40 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         panel.traceable(Glue.canOpenTrace(Glue.laneShown(sessions[slot.first], slot.second, stops()).worker), slot in traceAsking)
     }
 
+    /**
+     * The Worker tab's row of its slot's pages (`Glue.lanePagesRow`) while its watch is accepted, none otherwise, and
+     * Interact off and not offered while the view pins a page in place of the one its test shows. On the event thread.
+     */
+    private fun drawPages() {
+        val panel = liveWorkerTab()?.component as? PausedPagePanel ?: return
+        val slot = laneTarget
+        val lane = watchingLane
+        val worker = if (slot != null && ciTarget == null) Glue.laneShown(sessions[slot.first], slot.second, stops()).worker else null
+        val accepted = lane != null && acceptedLane === lane
+        panel.pages(if (accepted) Glue.lanePagesRow(worker, pinAsking) else null)
+        panel.pinnedPage(accepted && worker?.pinned != null)
+    }
+
+    /**
+     * A button of the Worker tab's row of pages: show `page` in place of the one its test shows, or follow the test again
+     * (null), Interact going off first, one ask at a time, why not in the tab's note. The service's next session says
+     * which page the view pins (`RunWorker.pinned`). On the event thread.
+     */
+    private fun pinPage(page: String?) {
+        val lane = watchingLane ?: return
+        if (acceptedLane !== lane || pinAsking) return
+        val panel = liveWorkerTab()?.component as? PausedPagePanel ?: return
+        panel.letGo()
+        pinAsking = true
+        drawPages()
+        queueWorkerCall({ if (watchingLane === lane) remote.lanePin(LanePinParams(lane.ref, lane.lane, page)) else null }) { result ->
+            if (watchingLane !== lane) return@queueWorkerCall
+            pinAsking = false
+            if (result?.ok != true) panel.note(result?.message ?: Glue.SERVICE_NO_ANSWER)
+            drawPages()
+        }
+    }
+
     /** Pause the worker `worker` of the run `ref` and watch its slot `lane` in the Worker tab. On the event thread. */
     fun pauseAndWatch(target: Glue.WatchTarget) {
         showWorker(target.ref, target.lane)
@@ -1766,6 +1816,7 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         val previous = watchingLane
         watchingLane = null
         if (acceptedLane === previous) acceptedLane = null
+        pinAsking = false
         pendingLaneFrame.set(null)
         if (previous != null) {
             requestLaneView(previous.copy(on = false))
@@ -1776,6 +1827,7 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         stopLaneView()
         val panel = liveWorkerTab()?.component as? PausedPagePanel ?: return
         panel.watching(false)
+        drawPages()
         val (ref, lane) = laneTarget ?: return
         if (!on || !laneInSight(panel)) {
             // Watch off: the stops it showed go to the Paused page tab.
@@ -1792,11 +1844,13 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             if (result?.ok == true) {
                 acceptedLane = params
                 panel.watching(true)
+                drawPages()
                 // A tab selected while the watch started asks for its layer now.
                 relayer()
                 takeSlot(ref, lane)
             } else {
                 stopLaneView()
+                drawPages()
                 panel.note(result?.message ?: Glue.SERVICE_NO_ANSWER)
                 panel.liveWanted = false
                 // The stops it showed go to the Paused page tab.
@@ -2713,6 +2767,9 @@ internal interface RunRemote {
 
     fun laneView(params: LaneViewParams): RunControlResult?
 
+    /** The Worker tab's view of its slot shows one of the slot's pages (`page`), or the one its test shows (none). */
+    fun lanePin(params: LanePinParams): RunControlResult?
+
     /** The Worker tab watches a CI run's lane (`on`), or stops. */
     fun ciWatch(params: CiWatchParams): RunControlResult?
 
@@ -2807,6 +2864,20 @@ internal class PausedPagePanel : JPanel(BorderLayout()) {
         private set
     /** At a stop of a watched worker, whether its page takes input: Interact is offered only then (`inputAt`). */
     private var inputOffered = true
+    /** The view shows a page pinned in place of the one its test shows: it takes no input (`pinnedPage`). */
+    private var pinned = false
+    /** The Worker tab's row of its slot's pages (`pages`), under Watch and Interact. */
+    private val pagesRow = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0)).apply {
+        border = JBUI.Borders.emptyTop(2)
+        isVisible = false
+    }
+    private var pagesShown: Glue.LanePagesRow? = null
+    /** A button of the row of pages was pressed: the page it asks for, or null to follow the test. */
+    var pinPage: ((String?) -> Unit)? = null
+    /** The row of pages, each button by its accessible name and whether it is pressed: what the tests read. */
+    internal val pageButtons: List<Pair<String, Boolean>>
+        get() = if (!pagesRow.isVisible) emptyList()
+            else pagesRow.components.filterIsInstance<JToggleButton>().map { it.accessibleContext.accessibleName to it.isSelected }
     /** **Open the trace so far**, in the Worker tab: shown while its slot's worker can open its test's trace (`traceable`). */
     private val trace = JButton(Glue.OPEN_TRACE, AllIcons.FileTypes.Archive).apply {
         toolTipText = Glue.OPEN_TRACE_TITLE
@@ -3004,6 +3075,45 @@ internal class PausedPagePanel : JPanel(BorderLayout()) {
     }
 
     /**
+     * The Worker tab's row of its slot's pages (`Glue.lanePagesRow`), drawn again only as it changes; none while `row`
+     * is null. A press asks for its page, or to follow the test (`pinPage`), the buttons pressed as the service answers.
+     */
+    fun pages(row: Glue.LanePagesRow?) {
+        if (row == pagesShown) return
+        pagesShown = row
+        pagesRow.removeAll()
+        pagesRow.accessibleContext.accessibleName = row?.label
+        for (item in row?.items.orEmpty()) {
+            pagesRow.add(JToggleButton(listOfNotNull("▶".takeIf { item.shown }, item.label, item.size).joinToString(" ")).apply {
+                putClientProperty("html.disable", true)
+                isSelected = item.pressed
+                isEnabled = !row!!.asking
+                toolTipText = Glue.htmlTooltip(item.title)
+                accessibleContext.accessibleName =
+                    listOfNotNull("${row.shownLabel}:".takeIf { item.shown }, item.label, item.size).joinToString(" ")
+                addActionListener {
+                    isSelected = item.pressed
+                    pinPage?.invoke(item.pin)
+                }
+            })
+        }
+        pagesRow.isVisible = row != null
+        pagesRow.revalidate()
+        pagesRow.repaint()
+    }
+
+    /**
+     * The view pins a page in place of the one its test shows (`on`): Interact goes off, its stop given back, and is not
+     * offered until it follows the test again.
+     */
+    fun pinnedPage(on: Boolean) {
+        if (on == pinned) return
+        pinned = on
+        if (on && interact.isSelected) letGo()
+        interact.isEnabled = isWatching && inputOffered && !pinned
+    }
+
+    /**
      * The stop's controls as a toolbar under Watch and Interact, for the stop `key` names (`group` built once it
      * changes); none away from a stop (`key` null).
      */
@@ -3034,7 +3144,7 @@ internal class PausedPagePanel : JPanel(BorderLayout()) {
         interact.isVisible = live.isVisible
         if (acceptsInput == false) stopInteracting()
         inputOffered = acceptsInput == true
-        interact.isEnabled = isWatching && inputOffered
+        interact.isEnabled = isWatching && inputOffered && !pinned
     }
 
     /**
@@ -3080,7 +3190,7 @@ internal class PausedPagePanel : JPanel(BorderLayout()) {
      */
     fun watching(on: Boolean, keepInteract: Boolean = false) {
         isWatching = on
-        interact.isEnabled = on && inputOffered
+        interact.isEnabled = on && inputOffered && !pinned
         if (!on) {
             if (!keepInteract) turnInteractOff()
             captured = false; held = null; modifiers = emptyList()
@@ -3225,6 +3335,7 @@ internal class PausedPagePanel : JPanel(BorderLayout()) {
             border = JBUI.Borders.emptyBottom(4)
             add(label)
             add(JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 4, 0)).apply { add(live); add(interact); add(trace) })
+            add(pagesRow)
             add(controlsRow)
             add(heldBox)
             add(hint)

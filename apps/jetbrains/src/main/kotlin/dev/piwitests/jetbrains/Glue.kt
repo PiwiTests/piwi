@@ -4996,6 +4996,58 @@ object Glue {
      */
     fun canOpenTrace(worker: RunWorker?): Boolean = worker?.traces == true && worker.test != null
 
+    /** A button of the Worker tab's row of pages: what a click asks (`pin`: a page, or null to follow the test). */
+    data class LanePageButton(
+        val label: String,
+        /** The page's viewport (`1280×720`); null for Follow the test and a page without one. */
+        val size: String?,
+        val title: String,
+        /** The view shows it: the page pinned, or Follow the test while none is. */
+        val pressed: Boolean,
+        /** Its test shows this page. */
+        val shown: Boolean,
+        val pin: String?,
+    )
+
+    /** The Worker tab's row of pages: its name, Follow the test then each page, and whether a pin waits for its answer. */
+    data class LanePagesRow(val label: String, val shownLabel: String, val items: List<LanePageButton>, val asking: Boolean)
+
+    /**
+     * The row over the Worker tab's image, while its slot's test has more than one page open or the view pins one, from a
+     * reporter that lists them (`RunWorker.pages`): **Follow the test**, then each page by its name and viewport, the one
+     * its test shows marked, the one the view pins (`RunWorker.pinned`) pressed, a click on it following the test again;
+     * off while a pin waits for the service's answer (`asking`). Null otherwise, as VS Code's `lanePagesRow`.
+     */
+    fun lanePagesRow(worker: RunWorker?, asking: Boolean): LanePagesRow? {
+        val pages = worker?.pages.orEmpty()
+        val pinned = worker?.pinned
+        if (pages.size < 2 && pinned == null) return null
+        val follow = LanePageButton(
+            EditorWords.words("page.follow"),
+            null,
+            EditorWords.words("page.follow.title"),
+            pressed = pinned == null,
+            shown = false,
+            pin = null,
+        )
+        return LanePagesRow(
+            EditorWords.words("page.pages"),
+            EditorWords.words("page.shown"),
+            listOf(follow) + pages.map { page ->
+                val isPinned = page.page == pinned
+                LanePageButton(
+                    page.name,
+                    page.size,
+                    EditorWords.words(if (isPinned) "page.unpin.title" else "page.pin.title", "url" to page.url),
+                    pressed = isPinned,
+                    shown = page.shown,
+                    pin = if (isPinned) null else page.page,
+                )
+            },
+            asking,
+        )
+    }
+
     /**
      * What the answer to **Open the trace so far** for the slot `asked` (a run's ref and a lane) says: as it is while the
      * Worker tab shows that slot (`shown`), else with the name of the worker it is for in front.

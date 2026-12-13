@@ -6,6 +6,9 @@
  * height. Mounted once in the default layout's main column; runs keep going while it is closed, and closing it never
  * stops anything. Renders nothing without the IPC bridge.
  *
+ * **Runs window**, in its head, opens the window that shows a whole run live, each worker a tile, with its timeline
+ * (`pages/desktop/runs.vue`), which each run a person attends opens as it begins while its Settings say so.
+ *
  * Its runs and the run shown are the layer's runs panel (`DesktopRunsPanel`, as Piwi Runner's window shows its own). On
  * its left, the runs: **Running now**, the runs another window of the app started, then **Finished**, each line saying
  * how the run stands (`useDesktopRunBadge`: `3 of 9 tests · 1 failed` while it runs, how it ended after), whether a
@@ -50,6 +53,7 @@ import {
   type LocalRun,
 } from '~/composables/useDesktopLocalRuns';
 import { desktopEditorRunsOf, desktopRunOf } from '~/utils/desktop-run-view';
+import { openDesktopRunsWindow } from '~/utils/desktop-runs-window';
 import { desktopRunName, desktopRunWaits, desktopStopSaid, desktopWorkerKey } from '@piwitests/run-ui/run-view';
 
 const store = useDesktopLocalRuns();
@@ -260,6 +264,12 @@ function announce(text: string) {
   });
 }
 
+/** Opens the Runs window, or brings it forward; the live region says why the shell could not. */
+async function openRunsWindow() {
+  const refused = await openDesktopRunsWindow();
+  if (refused) announce(`The Runs window could not open: ${refused}`);
+}
+
 /**
  * Every stop the window hears is shown: the plugin opens the tray, its run shows, its worker scrolls into view, and the
  * live region reads it out.
@@ -445,6 +455,16 @@ const groups = computed(() => [
       <h2 class="text-sm font-semibold">Local runs</h2>
       <UBadge v-if="activeCount > 0" color="info" variant="subtle" size="sm">{{ activeCount }} active</UBadge>
       <span class="flex-1" />
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-layout-grid"
+        data-testid="open-runs-window"
+        @click="openRunsWindow"
+      >
+        Runs window
+      </UButton>
       <UTooltip v-if="finished.length > 0" text="Clear finished runs">
         <UButton
           size="xs"

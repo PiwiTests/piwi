@@ -1,4 +1,5 @@
 import type { Component, InjectionKey } from 'vue';
+import type { DesktopPageWindowAsk } from './runs-window';
 
 /**
  * **Inspect** of a watched lane, for a host that reads the pages of a lane's running test (the dashboard's desktop
@@ -30,8 +31,12 @@ export interface RunViewInspect {
  * view offers none of it.
  */
 export interface RunViewHost {
-  /** **Open in a window**: the shell opens a worker in a window of its own (`desktop_open_worker_window`). */
-  workerWindows: boolean;
+  /**
+   * **Open in a window**: the shell opens a page of a lane in a window of its own at the size asked
+   * (`desktop_open_page_window`), or brings it forward at that size; answers why it could not, null once it did. The live
+   * view offers no page window without it, nor outside the shell.
+   */
+  pageWindow: ((ask: DesktopPageWindowAsk) => Promise<string | null>) | null;
   /**
    * The link a stop's place opens the file in an editor with, given `file-path`, `line`, `root` and `inline`; the place
    * shows as text without one.
@@ -43,5 +48,5 @@ export interface RunViewHost {
 
 export const RUN_VIEW_HOST: InjectionKey<RunViewHost> = Symbol('run-view-host');
 
-/** What the live view shows when its host provides nothing: no worker's window, no link to the file, no Inspect. */
-export const PLAIN_RUN_VIEW_HOST: RunViewHost = { workerWindows: false, placeLink: null, inspect: null };
+/** What the live view shows when its host provides nothing: no page window, no link to the file, no Inspect. */
+export const PLAIN_RUN_VIEW_HOST: RunViewHost = { pageWindow: null, placeLink: null, inspect: null };

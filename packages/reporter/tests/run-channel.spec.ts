@@ -292,7 +292,7 @@ describe('the worker’s run connection', () => {
           'share',
         ],
         holds: ['failure'],
-        features: ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions'],
+        features: ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes', 'pages', 'pace', 'assist'],
       });
       const answers: string[] = [];
       const held = holdStop(STOP, (answer) => void answers.push(answer));
@@ -397,8 +397,7 @@ describe('the worker’s run connection', () => {
         what: 'record',
         value: {
           ok: false,
-          message:
-            "Record needs the pause bar in the test's window, and this stop shows none: run the test headed.",
+          message: "Record needs the pause bar in the test's window, and this stop shows none: run the test headed.",
         },
       });
     } finally {

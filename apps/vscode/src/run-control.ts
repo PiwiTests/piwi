@@ -300,11 +300,11 @@ export interface StopsChange {
 }
 
 /**
- * Whether input sent to a stop's page is the person acting on it: a press, a click, a key, text or the wheel; a pointer
- * moving, or a button or key let go, is not.
+ * Whether input sent to a stop's page is the person acting on it: a press, a click, a key, text, the wheel, an option or
+ * a menu entry chosen; a pointer moving, or a button or key let go, is not.
  */
 export function actsOnPage(events: readonly ViewInput[]): boolean {
-  return events.some((e) => e.type === 'text' || e.type === 'wheel' || (e.action !== 'move' && e.action !== 'up'));
+  return events.some((e) => (e.type === 'mouse' || e.type === 'key' ? e.action !== 'move' && e.action !== 'up' : true));
 }
 
 /** What a control from the editor records: the slot the person is on, a wait for a slot's next stop, and the answer. */
@@ -2110,6 +2110,65 @@ export interface PausedPageView {
    * code…, each a command run for the stop the page shows; `shown` tells a press on a page no longer shown apart.
    */
   controls?: { shown: number; items: StopControl[] } | null;
+  /** The worker panel's row of its slot's pages (`lanePagesRow`); null or absent while it shows none. */
+  pages?: LanePagesRow | null;
+}
+
+/** A button of the worker panel's row of pages: what a click asks (`pin`: a page, or null to follow the test). */
+export interface LanePageButton {
+  label: string;
+  /** The page's viewport (`1280×720`); null for Follow the test and a page without one. */
+  size: string | null;
+  title: string;
+  /** The view shows it: the page pinned, or Follow the test while none is. */
+  pressed: boolean;
+  /** Its test shows this page. */
+  shown: boolean;
+  pin: string | null;
+}
+
+/** The worker panel's row of pages: its name, Follow the test then each page, and whether a pin waits for its answer. */
+export interface LanePagesRow {
+  label: string;
+  /** What a page its test shows says to a screen reader. */
+  shownLabel: string;
+  items: LanePageButton[];
+  asking: boolean;
+}
+
+/**
+ * The row over the worker panel's image, while its slot's test has more than one page open or the view pins one, from a
+ * reporter that lists them (`RunWorker.pages`): **Follow the test**, then each page by its name and viewport, the one
+ * its test shows marked, the one the view pins (`RunWorker.pinned`) pressed, a click on it following the test again;
+ * off while a pin waits for the service's answer (`asking`). Null otherwise.
+ */
+export function lanePagesRow(worker: RunWorker | null, asking: boolean): LanePagesRow | null {
+  const pages = worker?.pages ?? [];
+  const pinned = worker?.pinned ?? null;
+  if (pages.length < 2 && !pinned) return null;
+  return {
+    label: editorWords('page.pages'),
+    shownLabel: editorWords('page.shown'),
+    asking,
+    items: [
+      {
+        label: editorWords('page.follow'),
+        size: null,
+        title: editorWords('page.follow.title'),
+        pressed: !pinned,
+        shown: false,
+        pin: null,
+      },
+      ...pages.map((page) => ({
+        label: page.name,
+        size: page.size,
+        title: editorWords(page.page === pinned ? 'page.unpin.title' : 'page.pin.title', { url: page.url }),
+        pressed: page.page === pinned,
+        shown: page.shown,
+        pin: page.page === pinned ? null : page.page,
+      })),
+    ],
+  };
 }
 
 /**
@@ -2335,7 +2394,7 @@ export function pausedPageHtml(view: PausedPageView, nonce: string, scriptUri?: 
     '<head>',
     '<meta charset="UTF-8">',
     `<meta http-equiv="Content-Security-Policy" content="${csp}">`,
-    `<style nonce="${nonce}">body{margin:0;padding:8px 12px;font:13px var(--vscode-font-family);color:var(--vscode-foreground)}p{margin:0 0 8px}.hint,.note{color:var(--vscode-descriptionForeground)}img{max-width:100%;border:1px solid var(--vscode-panel-border)}img.pick{cursor:crosshair}img.stale{opacity:.5}img:focus{outline:2px solid var(--vscode-focusBorder)}.tools,.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.toggle{position:relative;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--vscode-panel-border);border-radius:2px;cursor:pointer}.toggle input{position:absolute;opacity:0;width:1px;height:1px;margin:0}.toggle:has(input:checked){background:var(--vscode-inputOption-activeBackground);border-color:var(--vscode-inputOption-activeBorder)}.toggle:has(input:focus-visible){outline:1px solid var(--vscode-focusBorder)}.toggle:has(input:disabled){opacity:.5;cursor:default}.glyph{width:16px;height:16px;fill:currentColor}.glyph.line{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}button{font:inherit;color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground);border:1px solid var(--vscode-button-border,transparent);border-radius:2px;padding:2px 8px;cursor:pointer}button:hover{background:var(--vscode-button-secondaryHoverBackground)}button:disabled{opacity:.5;cursor:default}details{margin:8px 0;color:var(--vscode-descriptionForeground)}.ci-stop{border:1px solid var(--vscode-editorWarning-foreground);padding:4px 8px;margin:0 0 8px}.ci-stop.held{border-color:var(--vscode-errorForeground)}.ci-stop p{margin:0 0 4px;white-space:pre-wrap;word-break:break-word}.ci-stop .place{display:block;margin:0 0 4px;padding:0;border:0;background:none;color:var(--vscode-textLink-foreground);font:12px var(--vscode-editor-font-family);cursor:pointer}.ci-stop .place:disabled{color:var(--vscode-descriptionForeground);cursor:default}${layers ? LAYERS_STYLE : ''}[hidden]{display:none!important}</style>`,
+    `<style nonce="${nonce}">body{margin:0;padding:8px 12px;font:13px var(--vscode-font-family);color:var(--vscode-foreground)}p{margin:0 0 8px}.hint,.note{color:var(--vscode-descriptionForeground)}img{max-width:100%;border:1px solid var(--vscode-panel-border)}img.pick{cursor:crosshair}img.stale{opacity:.5}img:focus{outline:2px solid var(--vscode-focusBorder)}.tools,.controls{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.toggle{position:relative;display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid var(--vscode-panel-border);border-radius:2px;cursor:pointer}.toggle input{position:absolute;opacity:0;width:1px;height:1px;margin:0}.toggle:has(input:checked){background:var(--vscode-inputOption-activeBackground);border-color:var(--vscode-inputOption-activeBorder)}.toggle:has(input:focus-visible){outline:1px solid var(--vscode-focusBorder)}.toggle:has(input:disabled){opacity:.5;cursor:default}.glyph{width:16px;height:16px;fill:currentColor}.glyph.line{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}button{font:inherit;color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground);border:1px solid var(--vscode-button-border,transparent);border-radius:2px;padding:2px 8px;cursor:pointer}button:hover{background:var(--vscode-button-secondaryHoverBackground)}button:disabled{opacity:.5;cursor:default}details{margin:8px 0;color:var(--vscode-descriptionForeground)}.ci-stop{border:1px solid var(--vscode-editorWarning-foreground);padding:4px 8px;margin:0 0 8px}.ci-stop.held{border-color:var(--vscode-errorForeground)}.ci-stop p{margin:0 0 4px;white-space:pre-wrap;word-break:break-word}.ci-stop .place{display:block;margin:0 0 4px;padding:0;border:0;background:none;color:var(--vscode-textLink-foreground);font:12px var(--vscode-editor-font-family);cursor:pointer}.ci-stop .place:disabled{color:var(--vscode-descriptionForeground);cursor:default}${layers ? LAYERS_STYLE : ''}.pages button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground);border-color:var(--vscode-inputOption-activeBorder)}.pages .size{color:var(--vscode-descriptionForeground)}.pages .shown{margin-right:4px}.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}[hidden]{display:none!important}</style>`,
     '</head>',
     '<body>',
     `<p${live ? ' id="caption"' : ''}>${escapeHtml(view.caption)}</p>`,
@@ -2347,6 +2406,9 @@ export function pausedPageHtml(view: PausedPageView, nonce: string, scriptUri?: 
           : `<div class="tools">${toggleHtml('live', editorWords('page.watch'), WATCH_GLYPH, {})}${toggleHtml('interact', editorWords('page.interact'), INTERACT_GLYPH, { hidden: !live.input, disabled: true })}</div><details><summary>How the view works</summary><p>Watch shows the page of this stopped test as it changes. ${INPUT_RULE} Nothing is stored or shared with the team.</p></details>`
       : '',
     controlsHtml(view.controls),
+    live && view.lane && !view.ci
+      ? `<div id="pages" class="controls pages" role="group" aria-label="${escapeHtml(editorWords('page.pages'))}" hidden></div>`
+      : '',
     pick && !live ? `<p class="hint">${escapeHtml(PICK_HINT)}</p>` : '',
     live
       ? '<p id="note" class="note" role="status"></p>'

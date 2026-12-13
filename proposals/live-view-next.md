@@ -127,6 +127,8 @@ throughout. Without the run open, the row and `test.stuck` stay as they are.
   `page` fixture's first. A viewer watches one page at a time, and the worker films only the pages someone watches.
 - `lane-feed.ts` keeps one source a lane, shared by every sink; this needs one a watched page, each masked as the
   lane's page is, within the run's byte rate. Inspect and the page's text follow the tab shown.
+- For local runs, [runs-window.md](runs-window.md) takes this part over (its Part 2); its Part 7 brings the pages to
+  the team instance's run page.
 
 ## Part 4: The ARIA tree in Inspect
 

@@ -181,6 +181,7 @@ import { guardScreencast } from './page-view.js';
 import type { LiveCall } from '@piwitests/core/live-view';
 import { stepLabel } from '@piwitests/core/step-analysis';
 import {
+  closeAttemptAssist,
   closeRunChannel,
   editorSendAddress,
   editorShows,
@@ -196,6 +197,8 @@ import {
   type RunControl,
 } from './run-channel.js';
 import {
+  ASSISTED_ANNOTATION,
+  ASSISTED_DESCRIPTION,
   ENDED_AT_STOP_REASON,
   MAX_REGION_SNAPSHOT,
   MAX_STOP_ERROR,
@@ -4619,6 +4622,9 @@ export const piwiFixtures: Fixtures<
           });
         }
         if (sink.flake) await recordFlakeAttempt(sink.flake, testInfo);
+        if (closeAttemptAssist(testInfo.testId)) {
+          testInfo.annotations.push({ type: ASSISTED_ANNOTATION, description: ASSISTED_DESCRIPTION });
+        }
         try {
           await flushSink(sink, testInfo);
         } finally {

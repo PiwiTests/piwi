@@ -182,6 +182,19 @@ worker's page, and who drives a stop. One tool drives a stop at a time, a person
 the stop from an agent. How a stop is taken and given back:
 [Who drives a stop](/features/runs-window#who-drives-a-stop).
 
+### Assist
+
+**A person's clicks and keys on a running test's page, while the test goes on.** One person at a time assists a
+watched worker's running test from the desktop app; every viewer reads who. The attempt is marked as assisted,
+and its result counts in no flaky score. How to turn it on and what ends it:
+[Assist a running test](/features/assist-running-test).
+
+### Take over
+
+**A running test paused at its next call, its page handed to you.** In the desktop app, **Take over** watches the
+worker, pauses its test and turns Interact on at that stop; **Give back and resume** resumes it. How a long call
+delays the stop: [Take over](/features/desktop-runs-window#take-over).
+
 ### Watch, Share live
 
 **Watch** shows a worker's page live, in your editor, Piwi Picker or the desktop app
@@ -194,7 +207,7 @@ as a document with [Inspect](/features/live-inspect). What each sends and keeps 
 
 **A running test's trace up to now, opened in Playwright's trace viewer** on the machine the run runs on, with **Open
 the trace so far**. The attempt must be traced. Where the button shows and what it needs:
-[Open the trace so far](/features/watch-running-test#open-the-trace-so-far); the desktop app's **Inspect**, which reads
+[Open the trace so far](/features/local-traces#open-the-trace-so-far); the desktop app's **Inspect**, which reads
 the same trace: [Desktop app runs](/features/desktop-runs#watch).
 
 ### Trace view

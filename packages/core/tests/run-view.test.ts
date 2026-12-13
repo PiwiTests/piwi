@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+  DEFAULT_LANE_PACE,
+  FOCUSED_LANE_PACE,
   FrameAcks,
   LatestPacer,
+  MAX_LANE_FPS,
+  MAX_HELD_FRAMES,
   MAX_VIEW_COORD,
   MAX_VIEW_EVENTS,
   MAX_VIEW_FRAME,
@@ -16,7 +20,12 @@ import {
   isViewKeyCombo,
   isViewPoint,
   isViewSize,
+  fastestLanePace,
+  readLanePace,
   readViewInput,
+  readViewOverlay,
+  MAX_VIEW_LABEL,
+  MAX_VIEW_OPTIONS,
   viewSize,
   type ViewInput,
 } from '../src/run-view';
@@ -137,6 +146,25 @@ describe('a viewer’s input', () => {
     expect(readViewInput([{ type: 'text', text: 'a\tb\nc' }])).toEqual([{ type: 'text', text: 'a\tb\nc' }]);
   });
 
+  test('takes the option a view’s list chose and the entry of its context menu', () => {
+    expect(
+      readViewInput([
+        { type: 'choose', index: 2 },
+        { type: 'menu', action: 'select-all' },
+      ]),
+    ).toEqual([
+      { type: 'choose', index: 2 },
+      { type: 'menu', action: 'select-all' },
+    ]);
+    expect(readViewInput([{ type: 'choose', index: MAX_VIEW_OPTIONS }])).toBe(
+      `Event 1 needs the index of an option, from 0 to ${MAX_VIEW_OPTIONS - 1}.`,
+    );
+    expect(readViewInput([{ type: 'choose', index: 1.5 }])).toMatch(/^Event 1 needs the index/);
+    expect(readViewInput([{ type: 'menu', action: 'print' }])).toBe(
+      'Event 1 is a menu event whose action is not back, forward, reload or select-all.',
+    );
+  });
+
   test('drops what an event carries beyond its fields', () => {
     expect(readViewInput([{ type: 'text', text: 'a', script: 'alert(1)', x: 4 }])).toEqual([
       { type: 'text', text: 'a' },
@@ -176,7 +204,10 @@ describe('a viewer’s input', () => {
       [{ type: 'text', text: 'a\x07' }, 'needs a text'],
       [{ type: 'text', text: '\x7f' }, 'needs a text'],
       [{ type: 'text', text: 'a\rb' }, 'needs a text'],
-      [{ type: 'evaluate', code: 'document.cookie' }, 'is of a type other than mouse, wheel, key or text.'],
+      [
+        { type: 'evaluate', code: 'document.cookie' },
+        'is of a type other than mouse, wheel, key, text, choose or menu.',
+      ],
       ['click', 'is not an event.'],
     ];
     for (const [event, why] of refusals) {
@@ -245,6 +276,26 @@ describe('a frame', () => {
 describe('the pace of the view', () => {
   afterEach(() => vi.useRealTimers());
 
+  test('a lane’s viewers ask a pace within the bounds, the fastest and the largest of them going', () => {
+    expect(readLanePace(FOCUSED_LANE_PACE)).toEqual({
+      fps: MAX_LANE_FPS,
+      width: MAX_VIEW_WIDTH,
+      height: MAX_VIEW_HEIGHT,
+    });
+    expect(readLanePace(DEFAULT_LANE_PACE)).toEqual(DEFAULT_LANE_PACE);
+    expect(readLanePace({ fps: 1, width: 64, height: 64, extra: true })).toEqual({ fps: 1, width: 64, height: 64 });
+    for (const pace of [{ fps: 1, width: 63, height: 64 }, { fps: '5', width: 640, height: 400 }, [], 'fast']) {
+      expect(readLanePace(pace)).toBeNull();
+    }
+    expect(fastestLanePace([])).toEqual(DEFAULT_LANE_PACE);
+    expect(
+      fastestLanePace([
+        { fps: 5, width: 640, height: 300 },
+        { fps: 15, width: 320, height: 400 },
+      ]),
+    ).toEqual({ fps: 15, width: 640, height: 400 });
+  });
+
   test('counts at most so many units in each second', () => {
     let now = 0;
     const rate = new RateWindow(10, () => now);
@@ -306,7 +357,33 @@ describe('the pace of the view', () => {
     for (const gap of gaps.slice(1)) expect(gap).toBe(100);
   });
 
-  test('holds one frame at a time, one interval at most, while another client acknowledges the others', async () => {
+  test('acknowledges one frame an interval while the browser keeps five in flight', async () => {
+    vi.useFakeTimers();
+    const acks = new FrameAcks(100);
+    // Playwright on Chromium: the browser paints a frame 16 ms after the one before while fewer than five wait.
+    let inFlight = 0;
+    let painted = 0;
+    let nextPaint = Date.now();
+    const end = Date.now() + 3000;
+    while (Date.now() < end) {
+      if (inFlight < 5 && Date.now() >= nextPaint) {
+        painted++;
+        nextPaint = Date.now() + 16;
+        const ack = acks.next();
+        if (ack) {
+          inFlight++;
+          void ack.then(() => inFlight--);
+        }
+      }
+      await vi.advanceTimersByTimeAsync(1);
+    }
+    // Three seconds at ten a second, and the five the browser paints before the first acknowledgment.
+    expect(painted).toBeGreaterThanOrEqual(30);
+    expect(painted).toBeLessThanOrEqual(36);
+    acks.close();
+  });
+
+  test('holds a few frames, each a few intervals at most, while another client acknowledges every frame', async () => {
     vi.useFakeTimers();
     const acks = new FrameAcks(100);
     // A test's video acknowledges every frame at once: the browser paints at 60 a second whatever the view waits for.
@@ -324,28 +401,73 @@ describe('the pace of the view', () => {
         });
       }
       most = Math.max(most, waiting);
+      expect(acks.holding).toBe(waiting);
       await vi.advanceTimersByTimeAsync(1000 / 60);
     }
-    // Ten seconds of frames: one held at a time, each one interval at most, and none left once they stop.
-    expect(most).toBe(1);
-    expect(longest).toBeLessThanOrEqual(100);
-    await vi.advanceTimersByTimeAsync(100);
+    // Ten seconds of frames: never more than the most held, each that many intervals at most, none left once they stop.
+    expect(most).toBe(MAX_HELD_FRAMES);
+    expect(longest).toBeLessThanOrEqual(MAX_HELD_FRAMES * 100);
+    await vi.advanceTimersByTimeAsync(MAX_HELD_FRAMES * 100);
     expect(waiting).toBe(0);
-    expect(acks.holding).toBe(false);
+    expect(acks.holding).toBe(0);
   });
 
-  test('lets the frame waiting go as the view stops, and every later one at once', async () => {
+  test('lets the frames waiting go as the view stops, and every later one at once', async () => {
     vi.useFakeTimers();
     const acks = new FrameAcks(100);
     expect(acks.next()).toBeUndefined();
-    const held = acks.next();
-    expect(held).toBeInstanceOf(Promise);
-    let released = false;
-    void held!.then(() => (released = true));
+    const held = [acks.next(), acks.next(), acks.next()];
+    for (const ack of held) expect(ack).toBeInstanceOf(Promise);
+    expect(acks.holding).toBe(3);
+    let released = 0;
+    for (const ack of held) void ack!.then(() => released++);
     acks.close();
     await vi.advanceTimersByTimeAsync(0);
-    expect(released).toBe(true);
+    expect(released).toBe(3);
     expect(acks.next()).toBeUndefined();
-    expect(acks.holding).toBe(false);
+    expect(acks.holding).toBe(0);
+  });
+});
+
+describe('readViewOverlay', () => {
+  const list = {
+    kind: 'list',
+    x: -4,
+    y: 20,
+    width: 200,
+    height: 30,
+    fontSize: 14,
+    selected: 0,
+    options: [{ label: 'France', group: '', disabled: false }],
+  };
+
+  test('reads a pointer, a context menu and a list, and drops what each carries beyond its fields', () => {
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'pointer', title: 'Help', html: '<b>' })).toEqual({
+      kind: 'pointer',
+      cursor: 'pointer',
+      title: 'Help',
+    });
+    expect(readViewOverlay({ kind: 'menu', x: 10, y: 20, back: true, forward: false })).toEqual({
+      kind: 'menu',
+      x: 10,
+      y: 20,
+      back: true,
+      forward: false,
+    });
+    expect(
+      readViewOverlay({ ...list, options: [{ label: 'France', group: '', disabled: false, value: 'fr' }] }),
+    ).toEqual(list);
+  });
+
+  test('refuses a cursor a view does not show, a label too long, and a list with no option or one past its end', () => {
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'url(x.png), auto', title: '' })).toBeNull();
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'auto', title: '' })).toBeNull();
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'text', title: 'a'.repeat(MAX_VIEW_LABEL + 1) })).toBeNull();
+    expect(readViewOverlay({ ...list, options: [] })).toBeNull();
+    expect(readViewOverlay({ ...list, selected: 1 })).toBeNull();
+    expect(readViewOverlay({ ...list, fontSize: 0 })).toBeNull();
+    expect(readViewOverlay({ kind: 'menu', x: 1, y: 2, back: 'yes', forward: false })).toBeNull();
+    expect(readViewOverlay({ kind: 'dialog' })).toBeNull();
+    expect(readViewOverlay(null)).toBeNull();
   });
 });

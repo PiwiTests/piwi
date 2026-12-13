@@ -464,8 +464,18 @@ describe('a stopped page’s live view, in the run sessions', () => {
     expect(requests('input')).toEqual([
       { type: 'request', request: expect.any(Number), what: 'input', stop: 1, events },
     ]);
-    answer(requests('input')[0]!.request, 'input', { ok: true, message: 'Played 1 event.' });
-    expect(await played).toEqual({ ok: true, message: 'Played 1 event.' });
+    const list = {
+      kind: 'list',
+      x: 20,
+      y: 80,
+      width: 200,
+      height: 24,
+      fontSize: 13,
+      selected: 0,
+      options: [{ label: 'France', group: '', disabled: false }],
+    };
+    answer(requests('input')[0]!.request, 'input', { ok: true, message: 'Played 1 event.', overlay: list });
+    expect(await played).toEqual({ ok: true, message: 'Played 1 event.', overlay: list });
     expect(await sessions.input({ ref: 'ed-1', since: 'gone' }, a, [...events])).toEqual({
       ok: false,
       message: 'The test went on.',
@@ -628,12 +638,12 @@ describe('who is present on a run, and who drives its stop', () => {
     h.sessions.unfollowRun('ed-1');
     expect(h.sessions.presenceFor('ed-1', desktop)!.workers.get(0)!.driver).toBeNull();
     expect(h.sessions.presenceFor('ed-1', desktop)!.presence).toEqual([{ kind: 'picker', name: 'Piwi Picker' }]);
-    // The desktop app's windows are one tool: a worker's window open hears the main window as itself, and the
+    // The desktop app's windows are one tool: a page window open hears the main window as itself, and the
     // other tools hear the app once.
-    const workerWindow = viewer({ kind: 'desktop', name: 'the desktop app' });
+    const pageWindow = viewer({ kind: 'desktop', name: 'the desktop app' });
     h.sessions.presentOn(desktop, true);
-    h.sessions.presentOn(workerWindow, true);
-    expect(h.sessions.presenceFor('ed-1', workerWindow)!.presence).toEqual([
+    h.sessions.presentOn(pageWindow, true);
+    expect(h.sessions.presenceFor('ed-1', pageWindow)!.presence).toEqual([
       { kind: 'picker', name: 'Piwi Picker' },
       { kind: 'desktop', name: 'the desktop app', self: true },
     ]);
@@ -641,29 +651,31 @@ describe('who is present on a run, and who drives its stop', () => {
       { kind: 'picker', name: 'Piwi Picker', self: true },
       { kind: 'desktop', name: 'the desktop app' },
     ]);
-    // The main window and a worker's window watch the stop, and the worker's window drives it: the main window hears
+    // The main window and a page window watch the stop, and the page window drives it: the main window hears
     // the app watching and driving as itself, and the other tools hear the app once.
     const views = h.requests('view').length;
     const watchingPaused = Promise.all([
       h.sessions.watch({ ref: 'ed-1', since: paused, on: true }, desktop),
-      h.sessions.watch({ ref: 'ed-1', since: paused, on: true }, workerWindow),
+      h.sessions.watch({ ref: 'ed-1', since: paused, on: true }, pageWindow),
     ]);
     const view = await waitFor(() => h.requests('view')[views]);
     h.answer(view.request, 'view', { ok: true, message: 'The live view is on.' });
     await watchingPaused;
-    expect(h.sessions.driveStop({ ref: 'ed-1', since: paused }, workerWindow, true)).toMatchObject({ ok: true });
+    expect(h.sessions.driveStop({ ref: 'ed-1', since: paused }, pageWindow, true)).toMatchObject({ ok: true });
     expect(h.sessions.presenceFor('ed-1', desktop)!.workers.get(0)).toEqual({
       watchers: [{ kind: 'desktop', name: 'the desktop app', self: true }],
       driver: { kind: 'desktop', name: 'the desktop app', self: true },
+      assistant: null,
     });
     expect(h.sessions.presenceFor('ed-1', picker)!.workers.get(0)).toEqual({
       watchers: [{ kind: 'desktop', name: 'the desktop app' }],
       driver: { kind: 'desktop', name: 'the desktop app' },
+      assistant: null,
     });
-    expect(h.sessions.driveStop({ ref: 'ed-1', since: paused }, workerWindow, false)).toMatchObject({ ok: true });
-    await h.sessions.watch({ ref: 'ed-1', since: paused, on: false }, workerWindow);
+    expect(h.sessions.driveStop({ ref: 'ed-1', since: paused }, pageWindow, false)).toMatchObject({ ok: true });
+    await h.sessions.watch({ ref: 'ed-1', since: paused, on: false }, pageWindow);
     await h.sessions.watch({ ref: 'ed-1', since: paused, on: false }, desktop);
-    h.sessions.presentOn(workerWindow, false);
+    h.sessions.presentOn(pageWindow, false);
     h.sessions.presentOn(desktop, false);
     expect(paused).not.toBe(since);
     // A second Runs window, of the same name as one present, changes no view of the editor's, and is told all the same;

@@ -9,7 +9,7 @@ const RERUN_FAILED = /^Re-run \d+ failed tests?/;
 /**
  * The desktop window's live view of a run its shell started, in the Local runs tray, driven against the regular web
  * build: a faked Tauri bridge starts the run (as `desktop-local-run.spec.ts` does), and the bundled server's hub of
- * the runs is played by the spec, its stream (`/api/desktop/runs/events`, an EventSource the page gets from the spec)
+ * the runs is played by the spec, its stream (`/api/desktop/runs/events`, a body the page fetches from the spec)
  * and its commands (`/api/desktop/runs/commands`, routed). The server's own side is covered by
  * `tests/unit/desktop-runs.test.ts` and, with a real Playwright run, `tests/unit/desktop-runs-run.test.ts`.
  */
@@ -44,10 +44,10 @@ declare global {
 
 /**
  * Installs the bridge with a linked folder, whose run is shell run 41 and goes on until the spec ends it, as the shell
- * says to a page that reloaded (`desktop_local_runs`).
+ * says to a page that reloaded (`desktop_local_runs`); with `label`, the window's label, as the shell names its windows.
  */
-async function installBridge(page: Page) {
-  await page.addInitScript(() => {
+async function installBridge(page: Page, label: string | null = null) {
+  await page.addInitScript((label) => {
     const listeners: ((event: { payload: unknown }) => void)[] = [];
     const emit = (payload: unknown) => {
       for (const cb of listeners) cb({ payload });
@@ -59,6 +59,7 @@ async function installBridge(page: Page) {
       __exitRun: (code: number) => emit({ id: 41, kind: 'exit', line: null, code }),
       __printLine: (line: string) => emit({ id: 41, kind: 'stdout', line, code: null }),
       __TAURI__: {
+        ...(label ? { window: { getCurrentWindow: () => ({ label }) } } : {}),
         core: {
           invoke: async (cmd: string, args?: Record<string, unknown>) => {
             window.__invoked.push({ cmd, args });
@@ -96,39 +97,58 @@ async function installBridge(page: Page) {
         },
       },
     });
-  });
+  }, label);
 }
 
 /**
- * The hub's stream as the page opens it: an EventSource of the spec's, which `window.__hub.send` speaks on; every
- * other stream is the browser's own. And the hub's commands, answered by `answer`.
+ * The hub's stream as the page fetches it: a body of the spec's, which `window.__hub.send` speaks on, each message a
+ * line and each frame a run record of its message and the bytes of its base64 `data`, as the server writes them; every
+ * other request is the browser's own. And the hub's commands, answered by `answer`.
  */
 async function playHub(page: Page, answer: (command: Command) => Record<string, unknown> = () => ({})) {
   await page.addInitScript(() => {
-    const Real = window.EventSource;
-    const open: Array<{ closed: boolean; onmessage: ((e: { data: string }) => void) | null }> = [];
-    function HubStream(this: unknown, url: string | URL, init?: EventSourceInit) {
-      if (!String(url).includes('/api/desktop/runs/events')) return new Real(url, init);
-      const stream = {
-        url: String(url),
-        readyState: 1,
-        closed: false,
-        onmessage: null as ((e: { data: string }) => void) | null,
-        onerror: null,
-        close() {
-          this.closed = true;
-          this.readyState = 2;
-        },
-      };
+    const realFetch = window.fetch.bind(window);
+    const encoder = new TextEncoder();
+    const open: Array<{ closed: boolean; push(bytes: Uint8Array): void }> = [];
+    /** A run record (`@piwitests/core/run-channel`): its mark, its header's length and JSON, its data's length and bytes. */
+    const record = (head: object, data: Uint8Array) => {
+      const json = encoder.encode(JSON.stringify(head));
+      const bytes = new Uint8Array(9 + json.length + data.length);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(1, json.length);
+      bytes.set(json, 5);
+      view.setUint32(5 + json.length, data.length);
+      bytes.set(data, 9 + json.length);
+      return bytes;
+    };
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes('/api/desktop/runs/events')) return realFetch(input, init);
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start: (c) => void (controller = c),
+        cancel: () => void (stream.closed = true),
+      });
+      const stream = { closed: false, push: (bytes: Uint8Array) => controller.enqueue(bytes) };
+      init?.signal?.addEventListener('abort', () => {
+        stream.closed = true;
+        controller.error(new DOMException('The stream was closed.', 'AbortError'));
+      });
       open.push(stream);
-      return stream;
-    }
-    Object.assign(HubStream, { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    };
     Object.assign(window, {
-      EventSource: HubStream,
       __hub: {
         send: (event: unknown) => {
-          for (const stream of open) if (!stream.closed) stream.onmessage?.({ data: JSON.stringify(event) });
+          const { data, ...head } = event as Record<string, unknown>;
+          const image = (head.type === 'frame' || head.type === 'lane-frame') && typeof data === 'string';
+          const bytes = image
+            ? record(
+                head,
+                Uint8Array.from(atob(data), (c) => c.charCodeAt(0)),
+              )
+            : encoder.encode(`${JSON.stringify(event)}\n`);
+          for (const stream of open) if (!stream.closed) stream.push(bytes);
         },
         open: () => open.filter((stream) => !stream.closed).length,
       },
@@ -1123,6 +1143,419 @@ test.describe('Desktop run live view', () => {
     await expect(outdated).toHaveAttribute('aria-disabled', 'true');
     await expect(outdated).not.toHaveAttribute('aria-pressed');
     await expect(outdated).toHaveAttribute('title', 'Update the reporter to watch a running test');
+  });
+
+  test('shows a page of a watched lane in place of the one its test shows, as the person pins it, and follows the test again', async ({
+    page,
+  }) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const commands = await playHub(page, (command) =>
+      command.type === 'watch' && command.page === 'p3'
+        ? { ok: false, message: 'The viewers of this worker pin 4 pages already.' }
+        : {},
+    );
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    const shop = { page: 'p1', url: 'http://localhost:3000/checkout?step=2', width: 1280, height: 720, shown: true };
+    const pay = { page: 'p2', url: 'https://pay.example.com/', width: 500, height: 400, shown: false };
+    const help = { page: 'p3', url: 'about:blank', width: null, height: null, shown: false };
+    await page.evaluate((event) => window.__hub.send(event), session({ ...WATCHABLE, pages: [shop] }));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    await worker.getByRole('button', { name: 'Watch', exact: true }).click();
+    const frame = (pageId: string, since: string | null = null) =>
+      page.evaluate((event) => window.__hub.send(event), {
+        type: 'lane-frame',
+        ref: REF,
+        lane: 0,
+        worker: 0,
+        test: 't1',
+        since,
+        width: 640,
+        height: 400,
+        data: image,
+        page: pageId,
+      });
+    await frame('p1');
+    const live = lane.getByRole('img', { name: LIVE, exact: true });
+    await expect(live).toBeVisible();
+
+    // One page: no row. Two: the row names each, by its host and path and its viewport, the one the test shows marked.
+    const pages = lane.getByRole('group', { name: 'Pages of the test' });
+    await expect(pages).toHaveCount(0);
+    await page.evaluate((event) => window.__hub.send(event), session({ ...WATCHABLE, pages: [shop, pay, help] }));
+    const follow = pages.getByRole('button', { name: 'Follow the test' });
+    const shopButton = pages.locator('[data-page="p1"]');
+    const payButton = pages.locator('[data-page="p2"]');
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await expect(shopButton).toHaveAccessibleName('localhost:3000/checkout 1280×720 the test shows this page');
+    await expect(payButton).toHaveAccessibleName('pay.example.com 500×400');
+    await expect(pages.locator('[data-page="p3"]')).toHaveAccessibleName('about:blank');
+    await expect(payButton).toHaveAttribute(
+      'title',
+      'https://pay.example.com/: click to show this page, whatever page the test shows. It takes no clicks or keys.',
+    );
+
+    // Pinned: the hub hears the lane's watch with the page, and the image shows as it last did until a frame of it.
+    await payButton.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch').at(-1))
+      .toMatchObject({ ref: REF, lane: 0, on: true, page: 'p2' });
+    await expect(payButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await expect(payButton).toHaveAttribute('title', 'https://pay.example.com/: click to follow the test again');
+    const lastShown = lane.getByRole('img', { name: LAST_SEEN });
+    await expect(lastShown).toBeVisible();
+    // A frame of the page the test shows was on its way: the image does not take it.
+    await frame('p1');
+    await expect(lastShown).toBeVisible();
+    await frame('p2');
+    await expect(live).toBeVisible();
+
+    // At a stop, the pinned page takes no input: neither Interact nor Pick on the image is offered.
+    const atStop = {
+      ...stopped('s1', { intents: ['mock', 'view', 'input', 'pick-at'] }),
+      intents: WATCHABLE.intents,
+      pages: [shop, pay, help],
+    };
+    await page.evaluate((event) => window.__hub.send(event), session(atStop));
+    await expect(worker.getByText('Paused', { exact: true })).toBeVisible();
+    await frame('p2', 's1');
+    await expect(live).toBeVisible();
+    await expect(lane.getByRole('button', { name: 'Interact' })).toHaveCount(0);
+    await expect(lane.getByRole('button', { name: 'Pick on the image' })).toHaveCount(0);
+
+    // Follow the test: the hub hears the watch without a page, and the stop takes the input again.
+    await follow.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch').at(-1))
+      .toEqual(expect.not.objectContaining({ page: expect.anything() }));
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await frame('p1', 's1');
+    await expect(lane.getByRole('button', { name: 'Interact' })).toBeVisible();
+
+    // A pin the hub refuses says why, and leaves the image following the test.
+    await pages.locator('[data-page="p3"]').click();
+    await expect(worker.getByText('The viewers of this worker pin 4 pages already.')).toBeVisible();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+
+    // The pinned page closes: the image follows the test again.
+    await payButton.click();
+    await expect.poll(() => commands.filter((c) => c.type === 'watch').at(-1)).toMatchObject({ page: 'p2' });
+    await page.evaluate((event) => window.__hub.send(event), session({ ...atStop, pages: [shop, help] }));
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch').at(-1))
+      .toEqual(expect.not.objectContaining({ page: expect.anything() }));
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('assists a watched lane’s running test: its clicks go to the page, it says who assists, and Escape stops', async ({
+    page,
+  }, testInfo) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const busy = 'Piwi Picker assists this test now.';
+    let answer: { ok: boolean; message: string } = { ok: true, message: '' };
+    const commands = await playHub(page, (command) => (command.type === 'assist' ? answer : {}));
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await page.evaluate((event) => window.__hub.send(event), session(WATCHABLE));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    const assist = lane.getByRole('button', { name: 'Assist', exact: true });
+    await worker.getByRole('button', { name: 'Watch', exact: true }).click();
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: null,
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    await expect(lane.getByRole('img', { name: LIVE, exact: true })).toBeVisible();
+    // A worker whose reporter takes no input while its test runs offers no Assist.
+    await expect(assist).toHaveCount(0);
+
+    const assistable = { ...WATCHABLE, intents: [...WATCHABLE.intents, 'assist'] };
+    await page.evaluate((event) => window.__hub.send(event), session(assistable));
+    await expect(assist).toHaveAttribute('aria-pressed', 'false');
+    await expect(assist).toHaveAttribute(
+      'title',
+      'Your clicks and keys on the image reach the page while the test runs. The attempt is marked as assisted and kept out of flaky scores. Escape on the image stops.',
+    );
+    await assist.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'assist'))
+      .toEqual([{ type: 'assist', id: expect.any(Number), viewer: VIEWER, ref: REF, lane: 0, on: true }]);
+
+    // The hub names this window as the one assisting: the image takes the clicks, which go to the running test.
+    const self = { kind: 'desktop', name: 'the desktop app', self: true };
+    await page.evaluate((event) => window.__hub.send(event), session({ ...assistable, assistant: self }));
+    await expect(assist).toHaveAttribute('aria-pressed', 'true');
+    await expect(lane.getByTestId('desktop-lane-assistant')).toHaveText(
+      'You assist the test: your clicks and keys reach its page.',
+    );
+    const input = lane.getByRole('img', { name: LIVE_INPUT, exact: true });
+    await expect(input).toBeVisible();
+    await input.click({ position: { x: 40, y: 30 } });
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'input').at(-1))
+      .toMatchObject({ type: 'input', ref: REF, worker: 0, since: null, test: 't1' });
+    // With no stop, Shift+click is the page's: it plays, and picks nothing.
+    const inputs = commands.filter((c) => c.type === 'input').length;
+    await input.click({ position: { x: 40, y: 30 }, modifiers: ['Shift'] });
+    await expect.poll(() => commands.filter((c) => c.type === 'input').length).toBeGreaterThan(inputs);
+    expect(commands.filter((c) => c.type === 'pick-at')).toEqual([]);
+    await expect(lane.getByText('Esc on the view turns Assist off.')).toHaveText(
+      'Your clicks, the wheel and your keys on the view go to the test’s page while it runs. Esc on the view turns Assist off.',
+    );
+    await lane.getByTestId('desktop-lane-assistant').scrollIntoViewIfNeeded();
+    const box = (await lane.boundingBox())!;
+    const top = Math.max(box.y, 470);
+    await page.screenshot({
+      path: testInfo.outputPath('tray-lane-assist.png'),
+      clip: { x: box.x, y: top, width: box.width, height: Math.min(box.y + box.height, 720) - top },
+    });
+
+    // Escape on the image stops, and the keyboard goes to the button.
+    await input.press('Escape');
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'assist').at(-1))
+      .toMatchObject({ ref: REF, lane: 0, on: false });
+    await expect(assist).toBeFocused();
+
+    // Someone else assists: every viewer reads who, and a refusal says why.
+    await page.evaluate(
+      (event) => window.__hub.send(event),
+      session({ ...assistable, assistant: { kind: 'picker', name: 'Piwi Picker' } }),
+    );
+    await expect(lane.getByTestId('desktop-lane-assistant')).toHaveText('Assisted by Piwi Picker');
+    await expect(assist).toHaveAttribute('aria-pressed', 'false');
+    await expect(lane.getByRole('img', { name: LIVE, exact: true })).toBeVisible();
+    answer = { ok: false, message: busy };
+    await assist.click();
+    await expect(worker.getByText(busy)).toBeVisible();
+  });
+
+  test('takes over a running test: its lane watched, it pauses, Interact goes on at the stop, and Give back resumes', async ({
+    page,
+  }) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const commands = await playHub(page);
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await page.evaluate((event) => window.__hub.send(event), session(WATCHABLE));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    const takeOver = worker.getByTestId('desktop-take-over');
+    await expect(takeOver).toHaveText('Take over');
+    await expect(takeOver).toHaveAttribute(
+      'title',
+      'Pauses the test at its next call and turns Interact on there: your clicks and keys go to its page until you give it back.',
+    );
+
+    // Take over: the window watches the lane, then pauses the test at its next call.
+    await takeOver.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch' || c.type === 'runControl'))
+      .toEqual([
+        expect.objectContaining({ type: 'watch', ref: REF, lane: 0, on: true }),
+        expect.objectContaining({ type: 'runControl', ref: REF, worker: 0, action: 'pause', since: null }),
+      ]);
+    await expect(takeOver).toHaveAttribute('aria-disabled', 'true');
+
+    // The Pause waits for a long call: the window says so, and Assist works meanwhile.
+    const waiting = {
+      title: "Expect toHaveText(getByRole('heading'))",
+      uri: SPEC_URI,
+      line: 3,
+      since: new Date().toISOString(),
+      endable: true,
+    };
+    const intents = [...WATCHABLE.intents, 'give-up', 'assist'];
+    await page.evaluate(
+      (event) => window.__hub.send(event),
+      session({ ...WATCHABLE, pausing: true, waiting, intents }),
+    );
+    await expect(worker.getByTestId('desktop-take-over-waits')).toHaveText(
+      'You take over once the call it runs ends. Assist the test from its page meanwhile.',
+    );
+    await expect(lane.getByRole('button', { name: 'Assist', exact: true })).toBeVisible();
+
+    // The stop comes: Interact is on, and the lane's view takes the clicks.
+    const atStop = { ...stopped('s1', { intents: ['mock', 'view', 'input', 'pick-at'] }), intents: WATCHABLE.intents };
+    await page.evaluate((event) => window.__hub.send(event), session(atStop));
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: 's1',
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    await expect(worker.getByTestId('desktop-take-over-waits')).toHaveCount(0);
+    await expect(lane.getByRole('button', { name: 'Interact' })).toHaveAttribute('aria-pressed', 'true');
+    const view = lane.getByRole('img', { name: LIVE_INPUT });
+    await view.click({ position: { x: 20, y: 20 } });
+    await expect.poll(() => commands.find((c) => c.type === 'input')).toMatchObject({ since: 's1', worker: 0 });
+
+    // Give back and resume: Interact goes off, the stop is given back, and the test resumes.
+    const giveBack = worker.getByTestId('desktop-give-back');
+    await expect(giveBack).toHaveText('Give back and resume');
+    await giveBack.click();
+    await expect(lane.getByRole('button', { name: 'Interact' })).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'drive'))
+      .toEqual([expect.objectContaining({ since: 's1', worker: 0, on: false })]);
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'runControl').at(-1))
+      .toMatchObject({ action: 'resume', since: 's1' });
+
+    // A stop it did not take over offers no Give back.
+    await page.evaluate((event) => window.__hub.send(event), session(WATCHABLE));
+    await page.evaluate(
+      (event) => window.__hub.send(event),
+      session({ ...stopped('s2', { intents: ['mock', 'view', 'input', 'pick-at'] }), intents: WATCHABLE.intents }),
+    );
+    await expect(worker.getByRole('button', { name: 'Resume' })).toBeVisible();
+    await expect(giveBack).toHaveCount(0);
+  });
+
+  test('draws what the page shows that its frames do not: a select’s list, the context menu, the cursor and the tooltip', async ({
+    page,
+  }, testInfo) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const list = {
+      kind: 'list',
+      x: 20,
+      y: 20,
+      width: 200,
+      height: 30,
+      fontSize: 14,
+      selected: 0,
+      options: [
+        { label: 'France', group: '', disabled: false },
+        { label: 'Spain', group: 'Elsewhere', disabled: false },
+        { label: 'Mars', group: 'Elsewhere', disabled: true },
+      ],
+    };
+    const menu = { kind: 'menu', x: 300, y: 200, back: false, forward: true };
+    const pointer = { kind: 'pointer', cursor: 'pointer', title: 'Opens the help' };
+    const commands = await playHub(page, (command) => {
+      if (command.type !== 'input') return {};
+      const events = command.events as { type: string; action?: string; button?: string }[];
+      if (events.some((e) => e.button === 'right')) return { overlay: menu };
+      if (events.some((e) => e.button === 'left' && (e.action === 'down' || e.action === 'click'))) {
+        return { overlay: list };
+      }
+      if (events.every((e) => e.type === 'mouse' && e.action === 'move')) return { overlay: pointer };
+      return {};
+    });
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    const self = { kind: 'desktop', name: 'the desktop app', self: true };
+    const assisted = { ...WATCHABLE, intents: [...WATCHABLE.intents, 'assist'], assistant: self };
+    await page.evaluate((event) => window.__hub.send(event), session(assisted));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    await worker.getByRole('button', { name: 'Watch', exact: true }).click();
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: null,
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    const input = lane.getByRole('img', { name: LIVE_INPUT, exact: true });
+    await expect(input).toBeVisible();
+    const inputs = () => commands.filter((c) => c.type === 'input').flatMap((c) => c.events as object[]);
+
+    // The pointer stops over the page's link: the image shows its cursor and its tooltip.
+    await input.hover({ position: { x: 30, y: 30 } });
+    await input.hover({ position: { x: 40, y: 40 } });
+    await expect(input).toHaveAttribute('title', 'Opens the help');
+    await expect(input).toHaveCSS('cursor', 'pointer');
+
+    // A click on a select opens its list over the image; choosing an option plays it on the page.
+    await input.click({ position: { x: 40, y: 30 } });
+    const listbox = lane.getByRole('listbox', { name: 'The page’s list' });
+    await expect(listbox).toBeVisible();
+    await expect(listbox).toBeFocused();
+    await expect(listbox.getByRole('option')).toHaveText(['France', 'Spain', 'Mars']);
+    await expect(listbox.getByRole('option', { name: 'France' })).toHaveAttribute('aria-selected', 'true');
+    await expect(listbox.getByRole('option', { name: 'Mars' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(listbox.getByRole('presentation')).toHaveText('Elsewhere');
+    await input.screenshot({ path: testInfo.outputPath('tray-lane-list.png') });
+    await listbox.getByRole('option', { name: 'Spain' }).click();
+    await expect(listbox).toHaveCount(0);
+    await expect.poll(inputs).toContainEqual({ type: 'choose', index: 1 });
+    await expect(input).toBeFocused();
+
+    // From the keyboard: the arrows skip a disabled option, Enter chooses, Escape closes with nothing chosen.
+    await input.click({ position: { x: 40, y: 30 } });
+    await expect(listbox).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => inputs().filter((e) => JSON.stringify(e).includes('choose')))
+      .toEqual([
+        { type: 'choose', index: 1 },
+        { type: 'choose', index: 1 },
+      ]);
+    await input.click({ position: { x: 40, y: 30 } });
+    await expect(listbox).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(listbox).toHaveCount(0);
+    await expect(input).toBeFocused();
+
+    // A right click opens the browser's context menu where the page opened it; its entries play on the page.
+    await input.click({ position: { x: 300, y: 200 }, button: 'right' });
+    const contextMenu = lane.getByRole('menu', { name: 'The page’s menu' });
+    await expect(contextMenu).toBeVisible();
+    await expect(contextMenu.getByRole('menuitem', { name: 'Back' })).toBeDisabled();
+    await expect(contextMenu.getByRole('menuitem', { name: 'Forward' })).toBeFocused();
+    await contextMenu.getByRole('menuitem', { name: 'Reload' }).click();
+    await expect(contextMenu).toHaveCount(0);
+    await expect.poll(inputs).toContainEqual({ type: 'menu', action: 'reload' });
+
+    // A press beside an open menu closes it and reaches the page no more than in the browser.
+    await input.click({ position: { x: 300, y: 200 }, button: 'right' });
+    await expect(contextMenu).toBeVisible();
+    const before = inputs().length;
+    await input.click({ position: { x: 10, y: 10 } });
+    await expect(contextMenu).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(
+      inputs()
+        .slice(before)
+        .filter((e) => JSON.stringify(e).includes('"left"')),
+    ).toEqual([]);
   });
 
   test('opens a watched lane’s trace so far from its page’s head, for a worker whose reporter answers, and says the hub’s answer', async ({
@@ -2180,7 +2613,7 @@ test.describe('Desktop run live view', () => {
       .toEqual([{ cmd: 'desktop_close_output_window', args: { name: `piwi-run-output-${key}` } }]);
   });
 
-  test('says in a worker’s window how its run came out once it ended, and shows the run in Local runs', async ({
+  test('says in a page window how its run came out once it ended, and shows the run in Local runs', async ({
     page,
   }) => {
     await installBridge(page);
@@ -2196,13 +2629,13 @@ test.describe('Desktop run live view', () => {
 
     const workerPage = await page.context().newPage();
     await playHub(workerPage);
-    await workerPage.goto(`/desktop/run-worker?ref=${REF}&lane=0`);
+    await workerPage.goto(`/desktop/run-page?ref=${REF}&lane=0`);
     await waitForHydration(workerPage);
     await expect.poll(() => workerPage.evaluate(() => window.__hub.open())).toBe(1);
     await workerPage.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
     await workerPage.evaluate((event) => window.__hub.send(event), session(RUNNING));
     await workerPage.evaluate(() => window.__hub.send({ type: 'listed' }));
-    await expect(workerPage.locator('[data-shot="desktop-run-worker"]')).toBeVisible();
+    await expect(workerPage.locator('[data-shot="desktop-page-window"]')).toBeVisible();
 
     // The run ends, failed: the window says so, as the run's own process counted it.
     const ended = session(RUNNING, true);
@@ -2211,7 +2644,7 @@ test.describe('Desktop run live view', () => {
       ...ended,
       session: { ...ended.session, workers: [], progress },
     });
-    await expect(workerPage.getByTestId('run-worker-outcome')).toHaveText(/^This run ended: Failed · .*1 failed\.$/);
+    await expect(workerPage.getByTestId('run-page-outcome')).toHaveText(/^This run ended: Failed · .*1 failed\.$/);
 
     // Show in Local runs opens the dashboard window's tray on the run, and brings that window to the front.
     await workerPage.getByRole('button', { name: 'Show in Local runs' }).click();
@@ -2220,6 +2653,149 @@ test.describe('Desktop run live view', () => {
     await expect
       .poll(() => page.evaluate(() => window.__invoked.some((i) => i.cmd === 'desktop_bring_to_front')))
       .toBe(true);
+  });
+
+  test('shows a page of a running test in a window of its own, smaller to fit, and sizes the window to it through the dashboard window', async ({
+    page,
+  }) => {
+    const image = await jpeg(page);
+    // The dashboard window, which asks the shell for what the other windows ask of it.
+    await installBridge(page, 'main');
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+
+    const shop = { page: 'p1', url: 'http://localhost:3000/checkout?step=2', width: 1280, height: 720, shown: true };
+    const pay = { page: 'p2', url: 'https://pay.example.com/', width: 500, height: 400, shown: false };
+    const pageWindow = await page.context().newPage();
+    await pageWindow.setViewportSize({ width: 1280, height: 720 });
+    await installBridge(pageWindow, `page-${REF}-0`);
+    const commands = await playHub(pageWindow);
+    await pageWindow.goto(`/desktop/run-page?ref=${REF}&lane=0`);
+    await waitForHydration(pageWindow);
+    await expect.poll(() => pageWindow.evaluate(() => window.__hub.open())).toBe(1);
+    await pageWindow.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await pageWindow.evaluate((event) => window.__hub.send(event), session({ ...WATCHABLE, pages: [shop, pay] }));
+    await pageWindow.evaluate(() => window.__hub.send({ type: 'listed' }));
+    const shown = pageWindow.locator('[data-shot="desktop-page-window"]');
+    await expect(shown).toBeVisible();
+    await expect(shown).toContainText('checkout › pays');
+
+    // The window watches the lane at the large pace, the page its test shows, smaller than its viewport to fit.
+    const lastWatch = () =>
+      commands.filter((c) => c.type === 'watch' && c.lane === 0).at(-1) as
+        | (Command & { on: boolean; page?: string; pace: { fps: number; width: number; height: number } })
+        | undefined;
+    await expect.poll(() => lastWatch()?.pace.fps).toBe(15);
+    expect(lastWatch()).toMatchObject({ ref: REF, on: true, viewer: VIEWER });
+    expect(lastWatch()!.page).toBeUndefined();
+    await expect(shown.getByTestId('page-window-url')).toHaveAttribute('title', shop.url);
+    await expect(shown.getByTestId('page-window-size')).toHaveText(/^1280×720 at 9\d%$/);
+    await expect(shown).toContainText('Waiting for the page');
+    await pageWindow.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: null,
+      width: 1280,
+      height: 720,
+      data: image,
+    });
+    await expect(shown.locator('img')).toBeVisible();
+    const box = await shown.locator('img').boundingBox();
+    expect(box!.height).toBeLessThan(720);
+
+    // Real size: the page window asks the dashboard window, which asks the shell for the page's viewport and the bar.
+    await shown.getByRole('button', { name: 'Real size' }).click();
+    await expect
+      .poll(() => page.evaluate(() => window.__invoked.filter((i) => i.cmd === 'desktop_open_page_window')))
+      .toEqual([
+        {
+          cmd: 'desktop_open_page_window',
+          args: { runRef: REF, lane: 0, page: null, width: 1280, height: 761 },
+        },
+      ]);
+    expect(await pageWindow.evaluate(() => window.__invoked.some((i) => i.cmd === 'desktop_open_page_window'))).toBe(
+      false,
+    );
+    // At that size, the page shows whole.
+    await pageWindow.setViewportSize({ width: 1280, height: 761 });
+    await expect(shown.getByTestId('page-window-size')).toHaveText('1280×720');
+
+    // A window opened on another page of the lane pins it, and follows the test once that page closes.
+    const payWindow = await page.context().newPage();
+    await installBridge(payWindow, `page-${REF}-0-p2`);
+    const payCommands = await playHub(payWindow);
+    await payWindow.goto(`/desktop/run-page?ref=${REF}&lane=0&page=p2`);
+    await waitForHydration(payWindow);
+    await expect.poll(() => payWindow.evaluate(() => window.__hub.open())).toBe(1);
+    await payWindow.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await payWindow.evaluate((event) => window.__hub.send(event), session({ ...WATCHABLE, pages: [shop, pay] }));
+    await payWindow.evaluate(() => window.__hub.send({ type: 'listed' }));
+    const payShown = payWindow.locator('[data-shot="desktop-page-window"]');
+    await expect(payShown.getByTestId('page-window-url')).toHaveAttribute('title', pay.url);
+    await expect(payShown.getByTestId('page-window-size')).toHaveText('500×400');
+    await expect
+      .poll(() => payCommands.filter((c) => c.type === 'watch' && c.lane === 0).at(-1))
+      .toMatchObject({ on: true, page: 'p2' });
+    await expect(payShown.getByTestId('page-window-follows')).toHaveCount(0);
+    await payWindow.evaluate((event) => window.__hub.send(event), session({ ...WATCHABLE, pages: [shop] }));
+    await expect(payShown.getByTestId('page-window-follows')).toHaveText('Follows the test');
+    await expect(payShown.getByTestId('page-window-url')).toHaveAttribute('title', shop.url);
+  });
+
+  test('offers a page window from the Runs window’s tile, the tray’s worker and a page of a watched lane', async ({
+    page,
+  }) => {
+    await installBridge(page, 'runs');
+    await playHub(page);
+    await page.goto('/desktop/runs');
+    await waitForHydration(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await page.evaluate(() => window.__hub.send({ type: 'listed' }));
+    const shop = { page: 'p1', url: 'http://localhost:3000/checkout?step=2', width: 1280, height: 720, shown: true };
+    const pay = { page: 'p2', url: 'https://pay.example.com/', width: 500, height: 400, shown: false };
+    const second = { ...WATCHABLE, worker: 1, parallelIndex: 1, test: { ...TEST, id: 't2', title: ['cart', 'adds'] } };
+    await page.evaluate((event) => window.__hub.send(event), sessionOf([{ ...WATCHABLE, pages: [shop, pay] }, second]));
+    const runsWindow = page.getByTestId('runs-window');
+    const tiles = runsWindow.getByTestId('runs-window-tile');
+    await expect(tiles).toHaveCount(2);
+
+    // A window of the app other than the dashboard window asks it over the channel, never the shell.
+    const asks = await page.evaluateHandle(() => {
+      const heard: unknown[] = [];
+      const channel = new BroadcastChannel('piwi:run-output');
+      channel.onmessage = (event) => heard.push(event.data);
+      return heard;
+    });
+    const heard = () => asks.evaluate((list) => [...list]);
+    await tiles.nth(1).getByRole('button', { name: 'Open worker 2’s page in a window' }).click();
+    await expect
+      .poll(heard)
+      .toEqual([{ type: 'open-page-window', ask: { ref: REF, lane: 1, page: null, width: 1280, height: 761 } }]);
+
+    // The worker shown large: its own button, and a page of its lane's row once the window watches it.
+    await tiles.nth(0).getByRole('button', { name: 'Show worker 1 large' }).click();
+    const worker = runsWindow.locator('[data-shot="desktop-run-worker"]');
+    await expect(worker).toBeVisible();
+    await worker.getByRole('button', { name: 'Open worker 1’s page in a window' }).click();
+    await expect
+      .poll(async () => (await heard()).at(-1))
+      .toEqual({
+        type: 'open-page-window',
+        ask: { ref: REF, lane: 0, page: null, width: 1280, height: 761 },
+      });
+    const pages = worker.getByRole('group', { name: 'Pages of the test' });
+    await pages.getByRole('button', { name: `Open ${pay.url} in a window` }).click();
+    await expect
+      .poll(async () => (await heard()).at(-1))
+      .toEqual({
+        type: 'open-page-window',
+        ask: { ref: REF, lane: 0, page: 'p2', width: 500, height: 441 },
+      });
+    expect(await page.evaluate(() => window.__invoked.some((i) => i.cmd === 'desktop_open_page_window'))).toBe(false);
   });
 
   test('counts a running run’s tests as its own process does, a test held at its failure among the failed', async ({
@@ -2381,5 +2957,128 @@ test.describe('Desktop run live view', () => {
     await tray(page).getByRole('button', { name: 'Maximize local runs' }).click();
     await expect(tray(page).getByRole('button', { name: 'Restore local runs' })).toBeVisible();
     await expect(edge).toHaveAttribute('aria-valuenow', String(await edge.getAttribute('aria-valuemax')));
+  });
+
+  test('shows each worker of a run as a tile in the Runs window, one large as it is clicked, its timeline, Stop and its end', async ({
+    page,
+  }) => {
+    const image = await jpeg(page);
+    const commands = await playHub(page);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/desktop/runs');
+    await waitForHydration(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await page.evaluate(() => window.__hub.send({ type: 'listed' }));
+    const runsWindow = page.getByTestId('runs-window');
+    await expect(runsWindow.getByText(/^No run is going\./)).toBeVisible();
+
+    // A run of two workers: a tile each, side by side, and the window watches both lanes at the tiles' pace.
+    const started = Date.now() - 4000;
+    const second = { ...WATCHABLE, worker: 1, parallelIndex: 1, test: { ...TEST, id: 't2', title: ['cart', 'adds'] } };
+    const run = sessionOf([WATCHABLE, second]);
+    await page.evaluate((event) => window.__hub.send(event), { ...run, session: { ...run.session, started } });
+    const tiles = runsWindow.getByTestId('runs-window-tile');
+    await expect(tiles).toHaveCount(2);
+    await expect(tiles.nth(0)).toContainText('checkout › pays');
+    await expect(tiles.nth(1)).toContainText('cart › adds');
+    const [first, next] = [await tiles.nth(0).boundingBox(), await tiles.nth(1).boundingBox()];
+    expect(next!.x).toBeGreaterThan(first!.x);
+    const lastWatch = (lane: number) =>
+      commands.filter((c) => c.type === 'watch' && c.lane === lane).at(-1) as
+        | (Command & { on: boolean; pace: { fps: number; width: number; height: number } })
+        | undefined;
+    for (const lane of [0, 1]) {
+      await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(5);
+      expect(lastWatch(lane)).toMatchObject({ ref: REF, on: true, viewer: VIEWER });
+      expect(lastWatch(lane)!.pace.width).toBeLessThan(1280);
+      expect(lastWatch(lane)!.pace.width % 64).toBe(0);
+    }
+    await expect(tiles.nth(0)).toContainText('Waiting for the page');
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: null,
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    await expect(tiles.nth(0).locator('img')).toBeVisible();
+
+    // The timeline: a row a worker, a bar an attempt, an ended one in its outcome's color.
+    const attempt = (n: number, lane: number, extra: Record<string, unknown> = {}) =>
+      page.evaluate((event) => window.__hub.send(event), {
+        type: 'attempt',
+        ref: REF,
+        started,
+        attempt: {
+          n,
+          lane,
+          test: `t${lane + 1}`,
+          retry: 0,
+          title: lane ? 'cart › adds' : 'checkout › pays',
+          project: 'chromium',
+          began: started + 500,
+          ended: null,
+          status: null,
+          ok: null,
+          pausedMs: 0,
+          ...extra,
+        },
+      });
+    const timeline = runsWindow.getByTestId('runs-window-timeline');
+    await expect(timeline).toContainText('Each test shows here as it runs');
+    await attempt(0, 0, { ended: started + 2500, status: 'failed', ok: false });
+    await attempt(1, 1);
+    await expect(timeline.getByTestId('runs-window-timeline-row')).toHaveCount(2);
+    const bars = timeline.getByTestId('runs-window-timeline-bar');
+    await expect(bars).toHaveCount(2);
+    await expect(bars.nth(0)).toHaveAttribute('title', /^checkout › pays · chromium · Failed · /);
+    await expect(bars.nth(1)).toHaveAttribute('title', /^cart › adds · chromium · Running/);
+
+    // A click on a tile shows its worker large, at the large pace, the other a tile beside it; All workers goes back.
+    await tiles.nth(0).getByRole('button', { name: 'Show worker 1 large' }).click();
+    await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toBeVisible();
+    await expect(tiles).toHaveCount(1);
+    await expect(tiles.nth(0)).toContainText('cart › adds');
+    await expect.poll(() => lastWatch(0)?.pace).toEqual({ fps: 15, width: 1280, height: 800 });
+    await expect(timeline.getByRole('button', { name: 'Worker 1' })).toHaveAttribute('aria-current', 'true');
+    await runsWindow.getByRole('button', { name: 'All workers' }).click();
+    await expect(tiles).toHaveCount(2);
+    await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toHaveCount(0);
+    // The timeline's row shows its worker large too.
+    await timeline.getByRole('button', { name: 'Worker 2' }).click();
+    await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toBeVisible();
+    await runsWindow.getByRole('button', { name: 'All workers' }).click();
+    await expect(tiles).toHaveCount(2);
+
+    // Settings: fewer frames a second for the tiles, kept for the next window, and the lanes asked again at that pace.
+    await runsWindow.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Runs window settings' });
+    await expect(settings.getByRole('checkbox', { name: 'Open this window as each run begins' })).toBeChecked();
+    await settings.getByRole('slider').first().focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window'))).toContain('"tileFps":4');
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    for (const lane of [0, 1]) await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(4);
+
+    // Stop asks the hub to stop the run, as the window that started it does.
+    await runsWindow.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect.poll(() => commands.filter((c) => c.type === 'stop')).toEqual([expect.objectContaining({ ref: REF })]);
+
+    // The run ends, failed: the window says how, as its process counted it, and keeps its timeline.
+    const progress = { total: 2, done: 2, failed: 1, flaky: 0, skipped: 0, status: 'failed', failure: null };
+    await page.evaluate((event) => window.__hub.send(event), {
+      ...run,
+      session: { ...run.session, started, workers: [], ended: true, progress },
+    });
+    await expect(runsWindow.getByTestId('runs-window-ended')).toHaveText(/^This run ended: Failed · .*1 failed\.$/);
+    await expect(tiles).toHaveCount(0);
+    await expect(bars).toHaveCount(2);
+    await expect(runsWindow.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   });
 });

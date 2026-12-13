@@ -1,4 +1,5 @@
 import {
+  FOCUSED_LANE_PACE,
   MAX_VIEW_EVENT_RATE,
   RateWindow,
   readViewInput,
@@ -8,6 +9,7 @@ import {
 import { readLaneLayers, type LaneLayer } from '@piwitests/core/live-layers';
 import type {
   LaneFrame,
+  LanePinParams,
   LaneViewLayer,
   LaneViewParams,
   PageFrame,
@@ -16,7 +18,7 @@ import type {
   RunControlResult,
   RunningCall,
 } from './protocol.js';
-import type { LaneViewFrame, RunSessions, Viewer } from './run-sessions.js';
+import { frameText, type LaneParams, type LaneViewFrame, type RunSessions, type Viewer } from './run-sessions.js';
 import type { RunningLines } from './running-lines.js';
 
 /** The keys and buttons a viewer's input holds down on a page, released as it leaves it. */
@@ -114,7 +116,10 @@ export class ClientPageView {
     notify: (frame: PageFrame) => Promise<void>,
     editor: () => string | null = () => null,
   ) {
-    this.viewer = editorViewer(editor, { frame: (frame) => this.frame(frame) });
+    // The client reads an image as base64 in JSON.
+    this.viewer = editorViewer(editor, {
+      frame: (frame) => this.frame('refused' in frame ? frame : { ...frame, data: frameText(frame.data) }),
+    });
     // The stop may have ended since the frame came, before the paced session change says so.
     this.sender = new FrameSender(
       notify,
@@ -148,7 +153,9 @@ export class ClientPageView {
     const events = this.held.read(params);
     if (typeof events === 'string') return { ok: false, message: events };
     if (!events.length) return { ok: true, message: 'The input is released.' };
-    return this.sessions.input(params, this.viewer, events);
+    // The editor's page draws no overlay: the answer is its sentence alone.
+    const { ok, message } = await this.sessions.input(params, this.viewer, events);
+    return { ok, message };
   }
 
   /** A session changed: discard anything left of a stop that ended. */
@@ -244,10 +251,7 @@ export class ClientLaneView {
       if (layers.join() !== own.layers.join()) {
         const shows = layers.includes('text') && !own.layers.includes('text');
         own.layers = layers;
-        const answer = await this.sessions.watchLane(
-          { ref: own.ref, lane: own.lane, on: true, layers: layersAsked(layers, this.marksLines()) },
-          this.viewer,
-        );
+        const answer = await this.sessions.watchLane(this.laneParams(own), this.viewer);
         if (!answer.ok || (params.text !== true && !shows)) return answer;
         if (params.text !== true) {
           if (this.current === own) void this.sessions.laneText(own, this.viewer);
@@ -264,7 +268,13 @@ export class ClientLaneView {
     this.current = { ref: params.ref, lane: params.lane, layers };
     const watched = this.current;
     const answer = await this.sessions.watchLane(
-      { ref: params.ref, lane: params.lane, on: true, layers: layersAsked(layers, this.marksLines()) },
+      {
+        ref: params.ref,
+        lane: params.lane,
+        on: true,
+        layers: layersAsked(layers, this.marksLines()),
+        pace: FOCUSED_LANE_PACE,
+      },
       this.viewer,
     );
     if (this.current !== watched) return { ok: false, message: 'The worker view changed.' };
@@ -282,10 +292,46 @@ export class ClientLaneView {
     if (!own) return;
     const marks = this.marksLines();
     this.lines?.follow(own, marks);
-    await this.sessions.watchLane(
-      { ref: own.ref, lane: own.lane, on: true, layers: layersAsked(own.layers, marks) },
-      this.viewer,
-    );
+    await this.sessions.watchLane(this.laneParams(own), this.viewer);
+  }
+
+  /**
+   * Show a page of the lane it watches in place of the page its test shows (`piwi/lanePin`), the test's again with no
+   * `page`.
+   */
+  async pin(params: LanePinParams): Promise<RunControlResult> {
+    if (typeof params?.ref !== 'string' || !Number.isInteger(params.lane)) {
+      return { ok: false, message: 'The command needs the run and the worker it watches.' };
+    }
+    if (params.page !== undefined && typeof params.page !== 'string') {
+      return { ok: false, message: 'The command names no page of the worker.' };
+    }
+    const own = this.current;
+    if (!own || !this.matches(params) || !this.sessions.watchesLane(this.viewer, own.ref, own.lane)) {
+      return { ok: false, message: 'Watch the worker to show one of its pages.' };
+    }
+    const pages = this.sessions.lanePages(own.ref, own.lane);
+    if (params.page !== undefined && pages && !pages.some((open) => open.page === params.page)) {
+      return { ok: false, message: 'That page of the worker is closed.' };
+    }
+    const answer = await this.sessions.watchLane({ ...this.laneParams(own), page: params.page }, this.viewer);
+    if (!answer.ok) return answer;
+    return {
+      ok: true,
+      message: params.page === undefined ? 'You see the page the test shows.' : 'You see the page you chose.',
+    };
+  }
+
+  /** What a watch of its lane asks of the run sessions: its layers, its pace, and the page it pins, kept. */
+  private laneParams(own: WatchedLane): LaneParams {
+    return {
+      ref: own.ref,
+      lane: own.lane,
+      on: true,
+      layers: layersAsked(own.layers, this.marksLines()),
+      page: this.sessions.lanePinOf(this.viewer, own.ref, own.lane),
+      pace: FOCUSED_LANE_PACE,
+    };
   }
 
   /** Whether input naming a stop is this viewer's: a stop of its lane's running test, which it watches. */
@@ -309,7 +355,9 @@ export class ClientLaneView {
     if (typeof events === 'string') return { ok: false, message: events };
     if (!events.length) return { ok: true, message: 'The input is released.' };
     this.heldAt = { ref: params.ref, worker: params.worker, since: params.since, events: [] };
-    return this.sessions.input(params, this.viewer, events);
+    // The editor's page draws no overlay: the answer is its sentence alone.
+    const { ok, message } = await this.sessions.input(params, this.viewer, events);
+    return { ok, message };
   }
 
   /** A session changed: a run that ended ends the watch. */
@@ -379,7 +427,18 @@ export class ClientLaneView {
     this.sender.send(
       'refused' in frame
         ? { ref, lane, worker, test: frame.test, since, refused: frame.refused }
-        : { ref, lane, worker, test: frame.test, since, data: frame.data, width: frame.width, height: frame.height },
+        : {
+            ref,
+            lane,
+            worker,
+            test: frame.test,
+            since,
+            data: frameText(frame.data),
+            width: frame.width,
+            height: frame.height,
+            ...(frame.page ? { page: frame.page } : {}),
+            ...(frame.pinned ? { pinned: true as const } : {}),
+          },
     );
   }
 }

@@ -14,9 +14,11 @@ import { outsideCalls } from './quiet-capture.js';
  * (`laneSawPage`) shows. Views open and listeners hear a change outside the Playwright call that caused it
  * (`outsideCalls`), so a read of theirs is never a part of the test's call.
  *
- * One live view of the page shown (`openPageView`) feeds every sink that subscribes: the editor's views of a stop and
- * of the lane through the run connection (`run-channel.ts`), and the team instance's (`live-view.ts`). Its frames are
- * masked once (`live-mask.ts`: the page's secret fields, and the masks every sink names), a headed stop's pause bar
+ * One live view of each page a sink asks for (`openPageView`) feeds every sink that asks for it: the page shown for a
+ * sink that follows the lane, the page it pinned for one that pinned a page of the lane (`LaneSink.pin`): the editor's
+ * views of a stop and of the lane through the run connection (`run-channel.ts`), and the team instance's
+ * (`live-view.ts`). A pinned page shows while a test runs, until it closes. Each page has an id of the worker's
+ * (`lanePageId`), and the lane lists its open pages (`lanePages`, `onLanePages`). Its frames are masked once (`live-mask.ts`: the page's secret fields, and the masks every sink names), a headed stop's pause bar
  * painted over in the same pass (`page-view.ts`), each sink then taking them at its own pace (`LatestPacer`), the
  * latest alone while its way out is busy. A viewer's press on that bar's band is not played (`laneBarBand`). The view
  * asks the page for the largest size and the highest quality and pace a sink asks, keeps each frame within the
@@ -35,6 +37,8 @@ const CLOSE_MS = 1000;
 interface LaneFrame extends PageFrame {
   test: string | null;
   stop: number | null;
+  /** The id of the page it shows (`lanePageId`). */
+  page: string;
 }
 
 /** Where the lane stands as an image goes, or as the view says none goes. */
@@ -57,6 +61,11 @@ export interface LaneSink {
   /** The longest frame it takes, in bytes. */
   maxFrameBytes: number;
   /**
+   * The JPEG quality of the sharper image it takes of a page that stood still (`PageFrame.still`); a sink that leaves
+   * it out takes none.
+   */
+  stillQuality?: number;
+  /**
    * The quality of the lighter image taken in place of a frame too long, and how often at most; `shotMs` is also how
    * long a view waits, after a frame that did not go, before it takes an image of a still page.
    */
@@ -67,6 +76,8 @@ export interface LaneSink {
    * every image back. A sink that names none leaves it out.
    */
   masks?(): readonly string[] | null;
+  /** The page of the lane it shows in place of the page shown, until it closes; the page shown when left out. */
+  pin?: Page;
   /** Whether its way out is backed up: the latest frame alone waits. */
   busy(): boolean;
   send(frame: LaneFrame): void;
@@ -110,6 +121,8 @@ interface Subscriber {
   sink: LaneSink;
   pacer: LatestPacer<LaneFrame>;
   last: Kept | null;
+  /** The page it was fed from as the views last opened or closed: its frames of another page go nowhere. */
+  fed: Page | null;
 }
 
 interface Source {
@@ -131,7 +144,13 @@ const subscribers = new Set<Subscriber>();
 /** Who hears the page shown change (`onLanePage`), and the page they heard last. */
 const pageListeners = new Set<() => void>();
 let pageTold: Page | null | undefined;
-let source: Source | null = null;
+/** Who hears the lane's pages change (`onLanePages`): one opens, closes, navigates, or the lane shows another. */
+const pagesListeners = new Set<() => void>();
+/** The view of each page a sink asks for now. */
+const sources = new Map<Page, Source>();
+/** The id of each page the browser opened, by the order it was seen in. */
+const pageIds = new WeakMap<Page, string>();
+let pagesSeen = 0;
 /** The close of each page's views still settling: a view of that page opens once it settled. */
 const closingOf = new WeakMap<Page, Promise<void>>();
 
@@ -140,6 +159,7 @@ export function laneTestBegan(id: string): void {
   test = { id, fixture: null, called: null };
   void sync();
   tellPage();
+  tellPages();
 }
 
 /** The running test's `page` fixture: the page it shows. */
@@ -148,6 +168,7 @@ export function lanePage(page: Page): void {
   test.fixture = page;
   void sync();
   tellPage();
+  tellPages();
 }
 
 /**
@@ -162,8 +183,15 @@ export function laneSawPage(page: Page): void {
       const at = opened.indexOf(page);
       if (at >= 0) opened.splice(at, 1);
       tellPage();
+      tellPages();
     });
   }
+  if (typeof page.on === 'function') {
+    page.on('framenavigated', (frame) => {
+      if (typeof page.mainFrame !== 'function' || frame === page.mainFrame()) tellPages();
+    });
+  }
+  tellPages();
   if (!test) return;
   void sync();
   tellPage();
@@ -178,6 +206,7 @@ export function laneCalled(page: Page): void {
   test.called = page;
   void sync();
   tellPage();
+  tellPages();
 }
 
 /** The running test ended: its view closes, `CLOSE_MS` at most. */
@@ -185,6 +214,7 @@ export async function laneTestEnded(): Promise<void> {
   test = null;
   stop = null;
   tellPage();
+  tellPages();
   await within(sync(), CLOSE_MS);
 }
 
@@ -194,6 +224,7 @@ export function laneStopped(id: number, page: Page | null): void {
   void sync();
   restamp();
   tellPage();
+  tellPages();
 }
 
 /** The stop `id` ended: the running test's page shows again. */
@@ -203,11 +234,65 @@ export function laneWentOn(id: number): void {
   void sync();
   restamp();
   tellPage();
+  tellPages();
 }
 
 /** The page the lane shows now (`lanePageShown`), for a layer of it; null between two tests or with none open. */
 export function lanePageNow(): Page | null {
   return lanePageShown();
+}
+
+/** The id of a page of this worker: `p` and the order it was first named in, the same for its whole life. */
+export function lanePageId(page: Page): string {
+  let id = pageIds.get(page);
+  if (!id) {
+    id = `p${++pagesSeen}`;
+    pageIds.set(page, id);
+  }
+  return id;
+}
+
+/** An open page of the lane, and whether the lane shows it now. */
+export interface LanePageNow {
+  page: Page;
+  id: string;
+  shown: boolean;
+}
+
+/**
+ * The open pages of the lane while a test runs or the worker stands at a stop, at most `max`, the page shown always
+ * among them; none between two tests. The pages the browser opened come oldest first, the newest kept past `max`; the
+ * page shown comes last when it is not among them or the list is cut.
+ */
+export function lanePages(max: number): LanePageNow[] {
+  const shown = lanePageShown();
+  if (!test && !stop) return [];
+  const open = opened.filter((page) => !page.isClosed());
+  if (shown && !open.includes(shown)) open.push(shown);
+  let kept = open;
+  if (open.length > max) {
+    kept = shown ? [...open.filter((page) => page !== shown).slice(-(max - 1)), shown] : open.slice(-max);
+  }
+  return kept.map((page) => ({ page, id: lanePageId(page), shown: page === shown }));
+}
+
+/** An open page of the lane by its id (`lanePageId`); null for none. */
+export function lanePageById(id: string): Page | null {
+  return opened.find((page) => !page.isClosed() && pageIds.get(page) === id) ?? null;
+}
+
+/** Hear each change of the lane's pages; returns what stops hearing them. */
+export function onLanePages(listener: () => void): () => void {
+  pagesListeners.add(listener);
+  return () => pagesListeners.delete(listener);
+}
+
+/** Tell the listeners the lane's pages may have changed, outside the call that changed them. */
+function tellPages(): void {
+  if (!pagesListeners.size) return;
+  outsideCalls(() => {
+    for (const listener of pagesListeners) listener();
+  });
 }
 
 /** Hear each change of the page the lane shows, a page closing included; returns what stops hearing them. */
@@ -237,25 +322,46 @@ function tellPage(): void {
   });
 }
 
+/** The page a subscriber is fed from now: the one it pinned while a test runs and it is open, else the page shown. */
+function pageOf(own: Subscriber): Page | null {
+  const pin = own.sink.pin;
+  if (!pin) return lanePageShown();
+  return (test || stop) && !pin.isClosed() ? pin : null;
+}
+
+/** The subscribers fed from `page` now. */
+function subscribersOf(page: Page): Subscriber[] {
+  return [...subscribers].filter((subscriber) => pageOf(subscriber) === page);
+}
+
+/** The view a subscriber is fed from now; undefined for none. */
+function sourceOf(own: Subscriber): Source | undefined {
+  const page = pageOf(own);
+  return page ? sources.get(page) : undefined;
+}
+
 /**
  * The view goes on showing the same page as the worker stops or goes on: the latest frame it gave, which a still page
  * paints no other after, or why none goes, which the view does not say again, names where the lane stands now, and
  * goes to every sink again.
  */
 function restamp(): void {
-  const kept = source?.latest;
-  if (!source || !kept) return;
-  if ('refused' in kept) {
-    if (kept.at.test !== (test?.id ?? null)) return;
-    const restamped = { refused: kept.refused, at: laneAt() };
-    source.latest = restamped;
-    for (const subscriber of subscribers) give(subscriber, restamped);
-    return;
+  for (const shown of sources.values()) {
+    const kept = shown.latest;
+    if (!kept) continue;
+    const fed = subscribersOf(shown.page);
+    if ('refused' in kept) {
+      if (kept.at.test !== (test?.id ?? null)) continue;
+      const restamped = { refused: kept.refused, at: laneAt() };
+      shown.latest = restamped;
+      for (const subscriber of fed) give(subscriber, restamped);
+      continue;
+    }
+    if (kept.test !== (test?.id ?? null)) continue;
+    const framed: LaneFrame = { ...kept, stop: stop?.id ?? null };
+    shown.latest = framed;
+    for (const subscriber of fed) give(subscriber, framed);
   }
-  if (kept.test !== (test?.id ?? null)) return;
-  const framed: LaneFrame = { ...kept, stop: stop?.id ?? null };
-  source.latest = framed;
-  for (const subscriber of subscribers) subscriber.pacer.offer(framed);
 }
 
 /** Where the lane stands now: its test and its stop. */
@@ -304,8 +410,17 @@ function pacerOf(own: Subscriber): LatestPacer<LaneFrame> {
   });
 }
 
-/** Give a subscriber a frame at its pace, or why none goes at once. */
+/** Whether a subscriber takes `kept`: a sharper image of a still page goes only to a sink that asks for one. */
+function takes(own: Subscriber, kept: Kept | null): kept is Kept {
+  return !!kept && ('refused' in kept || !kept.still || !!own.sink.stillQuality);
+}
+
+/**
+ * Give a subscriber a frame at its pace, or why none goes at once. A still page's image it does not take never goes,
+ * and leaves the frame waiting in its place.
+ */
 function give(own: Subscriber, kept: Kept): void {
+  if (!takes(own, kept)) return;
   if (!('refused' in kept)) return own.pacer.offer(kept);
   own.last = kept;
   own.sink.refuse(kept.refused, kept.at);
@@ -313,41 +428,44 @@ function give(own: Subscriber, kept: Kept): void {
 
 /** Feed `sink` the lane's frames from now on, until the subscription closes. */
 export function subscribeLane(sink: LaneSink): LaneSubscription {
-  const own = { sink, last: null } as Subscriber;
+  const own = { sink, last: null, fed: null } as Subscriber;
   own.pacer = pacerOf(own);
   subscribers.add(own);
   void sync();
   // A view already open gives the latest frame it gave: a still page paints no other.
-  if (source?.latest && current(source.latest)) give(own, source.latest);
+  const already = sourceOf(own)?.latest;
+  if (already && current(already)) give(own, already);
   return {
     ready: async () => {
-      // The view the sink is fed from once the page shown and what the sinks ask settled.
+      // The view the sink is fed from once the page it is fed from and what the sinks ask settled.
       for (;;) {
-        const shown = source;
+        const shown = sourceOf(own);
         const view = await (shown ? shown.view : Promise.resolve(null));
-        if (shown === source) return view;
+        if (shown === sourceOf(own)) return view;
       }
     },
     resend: () => {
-      const kept = own.last ?? source?.latest ?? null;
+      const latest = sourceOf(own)?.latest ?? null;
+      const kept = own.last ?? (takes(own, latest) ? latest : null);
       if (!subscribers.has(own) || !kept || !current(kept)) return;
       if ('refused' in kept) sink.refuse(kept.refused, kept.at);
       else sink.send(kept);
     },
     latest: () => {
-      const kept = source?.latest ?? own.last ?? null;
+      const latest = sourceOf(own)?.latest ?? null;
+      const kept = (takes(own, latest) ? latest : null) ?? own.last ?? null;
       return subscribers.has(own) && kept && !('refused' in kept) && current(kept) ? kept : null;
     },
     refresh: () => {
       // No frame masked before goes: the ones waiting are dropped with the latest kept. Why none goes stands, while it
-      // is the view's latest word, until the view's image taken now goes, is refused again or is dropped (`withdraw`).
-      const standing = source?.latest && 'refused' in source.latest ? source.latest : null;
-      for (const subscriber of subscribers) {
-        forgetFrames(subscriber);
-        if (standing) subscriber.last = standing;
+      // is a view's latest word, until the view's image taken now goes, is refused again or is dropped (`withdraw`).
+      for (const subscriber of subscribers) forgetFrames(subscriber);
+      for (const shown of sources.values()) {
+        const standing = shown.latest && 'refused' in shown.latest ? shown.latest : null;
+        if (standing) for (const subscriber of subscribersOf(shown.page)) subscriber.last = standing;
+        shown.latest = standing;
+        void shown.view.then((view) => view?.refresh());
       }
-      if (source) source.latest = standing;
-      void source?.view.then((view) => view?.refresh());
     },
     asked: () => {
       if (!subscribers.has(own)) return;
@@ -355,7 +473,8 @@ export function subscribeLane(sink: LaneSink): LaneSubscription {
       own.pacer = pacerOf(own);
       void sync();
       // A view that stays as it was paints nothing new for the sink: it gets the latest frame at its new pace.
-      if (source?.latest && current(source.latest)) give(own, source.latest);
+      const kept = sourceOf(own)?.latest;
+      if (kept && current(kept)) give(own, kept);
     },
     close: async () => {
       if (!subscribers.delete(own)) return;
@@ -366,12 +485,25 @@ export function subscribeLane(sink: LaneSink): LaneSubscription {
 }
 
 /** What the sinks ask together. */
-type Asked = Pick<LaneSink, 'maxWidth' | 'maxHeight' | 'quality' | 'fps' | 'maxFrameBytes' | 'lightQuality' | 'shotMs'>;
+type Asked = Pick<
+  LaneSink,
+  'maxWidth' | 'maxHeight' | 'quality' | 'fps' | 'maxFrameBytes' | 'lightQuality' | 'shotMs'
+> & { still: { quality: number; maxBytes: number } | null };
 
-/** What the sinks ask together: the largest size, the highest quality and pace, the smallest frame in bytes. */
-function asked(): Asked {
-  const sinks = [...subscribers].map((subscriber) => subscriber.sink);
+/**
+ * What `fed` ask together: the largest size, the highest quality and pace, the smallest frame in bytes; and of a page
+ * that stood still, the highest quality the sinks that take one ask, within the smallest frame they take.
+ */
+function asked(fed: Subscriber[]): Asked {
+  const sinks = fed.map((subscriber) => subscriber.sink);
+  const sharp = sinks.filter((sink) => sink.stillQuality);
   return {
+    still: sharp.length
+      ? {
+          quality: Math.max(...sharp.map((sink) => sink.stillQuality!)),
+          maxBytes: Math.min(...sharp.map((sink) => sink.maxFrameBytes)),
+        }
+      : null,
     maxWidth: Math.max(...sinks.map((sink) => sink.maxWidth)),
     maxHeight: Math.max(...sinks.map((sink) => sink.maxHeight)),
     quality: Math.max(...sinks.map((sink) => sink.quality)),
@@ -390,24 +522,33 @@ function forgetFrames(subscriber: Subscriber): void {
 }
 
 /**
- * Open the view of the page shown for the sinks, close it with none, open it again on another page or ask, outside the
- * call that changed it; settles once the view it closed did. A frame of another page goes to no sink, now or again.
+ * Open a view of each page a sink is fed from, close the views no sink is fed from, open one again on another ask,
+ * outside the call that changed them; settles once the views it closed did. A frame of another page goes to no sink
+ * that was fed from it, now or again.
  */
 function sync(): Promise<void> {
-  const page = subscribers.size ? lanePageShown() : null;
-  const options = page ? asked() : null;
-  const key = options ? JSON.stringify(options) : '';
-  if (source && source.page === page && source.asked === key) return Promise.resolve();
-  if (source && source.page !== page) for (const subscriber of subscribers) forgetFrames(subscriber);
+  const wanted = new Map<Page, Subscriber[]>();
+  for (const subscriber of subscribers) {
+    const page = pageOf(subscriber);
+    if (subscriber.fed !== page) {
+      if (subscriber.fed) forgetFrames(subscriber);
+      subscriber.fed = page;
+    }
+    if (page) wanted.set(page, [...(wanted.get(page) ?? []), subscriber]);
+  }
+  const keyOf = (page: Page): string => JSON.stringify(asked(wanted.get(page)!));
+  const stale = [...sources.values()].filter((shown) => !wanted.has(shown.page) || shown.asked !== keyOf(shown.page));
+  const fresh = [...wanted.keys()].filter((page) => sources.get(page)?.asked !== keyOf(page));
+  if (!stale.length && !fresh.length) return Promise.resolve();
   return outsideCalls(() => {
-    const closed = source ? close(source) : Promise.resolve();
-    source = page && options ? open(page, options, key) : null;
+    const closed = Promise.all(stale.map(close)).then(() => undefined);
+    for (const page of fresh) sources.set(page, open(page, asked(wanted.get(page)!), keyOf(page)));
     return closed;
   });
 }
 
 function close(shown: Source): Promise<void> {
-  if (source === shown) source = null;
+  if (sources.get(shown.page) === shown) sources.delete(shown.page);
   shown.page.off('close', shown.onClose);
   const closed = shown.view
     .then((view) => view?.close())
@@ -449,20 +590,21 @@ function open(page: Page, options: Asked, key: string): Source {
     view: Promise.resolve(null),
     latest: null,
     onClose: () => {
-      if (source === shown) void sync();
+      if (sources.get(page) === shown) void sync();
       tellPage();
     },
   };
   // The page's screencast is free once the views of the page closing now let it go.
   const free = closingOf.get(page) ?? Promise.resolve();
-  shown.view = within(free, CLOSE_MS).then(() => (source === shown ? openView(shown, options) : null));
+  shown.view = within(free, CLOSE_MS).then(() => (sources.get(page) === shown ? openView(shown, options) : null));
   page.once('close', shown.onClose);
   return shown;
 }
 
 function openView(shown: Source, options: Asked): Promise<PageView | null> {
-  const live = (): boolean => source === shown;
-  const sinks = () => [...subscribers].map((subscriber) => subscriber.sink);
+  const live = (): boolean => sources.get(shown.page) === shown;
+  const sinks = () => subscribersOf(shown.page).map((subscriber) => subscriber.sink);
+  const id = lanePageId(shown.page);
   return openPageView(shown.page, {
     size: (viewport) => fitViewSize(viewport, options.maxWidth, options.maxHeight),
     quality: options.quality,
@@ -473,6 +615,7 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
       return all.every((sink) => sink.spacing) ? Math.min(...all.map((sink) => sink.spacing!(frame))) : 0;
     },
     maxFrameBytes: options.maxFrameBytes,
+    ...(options.still ? { still: options.still } : {}),
     lightQuality: options.lightQuality,
     shotMs: options.shotMs,
     busy: () => shown.mask.resting || sinks().every((sink) => sink.busy()),
@@ -481,15 +624,15 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
     owesReason: () => shown.mask.owesReason,
     send: (frame) => {
       if (!live()) return;
-      const framed: LaneFrame = { ...frame, test: test?.id ?? null, stop: stop?.id ?? null };
+      const framed: LaneFrame = { ...frame, test: test?.id ?? null, stop: stop?.id ?? null, page: id };
       shown.latest = framed;
-      for (const subscriber of subscribers) subscriber.pacer.offer(framed);
+      for (const subscriber of subscribersOf(shown.page)) give(subscriber, framed);
     },
     refuse: (why) => {
       if (!live()) return;
       const kept = { refused: why, at: laneAt() };
       shown.latest = kept;
-      for (const subscriber of subscribers) give(subscriber, kept);
+      for (const subscriber of subscribersOf(shown.page)) give(subscriber, kept);
     },
     withdraw: () => {
       if (!live() || !shown.latest || !('refused' in shown.latest)) return;
@@ -505,8 +648,8 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
  * while the bar shows there and the view paints it over (`PageView.barBand`); null otherwise.
  */
 export async function laneBarBand(page: Page): Promise<number | null> {
-  const shown = source;
-  if (shown?.page !== page) return null;
+  const shown = sources.get(page);
+  if (!shown) return null;
   const view = await shown.view;
   return view ? view.barBand() : null;
 }
