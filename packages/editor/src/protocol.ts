@@ -6,7 +6,7 @@
  * in VS Code, Code Vision in the JetBrains IDEs.
  */
 import type { LaneLayer } from '@piwitests/core/live-layers';
-import type { LaneLayerData } from '@piwitests/core/run-channel';
+import type { LaneLayerData, LanePage } from '@piwitests/core/run-channel';
 import type { ViewInput } from '@piwitests/core/run-view';
 
 /** A command a summary line runs when clicked. Clients implement each `command` id. */
@@ -2516,6 +2516,12 @@ export interface RunWorker {
   traces?: boolean;
   /** The tools that watch its page now, its slot's view or its stop's, each viewer once; absent while none does. */
   watchers?: RunPresence[];
+  /**
+   * The open pages of its test while its slot is watched, from a reporter that lists them: each page's id, address
+   * (credentials hidden), viewport, and whether the slot shows it. A viewer of the slot can pin one
+   * (`LaneViewParams.page`, the hub's `watch`). Absent otherwise.
+   */
+  pages?: LanePage[];
   /**
    * A Pause reached it and it has not stopped yet: it stops before its test's next call that Playwright's debugger
    * stops at (a long call, a `waitForTimeout`, finishes first), or the next test's first one. A client shows

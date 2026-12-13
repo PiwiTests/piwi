@@ -1344,6 +1344,20 @@ data class RunWorker(
     val watchers: List<RunPresence>? = null,
     /** Its reporter answers a trace ask: `piwi/openTrace` opens its running test's trace so far; null otherwise. */
     val traces: Boolean? = null,
+    /** The open pages of its test while its slot is watched, from a reporter that lists them; null otherwise. */
+    val pages: List<RunLanePage>? = null,
+)
+
+/**
+ * An open page of a worker's slot: its id (`p1`, `p2`…), its address with its credentials hidden, its viewport (null
+ * for a page without one), and whether the slot shows it.
+ */
+data class RunLanePage(
+    val page: String = "",
+    val url: String = "",
+    val width: Int? = null,
+    val height: Int? = null,
+    val shown: Boolean = false,
 )
 
 /**

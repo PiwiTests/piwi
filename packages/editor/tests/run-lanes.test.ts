@@ -1353,6 +1353,100 @@ describe('a lane watched on the hub', () => {
     }
   });
 
+  test('sends a pinned page’s frames to the viewers that pinned it alone, and lists the lane’s pages', async () => {
+    const [a, b] = [await paired(), await paired()];
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 5,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.80.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane', 'pages'],
+    });
+    worker.begin();
+    const answerView = async (after: number) => {
+      const asked = await worker.next('request', after);
+      worker.send({
+        type: 'answer',
+        request: (asked as { request: number }).request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+    };
+    try {
+      expect(a.welcome).toMatchObject({ features: expect.arrayContaining(['pages']) });
+      await waitFor(() => a.session(ref)?.workers[0]?.intents);
+      a.send({ type: 'watch', id: 2, ref, lane: 0, on: true });
+      await answerView(0);
+      expect(await a.answer(2)).toMatchObject({ ok: true });
+      // The lane view began: the worker hears the pins, none yet, which asks it for the lane's pages.
+      expect(await worker.next('pins')).toEqual({ type: 'pins', pages: [] });
+      const pages = [
+        { page: 'p1', url: 'https://shop.test/cart', width: 1280, height: 720, shown: true },
+        { page: 'p2', url: 'https://pay.test/?token=hunter2', width: 500, height: 600, shown: false },
+      ];
+      worker.send({ type: 'lane-pages', test: 'id-adds a mug', pages });
+      const listed = await waitFor(() => a.session(ref)?.workers[0]?.pages);
+      expect(listed.map((page) => page.page)).toEqual(['p1', 'p2']);
+      expect(JSON.stringify(listed)).not.toContain('hunter2');
+      b.send({ type: 'watch', id: 3, ref, lane: 0, on: true, page: 'p2' });
+      expect(await b.answer(3)).toMatchObject({ ok: true });
+      expect(await worker.next('pins', 1)).toEqual({ type: 'pins', pages: ['p2'] });
+      const frame = { type: 'lane-frame', test: 'id-adds a mug', stop: null, width: 1280, height: 720 } as const;
+      worker.send({ ...frame, data: '/9j/4A==', page: 'p1' });
+      worker.send({ ...frame, width: 500, height: 600, data: '/9j/4B==', page: 'p2', pinned: true });
+      await waitFor(() => (a.lanes().length && b.lanes().length ? true : undefined));
+      await new Promise((r) => setTimeout(r, 150));
+      expect(a.lanes().map((m) => [m.page, m.data])).toEqual([['p1', '/9j/4A==']]);
+      expect(b.lanes().map((m) => [m.page, m.data])).toEqual([['p2', '/9j/4B==']]);
+      expect(b.lanes()[0]).not.toHaveProperty('pinned');
+      // Unpinned again, b's frames are the lane's: the worker hears no pin.
+      b.send({ type: 'watch', id: 4, ref, lane: 0, on: true });
+      await b.answer(4);
+      expect(await worker.next('pins', 2)).toEqual({ type: 'pins', pages: [] });
+    } finally {
+      worker.socket.destroy();
+      a.socket.close();
+      b.socket.close();
+    }
+  });
+
+  test('refuses a pin for a worker whose reporter does not list its pages', async () => {
+    const a = await paired();
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 6,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.70.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane'],
+    });
+    worker.begin();
+    try {
+      await waitFor(() => a.session(ref)?.workers[0]?.intents);
+      a.send({ type: 'watch', id: 2, ref, lane: 0, on: true, page: 'p2' });
+      expect(await a.answer(2)).toMatchObject({ ok: false, message: expect.stringContaining('pin a page') });
+      expect(worker.heard.filter((m) => m.type === 'pins' || m.type === 'request')).toEqual([]);
+    } finally {
+      worker.socket.destroy();
+      a.socket.close();
+    }
+  });
+
   test('tells a worker that does not list bytes nothing of them', async () => {
     const { ref, channel } = await svc.command();
     const worker = new FakeWorker(channel.path, dir).attach(channel.token, ref, 4);

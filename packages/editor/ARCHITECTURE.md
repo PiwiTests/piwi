@@ -1348,6 +1348,16 @@ refuses, is turned off again, and a worker that leaves before it answered leaves
 stop of its running test, which the lane's frames show, a viewer of the lane is a viewer of that stop: input, the
 intents in the window and `pick-at` are its, with no `view` of its own. At most 64 lanes of a run are watched at once.
 
+A `watch` can pin one of the lane's pages (`page`, at a hub whose `welcome` lists `pages`; `LaneParams.page`, kept per
+viewer in `Session.lanePins`), for a worker whose `run-attach` lists `pages` in `features`; four distinct pages of a
+lane at most (`MAX_LANE_PINS`). As its lane view begins, the worker hears the pages pinned (`pins`, none at first;
+`sendPins`, `Worker.pinsSent`), which asks it for the lane's pages: it sends `lane-pages` as they open, close, navigate
+or the lane shows another, each page's id, address (credentials hidden again by `readLanePages`) and viewport, kept
+while the lane view is on (`Worker.pages`, `RunWorker.pages`, `HubWorker.pages`). A pinned page's frames come as
+`lane-frame` with `page` and `pinned`, and go to the viewers that pinned it alone; the lane's own frames, which name
+their page too, go to the viewers that pinned none (`pinnedFor`). A viewer that pinned a page watches that page, not a
+stop's: input and the actions at the stop are not its (`watching`).
+
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a
 later `watch` changes them (`LaneParams.layers`, kept per viewer in `Session.laneLayers`). The lane's worker, when its

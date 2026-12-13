@@ -421,7 +421,8 @@ export class RunHub {
     this.pace(connection, `${frame.ref} lane ${frame.lane}`, frame, (latest) => {
       // A frame of a stop that ended, of a worker that left, or of a lane no longer watched waits no more.
       if (this.options.sessions.laneFrameGoes(connection.viewer, latest)) {
-        this.send(connection, { type: 'lane-frame', ...latest });
+        const { pinned: _pinned, ...frame } = latest as LaneViewFrame & { pinned?: true };
+        this.send(connection, { type: 'lane-frame', ...frame });
       }
     });
   }
@@ -767,8 +768,11 @@ export class RunHub {
           // The answer is a sentence: the trace's path stays with the hub.
           return reply(await sessions.openTrace({ ref: command.ref, lane: command.lane }));
         case 'watch': {
-          const { ref, lane, on, layers } = command;
-          const answer = await sessions.watchLane({ ref, lane, on, ...(layers ? { layers } : {}) }, connection.viewer);
+          const { ref, lane, on, layers, page } = command;
+          const answer = await sessions.watchLane(
+            { ref, lane, on, ...(layers ? { layers } : {}), ...(page ? { page } : {}) },
+            connection.viewer,
+          );
           reply(answer);
           // A watch that lists the page's text asks for it now, merged with an ask the run sessions just made.
           if (answer.ok && on && layers?.includes('text')) void sessions.laneText({ ref, lane }, connection.viewer);

@@ -402,6 +402,12 @@ What the package does to a user's run, process by process.
 - `bytes`, to a worker whose `run-attach` lists it in `features`, says the service reads
   images as run records: each `frame` and `lane-frame` then goes as the JPEG's bytes behind
   a JSON header (`encodeRunRecord`, `tellFrame`), else as a line, in base64.
+- `pins`, to a worker whose `run-attach` lists `pages` in `features`, while its lane view is
+  on: the pages its viewers pin, each shown by a sink of its own (`LaneSink.pin`) whose
+  frames go as `lane-frame` with `page` and `pinned`. It also asks for `lane-pages`: the
+  lane's open pages (`lanePages`, ids by `lanePageId`), sent as they open, close, navigate or
+  the lane shows another. The lane feed opens one view per page a sink asks for, so a page
+  pinned and shown is filmed once.
 - `input` plays a viewer's mouse, wheel, key and text events (`@piwitests/core/run-view`:
   Playwright's key names alone, nothing evaluated) with `page.mouse` and `page.keyboard`
   through internal calls: trusted input that reaches whatever is at the point, Piwi's

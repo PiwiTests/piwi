@@ -3,10 +3,12 @@ import type { Browser, Page, WorkerInfo } from '@playwright/test';
 import { RECORD_CHANNEL_ENV, lineReader, parseRecordChannel } from '@piwitests/core/ide-recorder';
 import { LANE_THUMBS_PER_SECOND, MAX_FILMSTRIP, type LaneLayer } from '@piwitests/core/live-layers';
 import { LIVE_CALL_LOGS_PER_SECOND, type LiveCallLog } from '@piwitests/core/live-view';
-import { hideKnownValues, hideSecretsInText } from '@piwitests/core/mask';
+import { hideKnownValues, hideSecretsInText, hideSecretsInUrl } from '@piwitests/core/mask';
 import {
   MAX_RUN_EVENT_RATE,
   RUN_CHANNEL_ENV,
+  MAX_LANE_PAGES,
+  MAX_LANE_PAGE_URL,
   RUN_FEATURES,
   POSITIONS_PER_SECOND,
   RUN_HOLDS,
@@ -61,10 +63,13 @@ import { keptRequests, keptResponse } from './kept-responses.js';
 import {
   laneAt,
   laneBarBand,
+  lanePageById,
   lanePageNow,
+  lanePages,
   laneStopped,
   laneWentOn,
   onLanePage,
+  onLanePages,
   subscribeLane,
   type LaneSink,
   type LaneSubscription,
@@ -263,6 +268,12 @@ interface View {
 let view: View | null = null;
 /** The lane view, while the editor's viewers watch the worker's lane (`view-lane`). */
 let laneView: LaneSubscription | null = null;
+/** The pages of the lane the editor's viewers pin (`pins`), each shown while the lane view is on, by its id. */
+let pinsAsked: readonly string[] = [];
+const pinViews = new Map<string, LaneSubscription>();
+/** What the editor was told of the lane's pages last (`lane-pages`), once it asked for them (`pins`). */
+let pagesTold: string | null = null;
+let unhearPages: (() => void) | null = null;
 /** The layers the editor asks of the lane view (`layers`), which run while it is on. */
 let layersAsked = new Set<LaneLayer>();
 /** A call log of the lane, with the test it was made in. */
@@ -403,6 +414,10 @@ export async function openRunChannel(
   layersAsked = new Set();
   host = null;
   bytesOn = false;
+  pinsAsked = [];
+  pagesTold = null;
+  unhearPages?.();
+  unhearPages = null;
   opening.unref();
   opening.on(
     'data',
@@ -792,9 +807,11 @@ function startLaneView(): IntentAnswer {
   // A connection that closed while the request waited its turn has nobody to show the lane to.
   if (!runChannelOpen()) return { ok: false, message: 'The connection closed.' };
   if (laneView) {
-    // A viewer that came later: the latest frame, call log, filmstrip and text go again.
+    // A viewer that came later: the latest frame, call log, filmstrip, text and pages go again.
     laneView.resend();
+    for (const pinned of pinViews.values()) pinned.resend();
     applyLayers(layersAsked);
+    tellPages(true);
     return { ok: true, message: 'The live view is on.' };
   }
   laneGeneration++;
@@ -811,6 +828,7 @@ function startLaneView(): IntentAnswer {
         width: frame.width,
         height: frame.height,
         data: frame.data,
+        page: frame.page,
       });
     },
     refuse: (why, at) => tellHub({ type: 'lane-frame', test: at.test, stop: at.stop, refused: why ?? TOO_HEAVY }),
@@ -818,7 +836,75 @@ function startLaneView(): IntentAnswer {
   // The test's filmstrip is taken while the lane view is on, whether a viewer asks for it now or later.
   laneFilmstrip();
   applyLayers(layersAsked);
+  if (unhearPages) applyPins(pinsAsked);
   return { ok: true, message: 'The live view is on.' };
+}
+
+/**
+ * Show the pages of the lane the editor's viewers pin from now on, each as a view of its own beside the lane's while
+ * the lane view is on, and tell the editor the lane's pages, as they change from now on. A page no longer open is
+ * passed over.
+ */
+function applyPins(pages: readonly string[]): void {
+  pinsAsked = pages;
+  unhearPages ??= onLanePages(() => tellPages(false));
+  for (const [id, pinned] of pinViews) {
+    if (laneView && pages.includes(id)) continue;
+    pinViews.delete(id);
+    void within(pinned.close(), VIEW_END_MS);
+  }
+  if (!laneView) return;
+  for (const id of pages) {
+    const page = pinViews.has(id) ? null : lanePageById(id);
+    if (page) pinViews.set(id, subscribeLane(pinSink(page)));
+  }
+  tellPages(false);
+}
+
+/** A sink of a page a viewer pinned: its frames go as `lane-frame` with `pinned`, to the viewers that pinned it. */
+function pinSink(page: Page): LaneSink {
+  return {
+    ...VIEW_FRAMES,
+    pin: page,
+    busy: framesBackedUp,
+    send: (frame) => {
+      if (frame.test === null) return;
+      tellFrame({
+        type: 'lane-frame',
+        test: frame.test,
+        stop: frame.stop,
+        width: frame.width,
+        height: frame.height,
+        data: frame.data,
+        page: frame.page,
+        pinned: true,
+      });
+    },
+    // Why a pinned page sends no image is the lane's word: its viewers wait for a frame.
+    refuse: () => undefined,
+  };
+}
+
+/**
+ * Tell the editor the lane's pages (`lane-pages`), once it asked for them, while the lane view is on: when they changed
+ * since it heard them, or `again` for a viewer that came later.
+ */
+function tellPages(again: boolean): void {
+  if (!unhearPages || !laneView || !runChannelOpen()) return;
+  const pages = lanePages(MAX_LANE_PAGES).map(({ page, id, shown }) => {
+    const viewport = page.viewportSize();
+    return {
+      page: id,
+      url: hideSecretsInUrl(page.url()).slice(0, MAX_LANE_PAGE_URL),
+      width: viewport?.width ?? null,
+      height: viewport?.height ?? null,
+      shown,
+    };
+  });
+  const told = JSON.stringify([laneAt().test, pages]);
+  if (!again && told === pagesTold) return;
+  pagesTold = told;
+  tellHub({ type: 'lane-pages', test: laneAt().test, pages });
 }
 
 /** Stop the lane view, and end what was driven through it unless the stop's own view still shows it. */
@@ -827,6 +913,11 @@ async function stopLaneView(): Promise<IntentAnswer> {
   laneView = null;
   laneGeneration++;
   applyLayers(new Set());
+  // The pins end with the lane view.
+  pinsAsked = [];
+  pagesTold = null;
+  for (const pinned of pinViews.values()) void within(pinned.close(), VIEW_END_MS);
+  pinViews.clear();
   endDriven();
   if (shown) await within(shown.close(), VIEW_END_MS);
   return { ok: true, message: 'The live view is off.' };
@@ -1323,6 +1414,9 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
     case 'positions':
       positionsOn = message.on;
       if (!message.on) dropPendingPosition();
+      return;
+    case 'pins':
+      applyPins(message.pages);
       return;
     case 'layers': {
       // A layer asked again sends nothing more: a viewer that came later asks `view-lane` again.

@@ -3,6 +3,9 @@ import { RECORD_CHANNEL_ENV } from '../src/ide-recorder';
 import { MAX_LIVE_HEADER } from '../src/live-view';
 import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
 import {
+  MAX_LANE_PAGES,
+  MAX_LANE_PAGE_URL,
+  MAX_LANE_PINS,
   RUN_RECORD_MARK,
   encodeRunRecord,
   readRunRecord,
@@ -963,7 +966,7 @@ describe('the run channel', () => {
         features: ['view-lane'],
       } satisfies RunToHub;
       expect(parseRunToHub(line(attach))).toEqual(attach);
-      expect(RUN_FEATURES).toEqual(['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes']);
+      expect(RUN_FEATURES).toEqual(['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes', 'pages']);
       expect(parseRunToHub(line({ ...attach, features: ['fly', 'view-lane'] }))).toMatchObject({
         features: ['view-lane'],
       });
@@ -1385,5 +1388,65 @@ describe('images as run records', () => {
   test('are sent only once the service says it reads them', () => {
     expect(RUN_FEATURES).toContain('bytes');
     expect(parseHubToRun('{"type":"bytes"}')).toEqual({ type: 'bytes' });
+  });
+});
+
+describe('a lane’s pages', () => {
+  const page = { page: 'p2', url: 'https://shop.test/cart', width: 1280, height: 720, shown: true };
+
+  test('reads lane-pages, each page checked, its address cut and its credentials hidden', () => {
+    const line = (pages: unknown, test: unknown = 'id-1') => JSON.stringify({ type: 'lane-pages', test, pages });
+    expect(parseRunToHub(line([page]))).toEqual({ type: 'lane-pages', test: 'id-1', pages: [page] });
+    expect(parseRunToHub(line([], null))).toEqual({ type: 'lane-pages', test: null, pages: [] });
+    const popup = { page: 'p3', url: 'about:blank', width: null, height: null, shown: false };
+    expect(parseRunToHub(line([page, popup]))).toMatchObject({ pages: [page, popup] });
+    // A page that is not one, or named twice, is passed over; past `MAX_LANE_PAGES` none is read.
+    const bad = [
+      { ...page, page: 'x2' },
+      { ...page, page: 'p0' },
+      { ...page, width: 0 },
+      { ...page, width: 100, height: null },
+      { ...page, shown: 'yes' },
+      { ...page, url: 3 },
+    ];
+    expect(parseRunToHub(line([...bad, page, page]))).toMatchObject({ pages: [page] });
+    const many = Array.from({ length: MAX_LANE_PAGES + 4 }, (_, i) => ({ ...page, page: `p${i + 1}` }));
+    expect((parseRunToHub(line(many)) as { pages: unknown[] }).pages).toHaveLength(MAX_LANE_PAGES);
+    const secret = parseRunToHub(line([{ ...page, url: 'https://shop.test/?token=hunter2' }]));
+    expect(JSON.stringify(secret)).not.toContain('hunter2');
+    const long = parseRunToHub(line([{ ...page, url: `https://shop.test/${'a'.repeat(MAX_LANE_PAGE_URL)}` }]));
+    expect((long as { pages: Array<{ url: string }> }).pages[0]!.url.length).toBeLessThanOrEqual(MAX_LANE_PAGE_URL);
+    expect(parseRunToHub(line('p1'))).toBeNull();
+    expect(parseRunToHub(line([page], ''))).toBeNull();
+  });
+
+  test('reads the page a lane-frame shows, and whether a viewer pinned it, as a line and as a run record', () => {
+    const frame = { type: 'lane-frame', test: 'id-1', stop: null, width: 800, height: 600, data: '/9j/AA==' };
+    expect(parseRunToHub(JSON.stringify({ ...frame, page: 'p2' }))).toEqual({ ...frame, page: 'p2' });
+    expect(parseRunToHub(JSON.stringify({ ...frame, page: 'p2', pinned: true }))).toEqual({
+      ...frame,
+      page: 'p2',
+      pinned: true,
+    });
+    expect(parseRunToHub(JSON.stringify({ ...frame, page: 'two', pinned: true }))).toEqual(frame);
+    expect(parseRunToHub(JSON.stringify({ ...frame, pinned: true }))).toEqual(frame);
+    const data = new Uint8Array([0xff, 0xd8]);
+    const record = { ...frame, data, page: 'p3', pinned: true as const };
+    const bytes = encodeRunRecord(record);
+    const headerLength = new DataView(bytes.buffer).getUint32(1);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(5, 5 + headerLength)));
+    expect(readRunRecord(header, data)).toEqual(record);
+  });
+
+  test('reads pins, at most MAX_LANE_PINS pages named as lane-pages names them', () => {
+    expect(parseHubToRun(JSON.stringify({ type: 'pins', pages: ['p2', 'p3', 'p2'] }))).toEqual({
+      type: 'pins',
+      pages: ['p2', 'p3'],
+    });
+    expect(parseHubToRun(JSON.stringify({ type: 'pins', pages: [] }))).toEqual({ type: 'pins', pages: [] });
+    const many = Array.from({ length: MAX_LANE_PINS + 1 }, (_, i) => `p${i + 1}`);
+    for (const pages of [many, ['page'], 'p1', [2]]) {
+      expect(parseHubToRun(JSON.stringify({ type: 'pins', pages }))).toBeNull();
+    }
   });
 });

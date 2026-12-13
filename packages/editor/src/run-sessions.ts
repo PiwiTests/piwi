@@ -35,8 +35,10 @@ import * as path from 'node:path';
 import type * as net from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
+  MAX_LANE_PINS,
   RUN_INTENT_NAMES,
   checkoutCommitOf,
+  isLanePageId,
   parseRunMainToHub,
   parseRunToHub,
   type ActAnswer,
@@ -45,6 +47,7 @@ import {
   type HubToRun,
   isPageOfInstance,
   type IntentAnswer,
+  type LanePage,
   type LocatorAnswer,
   type MockAnswer,
   type PickAtAnswer,
@@ -180,7 +183,7 @@ export type ViewFrame = { ref: string; worker: number; since: string } & (
  * shows (`test`, Playwright's id) runs; or why none comes.
  */
 export type LaneViewFrame = { ref: string; lane: number; worker: number; since: string | null } & (
-  | { test: string; width: number; height: number; data: string }
+  | { test: string; width: number; height: number; data: string; page?: string; pinned?: true }
   | { test: string | null; refused: string }
 );
 
@@ -279,6 +282,8 @@ export interface LaneParams {
   lane: number;
   on: boolean;
   layers?: readonly LaneLayer[];
+  /** The page of the lane it shows in place of the page the lane shows (`LanePage.page`); the lane's when left out. */
+  page?: string;
 }
 
 /**
@@ -581,6 +586,10 @@ interface Worker {
   lane: { started: Promise<IntentAnswer>; on: boolean } | null;
   /** The layers its lane's viewers ask together as it last heard them (`layers`), comma-separated. */
   layersSent: string;
+  /** The pages its lane's viewers pin as it last heard them (`pins`), comma-separated; null since its lane view began. */
+  pinsSent: string | null;
+  /** Its lane's open pages as it last said them (`lane-pages`), while its lane view is on; null otherwise. */
+  pages: LanePage[] | null;
   /**
    * Its page's text as last asked of it, by a `text` request or by `layers` listing `text` anew: when, its answer, and
    * whether that answer is still to come. Another ask meanwhile, or within `laneTextMs` of it, shares its answer.
@@ -674,6 +683,8 @@ interface Session {
   laneStates: Map<number, HubLane>;
   /** The layers each viewer of a lane asked for, by lane. */
   laneLayers: Map<number, Map<Viewer, ReadonlySet<LaneLayer>>>;
+  /** The page each viewer of a lane pinned (`LaneParams.page`), by lane; a viewer that pinned none is not listed. */
+  lanePins: Map<number, Map<Viewer, string>>;
   /** The run's own connection (`run-begin`), while it is open: the run goes on between its workers. */
   main: net.Socket | null;
   /** How far the run is, as its own process said; null before it said, and from a reporter that predates it. */
@@ -881,6 +892,7 @@ export class RunSessions {
       lanes: new Map(),
       laneStates: new Map(),
       laneLayers: new Map(),
+      lanePins: new Map(),
       main: null,
       progress: null,
       page: null,
@@ -1029,6 +1041,8 @@ export class RunSessions {
       reporter: attach.reporter,
       lane: null,
       layersSent: '',
+      pinsSent: null,
+      pages: null,
       textAsk: null,
       requests: new Map(),
       view: null,
@@ -1645,8 +1659,17 @@ export class RunSessions {
   private watching(worker: Worker, viewer: Viewer | null): boolean {
     if (!viewer || !worker.stop) return false;
     if (worker.view?.stop === worker.stop.id && worker.view.viewers.has(viewer)) return true;
-    // The lane shows a stop of its running test alone: one outside a test is no frame of it.
-    return !!worker.lane?.on && !!worker.test && !!this.laneOf(worker)?.has(viewer);
+    // The lane shows a stop of its running test alone: one outside a test is no frame of it. A viewer that pinned a page
+    // of the lane watches that page, not the stop's.
+    return !!worker.lane?.on && !!worker.test && !!this.laneOf(worker)?.has(viewer) && !this.pinOf(worker, viewer);
+  }
+
+  /** The page of a worker's lane `viewer` pinned; undefined for none. */
+  private pinOf(worker: Worker, viewer: Viewer): string | undefined {
+    for (const session of this.sessions.values()) {
+      if (session.workers.get(worker.index) === worker) return session.lanePins.get(worker.parallelIndex)?.get(viewer);
+    }
+    return undefined;
   }
 
   /** The viewers of a worker's lane; undefined when nobody watches it. */
@@ -1658,13 +1681,18 @@ export class RunSessions {
   }
 
   /**
-   * Whether a lane's frame still goes to `viewer`: it watches the lane, the frame's worker is connected, and the stop
-   * the frame shows (`since`) is the one that worker stands at; a frame of a test running names none.
+   * Whether a lane's frame still goes to `viewer`: it watches the lane, the frame's worker is connected, the frame shows
+   * the page it pinned (`pinnedFor`), and the stop the frame shows (`since`) is the one that worker stands at; a frame
+   * of a test running names none.
    */
-  laneFrameGoes(viewer: Viewer, frame: Pick<LaneViewFrame, 'ref' | 'lane' | 'worker' | 'since'>): boolean {
+  laneFrameGoes(
+    viewer: Viewer,
+    frame: Pick<LaneViewFrame, 'ref' | 'lane' | 'worker' | 'since'> & { page?: string; pinned?: true },
+  ): boolean {
     const session = this.sessions.get(frame.ref);
     const worker = session?.workers.get(frame.worker);
     if (!session?.lanes.get(frame.lane)?.has(viewer) || !worker?.lane) return false;
+    if (!pinnedFor(session.lanePins.get(frame.lane)?.get(viewer), frame)) return false;
     return frame.since === null || worker.stop?.view.since === frame.since;
   }
 
@@ -1695,6 +1723,19 @@ export class RunSessions {
         message: 'Update the reporter to watch a running test: this one shows a stopped test alone.',
       };
     }
+    const page = params.page;
+    if (page !== undefined && !isLanePageId(page))
+      return { ok: false, message: 'The command names no page of the lane.' };
+    if (page !== undefined && worker && !worker.features.has('pages')) {
+      return { ok: false, message: 'Update the reporter to pin a page: this one shows the page its test is on alone.' };
+    }
+    const pins = session.lanePins.get(lane) ?? new Map<Viewer, string>();
+    if (page !== undefined && pins.get(viewer) !== page) {
+      const others = new Set([...pins].filter(([who]) => who !== viewer).map(([, pinned]) => pinned));
+      if (!others.has(page) && others.size >= MAX_LANE_PINS) {
+        return { ok: false, message: `The viewers of this worker pin ${MAX_LANE_PINS} pages already.` };
+      }
+    }
     // As many lanes as the run has workers, and a few more Playwright may start: a lane past them is no lane.
     if (!session.lanes.has(lane) && session.lanes.size >= MAX_WATCHED_LANES) {
       return { ok: false, message: `This run has no worker ${lane + 1} to watch.` };
@@ -1703,6 +1744,11 @@ export class RunSessions {
     session.lanes.set(lane, viewers);
     const came = !viewers.has(viewer);
     viewers.add(viewer);
+    const repinned = pins.get(viewer) !== page;
+    if (page === undefined) pins.delete(viewer);
+    else pins.set(viewer, page);
+    if (pins.size) session.lanePins.set(lane, pins);
+    else session.lanePins.delete(lane);
     const layered = session.laneLayers.get(lane) ?? new Map<Viewer, ReadonlySet<LaneLayer>>();
     session.laneLayers.set(lane, layered);
     const before = layered.get(viewer);
@@ -1715,9 +1761,10 @@ export class RunSessions {
     const own = worker.lane;
     // A viewer that comes to a lane view on, or newly asks for those layers: the worker sends again what it sent last,
     // the frame and the layers it keeps.
-    if (own?.on && (came || again)) void this.ask(worker, 'view-lane', undefined, { on: true });
+    if (own?.on && (came || again || repinned)) void this.ask(worker, 'view-lane', undefined, { on: true });
     const starting = own ? own.started : this.startLane(worker);
     this.sendLayers(session, worker);
+    if (own?.on) this.sendPins(session, worker);
     const answer = await starting;
     if (answer.ok || !session.lanes.get(lane)?.has(viewer)) return answer;
     // A worker that left before it answered: the viewer watches the next one Playwright starts in the lane.
@@ -1736,8 +1783,13 @@ export class RunSessions {
       (answer) => {
         const said = answer ?? { ok: false, message: 'The test did not answer.' };
         if (worker.lane?.started !== started) return said;
-        if (said.ok) worker.lane.on = true;
-        else {
+        if (said.ok) {
+          worker.lane.on = true;
+          // The pins end with each lane view: the worker hears them again, which asks for the lane's pages.
+          worker.pinsSent = null;
+          const session = [...this.sessions.values()].find((s) => s.workers.get(worker.index) === worker);
+          if (session) this.sendPins(session, worker);
+        } else {
           worker.lane = null;
           this.stopLane(worker);
         }
@@ -1769,6 +1821,8 @@ export class RunSessions {
     if (worker.socket.destroyed) return;
     if (worker.features.has('layers') && worker.layersSent) this.send(worker, { type: 'layers', layers: [] });
     worker.layersSent = '';
+    worker.pinsSent = null;
+    worker.pages = null;
     this.send(worker, { type: 'request', request: ++this.lastRequest, what: 'view-lane', on: false });
   }
 
@@ -1793,6 +1847,18 @@ export class RunSessions {
     this.send(worker, { type: 'layers', layers });
   }
 
+  /**
+   * Tell a worker that lists `pages`, its lane view on, which pages its lane's viewers pin, when that changed since it
+   * last heard it, or as its lane view begins: it then sends the lane's pages as they change (`lane-pages`).
+   */
+  private sendPins(session: Session, worker: Worker): void {
+    if (!worker.features.has('pages') || !worker.lane?.on || worker.socket.destroyed) return;
+    const pages = [...new Set(session.lanePins.get(worker.parallelIndex)?.values() ?? [])].sort();
+    if (worker.pinsSent === pages.join()) return;
+    worker.pinsSent = pages.join();
+    this.send(worker, { type: 'pins', pages });
+  }
+
   /** A viewer stops watching a lane: the last one to go has its worker stop the lane view. */
   private unwatchLane(session: Session, lane: number, viewer: Viewer): void {
     const viewers = session.lanes.get(lane);
@@ -1800,12 +1866,18 @@ export class RunSessions {
     const layered = session.laneLayers.get(lane);
     layered?.delete(viewer);
     if (!layered?.size) session.laneLayers.delete(lane);
+    const pins = session.lanePins.get(lane);
+    pins?.delete(viewer);
+    if (!pins?.size) session.lanePins.delete(lane);
     for (const worker of session.workers.values()) {
       if (worker.parallelIndex === lane) this.letGo(session, worker, viewer);
     }
     if (viewers.size) {
       for (const worker of session.workers.values()) {
-        if (worker.parallelIndex === lane && worker.lane) this.sendLayers(session, worker);
+        if (worker.parallelIndex === lane && worker.lane) {
+          this.sendLayers(session, worker);
+          this.sendPins(session, worker);
+        }
       }
       this.changed(session);
       return;
@@ -2613,8 +2685,24 @@ export class RunSessions {
         const frame: LaneViewFrame =
           'refused' in message
             ? { ...at, test: message.test, refused: message.refused }
-            : { ...at, test: message.test, width: message.width, height: message.height, data: message.data };
-        for (const viewer of viewers) viewer.laneFrame?.(frame);
+            : {
+                ...at,
+                test: message.test,
+                width: message.width,
+                height: message.height,
+                data: message.data,
+                ...(message.page ? { page: message.page } : {}),
+                ...(message.pinned ? { pinned: true as const } : {}),
+              };
+        const pins = session.lanePins.get(worker.parallelIndex);
+        for (const viewer of viewers) if (pinnedFor(pins?.get(viewer), frame)) viewer.laneFrame?.(frame);
+        return;
+      }
+      case 'lane-pages': {
+        // The lane's pages, while its lane view is on: its viewers see them listed, and pin one.
+        if (!worker.lane?.on || !worker.features.has('pages')) return;
+        worker.pages = message.pages;
+        this.changed(session);
         return;
       }
       case 'lane-layer': {
@@ -2853,6 +2941,7 @@ export class RunSessions {
           showsWindow: worker.features.has('front'),
           ...(worker.features.has('trace') && session.root !== null && this.opensTraces ? { traces: true } : {}),
           ...watchersField(this.watchersOf(session, worker, null)),
+          ...(worker.pages && worker.lane?.on ? { pages: worker.pages } : {}),
         })),
       ended: session.ended,
       ...(session.terminal ? { terminal: true } : {}),
@@ -2938,6 +3027,15 @@ export class RunSessions {
  * A frame a worker sent as a run record, as its line would carry it: its image in base64, for the viewers, which every
  * transport sends as text. A record skips the check of that text as it is read, the cost of a frame as a line.
  */
+/**
+ * Whether a lane's frame goes to a viewer that pinned `pin` (undefined for none): a frame of a pinned page to its
+ * pinners alone, any other to the viewers that pinned none.
+ */
+function pinnedFor(pin: string | undefined, frame: object): boolean {
+  const { page, pinned } = frame as { page?: string; pinned?: true };
+  return pin === (pinned ? page : undefined);
+}
+
 function withImageText(record: RunFrameRecord): RunToHub {
   const data = Buffer.from(record.data.buffer, record.data.byteOffset, record.data.length).toString('base64');
   return { ...record, data };

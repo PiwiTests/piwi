@@ -35,7 +35,14 @@ import {
   type RunPage,
 } from './run-channel';
 import { readLaneLayers, type LaneLayer } from './live-layers';
-import { checkoutCommitOf, readLaneLayerData, type LaneLayerData } from './run-channel';
+import {
+  checkoutCommitOf,
+  isLanePageId,
+  readLaneLayerData,
+  readLanePages,
+  type LaneLayerData,
+  type LanePage,
+} from './run-channel';
 import { isViewFrameData, isViewPoint, isViewSize, readViewInput, type ViewInput } from './run-view';
 
 /** The WebSocket's path. */
@@ -74,16 +81,35 @@ export const MAX_HUB_PRESENCE = 16;
  * tool that started it does (`stop`: the command `stop`, for a run `canStopRun` names), sends a watched lane's
  * layers beside its frames (`layers`: `watch`'s `layers`, its messages `lane-layer`), and opens a lane's running test's
  * trace so far in Playwright's trace viewer on its machine (`trace`: the command `openTrace`, for a worker whose
- * `traces` says its reporter answers where the trace grows), and shares each run of its editor window live until the
+ * `traces` says its reporter answers where the trace grows), lists a watched lane's pages and shows the one a
+ * connection pins (`pages`: a worker's `pages`, `watch`'s `page`, a `lane-frame`'s `page`), and shares each run of its editor window live until the
  * person stops (`share-window`: `share` with `scope: 'window'`, its state the message `share-window`). A reader keeps
  * those it knows; a hub that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop`
  * out, one whose host cannot start the trace viewer leaves `trace` out, and one whose host is no editor window leaves
  * `share-window` out.
  */
-export type HubFeature = 'peers' | 'lanes' | 'hold' | 'presence' | 'stop' | 'layers' | 'trace' | 'share-window';
+export type HubFeature =
+  | 'peers'
+  | 'lanes'
+  | 'hold'
+  | 'presence'
+  | 'stop'
+  | 'layers'
+  | 'trace'
+  | 'pages'
+  | 'share-window';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
-export const HUB_FEATURES: readonly HubFeature[] = ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'trace'];
+export const HUB_FEATURES: readonly HubFeature[] = [
+  'peers',
+  'lanes',
+  'hold',
+  'presence',
+  'stop',
+  'layers',
+  'trace',
+  'pages',
+];
 
 /** The features a reader of this version knows: `HUB_FEATURES`, and `share-window`, an editor window's alone. */
 const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window'];
@@ -316,6 +342,11 @@ export interface HubWorker {
    * `trace`. Absent for a reporter that does not, and from a hub that predates it.
    */
   traces?: true;
+  /**
+   * The open pages of its test while its lane is watched, from a reporter that lists them (`LanePage`), at a hub whose
+   * features list `pages`: `watch`'s `page` pins one. Absent otherwise.
+   */
+  pages?: LanePage[];
 }
 
 /**
@@ -540,9 +571,11 @@ export type HubCommand =
    * show, input, `pick-at` and the actions a viewer may start are this connection's as with `view`. `layers`, at a hub
    * whose features list `layers`, are the lane's layers this connection takes beside its frames from now on
    * (`HubLaneLayerMessage`, `@piwitests/core/live-layers`), none without it; a later `watch` on changes them, and one
-   * that lists `text` asks for the page's text now.
+   * that lists `text` asks for the page's text now. `page`, at a hub whose features list `pages`, pins one of the lane's
+   * pages (`HubWorker.pages`): the connection's frames of the lane show it in place of the page the lane shows, and
+   * take no input; a later `watch` on without it shows the lane's page again.
    */
-  | { type: 'watch'; id: number; ref: string; lane: number; on: boolean; layers?: LaneLayer[] }
+  | { type: 'watch'; id: number; ref: string; lane: number; on: boolean; layers?: LaneLayer[]; page?: string }
   /**
    * Open the running test's trace so far of the lane `lane` (Playwright's `parallelIndex`) of the run in Playwright's
    * trace viewer, on the hub's machine (**Open the trace so far**), at a hub whose features list `trace`: the hub asks
@@ -693,6 +726,8 @@ export interface HubLaneFrameMessage {
   width: number;
   height: number;
   data: string;
+  /** The page it shows (`HubWorker.pages`), from a reporter that lists them. */
+  page?: string;
 }
 
 /**
@@ -931,10 +966,15 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
     if (typeof value.on !== 'boolean') {
       return invalid('watch needs on: true to watch the lane, false to stop watching it.');
     }
-    if (value.layers === undefined) return { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on };
+    if (value.page !== undefined && !isLanePageId(value.page)) {
+      return invalid('watch names the page it pins as the worker lists it: p1, p2…');
+    }
+    const page = value.page === undefined ? {} : { page: value.page as string };
+    if (value.layers === undefined)
+      return { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, ...page };
     const layers = readLaneLayers(value.layers);
     return layers
-      ? { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, layers }
+      ? { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, layers, ...page }
       : invalid('watch names its layers in a list: calls, events, text, filmstrip.');
   }
   if (value.type === 'openTrace') {
@@ -1090,6 +1130,7 @@ function readLaneFrame(value: Record<string, unknown>): HubLaneFrameMessage | Hu
     width: width as number,
     height: height as number,
     data,
+    ...(isLanePageId(value.page) ? { page: value.page } : {}),
   };
 }
 
@@ -1213,6 +1254,7 @@ function readWorker(value: unknown): HubWorker | null {
       ? {}
       : { watchers: readPresenceList(value.watchers)! }),
     ...(value.traces === true ? { traces: true as const } : {}),
+    ...(readLanePages(value.pages)?.length ? { pages: readLanePages(value.pages)! } : {}),
   };
 }
 

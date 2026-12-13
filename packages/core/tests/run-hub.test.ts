@@ -903,6 +903,45 @@ describe('a lane watched on the hub', () => {
       session: watched,
     });
   });
+
+  test('reads a pinned page: watch’s page, the page a lane frame shows, and a worker’s pages', () => {
+    expect(HUB_FEATURES).toContain('pages');
+    const watch = { type: 'watch', id: 3, ref: 'ed-1', lane: 2, on: true };
+    expect(parseHubCommand(json({ ...watch, page: 'p2' }))).toEqual({ ...watch, page: 'p2' });
+    expect(parseHubCommand(json({ ...watch, layers: ['calls'], page: 'p2' }))).toEqual({
+      ...watch,
+      layers: ['calls'],
+      page: 'p2',
+    });
+    for (const page of ['page', 'p0', 2, null]) {
+      expect(parseHubCommand(json({ ...watch, page }))).toMatchObject({ type: 'invalid', id: 3 });
+    }
+    const frame = {
+      type: 'lane-frame',
+      ref: 'ed-1',
+      lane: 1,
+      worker: 4,
+      test: 'abc',
+      since: null,
+      width: 1280,
+      height: 720,
+      data: '/9j/4A==',
+    };
+    expect(parseHubMessage(json({ ...frame, page: 'p3' }))).toEqual({ ...frame, page: 'p3' });
+    expect(parseHubMessage(json({ ...frame, page: 'three' }))).toEqual(frame);
+    const pages = [
+      { page: 'p1', url: 'https://shop.test/', width: 1280, height: 720, shown: true },
+      { page: 'p2', url: 'about:blank', width: null, height: null, shown: false },
+    ];
+    const listed = { ...session, workers: [{ ...session.workers[0]!, pages }] };
+    expect(parseHubMessage(json({ type: 'session', session: listed }))).toEqual({ type: 'session', session: listed });
+    for (const broken of ['p1', [], null]) {
+      const read = parseHubMessage(
+        json({ type: 'session', session: { ...listed, workers: [{ ...listed.workers[0]!, pages: broken }] } }),
+      );
+      expect(read).toEqual({ type: 'session', session });
+    }
+  });
 });
 
 describe('how far a run is, on the hub', () => {

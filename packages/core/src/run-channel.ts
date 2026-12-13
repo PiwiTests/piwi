@@ -38,6 +38,7 @@ import {
   type PageEvent,
 } from './live-layers';
 import { MAX_HANDOFF_LINE } from './ide-recorder';
+import { hideSecretsInUrl } from './mask';
 import {
   MAX_LIVE_HEADER,
   parseLiveAsk,
@@ -196,10 +197,12 @@ export type RunTake = RunIntent | RunQuery | RunViewTake | RunAgentTake | RunCon
  * bar shows (`front`, **Show the browser**); send the layers of its lane view a viewer asks beside the images
  * (`layers`: the message `layers`, the request `text`, its `lane-layer` messages); say where its running attempt's
  * trace grows (`trace`: the request `trace`); say where in the user's code each call of its running test begins,
- * as asked (`positions`: the message `positions`, its `position` messages); and send each image of a page as a run
- * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`).
+ * as asked (`positions`: the message `positions`, its `position` messages); send each image of a page as a run
+ * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`); and, while its lane
+ * view is on, list the pages of its lane and show the ones its viewers pin (`pages`: the messages `lane-pages` and
+ * `pins`, a `lane-frame`'s `page` and `pinned`).
  */
-export type RunFeature = 'view-lane' | 'give-up' | 'front' | 'layers' | 'trace' | 'positions' | 'bytes';
+export type RunFeature = 'view-lane' | 'give-up' | 'front' | 'layers' | 'trace' | 'positions' | 'bytes' | 'pages';
 
 /** Everything a worker does beyond `takes`: a worker of an older reporter lists fewer, or none. */
 export const RUN_FEATURES: readonly RunFeature[] = [
@@ -210,7 +213,58 @@ export const RUN_FEATURES: readonly RunFeature[] = [
   'trace',
   'positions',
   'bytes',
+  'pages',
 ];
+
+/** The most pages a `lane-pages` lists, the page shown always among them. */
+export const MAX_LANE_PAGES = 16;
+
+/** The most pages of a lane its viewers pin at once (`pins`). */
+export const MAX_LANE_PINS = 4;
+
+/** The longest address of a page a `lane-pages` carries, its credentials hidden. */
+export const MAX_LANE_PAGE_URL = 2048;
+
+/** A page of a lane, as `lane-pages` lists it and a `lane-frame` names it (`page`): `p` and a number of the worker's. */
+export function isLanePageId(value: unknown): value is string {
+  return typeof value === 'string' && /^p[1-9]\d{0,8}$/.test(value);
+}
+
+/**
+ * An open page of a worker's lane: its id (`isLanePageId`), its address with its credentials hidden (at most
+ * `MAX_LANE_PAGE_URL` characters), its viewport (null for a page without one), and whether the lane shows it now.
+ */
+export interface LanePage {
+  page: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+  shown: boolean;
+}
+
+/** The pages of a `lane-pages`, each checked, its address cut and its credentials hidden again; null when not a list. */
+export function readLanePages(value: unknown): LanePage[] | null {
+  if (!Array.isArray(value)) return null;
+  const pages: LanePage[] = [];
+  const seen = new Set<string>();
+  for (const entry of value.slice(0, MAX_LANE_PAGES)) {
+    if (!isObject(entry) || !isLanePageId(entry.page) || seen.has(entry.page)) continue;
+    const { page, url, width, height, shown } = entry;
+    if (typeof url !== 'string' || typeof shown !== 'boolean') continue;
+    const viewport =
+      width === null && height === null ? null : isViewSize(width, height) ? { width, height } : undefined;
+    if (viewport === undefined) continue;
+    seen.add(page);
+    pages.push({
+      page,
+      url: hideSecretsInUrl(url.slice(0, MAX_LANE_PAGE_URL)),
+      width: (viewport?.width as number | undefined) ?? null,
+      height: (viewport?.height as number | undefined) ?? null,
+      shown,
+    });
+  }
+  return pages;
+}
 
 /** The most `position` messages a worker sends a second, the latest call begun in each while is told at its end. */
 export const POSITIONS_PER_SECOND = 4;
@@ -640,13 +694,32 @@ export type RunToHub =
    * shows). None goes between two tests. Sent at most `MAX_VIEW_FPS` a second, never stored; the latest one is sent
    * again as `view-lane` asks again for a view on.
    */
-  | { type: 'lane-frame'; test: string; stop: number | null; width: number; height: number; data: string }
+  | {
+      type: 'lane-frame';
+      test: string;
+      stop: number | null;
+      width: number;
+      height: number;
+      data: string;
+      /**
+       * The page it shows (`isLanePageId`), from a worker that lists `pages`; `pinned` for a page a viewer pinned
+       * (`pins`), whose frames go to that viewer alone.
+       */
+      page?: string;
+      pinned?: true;
+    }
   /**
    * The lane view sends no frame now, and why (`refused`, at most 500 characters): each image of the page is too long,
    * a lighter one included, or the page shows what masks this reporter cannot read hide. Sent once until a frame goes
    * again; nothing is said of a test with no page to show.
    */
   | { type: 'lane-frame'; test: string | null; stop: number | null; refused: string }
+  /**
+   * The open pages of the worker's lane (`LanePage`, at most `MAX_LANE_PAGES`), to a service that asked for them
+   * (`pins`), while its lane view is on: sent as one opens, closes, navigates or the lane shows another, and again as
+   * `view-lane` asks on again; empty between two tests (`test` null).
+   */
+  | { type: 'lane-pages'; test: string | null; pages: LanePage[] }
   /**
    * A layer of the worker's lane view (`LaneLayerData`), while its lane view is on and `layers` asked for it, for the
    * test `test` (Playwright's id; null for the text of a page no test shows): never stored, each layer bounded as
@@ -689,6 +762,13 @@ export type HubToRun =
    * `frame` and `lane-frame` that carries an image as a run record (`encodeRunRecord`).
    */
   | { type: 'bytes' }
+  /**
+   * The pages of the lane its viewers pin (`LanePage.page`, at most `MAX_LANE_PINS`), to a worker that lists `pages` in
+   * `features`, while its lane view is on: each shown as its own, beside the page the lane shows, its frames going as
+   * `lane-frame` with `page` and `pinned` until a `pins` leaves it out, it closes or the lane view ends. It also asks
+   * for `lane-pages`, sent at once and as they change while the lane view is on.
+   */
+  | { type: 'pins'; pages: string[] }
   /** The run's breakpoints from now on, in place of `PIWI_PAUSE_AT` and of the ones sent before. */
   | { type: 'breakpoints'; places: Place[] }
   /** Stop before the next call of the running test, or of the next test. */
@@ -1265,7 +1345,21 @@ export function parseRunToHub(line: string): RunToHub | null {
         return { type: 'lane-frame', test: shown, stop, refused: refused.slice(0, 500) };
       }
       if (!shown || !isViewSize(width, height) || !isViewFrameData(data)) return null;
-      return { type: 'lane-frame', test: shown, stop, width: width as number, height: height as number, data };
+      return {
+        type: 'lane-frame',
+        test: shown,
+        stop,
+        width: width as number,
+        height: height as number,
+        data,
+        ...framePage(value),
+      };
+    }
+    case 'lane-pages': {
+      const { test } = value;
+      if (test !== null && (typeof test !== 'string' || !test || test.length > 256)) return null;
+      const pages = readLanePages(value.pages);
+      return pages ? { type: 'lane-pages', test: test as string | null, pages } : null;
     }
     case 'lane-layer': {
       const { test } = value;
@@ -1323,10 +1417,25 @@ function isPageUrl(value: unknown): value is string {
 /** The first byte of a run record, which no line of JSON begins with. */
 export const RUN_RECORD_MARK = 0;
 
+/** The page a `lane-frame` names, and whether a viewer pinned it, when they are as `lane-pages` names pages. */
+function framePage(value: Record<string, unknown>): { page?: string; pinned?: true } {
+  if (!isLanePageId(value.page)) return {};
+  return value.pinned === true ? { page: value.page, pinned: true } : { page: value.page };
+}
+
 /** A frame a worker sends as a run record: its message, and the bytes of its image (`data`), a JPEG. */
 export type RunFrameRecord =
   | { type: 'frame'; stop: number; width: number; height: number; data: Uint8Array }
-  | { type: 'lane-frame'; test: string; stop: number | null; width: number; height: number; data: Uint8Array };
+  | {
+      type: 'lane-frame';
+      test: string;
+      stop: number | null;
+      width: number;
+      height: number;
+      data: Uint8Array;
+      page?: string;
+      pinned?: true;
+    };
 
 /**
  * The run record of a frame: `RUN_RECORD_MARK`, then a live message of `@piwitests/core/live-view` (its header's length
@@ -1357,7 +1466,7 @@ export function readRunRecord(header: Record<string, unknown>, data: Uint8Array)
   if (type === 'frame') return isInt(stop, 1) ? { type, stop, ...size, data } : null;
   if (type !== 'lane-frame' || (stop !== null && !isInt(stop, 1))) return null;
   const shown = typeof test === 'string' && test && test.length <= 256 ? test : null;
-  return shown ? { type, test: shown, stop, ...size, data } : null;
+  return shown ? { type, test: shown, stop, ...size, data, ...framePage(header) } : null;
 }
 
 /**
@@ -1457,6 +1566,11 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
   if (!value) return null;
   const unknown = (what: string): UnknownMessage => ({ type: 'unknown', what: what.slice(0, 64) });
   switch (value.type) {
+    case 'pins': {
+      const { pages } = value;
+      if (!Array.isArray(pages) || pages.length > MAX_LANE_PINS || !pages.every(isLanePageId)) return null;
+      return { type: 'pins', pages: [...new Set(pages)] };
+    }
     case 'bytes':
       return { type: 'bytes' };
     case 'attached': {
