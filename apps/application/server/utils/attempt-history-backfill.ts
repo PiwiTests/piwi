@@ -70,6 +70,7 @@ export async function backfillAttemptHistories(
           startedAt: testRunsCases.startedAt,
           attempts: testRunsCases.attempts,
           finalAttempt: testRunsCases.finalAttempt,
+          testAnnotations: testRunsCases.testAnnotations,
         })
         .from(testRunsCases)
         .where(and(eq(testRunsCases.testRunId, testRunId), inArray(testRunsCases.testCaseId, [...tests])))

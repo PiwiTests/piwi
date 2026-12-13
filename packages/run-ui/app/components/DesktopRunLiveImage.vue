@@ -4,7 +4,7 @@
  * stop's view (`DesktopRunStopPage`) and a lane's (`DesktopRunLaneView`). Each frame is decoded aside and shown once
  * whole, the latest alone waiting meanwhile, from an address of its bytes let go once another frame shows or the image
  * goes, and is kept nowhere else (`draw`). While the stop it shows takes the
- * window's input (`input`, while Interact is on), the pointer, the wheel and the keys on it go to the page: Tab leaves
+ * window's input (`input`, while Interact is on), or the running test it assists does (Assist), the pointer, the wheel and the keys on it go to the page: Tab leaves
  * the image unless a click took the keyboard, and Escape turns Interact off (`leave`), but goes to the page while a pick
  * or a check runs there (`input.acting`) and Pick on the image does not wait. A Shift+click, or a click while
  * `picking`, names the point under the pointer instead (`pick`). The input and the points come from the run model the
@@ -20,7 +20,10 @@ import { desktopImagePoint, type DesktopRunInputTarget } from '../utils/run-view
 
 const props = defineProps<{
   alt: string;
-  /** The stop the clicks and keys on the image go to, while it takes them; null while they go nowhere. */
+  /**
+   * The stop the clicks and keys on the image go to, or the running test a person assists, while it takes them; null
+   * while they go nowhere.
+   */
   input: DesktopRunInputTarget | null;
   /** The image is the page as it last showed, not as it is now. */
   dimmed?: boolean;
@@ -138,7 +141,7 @@ const inputOn = computed(() => !props.fit && !!props.input && !!viewport.value);
 const inputKey = computed(() => {
   const target = props.input;
   return target && viewport.value
-    ? `${target.ref}|${target.worker}|${target.since}|${target.clickCounts ? 'counts' : ''}`
+    ? `${target.ref}|${target.worker}|${target.since ?? `test:${target.test}`}|${target.clickCounts ? 'counts' : ''}`
     : null;
 });
 let batcher: ViewInputBatcher | null = null;
@@ -172,8 +175,13 @@ watch(
       clickCounts: target.clickCounts,
       send: async (events: ViewInput[]) => {
         const { ref, worker, since } = target;
-        const answer = await hub.command({ type: 'input', ref, worker, since, events });
-        if (answer.ok && events.some((e) => e.type !== 'mouse' || e.action !== 'move')) emit('played', since);
+        const answer = await hub.command(
+          since === null
+            ? { type: 'input', ref, worker, since, test: target.test ?? '', events }
+            : { type: 'input', ref, worker, since, events },
+        );
+        const drove = events.some((e) => e.type !== 'mouse' || e.action !== 'move');
+        if (answer.ok && since !== null && drove) emit('played', since);
         if (!answer.ok && batcher === mine) emit('said', answer);
         return answer.ok;
       },
@@ -196,7 +204,7 @@ const at = (event: MouseEvent) =>
   img.value && viewport.value ? desktopImagePoint(img.value, event, viewport.value) : null;
 
 function onPointerDown(event: PointerEvent): void {
-  if (event.shiftKey || picking.value) {
+  if ((event.shiftKey && props.input?.since) || picking.value) {
     event.preventDefault();
     const point = at(event);
     if (point) emit('pick', point);
@@ -336,7 +344,7 @@ onBeforeUnmount(() => {
       </span>
     </div>
     <p v-if="inputOn" class="px-2.5 py-1.5 border-t border-default text-xs text-muted">
-      {{ words.say('runs_liveHint') }}
+      {{ props.input?.since ? words.say('runs_liveHint') : words.t('runui_assistHint') }}
     </p>
   </div>
 </template>

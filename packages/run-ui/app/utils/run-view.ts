@@ -54,7 +54,9 @@ export interface DesktopLaneAt {
 export interface DesktopRunInputTarget {
   ref: string;
   worker: number;
-  since: string;
+  /** The stop the input drives; null for the running test `test` a person assists (Assist). */
+  since: string | null;
+  test?: string;
   clickCounts: boolean;
   acting: boolean;
 }

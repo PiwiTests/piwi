@@ -1389,6 +1389,18 @@ each pinned page those of its viewers (`fastestLanePace`); while every viewer pi
 tile's pace and the filmstrip's thumbnail size (`LEAST_LANE_PACE`), which its filmstrip is taken from. The hub paces
 each connection's lane frames at the pace it asked (`laneFpsOf`), a stop's frames at `MAX_VIEW_FPS`.
 
+A viewer of a lane can assist its running test (`assist`, with the lane and `on`; `RunSessions.assist`), at a hub whose
+`welcome` lists `assist`, for a worker whose `run-attach` lists it in `features`, which `HubWorker.intents` names as
+`assist` while a test runs and no stop holds. One person at a time: an agent, a viewer not watching the lane, a second
+person and a test at a stop are refused, and the worker is asked (`request` `assist`, with the test's id) before the
+assistant is kept (`Worker.assistant`, `HubWorker.assistant` marked `self` for its own connection, `forViewer`). While
+it lasts, the assistant's `input` with `since: null` and the test's id goes to the worker as `assist-input`
+(`RunSessions.assistInput`), refused to anyone else, once the test ended and while a stop holds, whose own input plays
+there; the test takes the assistant's input again once the stop is answered. It ends with the test (its `test-begin`
+or `test-end`), the assistant leaving the lane or `assist` off (`endAssist`), the worker then releasing what the
+person held down. The worker marks the attempt `piwi-assisted` (`ASSISTED_ANNOTATION`), and the
+retries after it.
+
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a
 later `watch` changes them (`LaneParams.layers`, kept per viewer in `Session.laneLayers`). The lane's worker, when its

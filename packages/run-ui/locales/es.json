@@ -839,6 +839,32 @@
   "runui_laneInspect": {
     "message": "Inspeccionar"
   },
+  "runui_laneAssist": {
+    "message": "Ayudar",
+    "description": "Toggle button over a watched worker's page while its test runs: pressed, the person's clicks and keys on the image reach the page as the test goes on. A button: keep it short."
+  },
+  "runui_laneAssistTitle": {
+    "message": "Tus clics y teclas sobre la imagen llegan a la página mientras la prueba se ejecuta. El intento se marca como asistido y queda fuera de las puntuaciones de inestabilidad. Escape sobre la imagen lo detiene.",
+    "description": "Tooltip of the Assist button (runui_laneAssist): what it does while a test runs, and that the attempt it helps counts in no flaky score."
+  },
+  "runui_assistYou": {
+    "message": "Ayudas a la prueba: tus clics y teclas llegan a su página.",
+    "description": "Line under a watched worker's page while this window assists its running test (runui_laneAssist)."
+  },
+  "runui_assistHint": {
+    "message": "Tus clics, la rueda y tus teclas en la vista van a la página de la prueba mientras se ejecuta. Esc en la vista desactiva Ayudar.",
+    "description": "Line under a watched worker’s page while this window assists its running test (runui_laneAssist): what reaches the page, and how to stop."
+  },
+  "runui_assistedBy": {
+    "message": "Asistida por $who$",
+    "description": "Line under a watched worker's page while someone else assists its running test (runui_laneAssist): their clicks and keys reach the page. $who$ names the tool or person.",
+    "placeholders": {
+      "who": {
+        "content": "$1",
+        "example": "Piwi Picker"
+      }
+    }
+  },
   "runui_lanePages": {
     "message": "Páginas de la prueba"
   },

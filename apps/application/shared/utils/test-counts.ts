@@ -13,6 +13,7 @@
  * produced the value.
  */
 
+import { assistedIn } from '@piwitests/core/run-channel';
 import { isFlakyResult } from '@piwitests/core/status-classify';
 import { isEndedAtStop, isFixmeSkip } from './skip-kind';
 import type { HistoryOutcome } from '../notification-events';
@@ -244,13 +245,16 @@ interface AttemptHistoryEntry {
  * Whether a test result is flaky, read from its final attempt's row alone: it passed, and its attempt history
  * (`attempts`: the reporter's, or the run's stored attempts of it, `withAttemptHistory`) holds an earlier attempt
  * that failed or timed out (`isFlakyResult`). A row whose history holds no earlier attempt is flaky when it passed on
- * a retry, as `flakyFinalAttempts` reads a final attempt with no earlier row.
+ * a retry, as `flakyFinalAttempts` reads a final attempt with no earlier row. A result a person assisted while it ran
+ * (`testAnnotations` holding `assistedIn`'s mark) is never flaky: it says nothing of the test's own stability.
  */
 export function isFlakyExecution(row: {
   status: string;
   retries?: number | null;
   attempts?: ReadonlyArray<AttemptHistoryEntry> | null;
+  testAnnotations?: unknown;
 }): boolean {
+  if (Array.isArray(row.testAnnotations) && assistedIn(row.testAnnotations)) return false;
   const retries = row.retries ?? 0;
   const history = Array.isArray(row.attempts) ? row.attempts : [];
   const earlier = history.filter((a) => (a?.retry ?? 0) < retries).map((a) => a?.status);

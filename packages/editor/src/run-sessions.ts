@@ -668,6 +668,8 @@ interface Worker {
   driver: Viewer | null;
   /** The person who drove its stop and asked for a Step or a Run to: they drive the stop it comes to. */
   carried: Viewer | null;
+  /** Who assists its running test (`assist`): their input reaches the page while it runs. Null while nobody does. */
+  assistant: Viewer | null;
   /** The stops its attach listed as held only while the service shows them (`RunAttach.holds`); null for none listed. */
   asksHolds: readonly RunHold[] | null;
   /** How its run stands on the team instance's live view, as it last said (`live`); null before it said. */
@@ -762,6 +764,16 @@ interface Session {
   attemptsBegun: number;
 }
 
+/** Why a worker's running test cannot be assisted: its reporter predates it. */
+const ASSIST_NEEDS_UPDATE = 'Update the reporter to assist a running test.';
+
+/** Who watches a worker's page, who drives its stop and who assists its running test, as one viewer hears it. */
+interface WorkerPresence {
+  watchers: RunPresence[];
+  driver: RunPresence | null;
+  assistant: RunPresence | null;
+}
+
 /**
  * What a request asks a worker: an image, what it takes but the click counts its input carries, its events, the
  * agent's requests and End the test (a control), and each of the agent's requests.
@@ -772,6 +784,8 @@ type Asked =
   | 'text'
   | 'trace'
   | 'front'
+  | 'assist'
+  | 'assist-input'
   | Exclude<RunTake, 'input-clicks' | 'events' | 'agent' | 'end' | 'share'>
   | AgentQuery;
 
@@ -792,6 +806,10 @@ function requestOf(request: number, what: Asked, stop: number, extra: RequestExt
       return { type: 'request', request, what, stop, on: extra.on ?? false };
     case 'input':
       return { type: 'request', request, what, stop, events: extra.events ?? [] };
+    case 'assist':
+      return { type: 'request', request, what, test: extra.test ?? '', on: extra.on ?? false };
+    case 'assist-input':
+      return { type: 'request', request, what, test: extra.test ?? '', events: extra.events ?? [] };
     case 'pick-at':
       return { type: 'request', request, what, stop, x: extra.x ?? 0, y: extra.y ?? 0 };
     case 'snapshot':
@@ -828,6 +846,7 @@ interface RequestExtra {
   ref?: string;
   action?: RunActAction;
   value?: string | null;
+  test?: string;
 }
 
 /** The lines a client names, as files and 0-based lines: a place that names no file's line is left out. */
@@ -1124,6 +1143,7 @@ export class RunSessions {
       askedBy: null,
       driver: null,
       carried: null,
+      assistant: null,
       asksHolds: attach.holds ?? null,
       live: null,
       positionsOn: false,
@@ -1205,17 +1225,15 @@ export class RunSessions {
    * app, any of the app's windows): who has the run open, who watches each worker's page, and who drives each worker's
    * stop. Null for a run that is not live.
    */
-  presenceFor(
-    ref: string,
-    viewer: Viewer,
-  ): { presence: RunPresence[]; workers: Map<number, { watchers: RunPresence[]; driver: RunPresence | null }> } | null {
+  presenceFor(ref: string, viewer: Viewer): { presence: RunPresence[]; workers: Map<number, WorkerPresence> } | null {
     const session = this.sessions.get(ref);
     if (!session) return null;
-    const workers = new Map<number, { watchers: RunPresence[]; driver: RunPresence | null }>();
+    const workers = new Map<number, WorkerPresence>();
     for (const worker of session.workers.values()) {
       workers.set(worker.index, {
         watchers: this.watchersOf(session, worker, viewer),
         driver: worker.stop && worker.driver?.who ? presenceOf(worker.driver, viewer) : null,
+        assistant: worker.assistant?.who ? presenceOf(worker.assistant, viewer) : null,
       });
     }
     return { presence: this.presenceIn(session, viewer), workers };
@@ -1232,7 +1250,7 @@ export class RunSessions {
     const workers = [...session.workers.values()].map(
       (w) =>
         `${w.index}:${ids(session.lanes.get(w.parallelIndex) ?? [])}/${ids(w.view?.viewers ?? [])}/` +
-        `${w.driver ? id(w.driver) : ''}`,
+        `${w.driver ? id(w.driver) : ''}/${w.assistant ? id(w.assistant) : ''}`,
     );
     return `${ids(this.present)}|${this.followedRuns.has(session.ref)}|${workers.join(';')}`;
   }
@@ -2034,7 +2052,10 @@ export class RunSessions {
     paces?.delete(viewer);
     if (!paces?.size) session.lanePaces.delete(lane);
     for (const worker of session.workers.values()) {
-      if (worker.parallelIndex === lane) this.letGo(session, worker, viewer);
+      if (worker.parallelIndex === lane) {
+        this.letGo(session, worker, viewer);
+        if (worker.assistant === viewer) this.endAssist(session, worker, true);
+      }
     }
     if (viewers.size) {
       for (const worker of session.workers.values()) {
@@ -2314,6 +2335,71 @@ export class RunSessions {
   }
 
   /**
+   * The hub's `assist`: `viewer`, a person watching the lane `lane` of the run `ref`, assists its running test (`on`),
+   * their input reaching its page while it runs (`assistInput`) until the test ends, they stop watching the lane, give
+   * it up or leave; or gives it up. One viewer at a time, refused at a stop (whose own input plays there) and for a
+   * worker whose reporter does not take it. Answers once the worker heard it.
+   */
+  async assist(params: { ref: string; lane: number }, viewer: Viewer, on: boolean): Promise<RunControlResult> {
+    const session = this.sessions.get(params.ref);
+    const running = session ? this.laneRunning(params.ref, params.lane) : null;
+    const worker = running ? session!.workers.get(running.worker) : undefined;
+    if (!session || !worker?.test) {
+      return on ? { ok: false, message: 'No test runs in this lane now.' } : { ok: true, message: '' };
+    }
+    if (!on) {
+      if (worker.assistant === viewer) await this.endAssist(session, worker, true);
+      return { ok: true, message: '' };
+    }
+    if (!worker.features.has('assist')) return { ok: false, message: ASSIST_NEEDS_UPDATE };
+    if (!viewer.who) return { ok: false, message: 'Assist is a person’s.' };
+    if (worker.stop) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
+    if (!worker.lane?.on || !this.laneOf(worker)?.has(viewer)) {
+      return { ok: false, message: 'Watch the lane to assist its test.' };
+    }
+    if (worker.assistant === viewer) return { ok: true, message: '' };
+    if (worker.assistant) {
+      const name = worker.assistant.who?.name ?? 'Someone';
+      return { ok: false, message: `${name.charAt(0).toUpperCase()}${name.slice(1)} assists this test now.` };
+    }
+    worker.assistant = viewer;
+    this.changed(session);
+    const answer = (await this.ask(worker, 'assist', 0, { test: worker.test.id, on: true })) as IntentAnswer | null;
+    if (answer?.ok) return answer;
+    if (worker.assistant === viewer) {
+      worker.assistant = null;
+      this.changed(session);
+    }
+    return answer ?? { ok: false, message: 'The test did not answer.' };
+  }
+
+  /**
+   * The hub's `input` naming a running test: play the input of the viewer who assists it on the page its lane shows.
+   * Refused for anyone else, once the test ended, and at a stop, whose input names it.
+   */
+  async assistInput(
+    params: { ref: string; worker: number; test: string },
+    viewer: Viewer,
+    events: ViewInput[],
+  ): Promise<RunControlResult> {
+    const worker = this.sessions.get(params.ref)?.workers.get(params.worker);
+    if (!worker || worker.test?.id !== params.test) return { ok: false, message: 'The test ended.' };
+    if (worker.assistant !== viewer) return { ok: false, message: 'Assist the test first.' };
+    if (worker.stop) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
+    const answer = (await this.ask(worker, 'assist-input', 0, { test: params.test, events })) as IntentAnswer | null;
+    return answer ?? { ok: false, message: 'The test did not answer.' };
+  }
+
+  /** Nobody assists the worker's running test any more; `tell` tells its worker, which lets go of what the input holds. */
+  private async endAssist(session: Session, worker: Worker, tell: boolean): Promise<void> {
+    const test = worker.test;
+    worker.assistant = null;
+    this.changed(session);
+    if (tell && test && worker.features.has('assist'))
+      await this.ask(worker, 'assist', 0, { test: test.id, on: false });
+  }
+
+  /**
    * `piwi/pickAt`, and the hub's `pick-at`: the element under the point `x`, `y` (CSS pixels of the stopped page's
    * viewport) of the stop a client names, its locator sent where a pick goes; why there is none otherwise.
    */
@@ -2526,6 +2612,8 @@ export class RunSessions {
       ...(found.features.has('front') ? (['front'] as const) : []),
       ...(found.takes.has('end') ? (['end'] as const) : []),
       ...(found.features.has('view-lane') ? (['watch'] as const) : []),
+      // Assist its running test, at a hub whose host takes a person's input there.
+      ...(found.features.has('assist') && found.test && !found.stop ? (['assist'] as const) : []),
       // End the test while a Pause waits for its call.
       ...(found.waiting ? (['give-up'] as const) : []),
     ];
@@ -2543,7 +2631,7 @@ export class RunSessions {
     const watching = this.watching(found, viewer);
     const inWindow = found.stop.view.bar || watching;
     return this.intentsOf(ref, worker).filter((what) =>
-      what === 'watch'
+      what === 'watch' || what === 'assist'
         ? false
         : what === 'input' || what === 'input-clicks'
           ? watching
@@ -2736,6 +2824,7 @@ export class RunSessions {
           retry: message.retry,
           cannotPause: message.cannotPause,
         };
+        worker.assistant = null;
         this.hear(session, worker, { type: 'test-begin', test, endsPause: !!message.cannotPause });
         this.beginAttempt(session, worker, test);
         worker.view = null;
@@ -2814,6 +2903,7 @@ export class RunSessions {
         });
         worker.view = null;
         worker.askedBy = null;
+        worker.assistant = null;
         const ok = message.status === (expected ?? 'passed');
         if (worker.attempt?.test === message.testId)
           this.endAttempt(session, worker, message.status, ok, message.pausedMs);

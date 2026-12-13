@@ -202,8 +202,9 @@ export type RunTake = RunIntent | RunQuery | RunViewTake | RunAgentTake | RunCon
  * as asked (`positions`: the message `positions`, its `position` messages); send each image of a page as a run
  * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`); and, while its lane
  * view is on, list the pages of its lane and show the ones its viewers pin (`pages`: the messages `lane-pages` and
- * `pins`, a `lane-frame`'s `page` and `pinned`); and send each page's frames at the pace and size its viewers ask
- * (`pace`: the message `pace`).
+ * `pins`, a `lane-frame`'s `page` and `pinned`); send each page's frames at the pace and size its viewers ask
+ * (`pace`: the message `pace`); and take a person's input on its running test's page while the service lets one assist
+ * it (`assist`: the requests `assist` and `assist-input`), marking that attempt as assisted.
  */
 export type RunFeature =
   | 'view-lane'
@@ -214,7 +215,8 @@ export type RunFeature =
   | 'positions'
   | 'bytes'
   | 'pages'
-  | 'pace';
+  | 'pace'
+  | 'assist';
 
 /** Everything a worker does beyond `takes`: a worker of an older reporter lists fewer, or none. */
 export const RUN_FEATURES: readonly RunFeature[] = [
@@ -227,7 +229,11 @@ export const RUN_FEATURES: readonly RunFeature[] = [
   'bytes',
   'pages',
   'pace',
+  'assist',
 ];
+
+/** The longest test id `assist` and `assist-input` name: Playwright's ids are far shorter. */
+const MAX_ASSIST_TEST_ID = 256;
 
 /** The most pages a `lane-pages` lists, the page shown always among them. */
 export const MAX_LANE_PAGES = 16;
@@ -673,10 +679,16 @@ export type RunToHub =
   /** The answer to `locator`. */
   | { type: 'answer'; request: number; what: 'locator'; value: LocatorAnswer }
   /**
-   * The answer to `view`, `view-lane`, `input`, `front` and `text`: whether the view started or stopped, the input was
-   * played, the test's window came to the front, the page's text is on its way, or why not.
+   * The answer to `view`, `view-lane`, `input`, `front`, `text`, `assist` and `assist-input`: whether the view started
+   * or stopped, the input was played, the test's window came to the front, the page's text is on its way, the person
+   * assists the test or no longer does, or why not.
    */
-  | { type: 'answer'; request: number; what: 'view' | 'view-lane' | 'input' | 'front' | 'text'; value: IntentAnswer }
+  | {
+      type: 'answer';
+      request: number;
+      what: 'view' | 'view-lane' | 'input' | 'front' | 'text' | 'assist' | 'assist-input';
+      value: IntentAnswer;
+    }
   /** The answer to `pick-at`. */
   | { type: 'answer'; request: number; what: 'pick-at'; value: PickAtAnswer }
   /** The answer to `snapshot`. */
@@ -874,6 +886,18 @@ export type HubToRun =
    * (`page.mouse`, `page.keyboard`), at most `MAX_VIEW_EVENT_RATE` events a second; answered once it was played.
    */
   | { type: 'request'; request: number; what: 'input'; stop: number; events: ViewInput[] }
+  /**
+   * To a worker that lists `assist` in `features`: a person assists the running test `test` (`on`), its attempt marked
+   * as assisted from then on, or no longer does, the buttons and keys their input holds released. Refused while the
+   * worker runs another test or stands at a stop; answered at once.
+   */
+  | { type: 'request'; request: number; what: 'assist'; test: string; on: boolean }
+  /**
+   * To a worker that lists `assist`, while a person assists its running test `test`: play their input on the page its
+   * lane shows, in order, as trusted input (`page.mouse`, `page.keyboard`) through internal calls, at most
+   * `MAX_VIEW_EVENT_RATE` events a second; refused at a stop, whose input names it. Answered once it was played.
+   */
+  | { type: 'request'; request: number; what: 'assist-input'; test: string; events: ViewInput[] }
   /**
    * At the stop `stop`: the element under the point `x`, `y` of its page (CSS pixels of its viewport), ranked as the
    * pause bar's Pick a locator ranks one, its locator sent where a pick goes.
@@ -1310,7 +1334,15 @@ export function parseRunToHub(line: string): RunToHub | null {
         if (outlined !== undefined) value.outlined = outlined;
         return { type: 'answer', request, what, value };
       }
-      if (what === 'view' || what === 'view-lane' || what === 'input' || what === 'front' || what === 'text') {
+      if (
+        what === 'view' ||
+        what === 'view-lane' ||
+        what === 'input' ||
+        what === 'front' ||
+        what === 'text' ||
+        what === 'assist' ||
+        what === 'assist-input'
+      ) {
         const said = readAnswer(answered);
         return said ? { type: 'answer', request, what, value: said } : null;
       }
@@ -1653,6 +1685,14 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
         return typeof value.on === 'boolean' ? { type: 'request', request, what, on: value.on } : null;
       }
       if (what === 'text' || what === 'trace') return { type: 'request', request, what };
+      if (what === 'assist' || what === 'assist-input') {
+        const { test } = value;
+        if (typeof test !== 'string' || !test || test.length > MAX_ASSIST_TEST_ID) return null;
+        if (what === 'assist')
+          return typeof value.on === 'boolean' ? { type: 'request', request, what, test, on: value.on } : null;
+        const events = readViewInput(value.events);
+        return typeof events === 'string' ? null : { type: 'request', request, what, test, events };
+      }
       if (typeof what !== 'string') return null;
       if (!isIntent(what) && !(QUERIES as readonly string[]).includes(what)) return unknown(`request ${what}`);
       if (!isInt(stop, 1)) return null;
@@ -1754,6 +1794,22 @@ export function endedAtStopIn(
   annotations: ReadonlyArray<{ type: string; description?: string | null }> | null | undefined,
 ): boolean {
   return (annotations ?? []).some((a) => a.type === 'skip' && a.description === ENDED_AT_STOP_REASON);
+}
+
+/**
+ * The annotation of an attempt a person assisted while it ran (Assist): their input reached its page, so its outcome
+ * says nothing of the test's own stability, and the dashboard keeps it out of flaky scores.
+ */
+export const ASSISTED_ANNOTATION = 'piwi-assisted';
+
+/** What the annotation of an assisted attempt says (`ASSISTED_ANNOTATION`). */
+export const ASSISTED_DESCRIPTION = 'A person’s input reached the page while the test ran (Assist).';
+
+/** Whether a result's annotations hold the mark of an attempt a person assisted (`ASSISTED_ANNOTATION`). */
+export function assistedIn(
+  annotations: ReadonlyArray<{ type: string; description?: string | null }> | null | undefined,
+): boolean {
+  return (annotations ?? []).some((a) => a.type === ASSISTED_ANNOTATION);
 }
 
 /**

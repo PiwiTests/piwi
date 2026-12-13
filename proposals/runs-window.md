@@ -19,8 +19,11 @@ app's Runs window is built (`/desktop/runs`, `DesktopRunsWindow` in run-ui): a t
 the size it shows at, one large at 15 on a click, the run's timeline, Stop, its settings, and it opens as each run the
 person attends begins. A page window shows one page of a lane at its real size, or smaller to fit, from a tile, a
 worker or a page of a lane's row (`desktop_open_page_window`, `/desktop/run-page`), in place of the always-on-top
-worker window, and the tray's worker tabs show each watched lane's page live: step 2 is built. Still to come: steps
-3 to 8. The still image is a JPEG at quality 90, not a
+worker window, and the tray's worker tabs show each watched lane's page live: step 2 is built. In step 3, Assist is
+built for the desktop app's tray (`assist`): one person sends input to a watched lane's running test, the hub names
+who to every connection (`HubWorker.assistant`), and the attempt carries `piwi-assisted`, which keeps it from reading
+as flaky; the mouse is not yet put back where the test left it. Still to come: the rest of step 3, then steps 4 to
+8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,
@@ -277,8 +280,9 @@ Each lane has one driver, as today. What the driver may do has three levels:
     Assist is asked for per lane and lasts until the test ends.
   - **Shown to everyone.** Every viewer of the lane sees "Assisted by Ada", and an assisted attempt is interactive
     (live-runs D13): no notification, no pull-request feedback, and its time is left out of Stuck?.
-  - **Kept, out of the scores** (D14). The attempt is stored and shown with its mark, and left out of flaky scores and
-    trends, as a test stopped at a breakpoint is.
+  - **Kept, out of the scores** (D14). The attempt is stored with its mark (`piwi-assisted`, carried onto its later
+    retries) and never reads as flaky, in the scores and trends as on the run's page. A test stopped at a breakpoint
+    still counts (run-control D10): a stop changes nothing on the page, input does.
   - **How input reaches the page.** Through the page's mouse and keyboard, as internal calls, as **Interact** sends it.
     When Assist ends, held buttons and keys are released and the mouse goes back where the test left it (spike D).
   - It revises the rule that input needs a stop (`run-model/view-input.ts`, the `stop` field of `input` on the wire),
@@ -364,7 +368,7 @@ Each lane has one driver, as today. What the driver may do has three levels:
 | D11 | **The proof of concept's code does not move into the reporter.** The worker's half is written in the reporter (MIT), on `page-view.ts` and `lane-feed.ts`. The window's code may move from `apps/run-window-poc/` to run-ui and the desktop app, FSL to FSL. | The root guide's licensing rule; run-control D12. |
 | D12 | **The proof of concept is removed** once the window has its grid and its control (step 3). | Two windows for one job would read as two products. |
 | D13 | **The name is the Runs window, in every host**; Piwi Picker's window becomes one host of it. | One vocabulary across the tools (live-runs DK17, [developer-loop-audit.md](developer-loop-audit.md) §9); "run window" is one letter from it. |
-| D14 | **An assisted attempt is kept, marked interactive, and left out of flaky scores and trends.** | It is a real result someone helped, not a signal of the suite; a breakpoint's attempt is treated the same way (run-control D10). |
+| D14 | **An assisted attempt is kept, marked interactive, and left out of flaky scores and trends.** | It is a real result someone helped, not a signal of the suite. A breakpoint's attempt still counts (run-control D10): a stop changes nothing on the page. |
 | D15 | **`waitForPerson` fails at once with its text in CI and in unattended runs.** | Nobody can help there; failing at once costs no time and says what needed a person. |
 | D16 | **Piwi Picker opens the hub's page.** | One implementation of the grid, the timeline and the tree. |
 | D17 | **JetBrains hosts the page in JCEF, the system browser where JCEF is missing.** | Inside the IDE as in VS Code; some IDE builds turn JCEF off. |

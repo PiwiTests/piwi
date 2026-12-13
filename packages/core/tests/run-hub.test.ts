@@ -670,6 +670,41 @@ describe('the live view on the hub', () => {
       type: 'invalid',
       message: `The input carries ${MAX_VIEW_EVENTS} events at most.`,
     });
+    // Input with no stop names the running test a person assists, and its worker.
+    expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', worker: 1, test: 'T-1', events }))).toEqual({
+      type: 'input',
+      id: 2,
+      ref: 'ed-1',
+      worker: 1,
+      since: null,
+      test: 'T-1',
+      events,
+    });
+    expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', worker: 1, test: '', events }))).toEqual({
+      type: 'invalid',
+      id: 2,
+      message: 'Input to a running test names it: its id, of 256 characters at most.',
+    });
+    expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', test: 'T-1', events }))).toEqual({
+      type: 'invalid',
+      id: 2,
+      message: 'Input to a running test needs its worker.',
+    });
+    expect(parseHubCommand(json({ type: 'assist', id: 4, ref: 'ed-1', lane: 0, on: true }))).toEqual({
+      type: 'assist',
+      id: 4,
+      ref: 'ed-1',
+      lane: 0,
+      on: true,
+    });
+    expect(parseHubCommand(json({ type: 'assist', id: 4, ref: 'ed-1', lane: -1, on: true }))).toMatchObject({
+      type: 'invalid',
+      message: 'assist needs the lane: a parallelIndex, from 0.',
+    });
+    expect(parseHubCommand(json({ type: 'assist', id: 4, ref: 'ed-1', lane: 0 }))).toMatchObject({
+      type: 'invalid',
+      message: 'assist needs on: true to assist the test, false to give it back.',
+    });
     expect(parseHubCommand(json({ type: 'pick-at', id: 3, ref: 'ed-1', worker: 2, since: 'S', x: 20, y: 90 }))).toEqual(
       { type: 'pick-at', id: 3, ref: 'ed-1', worker: 2, since: 'S', x: 20, y: 90 },
     );

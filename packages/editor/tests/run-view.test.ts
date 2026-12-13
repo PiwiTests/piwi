@@ -655,10 +655,12 @@ describe('who is present on a run, and who drives its stop', () => {
     expect(h.sessions.presenceFor('ed-1', desktop)!.workers.get(0)).toEqual({
       watchers: [{ kind: 'desktop', name: 'the desktop app', self: true }],
       driver: { kind: 'desktop', name: 'the desktop app', self: true },
+      assistant: null,
     });
     expect(h.sessions.presenceFor('ed-1', picker)!.workers.get(0)).toEqual({
       watchers: [{ kind: 'desktop', name: 'the desktop app' }],
       driver: { kind: 'desktop', name: 'the desktop app' },
+      assistant: null,
     });
     expect(h.sessions.driveStop({ ref: 'ed-1', since: paused }, pageWindow, false)).toMatchObject({ ok: true });
     await h.sessions.watch({ ref: 'ed-1', since: paused, on: false }, pageWindow);

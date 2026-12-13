@@ -123,7 +123,7 @@ import {
   type LiveViewMissing,
 } from '@piwitests/core/live-view';
 import { ciLiveViewNote } from '../internal/streaming/live-view-note.js';
-import { RUN_CHANNEL_ENV } from '@piwitests/core/run-channel';
+import { ASSISTED_ANNOTATION, ASSISTED_DESCRIPTION, RUN_CHANNEL_ENV, assistedIn } from '@piwitests/core/run-channel';
 import { RUN_INTERACTIVE_METADATA_KEY } from '@piwitests/core/wire';
 import { createGlobalSetup } from './global-setup.js';
 import { wrapConfig } from './config-wrapper.js';
@@ -337,6 +337,8 @@ export class PiwiDashboardReporter {
    * say in its outcome (`decidesOutcome`), the run stopping before the retry or the retry not running.
    */
   private failuresAwaitingRetry = new Map<string, () => FailedTest>();
+  /** The tests, by `test.id`, an attempt of which a person assisted: each later attempt carries the mark too. */
+  private assistedTests = new Set<string>();
   /** Per-test attempt history, keyed by `test.id`; snapshotted onto every attempt's payload. */
   private attemptsByTest = new Map<
     string,
@@ -1538,6 +1540,10 @@ export class PiwiDashboardReporter {
 
     const { suitePath, suiteConfig } = this.metadataCollector.getSuiteInfo(test);
     const annotations = mergeAnnotations(test, result);
+    if (assistedIn(annotations)) this.assistedTests.add(test.id);
+    else if (this.assistedTests.has(test.id)) {
+      annotations.push({ type: ASSISTED_ANNOTATION, description: ASSISTED_DESCRIPTION });
+    }
     const status = classifyStatus(result.status, annotations, test.expectedStatus);
     const tags = collectTestTags(test);
     const locks = collectTestLocks(test);

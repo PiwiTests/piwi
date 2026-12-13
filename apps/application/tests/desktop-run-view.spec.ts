@@ -1253,6 +1253,100 @@ test.describe('Desktop run live view', () => {
     await expect(follow).toHaveAttribute('aria-pressed', 'true');
   });
 
+  test('assists a watched lane’s running test: its clicks go to the page, it says who assists, and Escape stops', async ({
+    page,
+  }, testInfo) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const busy = 'Piwi Picker assists this test now.';
+    let answer: { ok: boolean; message: string } = { ok: true, message: '' };
+    const commands = await playHub(page, (command) => (command.type === 'assist' ? answer : {}));
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await page.evaluate((event) => window.__hub.send(event), session(WATCHABLE));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    const assist = lane.getByRole('button', { name: 'Assist', exact: true });
+    await worker.getByRole('button', { name: 'Watch', exact: true }).click();
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: null,
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    await expect(lane.getByRole('img', { name: LIVE, exact: true })).toBeVisible();
+    // A worker whose reporter takes no input while its test runs offers no Assist.
+    await expect(assist).toHaveCount(0);
+
+    const assistable = { ...WATCHABLE, intents: [...WATCHABLE.intents, 'assist'] };
+    await page.evaluate((event) => window.__hub.send(event), session(assistable));
+    await expect(assist).toHaveAttribute('aria-pressed', 'false');
+    await expect(assist).toHaveAttribute(
+      'title',
+      'Your clicks and keys on the image reach the page while the test runs. The attempt is marked as assisted and kept out of flaky scores. Escape on the image stops.',
+    );
+    await assist.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'assist'))
+      .toEqual([{ type: 'assist', id: expect.any(Number), viewer: VIEWER, ref: REF, lane: 0, on: true }]);
+
+    // The hub names this window as the one assisting: the image takes the clicks, which go to the running test.
+    const self = { kind: 'desktop', name: 'the desktop app', self: true };
+    await page.evaluate((event) => window.__hub.send(event), session({ ...assistable, assistant: self }));
+    await expect(assist).toHaveAttribute('aria-pressed', 'true');
+    await expect(lane.getByTestId('desktop-lane-assistant')).toHaveText(
+      'You assist the test: your clicks and keys reach its page.',
+    );
+    const input = lane.getByRole('img', { name: LIVE_INPUT, exact: true });
+    await expect(input).toBeVisible();
+    await input.click({ position: { x: 40, y: 30 } });
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'input').at(-1))
+      .toMatchObject({ type: 'input', ref: REF, worker: 0, since: null, test: 't1' });
+    // With no stop, Shift+click is the page's: it plays, and picks nothing.
+    const inputs = commands.filter((c) => c.type === 'input').length;
+    await input.click({ position: { x: 40, y: 30 }, modifiers: ['Shift'] });
+    await expect.poll(() => commands.filter((c) => c.type === 'input').length).toBeGreaterThan(inputs);
+    expect(commands.filter((c) => c.type === 'pick-at')).toEqual([]);
+    await expect(lane.getByText('Esc on the view turns Assist off.')).toHaveText(
+      'Your clicks, the wheel and your keys on the view go to the test’s page while it runs. Esc on the view turns Assist off.',
+    );
+    await lane.getByTestId('desktop-lane-assistant').scrollIntoViewIfNeeded();
+    const box = (await lane.boundingBox())!;
+    const top = Math.max(box.y, 470);
+    await page.screenshot({
+      path: testInfo.outputPath('tray-lane-assist.png'),
+      clip: { x: box.x, y: top, width: box.width, height: Math.min(box.y + box.height, 720) - top },
+    });
+
+    // Escape on the image stops, and the keyboard goes to the button.
+    await input.press('Escape');
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'assist').at(-1))
+      .toMatchObject({ ref: REF, lane: 0, on: false });
+    await expect(assist).toBeFocused();
+
+    // Someone else assists: every viewer reads who, and a refusal says why.
+    await page.evaluate(
+      (event) => window.__hub.send(event),
+      session({ ...assistable, assistant: { kind: 'picker', name: 'Piwi Picker' } }),
+    );
+    await expect(lane.getByTestId('desktop-lane-assistant')).toHaveText('Assisted by Piwi Picker');
+    await expect(assist).toHaveAttribute('aria-pressed', 'false');
+    await expect(lane.getByRole('img', { name: LIVE, exact: true })).toBeVisible();
+    answer = { ok: false, message: busy };
+    await assist.click();
+    await expect(worker.getByText(busy)).toBeVisible();
+  });
+
   test('opens a watched lane’s trace so far from its page’s head, for a worker whose reporter answers, and says the hub’s answer', async ({
     page,
   }, testInfo) => {

@@ -384,9 +384,12 @@ export class RunHub {
     return {
       ...rest,
       ...(present?.presence.length ? { presence: present.presence } : {}),
-      workers: session.workers.map(({ watchers: _watchers, ...worker }) => {
+      workers: session.workers.map(({ watchers: _watchers, assistant: _assistant, ...worker }) => {
         const own = present?.workers.get(worker.worker);
-        const seen = own?.watchers.length ? { watchers: own.watchers } : {};
+        const seen = {
+          ...(own?.watchers.length ? { watchers: own.watchers } : {}),
+          ...(own?.assistant ? { assistant: own.assistant } : {}),
+        };
         if (!worker.stop) return { ...worker, ...seen };
         const { driver: _driver, ...stop } = worker.stop;
         return {
@@ -765,8 +768,17 @@ export class RunHub {
           if (!connection.input.take(command.events.length)) {
             return reply({ ok: false, message: `Too much input: ${MAX_VIEW_EVENT_RATE} events a second at most.` });
           }
+          if (command.since === null) {
+            const { ref, worker, test } = command;
+            return reply(await sessions.assistInput({ ref, worker, test }, connection.viewer, command.events));
+          }
           const { ref, worker, since } = command;
           return reply(await sessions.input({ ref, worker, since }, connection.viewer, command.events));
+        }
+        case 'assist': {
+          const { ref, lane, on } = command;
+          reply(await sessions.assist({ ref, lane }, connection.viewer, on));
+          return this.resend(connection, ref);
         }
         case 'pick-at': {
           const { ref, worker, since, x, y } = command;

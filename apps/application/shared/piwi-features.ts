@@ -697,6 +697,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/watch-running-test',
       },
       {
+        title: 'Assist a running test',
+        summary:
+          "Your clicks and keys on the page of a test running on your machine, from the desktop app's tray, while it goes on: one person at a time, shown to every viewer, the attempt left out of flaky scores.",
+        needs: ['fixtures'],
+        where: "Assist on a watched worker's page in the desktop app's Local runs tray",
+        doc: 'features/assist-running-test',
+      },
+      {
         title: 'End the test',
         summary:
           'End a stopped test where it stands, from the editor, the pause bar, Piwi Picker, the desktop app or an agent: the call it stopped before never runs, and Playwright reports the test as skipped.',

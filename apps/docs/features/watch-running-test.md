@@ -21,7 +21,7 @@ machine: [what is sent](#what-is-sent-and-kept).
 | Where          | Open it                                                                                                                                                                 | At a stop                                                                                                                               |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | VS Code        | **Piwi: Watch a worker's test**, the eye on a worker's row of the Piwi panel's **Runs** view, or the status bar's menu during a run: `Piwi: worker 2` beside the editor | While it watches in sight, a headless stop shows there, not on the paused page, with its controls, **Interact** and the pick on a click |
-| JetBrains IDEs | **Tools → Piwi → Run control → Watch a worker's test**, or a worker's row's right-click in the Piwi tool window's **Runs** tab: its **Worker 2** tab                                  | While it watches in sight, a headless stop shows there, not on the **Worker 2** page tab, with its controls and **Interact**            |
+| JetBrains IDEs | **Tools → Piwi → Run control → Watch a worker's test**, or a worker's row's right-click in the Piwi tool window's **Runs** tab: its **Worker 2** tab                    | While it watches in sight, a headless stop shows there, not on the **Worker 2** page tab, with its controls and **Interact**            |
 | Piwi Picker    | **Watch** on a worker's row of the [Runs window](./runs-window#watch-live)                                                                                              | Its controls above the view; the stopped worker scrolls into view                                                                       |
 | Desktop app    | **Watch** on a running row of its own runs opens the [Local runs](./desktop-runs#watch) tray on it                                                                      | The tray shows the stopped worker, behind its tab in a run of several                                                                   |
 
@@ -87,6 +87,11 @@ refused, another lane's stop, a stop that takes no input, the view hidden or clo
 gives the stop back, once the input sent before has reached the page; what you hold down is let go before the test
 goes on. While a pick or a check runs on the page, `Esc` skips the pick or closes the check instead; in a recording it
 gives the stop back.
+
+## Assist
+
+Your clicks and keys can reach a watched test's page while it runs, without a stop: that is
+[**Assist**](./assist-running-test), in the desktop app's tray.
 
 ## What is sent and kept
 

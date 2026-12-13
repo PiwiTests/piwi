@@ -339,6 +339,10 @@ function freshInput(): InputState {
 }
 
 let input = freshInput();
+/** The running test a person assists (Assist), and their input's state; null while nobody does. */
+let assisted: { test: string; input: InputState } | null = null;
+/** The running attempt's test, once a person assisted it: its fixtures mark it (`attemptAssisted`). */
+let assistedAttempt: string | null = null;
 /** A pick on an image runs: the next one waits for its answer. */
 let pickingAt = false;
 
@@ -579,6 +583,7 @@ export function tellHub(message: RunToHub): void {
   if (message.type === 'test-begin') {
     testRunning = true;
     runningTestId = message.testId;
+    assistedAttempt = null;
     dropPendingPosition();
     laneGeneration++;
     // The filmstrip of the test before goes nowhere any more.
@@ -587,6 +592,7 @@ export function tellHub(message: RunToHub): void {
   if (message.type === 'test-end') {
     testRunning = false;
     runningTestId = null;
+    void endAssist();
     dropPendingPosition();
     void unbind();
   }
@@ -1398,6 +1404,102 @@ async function playEvent(page: Page, event: ViewInput, own: InputState): Promise
   }
 }
 
+/** Whether a person assisted the running attempt of the test `testId` (Assist): its fixtures mark it. */
+export function attemptAssisted(testId: string): boolean {
+  return assistedAttempt === testId;
+}
+
+/**
+ * A person assists the running test `test` (`on`), their input reaching the page its lane shows while it runs
+ * (`playAssist`), or no longer does. Refused for a test that no longer runs, at a stop (whose own input plays there) and
+ * while the lane view is off: input plays only on a page a viewer watches.
+ */
+async function assist(test: string, on: boolean): Promise<IntentAnswer> {
+  if (!on) {
+    if (assisted?.test === test) await endAssist();
+    return { ok: true, message: 'Nobody assists the test.' };
+  }
+  if (runningTestId !== test) return { ok: false, message: WENT_ON };
+  if (held) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
+  if (!laneView) return { ok: false, message: 'The lane view is off: watch the lane first.' };
+  if (assisted?.test !== test) {
+    await endAssist();
+    assisted = { test, input: freshInput() };
+  }
+  assistedAttempt = test;
+  return { ok: true, message: 'The test is assisted.' };
+}
+
+/** Nobody assists the running test any more: the input playing is waited for, and what it holds down is let go. */
+async function endAssist(): Promise<void> {
+  const ending = assisted;
+  if (!ending) return;
+  assisted = null;
+  const own = ending.input;
+  const page = lanePageNow();
+  own.end();
+  await within(own.playing, VIEW_END_MS);
+  if (page && !page.isClosed() && (own.buttons.size || own.keys.size)) {
+    await within(
+      internalCall(page, async () => {
+        for (const button of own.buttons) await page.mouse.up({ button });
+        for (const key of own.keys) await page.keyboard.up(key);
+      }),
+      VIEW_END_MS,
+    );
+  }
+}
+
+/**
+ * Play the input of the person assisting the running test `test` on the page its lane shows, in order, after the input
+ * sent before it: refused once the test ended or stands at a stop, while the lane view is off, past
+ * `MAX_VIEW_EVENT_RATE` events a second and with `MAX_INPUT_WAITING` messages waiting.
+ */
+function playAssist(test: string, events: ViewInput[]): Promise<IntentAnswer> {
+  const helping = assisted;
+  if (!helping || helping.test !== test || runningTestId !== test) {
+    return Promise.resolve({ ok: false, message: helping ? WENT_ON : 'Assist the test first.' });
+  }
+  if (held) return Promise.resolve({ ok: false, message: 'The test stands at a stop: its input plays there.' });
+  const page = lanePageNow();
+  if (!page || !laneView) return Promise.resolve({ ok: false, message: 'The lane view is off: watch the lane first.' });
+  const own = helping.input;
+  if (own.waiting >= MAX_INPUT_WAITING) {
+    return Promise.resolve({ ok: false, message: 'The page still plays the input sent before: send less at once.' });
+  }
+  if (!own.rate.take(events.length)) {
+    return Promise.resolve({ ok: false, message: `Too much input: ${MAX_VIEW_EVENT_RATE} events a second at most.` });
+  }
+  own.waiting++;
+  /** Whether the message goes on: the test still runs, assisted, with no stop, on the page the lane shows. */
+  const going = (): boolean =>
+    assisted === helping &&
+    runningTestId === test &&
+    !held &&
+    laneView !== null &&
+    lanePageNow() === page &&
+    !page.isClosed();
+  const played = own.playing
+    .then(async (): Promise<IntentAnswer> => {
+      for (const [i, event] of events.entries()) {
+        if (!going()) return { ok: false, message: i ? `The test went on after ${i} of the events.` : WENT_ON };
+        try {
+          await internalCall(page, () => playEvent(page, event, own));
+        } catch (error) {
+          // A page's error may name the address it was at: its credentials stay in the worker.
+          return {
+            ok: false,
+            message: hideSecretsInText(`Event ${i + 1} could not be played: ${errorMessage(error)}`),
+          };
+        }
+      }
+      return { ok: true, message: playedAnswer(events.length, 0) };
+    })
+    .finally(() => own.waiting--);
+  own.playing = played.catch(() => undefined);
+  return played;
+}
+
 /** The element under a point of the stopped page, one pick at a time. */
 async function pickAtStop(holding: HeldStop, x: number, y: number): Promise<PickAtAnswer> {
   if (!holding.pickAt) return { ok: false, message: NO_PAGE, locator: null };
@@ -1512,6 +1614,18 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
         const answered = viewTurn.then(() => (on ? startLaneView() : stopLaneView()));
         viewTurn = answered.catch(() => undefined);
         void answered.then((value) => tellHub({ type: 'answer', request, what: 'view-lane', value }));
+        return;
+      }
+      if (message.what === 'assist') {
+        void assist(message.test, message.on).then((value) =>
+          tellHub({ type: 'answer', request, what: 'assist', value }),
+        );
+        return;
+      }
+      if (message.what === 'assist-input') {
+        void playAssist(message.test, message.events).then((value) =>
+          tellHub({ type: 'answer', request, what: 'assist-input', value }),
+        );
         return;
       }
       if (message.what === 'trace') {

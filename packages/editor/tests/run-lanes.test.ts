@@ -314,6 +314,109 @@ describe('a lane watched in the run sessions', () => {
   });
 });
 
+describe('a running test assisted in the run sessions', () => {
+  /** The worker answers the latest request of `what` it heard, with `value`. */
+  async function answer(
+    w: { heard(): HubToRun[]; read(message: RunToHub): void },
+    what: 'assist' | 'assist-input',
+    value = { ok: true, message: 'Done.' },
+    seen = 0,
+  ) {
+    const asked = await waitFor(() => {
+      const all = w.heard().filter((m) => m.type === 'request' && m.what === what);
+      return all.length > seen ? all[all.length - 1] : undefined;
+    });
+    if (asked.type !== 'request') throw new Error('not a request');
+    w.read({ type: 'answer', request: asked.request, what, value });
+    return asked;
+  }
+
+  test('lets one person watching the lane assist its test, plays their input alone, and shows them to every viewer', async () => {
+    const { sessions, join } = harness();
+    const w = join(0, 0, ['view-lane', 'assist']);
+    const old = join(1, 1);
+    const picker = { ...viewer(), who: { kind: 'picker' as const, name: 'Piwi Picker' } };
+    const desktop = { ...viewer(), who: { kind: 'desktop' as const, name: 'the desktop app' } };
+    expect(sessions.intentsOf('ed-1', 0)).toContain('assist');
+    expect(sessions.intentsOf('ed-1', 1)).not.toContain('assist');
+    expect(await sessions.assist({ ref: 'ed-1', lane: 0 }, picker, true)).toEqual({
+      ok: false,
+      message: 'Watch the lane to assist its test.',
+    });
+    await watch(w, sessions.watchLane({ ref: 'ed-1', lane: 0, on: true }, picker));
+    await watch(w, sessions.watchLane({ ref: 'ed-1', lane: 0, on: true }, desktop));
+    await watch(old, sessions.watchLane({ ref: 'ed-1', lane: 1, on: true }, picker));
+    expect(await sessions.assist({ ref: 'ed-1', lane: 1 }, picker, true)).toEqual({
+      ok: false,
+      message: 'Update the reporter to assist a running test.',
+    });
+    expect(await sessions.assist({ ref: 'ed-1', lane: 0 }, viewer(), true)).toMatchObject({ ok: false });
+
+    const assisting = sessions.assist({ ref: 'ed-1', lane: 0 }, picker, true);
+    expect(await answer(w, 'assist')).toMatchObject({ test: 't0', on: true });
+    expect(await assisting).toMatchObject({ ok: true });
+    expect(sessions.presenceFor('ed-1', desktop)?.workers.get(0)?.assistant).toEqual({
+      kind: 'picker',
+      name: 'Piwi Picker',
+    });
+    expect(sessions.presenceFor('ed-1', picker)?.workers.get(0)?.assistant).toMatchObject({ self: true });
+    expect(await sessions.assist({ ref: 'ed-1', lane: 0 }, desktop, true)).toEqual({
+      ok: false,
+      message: 'Piwi Picker assists this test now.',
+    });
+
+    const click = [{ type: 'mouse' as const, action: 'click' as const, x: 5, y: 6, button: 'left' as const }];
+    expect(await sessions.assistInput({ ref: 'ed-1', worker: 0, test: 't0' }, desktop, click)).toEqual({
+      ok: false,
+      message: 'Assist the test first.',
+    });
+    expect(await sessions.assistInput({ ref: 'ed-1', worker: 0, test: 't9' }, picker, click)).toEqual({
+      ok: false,
+      message: 'The test ended.',
+    });
+    const played = sessions.assistInput({ ref: 'ed-1', worker: 0, test: 't0' }, picker, click);
+    expect(await answer(w, 'assist-input', { ok: true, message: 'Played 1 event.' })).toMatchObject({
+      test: 't0',
+      events: click,
+    });
+    expect(await played).toEqual({ ok: true, message: 'Played 1 event.' });
+
+    // At a stop, the stop's own input plays: none goes to the running test, and assist is not offered.
+    stopAt(w, 1);
+    await waitFor(() => (sessions.intentsOf('ed-1', 0).includes('assist') ? undefined : true));
+    expect(await sessions.assistInput({ ref: 'ed-1', worker: 0, test: 't0' }, picker, click)).toEqual({
+      ok: false,
+      message: 'The test stands at a stop: its input plays there.',
+    });
+    w.read({ type: 'running', stop: 1 });
+
+    // Leaving the lane gives it back, and the worker hears it.
+    const leaving = sessions.watchLane({ ref: 'ed-1', lane: 0, on: false }, picker);
+    expect(await answer(w, 'assist', undefined, 1)).toMatchObject({ test: 't0', on: false });
+    await leaving;
+    expect(sessions.presenceFor('ed-1', desktop)?.workers.get(0)?.assistant).toBeNull();
+  });
+
+  test('ends with its test: the next test of the worker is nobody’s to assist', async () => {
+    const { sessions, join } = harness();
+    const w = join(0, 0, ['view-lane', 'assist']);
+    const person = { ...viewer(), who: { kind: 'desktop' as const, name: 'the desktop app' } };
+    await watch(w, sessions.watchLane({ ref: 'ed-1', lane: 0, on: true }, person));
+    const assisting = sessions.assist({ ref: 'ed-1', lane: 0 }, person, true);
+    await answer(w, 'assist');
+    expect(await assisting).toMatchObject({ ok: true });
+    w.read({ type: 'test-end', testId: 't0', status: 'passed', pausedMs: 0, expectedStatus: 'passed' });
+    expect(sessions.presenceFor('ed-1', person)?.workers.get(0)?.assistant).toBeNull();
+    w.begin();
+    expect(sessions.presenceFor('ed-1', person)?.workers.get(0)?.assistant).toBeNull();
+    // A refused assist leaves nobody assisting.
+    const refused = sessions.assist({ ref: 'ed-1', lane: 0 }, person, true);
+    await answer(w, 'assist', { ok: false, message: 'The test went on.' }, 1);
+    expect(await refused).toEqual({ ok: false, message: 'The test went on.' });
+    expect(sessions.presenceFor('ed-1', person)?.workers.get(0)?.assistant).toBeNull();
+  });
+});
+
 describe('the layers of a lane watched in the run sessions', () => {
   test('go to the lane’s viewers that asked for each alone, the worker hearing what they ask together', async () => {
     const { sessions, join } = harness();
@@ -1300,6 +1403,70 @@ describe('a lane watched on the hub', () => {
       await a.answer(6);
       await waitFor(() => texts()[0]);
       expect(worker.heard.filter((m) => m.type === 'layers')).toHaveLength(2);
+    } finally {
+      worker.socket.destroy();
+      a.socket.close();
+      b.socket.close();
+    }
+  });
+
+  test('lets a connection watching a lane assist its running test, names it to the others, and plays its input', async () => {
+    const [a, b] = [await paired(), await paired()];
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 3,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.70.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane', 'assist'],
+    });
+    worker.begin();
+    try {
+      expect(a.welcome).toMatchObject({ features: expect.arrayContaining(['assist']) });
+      expect(await waitFor(() => a.session(ref)?.workers[0]?.intents)).toContain('assist');
+      a.send({ type: 'watch', id: 2, ref, lane: 0, on: true });
+      const watched = await worker.next('request');
+      worker.send({
+        type: 'answer',
+        request: (watched as { request: number }).request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+      await a.answer(2);
+      a.send({ type: 'assist', id: 3, ref, lane: 0, on: true });
+      const asked = await worker.next('request', 1);
+      expect(asked).toMatchObject({ what: 'assist', test: 'id-adds a mug', on: true });
+      worker.send({
+        type: 'answer',
+        request: (asked as { request: number }).request,
+        what: 'assist',
+        value: { ok: true, message: 'The test is assisted.' },
+      });
+      expect(await a.answer(3)).toMatchObject({ ok: true });
+      expect(await waitFor(() => a.session(ref)?.workers[0]?.assistant)).toMatchObject({ kind: 'picker', self: true });
+      const others = await waitFor(() => b.session(ref)?.workers[0]?.assistant);
+      expect(others).toEqual({ kind: 'picker', name: 'Piwi Picker' });
+
+      const events = [{ type: 'key', action: 'press', key: 'Enter' }];
+      b.send({ type: 'input', id: 4, ref, worker: 3, test: 'id-adds a mug', events });
+      expect(await b.answer(4)).toEqual(expect.objectContaining({ ok: false, message: 'Assist the test first.' }));
+      a.send({ type: 'input', id: 5, ref, worker: 3, test: 'id-adds a mug', events });
+      const input = await worker.next('request', 2);
+      expect(input).toMatchObject({ what: 'assist-input', test: 'id-adds a mug', events });
+      worker.send({
+        type: 'answer',
+        request: (input as { request: number }).request,
+        what: 'assist-input',
+        value: { ok: true, message: 'Played 1 event.' },
+      });
+      expect(await a.answer(5)).toMatchObject({ ok: true, message: 'Played 1 event.' });
     } finally {
       worker.socket.destroy();
       a.socket.close();

@@ -185,9 +185,9 @@ Read [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventi
   `RunHub.frame`). Checked by `tests/run-view.test.ts` and `tests/run-lanes.test.ts`.
   ([ARCHITECTURE.md](ARCHITECTURE.md#the-live-view))
 - **At a stop no pause bar shows, input and the actions in the test's window come only from a connection watching its
-  view, or its lane at that stop.** `stopIntentsOf` offers them so, and `intent` and `input` refuse anyone else;
-  following the runs (`follow`) grants neither. Checked by `tests/run-view.test.ts` ("takes Pick and Record … from a viewer of its view alone",
-  "plays a viewer’s input …"). ([ARCHITECTURE.md](ARCHITECTURE.md#the-live-view))
+  view, or its lane at that stop; a running test's, from its one assistant (`assist`).** `stopIntentsOf` offers them
+  so; `intent`, `input` and `assist` refuse others; `follow` grants none. Checked by `tests/run-view.test.ts`,
+  `run-lanes.test.ts`. ([ARCHITECTURE.md](ARCHITECTURE.md#the-live-view))
 - **A failure no pause bar shows is held only while its run's Hold failures is on.** On from the start of a run the
   service built to be watched (`watched`), else as a person (`piwi/holdRun`, the hub's `hold`) or an agent
   (`run_follow`'s `hold`) set it (`RunSessions.hold`); the hub's `follow` holds nothing. Never in a run its host says

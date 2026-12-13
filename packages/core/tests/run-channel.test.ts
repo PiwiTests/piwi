@@ -976,6 +976,7 @@ describe('the run channel', () => {
         'bytes',
         'pages',
         'pace',
+        'assist',
       ]);
       expect(parseRunToHub(line({ ...attach, features: ['fly', 'view-lane'] }))).toMatchObject({
         features: ['view-lane'],
@@ -1035,6 +1036,29 @@ describe('the run channel', () => {
       expect(parseHubToRun(line({ type: 'request', request: 0, what: 'view-lane', on: true }))).toBeNull();
       const answer = { type: 'answer', request: 7, what: 'view-lane', value: { ok: true, message: 'On.' } };
       expect(parseRunToHub(line(answer))).toEqual(answer);
+    });
+
+    test('reads a request to assist a running test and its input, which name the test and no stop', () => {
+      for (const on of [true, false]) {
+        const asked = { type: 'request', request: 8, what: 'assist', test: 'a1b2-c3', on } satisfies HubToRun;
+        expect(parseHubToRun(line(asked))).toEqual(asked);
+      }
+      const events = [{ type: 'mouse', action: 'click', x: 10, y: 20, button: 'left', clickCount: 1 }];
+      const input = { type: 'request', request: 9, what: 'assist-input', test: 'a1b2-c3', events } satisfies HubToRun;
+      expect(parseHubToRun(line(input))).toEqual(input);
+      for (const wrong of [
+        { type: 'request', request: 8, what: 'assist', test: 'a1b2-c3' },
+        { type: 'request', request: 8, what: 'assist', test: '', on: true },
+        { type: 'request', request: 8, what: 'assist', test: 'x'.repeat(257), on: true },
+        { type: 'request', request: 9, what: 'assist-input', test: 'a1b2-c3', events: [{ type: 'code' }] },
+        { type: 'request', request: 9, what: 'assist-input', events },
+      ]) {
+        expect(parseHubToRun(line(wrong)), JSON.stringify(wrong).slice(0, 80)).toBeNull();
+      }
+      for (const what of ['assist', 'assist-input'] as const) {
+        const answer = { type: 'answer', request: 8, what, value: { ok: false, message: 'The test went on.' } };
+        expect(parseRunToHub(line(answer))).toEqual(answer);
+      }
     });
 
     test('reads a frame of the lane, of its test and of the stop it stands at, and why none goes', () => {

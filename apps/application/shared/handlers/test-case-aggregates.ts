@@ -168,6 +168,7 @@ async function completeAttemptHistories(
         startedAt: testRunsCases.startedAt,
         attempts: testRunsCases.attempts,
         finalAttempt: testRunsCases.finalAttempt,
+        testAnnotations: testRunsCases.testAnnotations,
       })
       .from(testRunsCases)
       .where(
@@ -204,6 +205,7 @@ interface NewAttempt {
   startedAt?: number | null;
   attempts?: unknown;
   passedAfterFailure?: boolean;
+  testAnnotations?: unknown;
 }
 
 /** Whether an execution came without an attempt history. */
@@ -219,7 +221,7 @@ function lacksHistory(attempts: unknown): boolean {
  * attempt counting once when the batch repeats it. A row that came with a
  * history keeps it. Then set each row's verdict (`passedAfterFailure`): it
  * passed after an earlier attempt failed or timed out, as `isFlakyExecution`
- * reads it with that history, which every reader of a stored execution takes
+ * reads it with that history, a result a person assisted never flaky, which every reader of a stored execution takes
  * from the column. A row is stored as its result's final attempt, and
  * `settleFinalAttempts` clears the verdict of one a later attempt supersedes,
  * so only a final attempt carries it. The stored attempts are read in one query, only when a

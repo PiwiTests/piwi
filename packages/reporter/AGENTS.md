@@ -80,7 +80,9 @@ responsibilities.
      worker answers what the editor asks (`takes` and `features` in its `run-attach`). Three limits hold: a frame
      goes to the editor service alone, never stored nor attached, its secret fields painted over, and a headed stop's
      pause bar where `page-view.ts` can paint it; trusted input plays only while that stop's view, or the lane view
-     showing it, is watched; and every call's and stop's title a worker sends goes through `shownTitle`
+     showing it, is watched, and input to a running test (`assist`) only from the person assisting it while the lane
+     view is on, the attempt then marked `piwi-assisted` (`tests/run-channel-assist.spec.ts`); and every call's and
+     stop's title a worker sends goes through `shownTitle`
      (`lane-layers.ts`: `hideTypedText`, `hideSecretsInText`, then `hideKnownValues` with the values the attempt knows
      as it is sent) ([each message and its test](ARCHITECTURE.md#side-effects), under **The editor's run connection**);
    - with `PIWI_LIVE_VIEW` (set in `onBegin`; outside CI, `none:<why>` for a run without one), each worker's event

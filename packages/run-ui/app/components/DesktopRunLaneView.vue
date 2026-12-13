@@ -24,7 +24,11 @@
  * (`HubWorker.pages`), a row over the image names each, the one the test shows marked: a click on one shows it in
  * place of the page the test shows (`pinPage`), which takes no clicks, keys nor pick, until **Follow the test**, a click
  * on it again, or the page closes; beside each, for a host that opens page windows (`RUN_VIEW_HOST`'s `pageWindow`), a
- * button opens that page in a window of its own at its real size.
+ * button opens that page in a window of its own at its real size. **Assist**, while the watched lane runs a test whose
+ * worker takes it (the `assist` intent) and the image shows its page as it is now, sends the clicks and keys on the image
+ * to that page as the test goes on, one person at a time, until it is turned off, Escape on the image, the test ends or
+ * the lane is no longer watched; a stop the test comes to takes its own input meanwhile. Who assists shows under the
+ * image to every viewer (`HubWorker.assistant`).
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
@@ -32,7 +36,13 @@ import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/stop';
 import type { DesktopLaneFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
-import { desktopLaneKey, desktopRunStop, type DesktopLaneAt, type DesktopLiveImageHandle } from '../utils/run-view';
+import {
+  desktopLaneKey,
+  desktopRunStop,
+  type DesktopLaneAt,
+  type DesktopLiveImageHandle,
+  type DesktopRunInputTarget,
+} from '../utils/run-view';
 import { PLAIN_RUN_VIEW_HOST, RUN_VIEW_HOST } from '../utils/run-view-host';
 import { desktopPageWindowAsk } from '../utils/runs-window';
 
@@ -218,17 +228,23 @@ onBeforeUnmount(() => {
 
 /** The stop the image shows takes the clicks and keys on it: Interact sends them. */
 const canInteract = computed(() => !!stop.value && current.value && !pinned.value && takes.value.includes('input'));
-/** Where the clicks and keys on the image go: the stop it shows, while Interact is on. */
-const inputTarget = computed(() => {
+/** Where the clicks and keys on the image go: the stop it shows, while Interact is on, else the test it assists. */
+const inputTarget = computed((): DesktopRunInputTarget | null => {
   const at = stop.value;
-  return at && canInteract.value && interact.value
-    ? {
-        ref: runRef.value,
-        worker: props.worker.worker,
-        since: at.since,
-        clickCounts: takes.value.includes('input-clicks'),
-        acting: !!at.acting,
-      }
+  if (at) {
+    return canInteract.value && interact.value
+      ? {
+          ref: runRef.value,
+          worker: props.worker.worker,
+          since: at.since,
+          clickCounts: takes.value.includes('input-clicks'),
+          acting: !!at.acting,
+        }
+      : null;
+  }
+  const test = props.worker.test;
+  return assisting.value && current.value && !pinned.value && test
+    ? { ref: runRef.value, worker: props.worker.worker, since: null, test: test.id, clickCounts: true, acting: false }
     : null;
 });
 const pickable = computed(() => !!stop.value && current.value && !pinned.value && takes.value.includes('pick-at'));
@@ -260,9 +276,47 @@ function onEscape(event: KeyboardEvent): void {
 onMounted(() => document.addEventListener('keydown', onEscape));
 onBeforeUnmount(() => document.removeEventListener('keydown', onEscape));
 
+// ── Assist ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The watched lane's running test takes a person's input as it runs. */
+const assistable = computed(
+  () => watched.value && !stop.value && !pinned.value && props.worker.intents.includes('assist'),
+);
+/** This window assists the lane's running test. */
+const assisting = computed(() => !!props.worker.assistant?.self);
+/** Who assists the lane's running test, as every viewer reads it; null while nobody does. */
+const assistantLine = computed(() => {
+  const who = props.worker.assistant;
+  if (!who || !watched.value) return null;
+  if (who.self) return t('runui_assistYou');
+  const name =
+    who.kind === 'desktop'
+      ? words.say('runs_presenceDesktop')
+      : who.kind === 'picker'
+        ? words.say('runs_presencePicker')
+        : who.name;
+  return t('runui_assistedBy', { who: name });
+});
+/** Its ask waits for the hub's answer: the button waits with it. */
+const assistAsking = ref(false);
+
+/** Assists the lane's running test, or stops: the input waiting on the image goes first. */
+async function setAssist(on: boolean): Promise<void> {
+  if (assistAsking.value) return;
+  assistAsking.value = true;
+  try {
+    if (!on) await liveImage.value?.release();
+    const answer = await hub.command({ type: 'assist', ref: runRef.value, lane: lane.value, on });
+    if (!answer.ok) emit('said', answer, {});
+  } finally {
+    assistAsking.value = false;
+  }
+}
+
 // ── Watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const interactButton = ref<{ $el: HTMLElement } | null>(null);
+const assistButton = ref<{ $el: HTMLElement } | null>(null);
 
 /** Watch is being turned off, the stop given back first. */
 let leaving = false;
@@ -352,8 +406,14 @@ watch(
   },
 );
 
-/** Escape on the image: Interact goes off, and the keyboard to its toggle. */
+/** Escape on the image: Interact, or Assist, goes off, and the keyboard to its toggle. */
 async function leave(): Promise<void> {
+  if (!stop.value && assisting.value) {
+    void setAssist(false);
+    await nextTick();
+    assistButton.value?.$el?.focus();
+    return;
+  }
   void interactOff();
   await nextTick();
   interactButton.value?.$el?.focus();
@@ -386,7 +446,23 @@ const note = computed((): { icon?: string; text: string } | null => {
     :data-watching="watched || undefined"
     data-shot="desktop-run-lane"
   >
-    <template v-if="stop || traceable || inspecting" #tools>
+    <template v-if="stop || traceable || inspecting || assistable || assisting" #tools>
+      <UButton
+        v-if="!stop && (assistable || assisting)"
+        ref="assistButton"
+        data-focus="page:assist"
+        size="xs"
+        color="neutral"
+        variant="outline"
+        icon="i-lucide-hand-helping"
+        :aria-pressed="assisting"
+        :aria-disabled="assistAsking || undefined"
+        :class="assisting ? PRESSED_TOGGLE_CLASS : ''"
+        :title="t('runui_laneAssistTitle')"
+        @click="setAssist(!assisting)"
+      >
+        {{ t('runui_laneAssist') }}
+      </UButton>
       <template v-if="stop">
         <UButton
           data-focus="page:watch"
@@ -538,6 +614,14 @@ const note = computed((): { icon?: string; text: string } | null => {
     >
       <UIcon v-if="note.icon" :name="note.icon" class="size-3.5 shrink-0" aria-hidden="true" />
       {{ note.text }}
+    </p>
+    <p
+      v-if="assistantLine"
+      class="flex items-center gap-1.5 border-t border-default px-2.5 py-1.5 text-xs text-muted"
+      data-testid="desktop-lane-assistant"
+    >
+      <UIcon name="i-lucide-hand-helping" class="size-3.5 shrink-0" aria-hidden="true" />
+      {{ assistantLine }}
     </p>
     <component :is="inspect.view" v-if="inspect && inspecting && watched" :session="session" :worker="worker" />
     <template v-if="$slots.foot" #foot>

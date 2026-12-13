@@ -438,6 +438,14 @@ What the package does to a user's run, process by process.
   seconds takes none of the message's presses. The message lets go of its own hold as it
   ends while its stop holds; once the stop ended, it sends neither. An agent's action holds
   the bar inert by its own token the same way, and lets go as it ends (`actOnRef`).
+- `assist` (a `request`, with the running test's id and `on`) lets one person's input reach
+  the page of a lane while its test runs, with no stop: only while the lane view is on and
+  no stop holds, the test the request names still the running one. Its `assist-input`
+  plays on the lane's page as `input` does, at the same rate, none while a stop holds, and
+  what it holds down is let go as Assist ends: off or the test's end; none plays once the
+  lane view is off. The attempt is
+  then assisted (`attemptAssisted`): the capture fixtures add the `piwi-assisted`
+  annotation as the test ends, and the reporter adds it to the test's later attempts too.
 - At a stop no bar shows, Pick a locator, Record, Assert and Assert a region run in
   the page while its view is watched (`viewHere` in `pause-at.ts`), driven through that
   input. They end with the view or the stop, leaving nothing of theirs in the page (the
