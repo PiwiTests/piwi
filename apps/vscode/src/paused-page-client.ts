@@ -132,6 +132,54 @@ controls?.addEventListener('click', (e) => {
   const at = shown;
   void toggled.then(() => vscode.postMessage({ type: 'control', command: button.dataset.command, shown: at }));
 });
+/**
+ * The worker panel's row of its slot's pages, drawn again only as it changes: a click asks for the page (`pin`), or to
+ * follow the test, after the toggles' messages already queued.
+ */
+const pagesRow = document.getElementById('pages');
+let pagesDrawn = '';
+function drawPages(row: PausedPageView['pages']) {
+  const key = JSON.stringify(row ?? null);
+  if (!pagesRow || key === pagesDrawn) return;
+  pagesDrawn = key;
+  pagesRow.hidden = !row;
+  pagesRow.replaceChildren(
+    ...(row?.items ?? []).map((item) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.title = item.title;
+      button.disabled = row!.asking;
+      button.setAttribute('aria-pressed', String(item.pressed));
+      if (item.pin !== null) button.dataset.page = item.pin;
+      button.dataset.pin = '';
+      if (item.shown) {
+        const mark = document.createElement('span');
+        mark.className = 'shown';
+        mark.setAttribute('aria-hidden', 'true');
+        mark.textContent = '▶';
+        const said = document.createElement('span');
+        said.className = 'sr';
+        said.textContent = `${row!.shownLabel}: `;
+        button.append(mark, said);
+      }
+      button.append(item.label);
+      if (item.size) {
+        const size = document.createElement('span');
+        size.className = 'size';
+        size.textContent = item.size;
+        button.append(' ', size);
+      }
+      return button;
+    }),
+  );
+}
+pagesRow?.addEventListener('click', (e) => {
+  const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-pin]');
+  if (!button || button.disabled) return;
+  const at = shown;
+  const page = button.dataset.page ?? null;
+  void toggled.then(() => vscode.postMessage({ type: 'pin', page, shown: at }));
+});
 picture.addEventListener('click', (e) => {
   if (active() && !e.shiftKey) return;
   if (!view?.pick) return;
@@ -234,6 +282,7 @@ window.addEventListener('message', (event: MessageEvent<{ type: string; view: Pa
   note.textContent = view.note ?? '';
   document.getElementById('caption')!.textContent = view.caption;
   drawControls(view.controls?.items ?? []);
+  drawPages(view.pages ?? null);
   picture.classList.toggle('pick', !!view.pick && !active());
   picture.classList.toggle('stale', !!view.stale);
   if (view.image?.data) {

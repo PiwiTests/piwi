@@ -25,17 +25,11 @@
  * on it again, or the page closes.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
+import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/stop';
 import type { DesktopLaneFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
-import {
-  desktopLaneKey,
-  desktopLanePageName,
-  desktopLanePageSize,
-  desktopRunStop,
-  type DesktopLaneAt,
-  type DesktopLiveImageHandle,
-} from '../utils/run-view';
+import { desktopLaneKey, desktopRunStop, type DesktopLaneAt, type DesktopLiveImageHandle } from '../utils/run-view';
 import { PLAIN_RUN_VIEW_HOST, RUN_VIEW_HOST } from '../utils/run-view-host';
 
 const props = defineProps<{
@@ -477,8 +471,8 @@ const note = computed((): { icon?: string; text: string } | null => {
         :data-page="page.page"
         @click="pinTo(pinned === page.page ? null : page.page)"
       >
-        <span class="max-w-48 truncate">{{ desktopLanePageName(page) }}</span>
-        <span v-if="desktopLanePageSize(page)" class="text-dimmed tabular-nums">{{ desktopLanePageSize(page) }}</span>
+        <span class="max-w-48 truncate">{{ lanePageName(page) }}</span>
+        <span v-if="lanePageSize(page)" class="text-dimmed tabular-nums">{{ lanePageSize(page) }}</span>
         <span v-if="page.shown" class="sr-only">{{ t('runui_laneShownPage') }}</span>
       </UButton>
     </div>

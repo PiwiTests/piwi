@@ -8,6 +8,7 @@ import {
 import { readLaneLayers, type LaneLayer } from '@piwitests/core/live-layers';
 import type {
   LaneFrame,
+  LanePinParams,
   LaneViewLayer,
   LaneViewParams,
   PageFrame,
@@ -16,7 +17,7 @@ import type {
   RunControlResult,
   RunningCall,
 } from './protocol.js';
-import { frameText, type LaneViewFrame, type RunSessions, type Viewer } from './run-sessions.js';
+import { frameText, type LaneParams, type LaneViewFrame, type RunSessions, type Viewer } from './run-sessions.js';
 import type { RunningLines } from './running-lines.js';
 
 /** The keys and buttons a viewer's input holds down on a page, released as it leaves it. */
@@ -247,10 +248,7 @@ export class ClientLaneView {
       if (layers.join() !== own.layers.join()) {
         const shows = layers.includes('text') && !own.layers.includes('text');
         own.layers = layers;
-        const answer = await this.sessions.watchLane(
-          { ref: own.ref, lane: own.lane, on: true, layers: layersAsked(layers, this.marksLines()) },
-          this.viewer,
-        );
+        const answer = await this.sessions.watchLane(this.laneParams(own), this.viewer);
         if (!answer.ok || (params.text !== true && !shows)) return answer;
         if (params.text !== true) {
           if (this.current === own) void this.sessions.laneText(own, this.viewer);
@@ -285,10 +283,45 @@ export class ClientLaneView {
     if (!own) return;
     const marks = this.marksLines();
     this.lines?.follow(own, marks);
-    await this.sessions.watchLane(
-      { ref: own.ref, lane: own.lane, on: true, layers: layersAsked(own.layers, marks) },
-      this.viewer,
-    );
+    await this.sessions.watchLane(this.laneParams(own), this.viewer);
+  }
+
+  /**
+   * Show a page of the lane it watches in place of the page its test shows (`piwi/lanePin`), the test's again with no
+   * `page`.
+   */
+  async pin(params: LanePinParams): Promise<RunControlResult> {
+    if (typeof params?.ref !== 'string' || !Number.isInteger(params.lane)) {
+      return { ok: false, message: 'The command needs the run and the worker it watches.' };
+    }
+    if (params.page !== undefined && typeof params.page !== 'string') {
+      return { ok: false, message: 'The command names no page of the worker.' };
+    }
+    const own = this.current;
+    if (!own || !this.matches(params) || !this.sessions.watchesLane(this.viewer, own.ref, own.lane)) {
+      return { ok: false, message: 'Watch the worker to show one of its pages.' };
+    }
+    const pages = this.sessions.lanePages(own.ref, own.lane);
+    if (params.page !== undefined && pages && !pages.some((open) => open.page === params.page)) {
+      return { ok: false, message: 'That page of the worker is closed.' };
+    }
+    const answer = await this.sessions.watchLane({ ...this.laneParams(own), page: params.page }, this.viewer);
+    if (!answer.ok) return answer;
+    return {
+      ok: true,
+      message: params.page === undefined ? 'You see the page the test shows.' : 'You see the page you chose.',
+    };
+  }
+
+  /** What a watch of its lane asks of the run sessions: its layers, and the page it pins, kept. */
+  private laneParams(own: WatchedLane): LaneParams {
+    return {
+      ref: own.ref,
+      lane: own.lane,
+      on: true,
+      layers: layersAsked(own.layers, this.marksLines()),
+      page: this.sessions.lanePinOf(this.viewer, own.ref, own.lane),
+    };
   }
 
   /** Whether input naming a stop is this viewer's: a stop of its lane's running test, which it watches. */
@@ -391,6 +424,8 @@ export class ClientLaneView {
             data: frameText(frame.data),
             width: frame.width,
             height: frame.height,
+            ...(frame.page ? { page: frame.page } : {}),
+            ...(frame.pinned ? { pinned: true as const } : {}),
           },
     );
   }

@@ -381,6 +381,8 @@ import {
   type PageViewParams,
   type LaneViewParams,
   LANE_VIEW_REQUEST,
+  LANE_PIN_REQUEST,
+  type LanePinParams,
   type OpenTraceParams,
   OPEN_TRACE_REQUEST,
   LANE_FRAME_NOTIFICATION,
@@ -5681,6 +5683,11 @@ export function startServer(connection: Connection, options: ServerOptions = {})
   connection.onRequest(LANE_VIEW_REQUEST, (params: LaneViewParams): Promise<RunControlResult> =>
     answersStops
       ? clientLaneView!.watch(params)
+      : Promise.resolve({ ok: false, message: 'This client does not show running tests.' }),
+  );
+  connection.onRequest(LANE_PIN_REQUEST, (params: LanePinParams): Promise<RunControlResult> =>
+    answersStops
+      ? clientLaneView!.pin(params)
       : Promise.resolve({ ok: false, message: 'This client does not show running tests.' }),
   );
   // A CI run's lane, read-only: nothing it sends reaches the run.

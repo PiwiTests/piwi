@@ -568,7 +568,11 @@ watch ending (Watch off, a refused watch), shows the stops again (`WorkerPanelHo
 offered to the paused page as a new stop is, the view closed or not. Each watch starts with
 Interact off, and Interact goes off with the watch (Watch off, a refused watch, the panel hidden or closed, the run's
 end), at another slot's view and at a stop that takes no input; the watch ends while the panel is hidden and starts
-again as it shows (`pausedPageViewChange`).
+again as it shows (`pausedPageViewChange`). Once the watch is accepted, a row over the image lists the slot's pages
+while its test has more than one open or the view pins one (`lanePagesRow`, from `RunWorker.pages` and
+`RunWorker.pinned`, drawn by the page's script as `#pages`): a press sends `piwi/lanePin` for its page, or with no page
+for **Follow the test** and for the page pinned, Interact going off first and the row off until the answer
+(`pinAsking`); while a page is pinned, Interact and the pick are not offered.
 
 **The running line and Piwi: Page.** The extension takes `piwi/runningLine` (`runningLine` in its initialization
 options, `runningLines` in the credentials for `piwi.runningLines`): the line of the call each slot's running test is

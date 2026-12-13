@@ -101,6 +101,7 @@ import type {
   OpenTraceParams,
 } from './protocol.js';
 import { MAX_HUB_PRESENCE, type HubAction, type HubAnswerCode } from '@piwitests/core/run-hub';
+import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { relativeTo } from './workspace.js';
 import { breakpointLines, runToLine } from './recorder/page-candidates.js';
 import { checkTraceFile, hasDisplay, type TraceViewerLauncher } from './trace-viewer.js';
@@ -1078,6 +1079,8 @@ export class RunSessions {
       positionsOn: false,
     };
     session.workers.set(worker.index, worker);
+    // The pages of the lane's worker before it are not its pages: their pins let go.
+    this.letGoOfPins(session, worker.parallelIndex);
     this.hear(session, worker, { type: 'joined', worker: worker.index });
     // A worker of that index whose connection closed, before its close was heard.
     if (holder) this.closeWorker(holder);
@@ -1789,6 +1792,8 @@ export class RunSessions {
     const starting = own ? own.started : this.startLane(worker);
     this.sendLayers(session, worker);
     if (own?.on) this.sendPins(session, worker);
+    // The editor's client hears its own pin (`RunWorker.pinned`).
+    if (repinned) this.changed(session);
     const answer = await starting;
     if (answer.ok || !session.lanes.get(lane)?.has(viewer)) return answer;
     // A worker that left before it answered: the viewer watches the next one Playwright starts in the lane.
@@ -1881,6 +1886,28 @@ export class RunSessions {
     if (worker.pinsSent === pages.join()) return;
     worker.pinsSent = pages.join();
     this.send(worker, { type: 'pins', pages });
+  }
+
+  /** Let go of the pins of a lane's pages, those `gone` names alone when given; true when one let go. */
+  private letGoOfPins(session: Session, lane: number, gone: (page: string) => boolean = () => true): boolean {
+    const pins = session.lanePins.get(lane);
+    if (!pins) return false;
+    const before = pins.size;
+    for (const [viewer, page] of pins) if (gone(page)) pins.delete(viewer);
+    if (!pins.size) session.lanePins.delete(lane);
+    return pins.size !== before;
+  }
+
+  /** The open pages of a run's lane as its worker last listed them, while its lane view is on; null otherwise. */
+  lanePages(ref: string, lane: number): readonly LanePage[] | null {
+    const session = this.sessions.get(ref);
+    const worker = session && [...session.workers.values()].find((w) => w.parallelIndex === lane);
+    return worker?.lane?.on ? worker.pages : null;
+  }
+
+  /** The page of a run's lane `viewer` pinned (`watchLane`'s `page`); undefined for none. */
+  lanePinOf(viewer: Viewer, ref: string, lane: number): string | undefined {
+    return this.sessions.get(ref)?.lanePins.get(lane)?.get(viewer);
   }
 
   /** A viewer stops watching a lane: the last one to go has its worker stop the lane view. */
@@ -2726,6 +2753,12 @@ export class RunSessions {
         // The lane's pages, while its lane view is on: its viewers see them listed, and pin one.
         if (!worker.lane?.on || !worker.features.has('pages')) return;
         worker.pages = message.pages;
+        // A pin of a page that closed lets go: its viewers see the page the test shows again, sent at once.
+        const open = new Set(message.pages.map((page) => page.page));
+        if (this.letGoOfPins(session, worker.parallelIndex, (page) => !open.has(page))) {
+          this.sendPins(session, worker);
+          void this.ask(worker, 'view-lane', undefined, { on: true });
+        }
         this.changed(session);
         return;
       }
@@ -2874,6 +2907,9 @@ export class RunSessions {
     session.workers.delete(worker.index);
     this.closeWorker(worker);
     if (session.ended) return;
+    if (![...session.workers.values()].some((other) => other.parallelIndex === worker.parallelIndex)) {
+      this.letGoOfPins(session, worker.parallelIndex);
+    }
     this.changed(session, true);
     this.options.heard?.(session.ref, worker.index, { type: 'left' }, session.root);
     if (session.workers.size || (session.main && !session.main.destroyed)) return;
@@ -2965,7 +3001,7 @@ export class RunSessions {
           showsWindow: worker.features.has('front'),
           ...(worker.features.has('trace') && session.root !== null && this.opensTraces ? { traces: true } : {}),
           ...watchersField(this.watchersOf(session, worker, null)),
-          ...(worker.pages && worker.lane?.on ? { pages: worker.pages } : {}),
+          ...(worker.pages && worker.lane?.on ? pagesField(session, worker, worker.pages) : {}),
         })),
       ended: session.ended,
       ...(session.terminal ? { terminal: true } : {}),
@@ -3055,6 +3091,24 @@ export class RunSessions {
  * Whether a lane's frame goes to a viewer that pinned `pin` (undefined for none): a frame of a pinned page to its
  * pinners alone, any other to the viewers that pinned none.
  */
+/**
+ * A worker's open pages as the editor's client hears them, each named as a row shows it, with the page its own worker
+ * view pins (`RunWorker.pages`, `RunWorker.pinned`): the client's viewers are the editor's.
+ */
+function pagesField(
+  session: Session,
+  worker: Worker,
+  pages: readonly LanePage[],
+): Pick<RunSession['workers'][number], 'pages' | 'pinned'> {
+  const field: Pick<RunSession['workers'][number], 'pages' | 'pinned'> = {
+    pages: pages.map((page) => ({ ...page, name: lanePageName(page), size: lanePageSize(page) })),
+  };
+  for (const [viewer, page] of session.lanePins.get(worker.parallelIndex) ?? []) {
+    if (viewer.who?.kind === 'editor') field.pinned = page;
+  }
+  return field;
+}
+
 function pinnedFor(pin: string | undefined, frame: object): boolean {
   const { page, pinned } = frame as { page?: string; pinned?: true };
   return pin === (pinned ? page : undefined);

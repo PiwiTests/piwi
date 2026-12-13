@@ -231,8 +231,8 @@ the custom messages of `src/protocol.ts`:
   - runs: `piwi/runArgs`, `piwi/runSelection`, `piwi/followCommand`, `piwi/selections`, `piwi/runStatus`,
     `piwi/refreshRun`, `piwi/runId`, `piwi/environments`, `piwi/setEnvironment`;
   - CI runs: `piwi/ciWatch`, `piwi/ciLetGo`, `piwi/ciControl`;
-  - run control: `piwi/runControl`, `piwi/pausedPage`, `piwi/pageView`, `piwi/laneView`, `piwi/pageInput`,
-    `piwi/driveStop`, `piwi/pickAt`, `piwi/stopAction`, `piwi/stopRequests`, `piwi/locatorAtCaret`, `piwi/hub`, `piwi/stopBind`,
+  - run control: `piwi/runControl`, `piwi/pausedPage`, `piwi/pageView`, `piwi/laneView`, `piwi/lanePin`,
+    `piwi/pageInput`, `piwi/driveStop`, `piwi/pickAt`, `piwi/stopAction`, `piwi/stopRequests`, `piwi/locatorAtCaret`, `piwi/hub`, `piwi/stopBind`,
     `piwi/shareRun`, `piwi/answerAsk`, `piwi/agents`;
   - failures: `piwi/failures`, `piwi/agentContext`, `piwi/trace`, `piwi/screenshot`, `piwi/applyPick`;
   - connection: `piwi/status`, `piwi/refresh`, `piwi/desktop`, `piwi/mcp`;
@@ -1077,7 +1077,12 @@ request or ending the watch releases held buttons and keys. Both clients keep in
 hiding, closing or resuming ends their watch. A reporter without `view` keeps the still-image preview.
 
 `piwi/laneView { ref, lane, on }` opts the editor's worker panel into a lane's frames (`piwi/laneFrame`, each naming
-its worker, its test and, at a stop, the stop's `since`), running or stopped. `ClientLaneView` is its `Viewer`,
+its worker, its test and, at a stop, the stop's `since`), running or stopped. `piwi/lanePin { ref, lane, page }` pins
+one of the lane's pages for the lane the panel watches (`ClientLaneView.pin`), refused for a lane it does not watch or a
+page the worker no longer lists (`RunSessions.lanePages`), and with no `page` follows the test again; `piwi/laneView`
+keeps the pin (`lanePinOf`). The pinned page's frames carry `page` and `pinned`. `RunWorker.pages` names each page for
+the panel's row (`RunLanePage.name`, `size`, from `@piwitests/run-model/pages`), and `RunWorker.pinned` says which one
+the editor's view pins. `ClientLaneView` is its `Viewer`,
 sharing `RunSessions.watchLane` with the hub: one lane at a time, its frames sent one at a time, the newest alone
 waiting, none once `laneFrameGoes` says it no longer goes, and its watch ended with the run (`watchesLane`). At a stop
 of the lane's running test, `piwi/pageInput` naming that stop goes to the lane's viewer when the page view does not
@@ -1358,7 +1363,9 @@ or the lane shows another, each page's id, address (credentials hidden again by 
 while the lane view is on (`Worker.pages`, `RunWorker.pages`, `HubWorker.pages`). A pinned page's frames come as
 `lane-frame` with `page` and `pinned`, and go to the viewers that pinned it alone; the lane's own frames, which name
 their page too, go to the viewers that pinned none (`pinnedFor`). A viewer that pinned a page watches that page, not a
-stop's: input and the actions at the stop are not its (`watching`).
+stop's: input and the actions at the stop are not its (`watching`). The service lets go of every viewer's pin of a page
+the worker's `lane-pages` no longer lists, and of a lane's pins as another worker takes the slot or its last worker
+leaves (`letGoOfPins`), each telling the worker the pins left (`sendPins`).
 
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a

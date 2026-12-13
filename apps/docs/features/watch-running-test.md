@@ -50,9 +50,10 @@ ends.
 
 ## A test's pages
 
-The view shows the test's `page`, or at a stop the stopped page. In the desktop app's tray, while the test has more
-than one page open (a popup, a second tab), a row over the image names each by its address and viewport, the one the
-test shows marked; it needs `@piwitests/reporter` newer than 0.83.1. A click on one shows it in place of the test's
+The view shows the test's `page`, or at a stop the stopped page. In the desktop app's tray, VS Code's worker panel and
+the JetBrains **Worker 2** tab, while the test has more than one page open (a popup, a second tab), a row over the
+image names each by its address and viewport, the one the test shows marked; it needs `@piwitests/reporter` newer than
+0.83.1. A click on one shows it in place of the test's
 page, until **Follow the test**, a click on it again, or the page closes. A page shown so takes no clicks, keys or
 pick, and the viewers of a worker show four of its pages so at most.
 

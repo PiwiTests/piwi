@@ -337,6 +337,63 @@ test('the worker panel shows its slot’s next stop in its document, the strip�
   expect(await page.evaluate(() => window.messages)).toContainEqual({ type: 'view', shown: 8, on: false });
 });
 
+test('the worker panel lists its slot’s pages, asks for the one clicked, and follows the test again from it', async ({
+  page,
+}) => {
+  const image = "The page of the worker's test";
+  const pages = (pinned, asking = false) => ({
+    label: 'Pages of the test',
+    shownLabel: 'the test shows this page',
+    asking,
+    items: [
+      { label: 'Follow the test', size: null, title: 'Follow', pressed: !pinned, shown: false, pin: null },
+      { label: 'shop.test/cart', size: '1280×720', title: 'Cart', pressed: false, shown: true, pin: 'p1' },
+      {
+        label: 'Sign in',
+        size: '480×640',
+        title: 'Sign in',
+        pressed: pinned === 'p2',
+        shown: false,
+        pin: pinned === 'p2' ? null : 'p2',
+      },
+    ],
+  });
+  const { view, state } = await preview(
+    page,
+    {
+      caption: 'Worker 2 · Running · checkout › pays',
+      lane: true,
+      stale: false,
+      pick: null,
+      live: { shown: 7, on: true, input: false, interacting: false, clickCounts: true },
+      pages: pages(null),
+    },
+    image,
+  );
+  const row = page.getByRole('group', { name: 'Pages of the test' });
+  await expect(row.getByRole('button', { name: 'Follow the test' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(row.getByRole('button', { name: 'the test shows this page: shop.test/cart 1280×720' })).toBeVisible();
+  await row.getByRole('button', { name: 'Sign in 480×640' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.messages.filter((m) => m.type === 'pin')))
+    .toEqual([{ type: 'pin', page: 'p2', shown: 7 }]);
+  // While the pin waits for its answer the row is off; the page pinned, a click on it follows the test again.
+  view.pages = pages(null, true);
+  await state();
+  await expect(row.getByRole('button', { name: 'Sign in 480×640' })).toBeDisabled();
+  view.pages = pages('p2');
+  await state();
+  await expect(row.getByRole('button', { name: 'Sign in 480×640' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(row.getByRole('button', { name: 'Follow the test' })).toHaveAttribute('aria-pressed', 'false');
+  await row.getByRole('button', { name: 'Sign in 480×640' }).click();
+  await expect
+    .poll(() => page.evaluate(() => window.messages.filter((m) => m.type === 'pin').at(-1)))
+    .toEqual({ type: 'pin', page: null, shown: 7 });
+  view.pages = null;
+  await state();
+  await expect(row).toBeHidden();
+});
+
 test('the worker panel offers Open the trace so far while its worker can open its trace, and asks for it once', async ({
   page,
 }) => {

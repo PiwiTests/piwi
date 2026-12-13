@@ -751,6 +751,67 @@ describe('a lane the editor client watches', () => {
     expect(lines).toHaveLength(2);
   });
 
+  test('shows a page it pins in place of its test’s, hears its pin, and lets go of it as the page closes or another worker takes the slot', async () => {
+    const { sessions, sent, join } = harness();
+    const w = join(0, 0, ['view-lane', 'pages']);
+    const frames: LaneFrame[] = [];
+    const client = new ClientLaneView(
+      sessions,
+      async (frame) => void frames.push(frame),
+      () => 'VS Code',
+    );
+    const pins = () => w.heard().flatMap((m) => (m.type === 'pins' ? [m.pages] : []));
+    const shown = () => last(sent)?.workers.find((worker) => worker.parallelIndex === 0);
+    const pages = [
+      { page: 'p1', url: 'https://shop.test/cart?step=2', width: 1280, height: 720, shown: true },
+      { page: 'p2', url: 'https://pay.test/', width: 500, height: 600, shown: false },
+    ];
+    expect(await client.pin({ ref: 'ed-1', lane: 0, page: 'p2' })).toMatchObject({ ok: false });
+    await watch(w, client.watch({ ref: 'ed-1', lane: 0, on: true }));
+    w.read({ type: 'lane-pages', test: 't0', pages });
+    expect(await waitFor(() => shown()?.pages)).toEqual([
+      { ...pages[0], name: 'shop.test/cart', size: '1280×720' },
+      { ...pages[1], name: 'pay.test', size: '500×600' },
+    ]);
+    expect(shown()).not.toHaveProperty('pinned');
+    expect(await client.pin({ ref: 'ed-1', lane: 0, page: 'p3' })).toMatchObject({
+      ok: false,
+      message: 'That page of the worker is closed.',
+    });
+    expect(await client.pin({ ref: 'ed-1', lane: 0, page: 'p2' })).toMatchObject({ ok: true });
+    expect(await waitFor(() => shown()?.pinned)).toBe('p2');
+    expect(last(pins())).toEqual(['p2']);
+    // The pinned page's frames alone reach the client, and a change of its layers keeps the pin.
+    w.read({ ...laneFrame('t0', null, '/9j/AA=='), page: 'p1' } as RunToHub);
+    w.read({ ...laneFrame('t0', null, '/9j/BB=='), page: 'p2', pinned: true } as RunToHub);
+    expect(await waitFor(() => last(frames)?.['data' as keyof LaneFrame])).toBe('/9j/BB==');
+    expect(frames).toHaveLength(1);
+    expect(await client.watch({ ref: 'ed-1', lane: 0, on: true, layers: ['events'] })).toMatchObject({ ok: true });
+    expect(sessions.lanePinOf(client.viewer, 'ed-1', 0)).toBe('p2');
+    // At a stop, a pinned view takes no input; following the test again, it does.
+    stopAt(w, 1);
+    const since = await waitFor(() => shown()?.stop?.since);
+    expect(client.takes({ ref: 'ed-1', worker: 0, since, events: [] })).toBe(false);
+    expect(await client.pin({ ref: 'ed-1', lane: 0 })).toMatchObject({ ok: true });
+    await waitFor(() => (shown()?.pinned ? undefined : true));
+    expect(client.takes({ ref: 'ed-1', worker: 0, since, events: [] })).toBe(true);
+    expect(last(pins())).toEqual([]);
+    // The pinned page closes: the pin lets go, and the worker sends the lane's page again.
+    await client.pin({ ref: 'ed-1', lane: 0, page: 'p2' });
+    const asked = w.asked(true).length;
+    w.read({ type: 'lane-pages', test: 't0', pages: [pages[0]!] });
+    await waitFor(() => (shown()?.pinned ? undefined : true));
+    expect(sessions.lanePinOf(client.viewer, 'ed-1', 0)).toBeUndefined();
+    expect(last(pins())).toEqual([]);
+    expect(w.asked(true).length).toBe(asked + 1);
+    // Another worker takes the slot: the pages it lists are its own, and a pin of the one before lets go.
+    w.read({ type: 'lane-pages', test: 't0', pages });
+    await client.pin({ ref: 'ed-1', lane: 0, page: 'p2' });
+    expect(sessions.lanePinOf(client.viewer, 'ed-1', 0)).toBe('p2');
+    join(1, 0, ['view-lane', 'pages']);
+    expect(sessions.lanePinOf(client.viewer, 'ed-1', 0)).toBeUndefined();
+  });
+
   test('watches one lane at a time, and ends with the run', async () => {
     const { sessions, join } = harness();
     const first = join(0, 0);

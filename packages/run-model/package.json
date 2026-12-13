@@ -11,6 +11,7 @@
     "./controls": "./src/controls.ts",
     "./layers": "./src/layers.ts",
     "./outcome": "./src/outcome.ts",
+    "./pages": "./src/pages.ts",
     "./presence": "./src/presence.ts",
     "./speakers": "./src/speakers.ts",
     "./status": "./src/status.ts",

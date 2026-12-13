@@ -137,6 +137,7 @@ import {
   spelledSession,
   stopActions,
   stopCodeNotice,
+  lanePagesRow,
   stopControls,
   stopLensControls,
   stopIcon,
@@ -2045,6 +2046,62 @@ describe('the paused page view', () => {
       'n',
     );
     expect(huge).not.toContain('<img');
+  });
+
+  test('holds a row for a slot’s pages on the worker panel alone, for its script to fill', () => {
+    const live = { shown: 1, on: true, input: false, interacting: false, clickCounts: true };
+    const script = 'https://webview/paused-page.js';
+    const lane = pausedPageHtml({ image: null, caption: 'Worker 1', lane: true, live }, 'n', script);
+    expect(lane).toContain(
+      '<div id="pages" class="controls pages" role="group" aria-label="Pages of the test" hidden>',
+    );
+    expect(pausedPageHtml({ image: null, caption: 'Paused', live }, 'n', script)).not.toContain('id="pages"');
+    expect(pausedPageHtml({ image: null, caption: 'CI', lane: true, ci: true, live }, 'n', script)).not.toContain(
+      'id="pages"',
+    );
+  });
+});
+
+describe('the row of a slot’s pages on the worker panel', () => {
+  const pages = [
+    {
+      page: 'p1',
+      url: 'https://shop.test/cart',
+      width: 1280,
+      height: 720,
+      shown: true,
+      name: 'shop.test/cart',
+      size: '1280×720',
+    },
+    { page: 'p2', url: 'https://pay.test/', width: null, height: null, shown: false, name: 'pay.test', size: null },
+  ];
+
+  test('shows while the test has more than one page open, or the view pins one', () => {
+    expect(lanePagesRow(null, false)).toBeNull();
+    expect(lanePagesRow(worker(0, 'running'), false)).toBeNull();
+    expect(lanePagesRow(worker(0, 'running', { pages: [pages[0]!] }), false)).toBeNull();
+    expect(lanePagesRow(worker(0, 'running', { pages: [pages[1]!], pinned: 'p2' }), false)).not.toBeNull();
+  });
+
+  test('offers Follow the test then each page, the one the test shows marked and the one pinned pressed', () => {
+    const following = lanePagesRow(worker(0, 'running', { pages }), false)!;
+    expect(following.label).toBe('Pages of the test');
+    expect(following.items.map((item) => [item.label, item.size, item.pressed, item.shown, item.pin])).toEqual([
+      ['Follow the test', null, true, false, null],
+      ['shop.test/cart', '1280×720', false, true, 'p1'],
+      ['pay.test', null, false, false, 'p2'],
+    ]);
+    expect(following.items[2]!.title).toBe(
+      'https://pay.test/: click to show this page, whatever page the test shows. It takes no clicks or keys.',
+    );
+    const pinned = lanePagesRow(worker(0, 'running', { pages, pinned: 'p2' }), true)!;
+    expect(pinned.asking).toBe(true);
+    expect(pinned.items.map((item) => [item.pressed, item.pin])).toEqual([
+      [false, null],
+      [false, 'p1'],
+      [true, null],
+    ]);
+    expect(pinned.items[2]!.title).toBe('https://pay.test/: click to follow the test again');
   });
 });
 

@@ -8,7 +8,6 @@
  * the run model's (`@piwitests/run-model`), which Piwi Picker's Runs window shares.
  */
 import { LIVE_SHARE_MISSING } from '@piwitests/core/live-view';
-import type { LanePage } from '@piwitests/core/run-channel';
 import type { HubCodeAction, HubLive, HubSession, HubStop, HubWorker } from '@piwitests/core/run-hub';
 import type { StopCode } from '@piwitests/editor/run-host';
 import type { DesktopRunPick } from '@piwitests/editor/shell-run-events';
@@ -356,29 +355,4 @@ export function runPageIssueUrl(pageUrl: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** How long a page's name in a lane's row of pages is, at most (`desktopLanePageName`). */
-const MAX_LANE_PAGE_NAME = 48;
-
-/**
- * A page of a watched lane's test, as its button in the lane's row of pages names it: an address of the web by its
- * host and path, any other (`about:blank`, `data:`) as it reads, cut to `MAX_LANE_PAGE_NAME` characters.
- */
-export function desktopLanePageName(page: Pick<LanePage, 'url'>): string {
-  let name = page.url;
-  try {
-    const url = new URL(page.url);
-    if (url.protocol === 'http:' || url.protocol === 'https:') {
-      name = url.host + (url.pathname === '/' ? '' : url.pathname);
-    }
-  } catch {
-    // An address `URL` cannot read shows as it reads.
-  }
-  return name.length > MAX_LANE_PAGE_NAME ? `${name.slice(0, MAX_LANE_PAGE_NAME - 1)}…` : name;
-}
-
-/** A page's viewport as its button in a lane's row of pages shows it (`1280×720`); null for a page without one. */
-export function desktopLanePageSize(page: Pick<LanePage, 'width' | 'height'>): string | null {
-  return page.width && page.height ? `${page.width}×${page.height}` : null;
 }

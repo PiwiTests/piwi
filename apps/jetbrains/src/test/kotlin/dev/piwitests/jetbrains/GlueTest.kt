@@ -4739,6 +4739,43 @@ class GlueTest {
     }
 
     @Test
+    fun theWorkerTabsRowOfPagesOffersFollowTheTestThenEachPageWhileTheTestHasMoreThanOneOrTheViewPinsOne() {
+        val pages = Gson().fromJson(
+            """[{"page":"p1","url":"https://shop.test/cart","width":1280,"height":720,"shown":true,"name":"shop.test/cart","size":"1280×720"},
+               {"page":"p2","url":"https://pay.test/","shown":false,"name":"pay.test"}]""",
+            Array<RunLanePage>::class.java,
+        ).toList()
+        assertNull(Glue.lanePagesRow(null, false))
+        assertNull(Glue.lanePagesRow(RunWorker(0, 0, "running"), false))
+        assertNull(Glue.lanePagesRow(RunWorker(0, 0, "running", pages = pages.take(1)), false))
+        assertTrue(Glue.lanePagesRow(RunWorker(0, 0, "running", pages = pages.drop(1), pinned = "p2"), false) != null)
+
+        val following = Glue.lanePagesRow(RunWorker(0, 0, "running", pages = pages), false)!!
+        assertEquals("Pages of the test", following.label)
+        assertEquals(
+            listOf(
+                listOf("Follow the test", null, true, false, null),
+                listOf("shop.test/cart", "1280×720", false, true, "p1"),
+                listOf("pay.test", null, false, false, "p2"),
+            ),
+            following.items.map { listOf(it.label, it.size, it.pressed, it.shown, it.pin) },
+        )
+        assertEquals(
+            "https://pay.test/: click to show this page, whatever page the test shows. It takes no clicks or keys.",
+            following.items[2].title,
+        )
+        val pinned = Glue.lanePagesRow(RunWorker(0, 0, "running", pages = pages, pinned = "p2"), true)!!
+        assertTrue(pinned.asking)
+        assertEquals(listOf(false to null, false to "p1", true to null), pinned.items.map { it.pressed to it.pin })
+        assertEquals("https://pay.test/: click to follow the test again", pinned.items[2].title)
+        // The protocol's fields, as the service sends them, and the request that pins or follows the test again.
+        val heard = Gson().fromJson("""{"worker":0,"parallelIndex":1,"pinned":"p2"}""", RunWorker::class.java)
+        assertEquals("p2", heard.pinned)
+        assertEquals("""{"ref":"r1","lane":1}""", Gson().toJson(LanePinParams("r1", 1)))
+        assertEquals("""{"ref":"r1","lane":1,"page":"p2"}""", Gson().toJson(LanePinParams("r1", 1, "p2")))
+    }
+
+    @Test
     fun aTraceAnswerNamesItsWorkerOnceTheWorkerTabShowsAnotherSlot() {
         val said = "Playwright's trace viewer opened on the trace so far."
         assertEquals(said, Glue.traceAnswerText("r1" to 0, "r1" to 0, said))

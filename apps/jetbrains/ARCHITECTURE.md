@@ -740,6 +740,11 @@ window shows, with it selected: `Glue.selectsPausedPage`), the Paused page shows
 being selected, so the Worker tab stays in sight.
 The watch goes on while the Worker tab or the Page tab is in sight, ends once neither is, and starts again as one
 shows (`laneSightChanged`, decided once the tool window's change of tabs is done); the run's end turns Watch off.
+Once the watch is accepted, a row of toggle buttons under Watch lists the slot's pages while its test has more than
+one open or the view pins one (`Glue.lanePagesRow`, as VS Code's `lanePagesRow`; `PausedPagePanel.pages`, drawn by
+`drawPages`): a press sends `piwi/lanePin` through `RunRemote.lanePin` for its page, or with no page for **Follow the
+test** and for the page pinned, Interact going off first and the row off until the answer (`pinAsking`); while a page
+is pinned, Interact is not offered (`PausedPagePanel.pinnedPage`).
 
 **The running line and the Page tab.** The descriptor sends `runningLine` in the initialization options, so the
 service tells the call each slot's running test is in, as `piwi.runningLines` chooses (`runningLines` in the
