@@ -71,10 +71,32 @@ const host = {
   toViewers,
 };
 
-/** Sends to each viewer; one that has more than `maxBuffered` bytes waiting skips this one. */
-function toViewers(data, binary = false, maxBuffered = Infinity) {
-  for (const viewer of viewers)
-    if (viewer.readyState === viewer.OPEN && viewer.bufferedAmount <= maxBuffered) viewer.send(data, { binary });
+/** A viewer with this much waiting to go skips frames: it gets the latest of each page once it catches up. */
+const MAX_BUFFERED = 4 * 1024 * 1024;
+
+/**
+ * Sends to each viewer. A message with a `latest` key (a page's frame) is one a viewer that is behind can skip: the
+ * latest it skipped for that key goes once it has caught up, so it never keeps an older frame than the page shows.
+ */
+function toViewers(data, { binary = false, latest = null } = {}) {
+  for (const viewer of viewers) {
+    if (viewer.readyState !== viewer.OPEN) continue;
+    if (latest && viewer.bufferedAmount > MAX_BUFFERED) {
+      viewer.held.set(latest, data);
+      continue;
+    }
+    if (latest) viewer.held.delete(latest);
+    viewer.send(data, { binary }, () => sendHeld(viewer));
+  }
+}
+
+/** The frames a viewer skipped while it was behind, each the latest of its page, as soon as it has room for them. */
+function sendHeld(viewer) {
+  for (const [key, data] of viewer.held) {
+    if (viewer.readyState !== viewer.OPEN || viewer.bufferedAmount > MAX_BUFFERED) return;
+    viewer.held.delete(key);
+    viewer.send(data, { binary: true }, () => sendHeld(viewer));
+  }
 }
 const tell = (message) => toViewers(JSON.stringify(message));
 
@@ -114,6 +136,7 @@ sockets.on('connection', (socket, req) => {
   const role = url.searchParams.get('role');
   if (role === 'viewer') {
     if (req.headers.origin !== origin) return socket.close(1008, 'origin');
+    socket.held = new Map();
     viewers.add(socket);
     socket.send(
       JSON.stringify({

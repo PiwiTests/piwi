@@ -6,8 +6,6 @@ import WebSocket from 'ws';
 
 /** How long the page stays unchanged before the viewers get one lossless frame of it. */
 const STILL_AFTER_MS = 300;
-/** Frames waiting to go while a viewer is this far behind are dropped: the latest one alone matters. */
-const MAX_BUFFERED = 4 * 1024 * 1024;
 /** The largest side of a frame, in device pixels: a bigger page comes scaled down. */
 const MAX_FRAME = 1280;
 const OFF_SCREEN = { left: -16000, top: -16000 };
@@ -36,7 +34,7 @@ const MOUSE_ACTIONS = { down: 'mousePressed', up: 'mouseReleased', move: 'mouseM
  * newest page it has (a test's page, or the popup it opened) until that page closes.
  *
  * `host` is the run window's side: `settings` (read live), `headed`, `popped` (where the person put each lane's window),
- * `toViewers(data, binary)` and `testOf(lane)`.
+ * `toViewers(data, { binary, latest })` and `testOf(lane)`.
  */
 export function watchLane(lane, port, host) {
   let closed = false;
@@ -55,7 +53,7 @@ export function watchLane(lane, port, host) {
       if (!attached || closed) return;
       shown = streamPage(browser, targetId, attached.sessionId, lane, host, reply);
       if (host.headed) await place(browser, targetId, host.popped.get(lane) ?? OFF_SCREEN).catch(() => {});
-      await shown.start().catch(() => {});
+      void shown.start();
     }));
 
   void (async () => {
@@ -205,7 +203,7 @@ function streamPage(browser, targetId, sessionId, lane, host, reply) {
     );
     const length = Buffer.alloc(4);
     length.writeUInt32LE(header.length);
-    host.toViewers(Buffer.concat([length, header, data]), true, MAX_BUFFERED);
+    host.toViewers(Buffer.concat([length, header, data]), { binary: true, latest: `${lane}:${targetId}` });
   };
   // The lossless frame takes the page's size as it is now: the last JPEG can be one Chromium sent while a window
   // resized, the size of the whole window.
@@ -220,7 +218,7 @@ function streamPage(browser, targetId, sessionId, lane, host, reply) {
     if (shot && !ended && at === moving && host.settings.still)
       sendFrame(Buffer.from(shot.data, 'base64'), w, h, 'image/png');
   };
-  const start = () =>
+  const screencast = () =>
     send('Page.startScreencast', {
       format: 'jpeg',
       quality: host.settings.quality,
@@ -233,7 +231,19 @@ function streamPage(browser, targetId, sessionId, lane, host, reply) {
     targetId,
     sessionId,
     input: controller(send, reply),
-    start,
+    /** Starts the screencast: a page moving to another process for a navigation refuses it a moment, so again. */
+    async start() {
+      for (let tries = 0; tries < 50 && !ended; tries++) {
+        if (
+          await screencast().then(
+            () => true,
+            () => false,
+          )
+        )
+          return;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    },
     onFrame({ data, metadata, sessionId: frameId }) {
       if (ended) return;
       const now = Date.now();
@@ -253,7 +263,7 @@ function streamPage(browser, targetId, sessionId, lane, host, reply) {
       if (ended) return;
       await send('Page.stopScreencast').catch(() => {});
       ackAt = 0;
-      if (!ended) await start().catch(() => {});
+      if (!ended) await screencast().catch(() => {});
     },
     async stop() {
       if (ended) return;

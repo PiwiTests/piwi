@@ -92,7 +92,8 @@ Protocol.
 
 - `start.mjs` serves the window (`viewer/`) and a WebSocket on 127.0.0.1, lists the tests with `playwright test
   --list`, and starts `playwright test` when you click Run. Only the window's own page can open its socket; the
-  workers and the reporter need a token it makes at start.
+  workers and the reporter need a token it makes at start. A window that reads frames slower than they come skips
+  some, and gets the latest of each page once it catches up.
 - `run-config.mjs` changes the config in each process that loads it: in a worker, it picks a free port, gives it to
   Chromium (`--remote-debugging-port`, beside the pipe Playwright drives the browser over) and tells `start.mjs`
   which lane (the worker's `TEST_PARALLEL_INDEX`) it serves. It also sets headless or headed, the window off the
