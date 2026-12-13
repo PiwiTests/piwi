@@ -1405,6 +1405,13 @@ goes to the page the test is on. The worker marks the attempt `piwi-assisted` (`
 retries after it; the hub marks it too (`HubAttempt.assisted`, `Session.assistedTests`), so the timeline counts a retry
 that passed after it as no flake.
 
+An `input` answer, at a stop or assisting, may carry what the input showed that the frames never carry (`overlay`,
+`ViewOverlay` of `@piwitests/core/run-view`): the cursor and the tooltip where the pointer stopped, a `<select>`'s list
+the worker opened in place of the browser's, or the browser's context menu. The worker's answer (`InputAnswer`) passes
+it to the hub's answer of that `input` alone (`InputResult`), so only the person whose input it was draws it; one it
+cannot read is left out (`readViewOverlay`). Their answers come back as input: `choose`, the index of an option, and
+`menu`, an entry of the menu. The editor client draws none: `piwi/pageInput` answers with `ok` and `message` alone (`ClientPageView`).
+
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a
 later `watch` changes them (`LaneParams.layers`, kept per viewer in `Session.laneLayers`). The lane's worker, when its

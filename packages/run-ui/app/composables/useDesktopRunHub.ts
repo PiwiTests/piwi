@@ -91,7 +91,10 @@ export type DesktopKept =
   | { serial: number; type: 'pick'; pick: DesktopRunPick };
 
 /** What the hub answered a command, as the window reads it: the hub's answer, or why it never reached the hub. */
-export type DesktopRunAnswer = Pick<HubAnswer, 'ok' | 'message' | 'code' | 'image' | 'requests' | 'locator'>;
+export type DesktopRunAnswer = Pick<
+  HubAnswer,
+  'ok' | 'message' | 'code' | 'image' | 'requests' | 'locator' | 'overlay'
+>;
 
 /** What a code made at a stop came to, for the worker that stands at that stop. */
 export type DesktopCodeOutcome = Omit<HubCodeMessage, 'type'>;

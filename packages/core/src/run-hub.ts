@@ -54,8 +54,10 @@ import {
   MIN_LANE_SIDE,
   readLanePace,
   readViewInput,
+  readViewOverlay,
   type LanePace,
   type ViewInput,
+  type ViewOverlay,
 } from './run-view';
 
 /** The WebSocket's path. */
@@ -711,6 +713,8 @@ export interface HubAnswer {
   locator?: string | null;
   /** For `pick-at`: whether an editor took the locator; absent when the run's reporter does not say. */
   taken?: boolean;
+  /** For `input`: what the page showed that its frames do not carry, for the view to draw; absent for nothing new. */
+  overlay?: ViewOverlay;
 }
 
 /** Sent once `hello` was accepted: the service the connection reached. */
@@ -1604,6 +1608,11 @@ export function parseHubMessage(text: string): HubMessage | null {
         answer.locator = value.locator as string | null;
       }
       if (typeof value.taken === 'boolean') answer.taken = value.taken;
+      if (value.overlay !== undefined) {
+        const overlay = readViewOverlay(value.overlay);
+        if (!overlay) return null;
+        answer.overlay = overlay;
+      }
       if (value.image === undefined) return answer;
       const image = readImage(value.image);
       return image === undefined ? null : { ...answer, image };

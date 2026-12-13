@@ -1438,6 +1438,126 @@ test.describe('Desktop run live view', () => {
     await expect(giveBack).toHaveCount(0);
   });
 
+  test('draws what the page shows that its frames do not: a select’s list, the context menu, the cursor and the tooltip', async ({
+    page,
+  }, testInfo) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const list = {
+      kind: 'list',
+      x: 20,
+      y: 20,
+      width: 200,
+      height: 30,
+      fontSize: 14,
+      selected: 0,
+      options: [
+        { label: 'France', group: '', disabled: false },
+        { label: 'Spain', group: 'Elsewhere', disabled: false },
+        { label: 'Mars', group: 'Elsewhere', disabled: true },
+      ],
+    };
+    const menu = { kind: 'menu', x: 300, y: 200, back: false, forward: true };
+    const pointer = { kind: 'pointer', cursor: 'pointer', title: 'Opens the help' };
+    const commands = await playHub(page, (command) => {
+      if (command.type !== 'input') return {};
+      const events = command.events as { type: string; action?: string; button?: string }[];
+      if (events.some((e) => e.button === 'right')) return { overlay: menu };
+      if (events.some((e) => e.button === 'left' && (e.action === 'down' || e.action === 'click'))) {
+        return { overlay: list };
+      }
+      if (events.every((e) => e.type === 'mouse' && e.action === 'move')) return { overlay: pointer };
+      return {};
+    });
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    const self = { kind: 'desktop', name: 'the desktop app', self: true };
+    const assisted = { ...WATCHABLE, intents: [...WATCHABLE.intents, 'assist'], assistant: self };
+    await page.evaluate((event) => window.__hub.send(event), session(assisted));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    await worker.getByRole('button', { name: 'Watch', exact: true }).click();
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: null,
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    const input = lane.getByRole('img', { name: LIVE_INPUT, exact: true });
+    await expect(input).toBeVisible();
+    const inputs = () => commands.filter((c) => c.type === 'input').flatMap((c) => c.events as object[]);
+
+    // The pointer stops over the page's link: the image shows its cursor and its tooltip.
+    await input.hover({ position: { x: 30, y: 30 } });
+    await input.hover({ position: { x: 40, y: 40 } });
+    await expect(input).toHaveAttribute('title', 'Opens the help');
+    await expect(input).toHaveCSS('cursor', 'pointer');
+
+    // A click on a select opens its list over the image; choosing an option plays it on the page.
+    await input.click({ position: { x: 40, y: 30 } });
+    const listbox = lane.getByRole('listbox', { name: 'The page’s list' });
+    await expect(listbox).toBeVisible();
+    await expect(listbox).toBeFocused();
+    await expect(listbox.getByRole('option')).toHaveText(['France', 'Spain', 'Mars']);
+    await expect(listbox.getByRole('option', { name: 'France' })).toHaveAttribute('aria-selected', 'true');
+    await expect(listbox.getByRole('option', { name: 'Mars' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(listbox.getByRole('presentation')).toHaveText('Elsewhere');
+    await input.screenshot({ path: testInfo.outputPath('tray-lane-list.png') });
+    await listbox.getByRole('option', { name: 'Spain' }).click();
+    await expect(listbox).toHaveCount(0);
+    await expect.poll(inputs).toContainEqual({ type: 'choose', index: 1 });
+    await expect(input).toBeFocused();
+
+    // From the keyboard: the arrows skip a disabled option, Enter chooses, Escape closes with nothing chosen.
+    await input.click({ position: { x: 40, y: 30 } });
+    await expect(listbox).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => inputs().filter((e) => JSON.stringify(e).includes('choose')))
+      .toEqual([
+        { type: 'choose', index: 1 },
+        { type: 'choose', index: 1 },
+      ]);
+    await input.click({ position: { x: 40, y: 30 } });
+    await expect(listbox).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(listbox).toHaveCount(0);
+    await expect(input).toBeFocused();
+
+    // A right click opens the browser's context menu where the page opened it; its entries play on the page.
+    await input.click({ position: { x: 300, y: 200 }, button: 'right' });
+    const contextMenu = lane.getByRole('menu', { name: 'The page’s menu' });
+    await expect(contextMenu).toBeVisible();
+    await expect(contextMenu.getByRole('menuitem', { name: 'Back' })).toBeDisabled();
+    await expect(contextMenu.getByRole('menuitem', { name: 'Forward' })).toBeFocused();
+    await contextMenu.getByRole('menuitem', { name: 'Reload' }).click();
+    await expect(contextMenu).toHaveCount(0);
+    await expect.poll(inputs).toContainEqual({ type: 'menu', action: 'reload' });
+
+    // A press beside an open menu closes it and reaches the page no more than in the browser.
+    await input.click({ position: { x: 300, y: 200 }, button: 'right' });
+    await expect(contextMenu).toBeVisible();
+    const before = inputs().length;
+    await input.click({ position: { x: 10, y: 10 } });
+    await expect(contextMenu).toHaveCount(0);
+    await page.waitForTimeout(300);
+    expect(
+      inputs()
+        .slice(before)
+        .filter((e) => JSON.stringify(e).includes('"left"')),
+    ).toEqual([]);
+  });
+
   test('opens a watched lane’s trace so far from its page’s head, for a worker whose reporter answers, and says the hub’s answer', async ({
     page,
   }, testInfo) => {

@@ -464,8 +464,18 @@ describe('a stopped page’s live view, in the run sessions', () => {
     expect(requests('input')).toEqual([
       { type: 'request', request: expect.any(Number), what: 'input', stop: 1, events },
     ]);
-    answer(requests('input')[0]!.request, 'input', { ok: true, message: 'Played 1 event.' });
-    expect(await played).toEqual({ ok: true, message: 'Played 1 event.' });
+    const list = {
+      kind: 'list',
+      x: 20,
+      y: 80,
+      width: 200,
+      height: 24,
+      fontSize: 13,
+      selected: 0,
+      options: [{ label: 'France', group: '', disabled: false }],
+    };
+    answer(requests('input')[0]!.request, 'input', { ok: true, message: 'Played 1 event.', overlay: list });
+    expect(await played).toEqual({ ok: true, message: 'Played 1 event.', overlay: list });
     expect(await sessions.input({ ref: 'ed-1', since: 'gone' }, a, [...events])).toEqual({
       ok: false,
       message: 'The test went on.',

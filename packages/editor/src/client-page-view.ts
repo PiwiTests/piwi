@@ -153,7 +153,9 @@ export class ClientPageView {
     const events = this.held.read(params);
     if (typeof events === 'string') return { ok: false, message: events };
     if (!events.length) return { ok: true, message: 'The input is released.' };
-    return this.sessions.input(params, this.viewer, events);
+    // The editor's page draws no overlay: the answer is its sentence alone.
+    const { ok, message } = await this.sessions.input(params, this.viewer, events);
+    return { ok, message };
   }
 
   /** A session changed: discard anything left of a stop that ended. */
@@ -353,7 +355,9 @@ export class ClientLaneView {
     if (typeof events === 'string') return { ok: false, message: events };
     if (!events.length) return { ok: true, message: 'The input is released.' };
     this.heldAt = { ref: params.ref, worker: params.worker, since: params.since, events: [] };
-    return this.sessions.input(params, this.viewer, events);
+    // The editor's page draws no overlay: the answer is its sentence alone.
+    const { ok, message } = await this.sessions.input(params, this.viewer, events);
+    return { ok, message };
   }
 
   /** A session changed: a run that ended ends the watch. */

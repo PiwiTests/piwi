@@ -106,7 +106,87 @@ export type ViewInput =
    * Text typed as one insertion, without key events: what no key name writes (`é`, an emoji, a paste). No control
    * character but a tab and a line break (`isViewTextControl`).
    */
-  | { type: 'text'; text: string };
+  | { type: 'text'; text: string }
+  /** The option at `index` chosen in the list of a `<select>` the input opened (`ViewOverlay`'s `list`). */
+  | { type: 'choose'; index: number }
+  /** An entry of the page's context menu the input opened (`ViewOverlay`'s `menu`). */
+  | { type: 'menu'; action: ViewMenuAction };
+
+/** What the page's context menu, as a view draws it, does. */
+export type ViewMenuAction = 'back' | 'forward' | 'reload' | 'select-all';
+const MENU_ACTIONS: readonly string[] = ['back', 'forward', 'reload', 'select-all'];
+
+/** The most options of a `<select>` a view's list shows. */
+export const MAX_VIEW_OPTIONS = 500;
+/** The longest label of an option, or tooltip, a view shows, in characters: a longer one is cut. */
+export const MAX_VIEW_LABEL = 300;
+
+/** The CSS cursors a view shows over the page: any other shows as `default`. */
+export const VIEW_CURSORS = [
+  'default',
+  'none',
+  'context-menu',
+  'help',
+  'pointer',
+  'progress',
+  'wait',
+  'cell',
+  'crosshair',
+  'text',
+  'vertical-text',
+  'alias',
+  'copy',
+  'move',
+  'no-drop',
+  'not-allowed',
+  'grab',
+  'grabbing',
+  'all-scroll',
+  'col-resize',
+  'row-resize',
+  'n-resize',
+  'e-resize',
+  's-resize',
+  'w-resize',
+  'ne-resize',
+  'nw-resize',
+  'se-resize',
+  'sw-resize',
+  'ew-resize',
+  'ns-resize',
+  'nesw-resize',
+  'nwse-resize',
+  'zoom-in',
+  'zoom-out',
+] as const;
+export type ViewCursor = (typeof VIEW_CURSORS)[number];
+
+/** An option of a `<select>`'s list: its label, its group's (empty for none), and whether it can be chosen. */
+export interface ViewOption {
+  label: string;
+  group: string;
+  disabled: boolean;
+}
+
+/**
+ * What the page shows that its frames never carry, as the input that made it answers it, for the view to draw: the
+ * cursor and the tooltip where the pointer stopped (`pointer`); the list of a `<select>` a press opened, under its box
+ * (`list`, in CSS pixels of the viewport), which a `choose` answers; the browser's context menu at a point (`menu`),
+ * whose entries a `menu` event plays, Back and Forward where the page's history has them.
+ */
+export type ViewOverlay =
+  | { kind: 'pointer'; cursor: ViewCursor; title: string }
+  | {
+      kind: 'list';
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      fontSize: number;
+      selected: number;
+      options: ViewOption[];
+    }
+  | { kind: 'menu'; x: number; y: number; back: boolean; forward: boolean };
 
 /**
  * Playwright's key names: the codes of its US keyboard layout (`KeyA`, `Digit1`, `Enter`, `ArrowLeft`), the modifiers
@@ -333,7 +413,58 @@ function readEvent(value: unknown): ViewInput | string {
     }
     return { type, text };
   }
-  return 'is of a type other than mouse, wheel, key or text.';
+  if (type === 'choose') {
+    const { index } = value;
+    return Number.isInteger(index) && isNumber(index, 0, MAX_VIEW_OPTIONS - 1)
+      ? { type, index: index as number }
+      : `needs the index of an option, from 0 to ${MAX_VIEW_OPTIONS - 1}.`;
+  }
+  if (type === 'menu') {
+    return typeof action === 'string' && MENU_ACTIONS.includes(action)
+      ? { type, action: action as ViewMenuAction }
+      : 'is a menu event whose action is not back, forward, reload or select-all.';
+  }
+  return 'is of a type other than mouse, wheel, key, text, choose or menu.';
+}
+
+/** A label a view shows: a string of at most `MAX_VIEW_LABEL` characters; null otherwise. */
+function readLabel(value: unknown): string | null {
+  return typeof value === 'string' && value.length <= MAX_VIEW_LABEL ? value : null;
+}
+
+/** An overlay a worker's answer carries, checked field by field; null when it is not one. */
+export function readViewOverlay(value: unknown): ViewOverlay | null {
+  if (!isObject(value)) return null;
+  if (value.kind === 'pointer') {
+    const { cursor } = value;
+    const title = readLabel(value.title);
+    if (typeof cursor !== 'string' || !(VIEW_CURSORS as readonly string[]).includes(cursor) || title === null) {
+      return null;
+    }
+    return { kind: 'pointer', cursor: cursor as ViewCursor, title };
+  }
+  if (value.kind === 'menu') {
+    const { x, y, back, forward } = value;
+    if (!isViewPoint(x, y) || typeof back !== 'boolean' || typeof forward !== 'boolean') return null;
+    return { kind: 'menu', x: x as number, y: y as number, back, forward };
+  }
+  if (value.kind !== 'list') return null;
+  const { x, y, width, height, fontSize, selected, options } = value;
+  if (!isNumber(x, -MAX_VIEW_COORD, MAX_VIEW_COORD) || !isNumber(y, -MAX_VIEW_COORD, MAX_VIEW_COORD)) return null;
+  if (!isNumber(width, 0, MAX_VIEW_COORD) || !isNumber(height, 0, MAX_VIEW_COORD) || !isNumber(fontSize, 1, 100)) {
+    return null;
+  }
+  if (!Array.isArray(options) || !options.length || options.length > MAX_VIEW_OPTIONS) return null;
+  if (!Number.isInteger(selected) || !isNumber(selected, -1, options.length - 1)) return null;
+  const read: ViewOption[] = [];
+  for (const option of options) {
+    if (!isObject(option) || typeof option.disabled !== 'boolean') return null;
+    const label = readLabel(option.label);
+    const group = readLabel(option.group);
+    if (label === null || group === null) return null;
+    read.push({ label, group, disabled: option.disabled });
+  }
+  return { kind: 'list', x, y, width, height, fontSize, selected: selected as number, options: read };
 }
 
 /**

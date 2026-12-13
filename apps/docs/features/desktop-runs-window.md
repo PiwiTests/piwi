@@ -44,6 +44,16 @@ resume** turns Interact off, gives the stop back, and resumes the test. A test i
 waiting for a heading, stops only once that call ends: the worker says so, and
 [**Assist**](./assist-running-test) works meanwhile.
 
+## What the page shows
+
+A page's image is a video of it, and some of what a browser shows sits outside the page: wherever your clicks and
+keys reach a page in the desktop app (Interact, Assist, Take over), the view draws it from what the page reports. The
+pointer takes the page's cursor where it stops, and the page's tooltip. A press on a select list, or Space or
+Alt+Down on one, opens its options over the view; choosing one picks it on the page with the events a person's choice
+fires. A right click the page leaves to the browser opens its menu over the view: **Back**, **Forward**, **Reload**,
+**Select all**. A select list whose `autocomplete` names a password, a one-time code or a card's number or security
+code opens no list there, and every label and tooltip goes with the credentials in it hidden.
+
 ## Page windows
 
 A tile's window button, a worker's **Open in a window**, here or in the tray, and the button beside a page in a
@@ -77,7 +87,7 @@ opens as each run begins. They apply at once, in every window of the app, and ar
 - **The desktop app alone.** Piwi Picker's [Runs window](./runs-window), the editors and the team instance show one
   worker at a time.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older
-  than the app's says to update it there.
+  than the app's says to update it there. An older reporter's view draws no select list, menu, cursor or tooltip.
 
 ## Related
 

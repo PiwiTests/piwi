@@ -327,6 +327,22 @@ describe('the hub’s WebSocket', () => {
       },
       { type: 'answer', id: 5, ok: false, message: 'The test went on.', requests: [] },
       {
+        type: 'answer',
+        id: 7,
+        ok: true,
+        message: 'Played.',
+        overlay: {
+          kind: 'list',
+          x: 20,
+          y: 20,
+          width: 200,
+          height: 30,
+          fontSize: 14,
+          selected: 0,
+          options: [{ label: 'France', group: '', disabled: false }],
+        },
+      },
+      {
         type: 'code',
         ref: 'ed-0a1b2c3d',
         worker: 0,
@@ -487,6 +503,7 @@ describe('the hub’s WebSocket', () => {
       { type: 'answer', id: 1, ok: 'yes', message: '' },
       { type: 'answer', id: 1, ok: true, message: 'x', image: { mime: 'image/svg+xml', data: 'PHN2Zz4=' } },
       { type: 'answer', id: 1, ok: true, message: 'x', image: { mime: 'image/jpeg', data: '<svg>' } },
+      { type: 'answer', id: 1, ok: true, message: 'x', overlay: { kind: 'pointer', cursor: 'url(x)', title: '' } },
       { type: 'answer', id: 1, ok: true, message: 'x', requests: {} },
       { type: 'answer', id: 1, ok: true, message: 'x', requests: [{ id: 1, method: 'GET', url: 'u', status: 9 }] },
       { type: 'welcome', pid: 0, version: '1', client: null, roots: [], keepaliveMs: 1 },
@@ -670,7 +687,7 @@ describe('the live view on the hub', () => {
     ).toEqual({
       type: 'invalid',
       id: 2,
-      message: 'Event 2 is of a type other than mouse, wheel, key or text.',
+      message: 'Event 2 is of a type other than mouse, wheel, key, text, choose or menu.',
     });
     const many = Array.from({ length: MAX_VIEW_EVENTS + 1 }, () => events[0]);
     expect(parseHubCommand(json({ type: 'input', id: 2, ref: 'ed-1', since: 'S', events: many }))).toMatchObject({

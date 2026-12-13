@@ -56,8 +56,10 @@ import {
   isViewSize,
   readLanePace,
   readViewInput,
+  readViewOverlay,
   type LanePace,
   type ViewInput,
+  type ViewOverlay,
 } from './run-view';
 
 export const RUN_CHANNEL_ENV = 'PIWI_RUN_CHANNEL';
@@ -398,6 +400,14 @@ export interface IntentAnswer {
   message: string;
 }
 
+/**
+ * The answer to `input` and `assist-input`: and what the page showed that its frames do not carry, for the view to
+ * draw (`ViewOverlay`), from a reporter that reads it; absent when the input showed nothing new.
+ */
+export interface InputAnswer extends IntentAnswer {
+  overlay?: ViewOverlay;
+}
+
 /** The most responses a worker keeps for its test: the latest ones. */
 export const MAX_KEPT_RESPONSES = 50;
 /** The longest body a worker keeps, in bytes: a longer response is not kept. */
@@ -679,16 +689,12 @@ export type RunToHub =
   /** The answer to `locator`. */
   | { type: 'answer'; request: number; what: 'locator'; value: LocatorAnswer }
   /**
-   * The answer to `view`, `view-lane`, `input`, `front`, `text`, `assist` and `assist-input`: whether the view started
-   * or stopped, the input was played, the test's window came to the front, the page's text is on its way, the person
-   * assists the test or no longer does, or why not.
+   * The answer to `view`, `view-lane`, `front`, `text` and `assist`: whether the view started or stopped, the test's
+   * window came to the front, the page's text is on its way, the person assists the test or no longer does, or why not.
    */
-  | {
-      type: 'answer';
-      request: number;
-      what: 'view' | 'view-lane' | 'input' | 'front' | 'text' | 'assist' | 'assist-input';
-      value: IntentAnswer;
-    }
+  | { type: 'answer'; request: number; what: 'view' | 'view-lane' | 'front' | 'text' | 'assist'; value: IntentAnswer }
+  /** The answer to `input` and `assist-input`: whether the input was played, or why not. */
+  | { type: 'answer'; request: number; what: 'input' | 'assist-input'; value: InputAnswer }
   /** The answer to `pick-at`. */
   | { type: 'answer'; request: number; what: 'pick-at'; value: PickAtAnswer }
   /** The answer to `snapshot`. */
@@ -1334,15 +1340,14 @@ export function parseRunToHub(line: string): RunToHub | null {
         if (outlined !== undefined) value.outlined = outlined;
         return { type: 'answer', request, what, value };
       }
-      if (
-        what === 'view' ||
-        what === 'view-lane' ||
-        what === 'input' ||
-        what === 'front' ||
-        what === 'text' ||
-        what === 'assist' ||
-        what === 'assist-input'
-      ) {
+      if (what === 'input' || what === 'assist-input') {
+        const said = readAnswer(answered);
+        if (!said) return null;
+        // An overlay this version cannot read is left out: the answer stays.
+        const overlay = isObject(answered) ? readViewOverlay(answered.overlay) : null;
+        return { type: 'answer', request, what, value: overlay ? { ...said, overlay } : said };
+      }
+      if (what === 'view' || what === 'view-lane' || what === 'front' || what === 'text' || what === 'assist') {
         const said = readAnswer(answered);
         return said ? { type: 'answer', request, what, value: said } : null;
       }

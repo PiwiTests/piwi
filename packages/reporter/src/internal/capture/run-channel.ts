@@ -20,6 +20,7 @@ import {
   type ActAnswer,
   type BindAnswer,
   type HubToRun,
+  type InputAnswer,
   type IntentAnswer,
   type LaneLayerData,
   type LocatorAnswer,
@@ -55,6 +56,7 @@ import {
   type LanePace,
   type ViewButton,
   type ViewInput,
+  type ViewOverlay,
 } from '@piwitests/core/run-view';
 import { runChannelRef, startedByTestRunner } from '../config/hub.js';
 import { PIWI_LOCAL_DEBUG_ENV } from '../config/env.js';
@@ -101,6 +103,7 @@ import { holdBarFrom, newBarHoldToken, pauseBarUp, viewportOf } from './page-vie
 import { PICK_AT_SINCE } from './pick-at.js';
 import { highlightAtStop, type PauseAnswer } from './pause-at.js';
 import { internalCall } from './quiet-capture.js';
+import { freshOverlays, playWithOverlays, pointerAfter, type OverlayState } from './view-overlays.js';
 
 /**
  * The worker's run connection to the editor that started the run: the socket the run's environment names
@@ -320,6 +323,8 @@ interface InputState {
   waiting: number;
   buttons: Set<ViewButton>;
   keys: Set<string>;
+  /** What the view draws for the page: the list of a `<select>` it opened, the cursor it was told last. */
+  overlays: OverlayState;
   over: Promise<void>;
   end(): void;
 }
@@ -333,6 +338,7 @@ function freshInput(): InputState {
     waiting: 0,
     buttons: new Set(),
     keys: new Set(),
+    overlays: freshOverlays(),
     over,
     end,
   };
@@ -1259,7 +1265,7 @@ async function stopViewOf(holding: HeldStop): Promise<IntentAnswer> {
  * is held inert for the message (`keyMayPlay`), which lets go of it as it ends. A release, of a button or a key, always
  * plays: it may reach the bar, and activates nothing there. The answer says how many were not played.
  */
-function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer> {
+function playInput(holding: HeldStop, events: ViewInput[]): Promise<InputAnswer> {
   const page = holding.page;
   if (!page || !watched(holding.stop)) return Promise.resolve({ ok: false, message: NEEDS_VIEW });
   const own = input;
@@ -1273,9 +1279,10 @@ function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer
   /** Whether the message goes on: its stop still holds and is watched. */
   const going = (): boolean => held === holding && input === own && watched(holding.stop) && !page.isClosed();
   const played = own.playing
-    .then(async (): Promise<IntentAnswer> => {
+    .then(async (): Promise<InputAnswer> => {
       const keys: BarHold = { token: newBarHoldToken(), drawn: null, held: false, sent: false };
       let skipped = 0;
+      let overlay: ViewOverlay | null = null;
       try {
         for (const [i, event] of events.entries()) {
           const wentOn = { ok: false, message: i ? `The stop ended after ${i} of the events.` : WENT_ON };
@@ -1290,7 +1297,10 @@ function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer
             continue;
           }
           try {
-            await internalCall(page, () => playEvent(page, event, own));
+            const shown = await internalCall(page, () =>
+              playWithOverlays(page, event, own.overlays, () => playEvent(page, event, own)),
+            );
+            if (shown) overlay = shown;
           } catch (error) {
             // A page's error may name the address it was at: its credentials stay in the worker.
             return {
@@ -1299,7 +1309,8 @@ function playInput(holding: HeldStop, events: ViewInput[]): Promise<IntentAnswer
             };
           }
         }
-        return { ok: true, message: playedAnswer(events.length, skipped) };
+        overlay ??= going() ? await overlayAfter(page, events, own) : null;
+        return { ok: true, message: playedAnswer(events.length, skipped), ...(overlay ? { overlay } : {}) };
       } finally {
         // The message lets go of its hold while its stop holds, and sends nothing once it ended.
         if (keys.sent && held === holding && !page.isClosed()) {
@@ -1377,6 +1388,11 @@ async function offPauseBar(page: Page, event: ViewInput, own: InputState): Promi
   return band === null || event.y >= band;
 }
 
+/** The cursor and tooltip where the input left the pointer, read as an internal call; null when they did not change. */
+function overlayAfter(page: Page, events: ViewInput[], own: InputState): Promise<ViewOverlay | null> {
+  return internalCall(page, () => pointerAfter(page, events, own.overlays, own.buttons.size > 0)).catch(() => null);
+}
+
 /** Play one event on the page as trusted input, keeping what it holds down. */
 async function playEvent(page: Page, event: ViewInput, own: InputState): Promise<void> {
   switch (event.type) {
@@ -1410,6 +1426,10 @@ async function playEvent(page: Page, event: ViewInput, own: InputState): Promise
       return page.keyboard.up(event.key);
     case 'text':
       return page.keyboard.insertText(event.text);
+    case 'choose':
+    case 'menu':
+      // What the view drew answers these: `playWithOverlays` plays them.
+      return;
   }
 }
 
@@ -1472,7 +1492,7 @@ async function endAssist(): Promise<void> {
  * sent before it: refused once the test ended or stands at a stop, while the lane view is off, past
  * `MAX_VIEW_EVENT_RATE` events a second and with `MAX_INPUT_WAITING` messages waiting.
  */
-function playAssist(test: string, events: ViewInput[]): Promise<IntentAnswer> {
+function playAssist(test: string, events: ViewInput[]): Promise<InputAnswer> {
   const helping = assisted;
   if (!helping || helping.test !== test || runningTestId !== test) {
     return Promise.resolve({ ok: false, message: helping ? WENT_ON : 'Assist the test first.' });
@@ -1498,11 +1518,15 @@ function playAssist(test: string, events: ViewInput[]): Promise<IntentAnswer> {
     lanePageNow() === page &&
     !page.isClosed();
   const played = own.playing
-    .then(async (): Promise<IntentAnswer> => {
+    .then(async (): Promise<InputAnswer> => {
+      let overlay: ViewOverlay | null = null;
       for (const [i, event] of events.entries()) {
         if (!going()) return { ok: false, message: i ? `The test went on after ${i} of the events.` : WENT_ON };
         try {
-          await internalCall(page, () => playEvent(page, event, own));
+          const shown = await internalCall(page, () =>
+            playWithOverlays(page, event, own.overlays, () => playEvent(page, event, own)),
+          );
+          if (shown) overlay = shown;
         } catch (error) {
           // A page's error may name the address it was at: its credentials stay in the worker.
           return {
@@ -1511,7 +1535,8 @@ function playAssist(test: string, events: ViewInput[]): Promise<IntentAnswer> {
           };
         }
       }
-      return { ok: true, message: playedAnswer(events.length, 0) };
+      overlay ??= going() ? await overlayAfter(page, events, own) : null;
+      return { ok: true, message: playedAnswer(events.length, 0), ...(overlay ? { overlay } : {}) };
     })
     .finally(() => own.waiting--);
   own.playing = played.catch(() => undefined);

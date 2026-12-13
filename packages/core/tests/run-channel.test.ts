@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { RECORD_CHANNEL_ENV } from '../src/ide-recorder';
 import { MAX_LIVE_HEADER } from '../src/live-view';
-import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
+import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64, type ViewInput } from '../src/run-view';
 import {
   MAX_LANE_PAGES,
   MAX_LANE_PAGE_URL,
@@ -251,6 +251,22 @@ describe('the run channel', () => {
       for (const value of [null, { ok: true }, { ok: 'yes', message: '' }, { message: 'x' }]) {
         expect(parseRunToHub(line({ ...started, value })), JSON.stringify(value)).toBeNull();
       }
+    });
+
+    test('reads what an input showed that the frames do not carry, and leaves out one it cannot read', () => {
+      const played = { type: 'answer', request: 5, what: 'input', value: { ok: true, message: 'Played.' } };
+      const pointer = { kind: 'pointer', cursor: 'pointer', title: 'Opens the help' };
+      expect(parseRunToHub(line({ ...played, value: { ...played.value, overlay: pointer } }))).toEqual({
+        ...played,
+        value: { ...played.value, overlay: pointer },
+      });
+      const menu = { kind: 'menu', x: 4, y: 8, back: true, forward: false };
+      expect(
+        parseRunToHub(line({ ...played, what: 'assist-input', value: { ...played.value, overlay: menu } })),
+      ).toEqual({ ...played, what: 'assist-input', value: { ...played.value, overlay: menu } });
+      expect(
+        parseRunToHub(line({ ...played, value: { ...played.value, overlay: { kind: 'pointer', cursor: 'url(x)' } } })),
+      ).toEqual(played);
     });
 
     test('reads the responses a test kept, each field checked, and refuses a list it cannot read whole', () => {
@@ -1043,7 +1059,7 @@ describe('the run channel', () => {
         const asked = { type: 'request', request: 8, what: 'assist', test: 'a1b2-c3', on } satisfies HubToRun;
         expect(parseHubToRun(line(asked))).toEqual(asked);
       }
-      const events = [{ type: 'mouse', action: 'click', x: 10, y: 20, button: 'left', clickCount: 1 }];
+      const events: ViewInput[] = [{ type: 'mouse', action: 'click', x: 10, y: 20, button: 'left', clickCount: 1 }];
       const input = { type: 'request', request: 9, what: 'assist-input', test: 'a1b2-c3', events } satisfies HubToRun;
       expect(parseHubToRun(line(input))).toEqual(input);
       for (const wrong of [

@@ -46,6 +46,7 @@ import {
   type HubToMain,
   type HubToRun,
   isPageOfInstance,
+  type InputAnswer,
   type IntentAnswer,
   type LanePage,
   type LocatorAnswer,
@@ -85,6 +86,7 @@ import {
   readLanePace,
   type LanePace,
   type ViewInput,
+  type ViewOverlay,
 } from '@piwitests/core/run-view';
 import type {
   HoldRunParams,
@@ -238,6 +240,9 @@ export type LaneViewFrame = { ref: string; lane: number; worker: number; since: 
  * sent it: the shape of `piwi/laneLayer`.
  */
 export type { LaneViewLayer };
+
+/** What input answered, and what the page showed that its frames do not carry (`ViewOverlay`), for a hub's view. */
+export type InputResult = RunControlResult & { overlay?: ViewOverlay };
 
 /**
  * Who watches the live view of a stop: each frame of it goes to `frame`, while it watches; the frames of a lane it
@@ -2334,7 +2339,7 @@ export class RunSessions {
    * Play a viewer's input on the page of the stop it names, which it watches: refused for a viewer that does not watch
    * it and for a reporter that does not take it. Answers once the worker played it, or why not.
    */
-  async input(params: StopParams & { since: string }, viewer: Viewer, events: ViewInput[]): Promise<RunControlResult> {
+  async input(params: StopParams & { since: string }, viewer: Viewer, events: ViewInput[]): Promise<InputResult> {
     const at = this.stopped(params);
     if ('message' in at) return at;
     const refused = this.refusesQuery(at.worker, 'input');
@@ -2342,7 +2347,7 @@ export class RunSessions {
     if (!this.watching(at.worker, viewer)) return { ok: false, message: NEEDS_VIEW };
     // A person's click, key, text or wheel drives the stop, taking it from the agent; a pointer passing over does not.
     if (events.some((e) => !(e.type === 'mouse' && e.action === 'move'))) this.drive(at.session, at.worker, viewer);
-    const answer = (await this.ask(at.worker, 'input', at.worker.stop!.id, { events })) as IntentAnswer | null;
+    const answer = (await this.ask(at.worker, 'input', at.worker.stop!.id, { events })) as InputAnswer | null;
     return answer ?? { ok: false, message: 'The test did not answer.' };
   }
 
@@ -2405,12 +2410,12 @@ export class RunSessions {
     params: { ref: string; worker: number; test: string },
     viewer: Viewer,
     events: ViewInput[],
-  ): Promise<RunControlResult> {
+  ): Promise<InputResult> {
     const worker = this.sessions.get(params.ref)?.workers.get(params.worker);
     if (!worker || worker.test?.id !== params.test) return { ok: false, message: 'The test ended.' };
     if (worker.assistant !== viewer) return { ok: false, message: 'Assist the test first.' };
     if (worker.stop) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
-    const answer = (await this.ask(worker, 'assist-input', 0, { test: params.test, events })) as IntentAnswer | null;
+    const answer = (await this.ask(worker, 'assist-input', 0, { test: params.test, events })) as InputAnswer | null;
     return answer ?? { ok: false, message: 'The test did not answer.' };
   }
 

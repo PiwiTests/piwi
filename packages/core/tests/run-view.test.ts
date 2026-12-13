@@ -23,6 +23,9 @@ import {
   fastestLanePace,
   readLanePace,
   readViewInput,
+  readViewOverlay,
+  MAX_VIEW_LABEL,
+  MAX_VIEW_OPTIONS,
   viewSize,
   type ViewInput,
 } from '../src/run-view';
@@ -143,6 +146,25 @@ describe('a viewer’s input', () => {
     expect(readViewInput([{ type: 'text', text: 'a\tb\nc' }])).toEqual([{ type: 'text', text: 'a\tb\nc' }]);
   });
 
+  test('takes the option a view’s list chose and the entry of its context menu', () => {
+    expect(
+      readViewInput([
+        { type: 'choose', index: 2 },
+        { type: 'menu', action: 'select-all' },
+      ]),
+    ).toEqual([
+      { type: 'choose', index: 2 },
+      { type: 'menu', action: 'select-all' },
+    ]);
+    expect(readViewInput([{ type: 'choose', index: MAX_VIEW_OPTIONS }])).toBe(
+      `Event 1 needs the index of an option, from 0 to ${MAX_VIEW_OPTIONS - 1}.`,
+    );
+    expect(readViewInput([{ type: 'choose', index: 1.5 }])).toMatch(/^Event 1 needs the index/);
+    expect(readViewInput([{ type: 'menu', action: 'print' }])).toBe(
+      'Event 1 is a menu event whose action is not back, forward, reload or select-all.',
+    );
+  });
+
   test('drops what an event carries beyond its fields', () => {
     expect(readViewInput([{ type: 'text', text: 'a', script: 'alert(1)', x: 4 }])).toEqual([
       { type: 'text', text: 'a' },
@@ -182,7 +204,10 @@ describe('a viewer’s input', () => {
       [{ type: 'text', text: 'a\x07' }, 'needs a text'],
       [{ type: 'text', text: '\x7f' }, 'needs a text'],
       [{ type: 'text', text: 'a\rb' }, 'needs a text'],
-      [{ type: 'evaluate', code: 'document.cookie' }, 'is of a type other than mouse, wheel, key or text.'],
+      [
+        { type: 'evaluate', code: 'document.cookie' },
+        'is of a type other than mouse, wheel, key, text, choose or menu.',
+      ],
       ['click', 'is not an event.'],
     ];
     for (const [event, why] of refusals) {
@@ -401,5 +426,48 @@ describe('the pace of the view', () => {
     expect(released).toBe(3);
     expect(acks.next()).toBeUndefined();
     expect(acks.holding).toBe(0);
+  });
+});
+
+describe('readViewOverlay', () => {
+  const list = {
+    kind: 'list',
+    x: -4,
+    y: 20,
+    width: 200,
+    height: 30,
+    fontSize: 14,
+    selected: 0,
+    options: [{ label: 'France', group: '', disabled: false }],
+  };
+
+  test('reads a pointer, a context menu and a list, and drops what each carries beyond its fields', () => {
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'pointer', title: 'Help', html: '<b>' })).toEqual({
+      kind: 'pointer',
+      cursor: 'pointer',
+      title: 'Help',
+    });
+    expect(readViewOverlay({ kind: 'menu', x: 10, y: 20, back: true, forward: false })).toEqual({
+      kind: 'menu',
+      x: 10,
+      y: 20,
+      back: true,
+      forward: false,
+    });
+    expect(
+      readViewOverlay({ ...list, options: [{ label: 'France', group: '', disabled: false, value: 'fr' }] }),
+    ).toEqual(list);
+  });
+
+  test('refuses a cursor a view does not show, a label too long, and a list with no option or one past its end', () => {
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'url(x.png), auto', title: '' })).toBeNull();
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'auto', title: '' })).toBeNull();
+    expect(readViewOverlay({ kind: 'pointer', cursor: 'text', title: 'a'.repeat(MAX_VIEW_LABEL + 1) })).toBeNull();
+    expect(readViewOverlay({ ...list, options: [] })).toBeNull();
+    expect(readViewOverlay({ ...list, selected: 1 })).toBeNull();
+    expect(readViewOverlay({ ...list, fontSize: 0 })).toBeNull();
+    expect(readViewOverlay({ kind: 'menu', x: 1, y: 2, back: 'yes', forward: false })).toBeNull();
+    expect(readViewOverlay({ kind: 'dialog' })).toBeNull();
+    expect(readViewOverlay(null)).toBeNull();
   });
 });

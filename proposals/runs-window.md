@@ -25,7 +25,9 @@ who to every connection (`HubWorker.assistant`), and the attempt carries `piwi-a
 as flaky; the mouse is not yet put back where the test left it. Take over is built in the desktop app: it watches the
 lane, pauses the test, turns Interact on at that stop, and **Give back and resume** resumes it. Record from here moved
 to step 5: the desktop app's host declines Record, which writes into an editor, and the editors host the window
-there. Still to come: the rest of step 3, then steps 4 to 8. The still image is a JPEG at quality 90, not a
+there. The desktop app's view draws what its frames never carry, from the input's answer to the person whose input
+it was (`ViewOverlay`): the page's cursor and tooltip, a `<select>`'s list, whose option `choose` picks, and the
+context menu, whose entries `menu` plays. Still to come: the rest of step 3, then steps 4 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,

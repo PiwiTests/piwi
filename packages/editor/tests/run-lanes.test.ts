@@ -1196,8 +1196,15 @@ describe('a lane the editor client watches, through the language server', () => 
       });
       const played = await worker.next('request', 1);
       expect(played).toMatchObject({ what: 'input', stop: 1 });
-      worker.send({ type: 'answer', request: played.request, what: 'input', value: { ok: true, message: 'Played.' } });
-      expect(await input).toMatchObject({ ok: true });
+      const menu = { kind: 'menu', x: 1, y: 1, back: false, forward: false } as const;
+      worker.send({
+        type: 'answer',
+        request: played.request,
+        what: 'input',
+        value: { ok: true, message: 'Played.', overlay: menu },
+      });
+      // The editor client draws no overlay: its answer stays the same.
+      expect(await input).toEqual({ ok: true, message: 'Played.' });
       expect(await without.client.sendRequest('piwi/laneView', { ref, lane: 0, on: true })).toEqual({
         ok: false,
         message: 'This client does not show running tests.',
@@ -1515,9 +1522,14 @@ describe('a lane watched on the hub', () => {
         type: 'answer',
         request: (input as { request: number }).request,
         what: 'assist-input',
-        value: { ok: true, message: 'Played 1 event.' },
+        value: { ok: true, message: 'Played 1 event.', overlay: { kind: 'pointer', cursor: 'pointer', title: 'Help' } },
       });
-      expect(await a.answer(5)).toMatchObject({ ok: true, message: 'Played 1 event.' });
+      // What the input showed that the frames do not carry goes to the person whose input it was.
+      expect(await a.answer(5)).toMatchObject({
+        ok: true,
+        message: 'Played 1 event.',
+        overlay: { kind: 'pointer', cursor: 'pointer', title: 'Help' },
+      });
     } finally {
       worker.socket.destroy();
       a.socket.close();

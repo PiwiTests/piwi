@@ -875,6 +875,30 @@
     "message": "Désactive Interagir et reprend le test là où vous avez laissé sa page.",
     "description": "Tooltip of the Give back and resume button (runui_giveBackResume)."
   },
+  "runui_pageList": {
+    "message": "Liste de la page",
+    "description": "Label of the list a page's <select> opens, which the live view draws over the page in place of the browser's: choosing an option chooses it on the page."
+  },
+  "runui_pageMenu": {
+    "message": "Menu de la page",
+    "description": "Label of the page's context menu, which the live view draws over the page where a right click opened the browser's."
+  },
+  "runui_menuBack": {
+    "message": "Retour",
+    "description": "Entry of the page's context menu (runui_pageMenu): goes back in the page's history."
+  },
+  "runui_menuForward": {
+    "message": "Avancer",
+    "description": "Entry of the page's context menu (runui_pageMenu): goes forward in the page's history."
+  },
+  "runui_menuReload": {
+    "message": "Actualiser",
+    "description": "Entry of the page's context menu (runui_pageMenu): reloads the page."
+  },
+  "runui_menuSelectAll": {
+    "message": "Tout sélectionner",
+    "description": "Entry of the page's context menu (runui_pageMenu): selects all of the page's text."
+  },
   "runui_assistedBy": {
     "message": "Assisté par $who$",
     "description": "Line under a watched worker's page while someone else assists its running test (runui_laneAssist): their clicks and keys reach the page. $who$ names the tool or person.",

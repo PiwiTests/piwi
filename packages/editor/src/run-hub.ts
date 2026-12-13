@@ -82,6 +82,7 @@ import {
   frameBytes,
   frameText,
   type FrameData,
+  type InputResult,
   type LaneViewFrame,
   type LaneViewLayer,
   type RunSessions,
@@ -797,12 +798,15 @@ export class RunHub {
           if (!connection.input.take(command.events.length)) {
             return reply({ ok: false, message: `Too much input: ${MAX_VIEW_EVENT_RATE} events a second at most.` });
           }
+          let played: InputResult;
           if (command.since === null) {
             const { ref, worker, test } = command;
-            return reply(await sessions.assistInput({ ref, worker, test }, connection.viewer, command.events));
+            played = await sessions.assistInput({ ref, worker, test }, connection.viewer, command.events);
+          } else {
+            const { ref, worker, since } = command;
+            played = await sessions.input({ ref, worker, since }, connection.viewer, command.events);
           }
-          const { ref, worker, since } = command;
-          return reply(await sessions.input({ ref, worker, since }, connection.viewer, command.events));
+          return reply(played, played.overlay ? { overlay: played.overlay } : {});
         }
         case 'assist': {
           const { ref, lane, on } = command;
