@@ -121,7 +121,7 @@ export const test = mergeTests(myTest, extendPiwiFixtures(base))
 Two rules:
 
 - The fixture names **`piwiCapture`** and **`piwiResources`** (the [resource ledger](/features/resource-leaks)) are reserved: a fixture of your own with either name replaces Piwi's.
-- If you **override `browser` or `page` yourself**, extend with `piwiFixtures` *after* your override so the capture wrapping still applies.
+- If you **override `browser` or `page` yourself**, extend with `piwiFixtures` *after* your override so the capture wrapping still applies. See [Remote browsers](./remote-browsers#attach-to-a-running-chromium-over-cdp).
 
 ## Cost & opt-outs
 
