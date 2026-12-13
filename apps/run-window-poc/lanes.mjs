@@ -528,12 +528,13 @@ function controller(send, reply) {
         ...(event.action === 'move' ? {} : { clickCount: event.clickCount ?? 1 }),
         modifiers,
       });
+      // The cursor there, unless the click closed the page.
       if (event.action !== 'down' && !event.buttons) {
-        const { result } = await send('Runtime.evaluate', {
+        const read = await send('Runtime.evaluate', {
           expression: `(${pointerAt})(${point(event)})`,
           returnByValue: true,
-        });
-        const next = result.value;
+        }).catch(() => null);
+        const next = read?.result.value;
         if (next && (next.cursor !== pointer.cursor || next.title !== pointer.title))
           reply({ type: 'pointer', ...(pointer = next) });
       }

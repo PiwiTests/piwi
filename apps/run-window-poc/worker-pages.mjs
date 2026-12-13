@@ -292,8 +292,9 @@ function controller(page, reply, internal) {
         const options = { button: event.button ?? 'left', clickCount: event.clickCount ?? 1 };
         await (event.action === 'down' ? page.mouse.down(options) : page.mouse.up(options));
       }
+      // The cursor there, unless the click closed the page.
       if (event.action !== 'down' && !event.buttons) {
-        const next = await page.evaluate(`(${pointerAt})(${point(event)})`);
+        const next = await page.evaluate(`(${pointerAt})(${point(event)})`).catch(() => null);
         if (next && (next.cursor !== pointer.cursor || next.title !== pointer.title))
           reply({ type: 'pointer', ...(pointer = next) });
       }
