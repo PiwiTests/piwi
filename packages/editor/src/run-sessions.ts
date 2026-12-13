@@ -60,6 +60,7 @@ import {
   type RunLiveState,
   type RunQuery,
   type RunTake,
+  type RunFrameRecord,
   type RunToHub,
   type SnapshotAnswer,
   type TraceAnswer,
@@ -983,11 +984,12 @@ export class RunSessions {
    * A worker connected with `attach`: it joins its run's session, a new one when none runs, hears which of the stops it
    * holds only then the service shows (`attached`, to a worker that lists them: a failure's, unless its run holds none),
    * with what the service is called when it is not the editor (`host`), and the breakpoints sent for the run since it
-   * started. Returns where its next lines go. A connection naming the index of a worker connected now is closed:
+   * started; then, a worker that lists `bytes`, that its images may come as run records (`bytes`). Returns where its
+   * next lines and records go. A connection naming the index of a worker connected now is closed:
    * another process the run's environment reached (a test running Playwright itself) takes no worker's place. The
    * workers of a command that ended are let go with its session (`commandEnded`), so those of a rerun start a new one.
    */
-  attach(socket: net.Socket, attach: RunAttach): (line: string) => void {
+  attach(socket: net.Socket, attach: RunAttach): (line: string | RunFrameRecord) => void {
     let session = this.sessions.get(attach.ref);
     const holder = session?.workers.get(attach.workerIndex);
     if (holder && !holder.socket.destroyed) {
@@ -1043,6 +1045,7 @@ export class RunSessions {
     if (holder) this.closeWorker(holder);
     socket.on('close', () => this.detach(own, worker));
     this.tellHolds(session, worker);
+    if (worker.features.has('bytes')) this.send(worker, { type: 'bytes' });
     const breakpoints = this.breakpoints.get(attach.ref);
     if (breakpoints) this.sendBreakpoints(worker, attach.ref, breakpoints, session.root);
     if (this.followedRuns.has(attach.ref) && worker.takes.has('events'))
@@ -2481,9 +2484,9 @@ export class RunSessions {
     this.sessions.clear();
   }
 
-  private read(session: Session, worker: Worker, line: string): void {
+  private read(session: Session, worker: Worker, line: string | RunFrameRecord): void {
     if (session.workers.get(worker.index) !== worker) return;
-    const message = parseRunToHub(line);
+    const message = typeof line === 'string' ? parseRunToHub(line) : withImageText(line);
     if (!message) return;
     switch (message.type) {
       case 'test-begin': {
@@ -2931,6 +2934,15 @@ export class RunSessions {
 }
 
 /** The lane `parallelIndex` of a run as it stands while the worker `index` is its worker; null otherwise. */
+/**
+ * A frame a worker sent as a run record, as its line would carry it: its image in base64, for the viewers, which every
+ * transport sends as text. A record skips the check of that text as it is read, the cost of a frame as a line.
+ */
+function withImageText(record: RunFrameRecord): RunToHub {
+  const data = Buffer.from(record.data.buffer, record.data.byteOffset, record.data.length).toString('base64');
+  return { ...record, data };
+}
+
 function laneOfWorker(session: Session, index: number, parallelIndex: number): HubLane | null {
   const lane = session.laneStates.get(parallelIndex);
   return lane?.worker === index ? lane : null;

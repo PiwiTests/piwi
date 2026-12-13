@@ -399,6 +399,9 @@ What the package does to a user's run, process by process.
   the worker's tests and stops: each frame goes as `lane-frame` with the test it shows and
   the stop the worker stands at (none while it runs), and none goes between two tests. At a
   stop the lane view shows, `input` and the actions in the page take it as that stop's view.
+- `bytes`, to a worker whose `run-attach` lists it in `features`, says the service reads
+  images as run records: each `frame` and `lane-frame` then goes as the JPEG's bytes behind
+  a JSON header (`encodeRunRecord`, `tellFrame`), else as a line, in base64.
 - `input` plays a viewer's mouse, wheel, key and text events (`@piwitests/core/run-view`:
   Playwright's key names alone, nothing evaluated) with `page.mouse` and `page.keyboard`
   through internal calls: trusted input that reaches whatever is at the point, Piwi's

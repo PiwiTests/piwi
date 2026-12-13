@@ -1308,4 +1308,60 @@ describe('a lane watched on the hub', () => {
       b.socket.close();
     }
   });
+
+  test('tells a worker that lists bytes to send its images as run records, and sends them on as base64', async () => {
+    const a = await paired();
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 3,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.80.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane', 'bytes'],
+    });
+    worker.begin();
+    try {
+      expect(await worker.next('bytes')).toEqual({ type: 'bytes' });
+      await waitFor(() => a.session(ref)?.workers[0]?.intents);
+      a.send({ type: 'watch', id: 2, ref, lane: 0, on: true });
+      const asked = await worker.next('request');
+      worker.send({
+        type: 'answer',
+        request: (asked as { request: number }).request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+      await a.answer(2);
+      const data = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x0a, 0x00]);
+      worker.record({ type: 'lane-frame', test: 'id-adds a mug', stop: null, width: 1280, height: 720, data });
+      const [frame] = await waitFor(() => (a.lanes().length ? a.lanes() : undefined));
+      expect(frame).toMatchObject({ worker: 3, width: 1280, height: 720, data: Buffer.from(data).toString('base64') });
+      // A line after the record still reads.
+      worker.send({ type: 'lane-frame', test: 'id-adds a mug', stop: null, width: 640, height: 400, data: '/9j/4A==' });
+      await waitFor(() => (a.lanes().length > 1 ? true : undefined));
+      expect(a.lanes()[1]).toMatchObject({ width: 640, data: '/9j/4A==' });
+    } finally {
+      worker.socket.destroy();
+      a.socket.close();
+    }
+  });
+
+  test('tells a worker that does not list bytes nothing of them', async () => {
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir).attach(channel.token, ref, 4);
+    try {
+      await waitFor(() => (worker.heard.some((m) => m.type === 'attached') ? true : undefined));
+      await new Promise((r) => setTimeout(r, 100));
+      expect(worker.heard.filter((m) => m.type === 'bytes')).toEqual([]);
+    } finally {
+      worker.socket.destroy();
+    }
+  });
 });

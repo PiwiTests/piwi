@@ -18,7 +18,6 @@ import * as path from 'node:path';
 import {
   IDE_PAUSED_MESSAGE,
   formatRecordChannel,
-  lineReader,
   parseHandoffToEditor,
   type HandoffMode,
   type HandoffReason,
@@ -26,7 +25,15 @@ import {
   type HandoffToTest,
   type IdeRecorderPaused,
 } from '@piwitests/core/ide-recorder';
-import { parseRunMainToHub, parseRunToHub, type RunMainToHub, type RunToHub } from '@piwitests/core/run-channel';
+import {
+  parseRunMainToHub,
+  parseRunToHub,
+  readRunRecord,
+  runChannelReader,
+  type RunFrameRecord,
+  type RunMainToHub,
+  type RunToHub,
+} from '@piwitests/core/run-channel';
 import { RecorderHost } from './host-state.js';
 import type { LauncherEvents, LauncherFactory } from './sessions.js';
 
@@ -58,8 +65,14 @@ export interface RecordChannelOptions {
   onAttach(handoff: Handoff): void;
   /** A test asked for one check (`mode: 'check'`): the service takes it at once. Without it, the check is refused. */
   onCheck?(handoff: Handoff): void;
-  /** A worker opened its run connection: returns where its next lines go. Without it, the connection is closed. */
-  onRun?(socket: net.Socket, attach: Extract<RunToHub, { type: 'run-attach' }>): (line: string) => void;
+  /**
+   * A worker opened its run connection: returns where its next lines and its run records go, each record checked
+   * (`readRunRecord`). Without it, the connection is closed.
+   */
+  onRun?(
+    socket: net.Socket,
+    attach: Extract<RunToHub, { type: 'run-attach' }>,
+  ): (line: string | RunFrameRecord) => void;
   /** A run's own process opened its connection (`run-begin`): returns where its next lines go. Without it, it is closed. */
   onRunMain?(socket: net.Socket, begin: Extract<RunMainToHub, { type: 'run-begin' }>): (line: string) => void;
   /** How long a hand-off waits for the editor; {@link HANDOFF_WAIT_MS} by default. */
@@ -157,13 +170,15 @@ export class RecordChannel {
 
   /**
    * A test connected: its first line must be an attach, a worker's run-attach or the run's own `run-begin`, with the
-   * token; anything else closes it.
+   * token; anything else closes it. A run record comes only on a worker's run connection: anywhere else it closes the
+   * connection, and one that is not a frame is passed over.
    */
   private accept(socket: net.Socket): void {
-    socket.setEncoding('utf8');
     let handoff: Handoff | null = null;
-    let run: ((line: string) => void) | null = null;
-    const read = lineReader(
+    let run: ((line: string | RunFrameRecord) => void) | null = null;
+    /** Whether `run` is a worker's, which sends run records. */
+    let worker = false;
+    const read = runChannelReader(
       (line) => {
         // A connection closed (a refused first line, a run connection let go) reads nothing more, its chunk included.
         if (socket.destroyed) return;
@@ -178,8 +193,12 @@ export class RecordChannel {
           const begin = attach ? null : parseRunMainToHub(line);
           if (attach?.type === 'run-attach' && sameToken(attach.token, this.token) && this.options.onRun) {
             run = this.options.onRun(socket, attach);
+            worker = true;
           } else if (begin?.type === 'run-begin' && sameToken(begin.token, this.token) && this.options.onRunMain) {
-            run = this.options.onRunMain(socket, begin);
+            const main = this.options.onRunMain(socket, begin);
+            run = (next) => {
+              if (typeof next === 'string') main(next);
+            };
           } else socket.destroy();
           return;
         }
@@ -213,6 +232,12 @@ export class RecordChannel {
         timer.unref?.();
         this.pending.set(id, { handoff, timer });
         this.options.onAttach(handoff);
+      },
+      (header, data) => {
+        if (socket.destroyed) return;
+        if (!run || !worker) return void socket.destroy();
+        const record = readRunRecord(header, data);
+        if (record) run(record);
       },
       () => socket.destroy(),
     );

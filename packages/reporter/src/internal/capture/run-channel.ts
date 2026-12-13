@@ -13,6 +13,7 @@ import {
   RUN_INTENT_NAMES,
   RUN_TAKES,
   TERMINAL_REF_PREFIX,
+  encodeRunRecord,
   parseHubToRun,
   type ActAnswer,
   type BindAnswer,
@@ -25,6 +26,7 @@ import {
   type Place,
   type RefLocatorAnswer,
   type RunActAction,
+  type RunFrameRecord,
   type RunEvent,
   type RunHold,
   type RunActing,
@@ -237,6 +239,8 @@ let control: RunControl | null = null;
 let shown = new Set<RunHold>();
 /** What the service the run connection reaches calls itself (`attached`), when it is not the editor. */
 let host: string | null = null;
+/** Whether the service reads images as run records (`bytes`): each frame then goes so. */
+let bytesOn = false;
 let stops = 0;
 let held: HeldStop | null = null;
 /** The outline of a locator's matches in a stopped page, and the stop it belongs to. */
@@ -398,6 +402,7 @@ export async function openRunChannel(
   dropPendingPosition();
   layersAsked = new Set();
   host = null;
+  bytesOn = false;
   opening.unref();
   opening.on(
     'data',
@@ -534,6 +539,13 @@ export function closeRunChannel(): void {
 /** Whether the worker's run connection is open. */
 export function runChannelOpen(): boolean {
   return !!socket && !socket.destroyed;
+}
+
+/** Send the editor a frame: as a run record once the service reads them (`bytes`), else as a line, in base64. */
+function tellFrame(record: RunFrameRecord): void {
+  if (!socket || socket.destroyed) return;
+  if (bytesOn) socket.write(encodeRunRecord(record));
+  else tellHub({ ...record, data: Buffer.from(record.data).toString('base64') });
 }
 
 /** Send the editor a message, when the run connection is open. A test's end lets go of the browser it shared. */
@@ -792,13 +804,13 @@ function startLaneView(): IntentAnswer {
     send: (frame) => {
       // A frame of the lane names its test: a stop held outside one shows on its own view alone.
       if (frame.test === null) return;
-      tellHub({
+      tellFrame({
         type: 'lane-frame',
         test: frame.test,
         stop: frame.stop,
         width: frame.width,
         height: frame.height,
-        data: frame.data.toString('base64'),
+        data: frame.data,
       });
     },
     refuse: (why, at) => tellHub({ type: 'lane-frame', test: at.test, stop: at.stop, refused: why ?? TOO_HEAVY }),
@@ -1049,7 +1061,7 @@ async function openView(page: Page, stop: number): Promise<View | null> {
     busy: framesBackedUp,
     send: (frame) => {
       if (!ours(frame)) return;
-      tellHub({ type: 'frame', stop, width: frame.width, height: frame.height, data: frame.data.toString('base64') });
+      tellFrame({ type: 'frame', stop, width: frame.width, height: frame.height, data: frame.data });
     },
     refuse: (why, at) => {
       if (ours(at)) tellHub({ type: 'frame', stop, refused: why ?? TOO_HEAVY });
@@ -1299,6 +1311,9 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
     case 'attached':
       shown = new Set(message.holds);
       host = message.host ?? null;
+      return;
+    case 'bytes':
+      bytesOn = true;
       return;
     case 'events':
       eventsOn = message.on;

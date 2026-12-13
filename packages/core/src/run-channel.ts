@@ -21,7 +21,9 @@
  * on. A person shares the run on the team instance's run page from the editor's surfaces (`share`, **Share live**):
  * each worker then opens its live view stream there (`@piwitests/core/live-view`), and says how it stands (`live`).
  * Each message is one line of JSON, at most `MAX_HANDOFF_LINE` long (`lineReader`), checked field by field on both
- * sides. A side ignores a message it cannot read.
+ * sides. A worker the service told it reads them (`bytes`) sends each image of a page as a run record instead
+ * (`encodeRunRecord`): the image's bytes behind its message, which the service reads among the lines
+ * (`runChannelReader`). A side ignores a message it cannot read.
  */
 import {
   isLaneThumbData,
@@ -35,7 +37,9 @@ import {
   type LaneThumb,
   type PageEvent,
 } from './live-layers';
+import { MAX_HANDOFF_LINE } from './ide-recorder';
 import {
+  MAX_LIVE_HEADER,
   parseLiveAsk,
   parseLiveAskAnswer,
   readLiveCallLog,
@@ -43,7 +47,15 @@ import {
   type LiveAskAnswer,
   type LiveCallLog,
 } from './live-view';
-import { isViewFrameData, isViewKeyCombo, isViewPoint, isViewSize, readViewInput, type ViewInput } from './run-view';
+import {
+  MAX_VIEW_FRAME,
+  isViewFrameData,
+  isViewKeyCombo,
+  isViewPoint,
+  isViewSize,
+  readViewInput,
+  type ViewInput,
+} from './run-view';
 
 export const RUN_CHANNEL_ENV = 'PIWI_RUN_CHANNEL';
 
@@ -183,13 +195,22 @@ export type RunTake = RunIntent | RunQuery | RunViewTake | RunAgentTake | RunCon
  * (`waiting`) and end the test there as asked (`give-up`); bring the test's window to the front at a stop its pause
  * bar shows (`front`, **Show the browser**); send the layers of its lane view a viewer asks beside the images
  * (`layers`: the message `layers`, the request `text`, its `lane-layer` messages); say where its running attempt's
- * trace grows (`trace`: the request `trace`); and say where in the user's code each call of its running test begins,
- * as asked (`positions`: the message `positions`, its `position` messages).
+ * trace grows (`trace`: the request `trace`); say where in the user's code each call of its running test begins,
+ * as asked (`positions`: the message `positions`, its `position` messages); and send each image of a page as a run
+ * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`).
  */
-export type RunFeature = 'view-lane' | 'give-up' | 'front' | 'layers' | 'trace' | 'positions';
+export type RunFeature = 'view-lane' | 'give-up' | 'front' | 'layers' | 'trace' | 'positions' | 'bytes';
 
 /** Everything a worker does beyond `takes`: a worker of an older reporter lists fewer, or none. */
-export const RUN_FEATURES: readonly RunFeature[] = ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions'];
+export const RUN_FEATURES: readonly RunFeature[] = [
+  'view-lane',
+  'give-up',
+  'front',
+  'layers',
+  'trace',
+  'positions',
+  'bytes',
+];
 
 /** The most `position` messages a worker sends a second, the latest call begun in each while is told at its end. */
 export const POSITIONS_PER_SECOND = 4;
@@ -663,6 +684,11 @@ export type HubToRun =
    * worker that listed them.
    */
   | { type: 'attached'; holds: RunHold[]; host?: string }
+  /**
+   * The service reads images as bytes, to a worker that lists `bytes` in `features`: from then on the worker sends each
+   * `frame` and `lane-frame` that carries an image as a run record (`encodeRunRecord`).
+   */
+  | { type: 'bytes' }
   /** The run's breakpoints from now on, in place of `PIWI_PAUSE_AT` and of the ones sent before. */
   | { type: 'breakpoints'; places: Place[] }
   /** Stop before the next call of the running test, or of the next test. */
@@ -1294,6 +1320,134 @@ function isPageUrl(value: unknown): value is string {
   }
 }
 
+/** The first byte of a run record, which no line of JSON begins with. */
+export const RUN_RECORD_MARK = 0;
+
+/** A frame a worker sends as a run record: its message, and the bytes of its image (`data`), a JPEG. */
+export type RunFrameRecord =
+  | { type: 'frame'; stop: number; width: number; height: number; data: Uint8Array }
+  | { type: 'lane-frame'; test: string; stop: number | null; width: number; height: number; data: Uint8Array };
+
+/**
+ * The run record of a frame: `RUN_RECORD_MARK`, then a live message of `@piwitests/core/live-view` (its header's length
+ * as a 32-bit unsigned big-endian number, the header as UTF-8 JSON, its data's length the same way, then the data), the
+ * frame's message without its image as the header and the image as the data.
+ */
+export function encodeRunRecord(record: RunFrameRecord): Uint8Array {
+  const { data, ...message } = record;
+  const json = new TextEncoder().encode(JSON.stringify(message));
+  const bytes = new Uint8Array(9 + json.length + data.length);
+  const view = new DataView(bytes.buffer);
+  bytes[0] = RUN_RECORD_MARK;
+  view.setUint32(1, json.length);
+  bytes.set(json, 5);
+  view.setUint32(5 + json.length, data.length);
+  bytes.set(data, 9 + json.length);
+  return bytes;
+}
+
+/**
+ * A run record a worker sent, its header and its bytes checked as `parseRunToHub` checks the message as a line, its
+ * image from 1 byte to `MAX_VIEW_FRAME`; null when it is not one.
+ */
+export function readRunRecord(header: Record<string, unknown>, data: Uint8Array): RunFrameRecord | null {
+  const { type, test, stop, width, height } = header;
+  if (data.length < 1 || data.length > MAX_VIEW_FRAME || !isViewSize(width, height)) return null;
+  const size = { width: width as number, height: height as number };
+  if (type === 'frame') return isInt(stop, 1) ? { type, stop, ...size, data } : null;
+  if (type !== 'lane-frame' || (stop !== null && !isInt(stop, 1))) return null;
+  const shown = typeof test === 'string' && test && test.length <= 256 ? test : null;
+  return shown ? { type, test: shown, stop, ...size, data } : null;
+}
+
+/**
+ * A reader of a run connection as it arrives, in chunks of any size: each line of JSON goes to `onLine` without its end
+ * (a blank one left out), each run record to `onRecord` as its header and a copy of its bytes, in the order they came.
+ * A line longer than `MAX_HANDOFF_LINE`, a record whose header is longer than `MAX_LIVE_HEADER` or not a JSON object,
+ * or whose data is longer than `MAX_VIEW_FRAME`, calls `onOverflow`, and nothing more is read. The bytes not read yet
+ * wait as the chunks they came in, joined once a line or a record is whole.
+ */
+export function runChannelReader(
+  onLine: (line: string) => void,
+  onRecord: (header: Record<string, unknown>, data: Uint8Array) => void,
+  onOverflow: () => void,
+): (chunk: Uint8Array) => void {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  /** How many bytes of the line in waiting were searched for its end already. */
+  let searched = 0;
+  let broken = false;
+  const decoder = new TextDecoder();
+  /** The first `length` bytes waiting, as one array of their own; taken out of the chunks when `remove`. */
+  const first = (length: number, remove: boolean): Uint8Array => {
+    const out = new Uint8Array(length);
+    let at = 0;
+    let index = 0;
+    while (at < length) {
+      const part = chunks[index]!;
+      const n = Math.min(part.length, length - at);
+      out.set(part.subarray(0, n), at);
+      at += n;
+      if (!remove) index++;
+      else if (n === part.length) chunks.shift();
+      else chunks[0] = part.subarray(n);
+    }
+    if (remove) size -= length;
+    return out;
+  };
+  /** Where the line in waiting ends (its newline), across the chunks; -1 while it has not come. */
+  const lineEnd = (): number => {
+    let offset = 0;
+    for (const part of chunks) {
+      if (offset + part.length > searched) {
+        const at = part.indexOf(10, Math.max(0, searched - offset));
+        if (at >= 0) return offset + at;
+      }
+      offset += part.length;
+    }
+    searched = size;
+    return -1;
+  };
+  const fail = (): void => {
+    broken = true;
+    chunks.length = 0;
+    size = 0;
+    onOverflow();
+  };
+  return (chunk) => {
+    if (broken || !chunk.length) return;
+    chunks.push(chunk);
+    size += chunk.length;
+    while (size && !broken) {
+      if (chunks[0]![0] === RUN_RECORD_MARK) {
+        if (size < 5) return;
+        const headerLength = new DataView(first(5, false).buffer).getUint32(1);
+        if (headerLength > MAX_LIVE_HEADER) return fail();
+        if (size < 9 + headerLength) return;
+        const dataLength = new DataView(first(9 + headerLength, false).buffer).getUint32(5 + headerLength);
+        if (dataLength > MAX_VIEW_FRAME) return fail();
+        if (size < 9 + headerLength + dataLength) return;
+        first(5, true);
+        const header = readJson(decoder.decode(first(headerLength, true)));
+        if (!header) return fail();
+        first(4, true);
+        const data = first(dataLength, true);
+        searched = 0;
+        onRecord(header, data);
+        continue;
+      }
+      const end = lineEnd();
+      if (end < 0) {
+        if (size > MAX_HANDOFF_LINE) fail();
+        return;
+      }
+      const line = decoder.decode(first(end + 1, true).subarray(0, end));
+      searched = 0;
+      if (line.trim()) onLine(line);
+    }
+  };
+}
+
 /**
  * A line the editor service sent, checked field by field; null when it is not one, `unknown` for a type, a control
  * action or a request this version does not know.
@@ -1303,6 +1457,8 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
   if (!value) return null;
   const unknown = (what: string): UnknownMessage => ({ type: 'unknown', what: what.slice(0, 64) });
   switch (value.type) {
+    case 'bytes':
+      return { type: 'bytes' };
     case 'attached': {
       const holds = readHolds(value.holds);
       if (!holds) return null;

@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { RECORD_CHANNEL_ENV } from '../src/ide-recorder';
-import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
+import { MAX_LIVE_HEADER } from '../src/live-view';
+import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
 import {
+  RUN_RECORD_MARK,
+  encodeRunRecord,
+  readRunRecord,
+  runChannelReader,
   MAX_KEPT_BODY,
   MAX_KEPT_RESPONSES,
   MAX_LIVE_WHY,
@@ -958,7 +963,7 @@ describe('the run channel', () => {
         features: ['view-lane'],
       } satisfies RunToHub;
       expect(parseRunToHub(line(attach))).toEqual(attach);
-      expect(RUN_FEATURES).toEqual(['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions']);
+      expect(RUN_FEATURES).toEqual(['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes']);
       expect(parseRunToHub(line({ ...attach, features: ['fly', 'view-lane'] }))).toMatchObject({
         features: ['view-lane'],
       });
@@ -1293,5 +1298,92 @@ describe('a job the desktop app runs in a throwaway checkout', () => {
     expect(withoutCheckout('desktop-3-at-0123456789ab-unattended')).toBe('desktop-3-unattended');
     expect(withoutCheckout('desktop-12-unattended')).toBe('desktop-12-unattended');
     expect(withoutCheckout('terminal-1-at-abc1234')).toBe('terminal-1-at-abc1234');
+  });
+});
+
+describe('images as run records', () => {
+  const jpeg = Uint8Array.from({ length: 3000 }, (_, i) => (i * 7) % 256);
+  const laneFrame = { type: 'lane-frame', test: 't1', stop: null, width: 1280, height: 720, data: jpeg } as const;
+  const stopFrame = { type: 'frame', stop: 3, width: 640, height: 400, data: jpeg } as const;
+
+  /** What a reader hears of `chunks`, in order. */
+  function hear(chunks: Uint8Array[]): { lines: string[]; records: unknown[]; overflows: number } {
+    const heard = { lines: [] as string[], records: [] as unknown[], overflows: 0 };
+    const read = runChannelReader(
+      (line) => heard.lines.push(line),
+      (header, data) => heard.records.push(readRunRecord(header, data)),
+      () => heard.overflows++,
+    );
+    for (const chunk of chunks) read(chunk);
+    return heard;
+  }
+
+  const text = (value: string): Uint8Array => new TextEncoder().encode(value);
+  const joined = (...parts: Uint8Array[]): Uint8Array => {
+    const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    return all;
+  };
+
+  test('are read among the lines, in the order they came, whatever the chunks', () => {
+    const stream = joined(
+      text('{"type":"test-begin"}\n'),
+      encodeRunRecord(laneFrame),
+      text('\n{"type":"position","é":"ü"}\n'),
+      encodeRunRecord(stopFrame),
+    );
+    for (const size of [1, 2, 5, 9, 64, 4096, stream.length]) {
+      const chunks: Uint8Array[] = [];
+      for (let at = 0; at < stream.length; at += size) chunks.push(stream.subarray(at, at + size));
+      const heard = hear(chunks);
+      expect(heard.lines).toEqual(['{"type":"test-begin"}', '{"type":"position","é":"ü"}']);
+      expect(heard.records).toEqual([laneFrame, stopFrame]);
+      expect(heard.overflows).toBe(0);
+    }
+  });
+
+  test('begin with a byte no line of JSON begins with, and carry the image as it was', () => {
+    const record = encodeRunRecord(laneFrame);
+    expect(record[0]).toBe(RUN_RECORD_MARK);
+    const heard = hear([record]);
+    expect((heard.records[0] as { data: Uint8Array }).data).toEqual(jpeg);
+  });
+
+  test('are checked as the message is as a line', () => {
+    const check = (header: Record<string, unknown>, data: Uint8Array = jpeg) => readRunRecord(header, data);
+    expect(check({ type: 'lane-frame', test: 't1', stop: 2, width: 10, height: 10 })).not.toBeNull();
+    expect(check({ type: 'lane-frame', test: '', stop: null, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'lane-frame', test: 't1', stop: 0, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'frame', stop: null, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'frame', stop: 1, width: 0, height: 10 })).toBeNull();
+    expect(check({ type: 'test-begin', stop: 1, width: 10, height: 10 })).toBeNull();
+    expect(check({ type: 'frame', stop: 1, width: 10, height: 10 }, new Uint8Array(0))).toBeNull();
+    expect(check({ type: 'frame', stop: 1, width: 10, height: 10 }, new Uint8Array(MAX_VIEW_FRAME + 1))).toBeNull();
+  });
+
+  test('stop the reader at a header or an image too long, or a header that is not JSON', () => {
+    const header = (length: number) => {
+      const bytes = new Uint8Array(5);
+      new DataView(bytes.buffer).setUint32(1, length);
+      return bytes;
+    };
+    expect(hear([header(MAX_LIVE_HEADER + 1), text('{"type":"late"}\n')])).toEqual({
+      lines: [],
+      records: [],
+      overflows: 1,
+    });
+    const long = encodeRunRecord({ ...stopFrame, data: new Uint8Array(MAX_VIEW_FRAME + 1) });
+    expect(hear([long.subarray(0, 64)]).overflows).toBe(1);
+    const notJson = joined(header(3), text('abc'), new Uint8Array(4), text('{"type":"late"}\n'));
+    expect(hear([notJson])).toEqual({ lines: [], records: [], overflows: 1 });
+  });
+
+  test('are sent only once the service says it reads them', () => {
+    expect(RUN_FEATURES).toContain('bytes');
+    expect(parseHubToRun('{"type":"bytes"}')).toEqual({ type: 'bytes' });
   });
 });

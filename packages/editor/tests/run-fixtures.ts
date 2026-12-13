@@ -18,7 +18,15 @@ import {
 import { createConnection } from 'vscode-languageserver/node';
 import type { EditorDiscovery } from '@piwitests/core/editor-discovery';
 import { lineReader, parseRecordChannel } from '@piwitests/core/ide-recorder';
-import { parseHubToRun, type HubToRun, type RunHold, type RunTake, type RunToHub } from '@piwitests/core/run-channel';
+import {
+  encodeRunRecord,
+  parseHubToRun,
+  type HubToRun,
+  type RunFrameRecord,
+  type RunHold,
+  type RunTake,
+  type RunToHub,
+} from '@piwitests/core/run-channel';
 import { startServer, type ServerOptions } from '../src/server';
 import type {
   AgentsResult,
@@ -203,6 +211,11 @@ export class FakeWorker {
 
   send(message: RunToHub): void {
     this.socket.write(`${JSON.stringify(message)}\n`);
+  }
+
+  /** Sends an image as a run record, as a worker the service told it reads them (`bytes`) does. */
+  record(record: RunFrameRecord): void {
+    this.socket.write(encodeRunRecord(record));
   }
 
   /**
