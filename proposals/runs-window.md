@@ -6,8 +6,14 @@ the desktop app, then in every host that already follows runs. It is the window 
 Playwright's UI mode, and building it changes how the live view streams pages and how it hands out control, on the
 developer's machine and on the team instance.
 
-**Status.** Proposed 2026-12-13. Nothing is built in Piwi. The proof of concept runs on its own and is wired to
-nothing of Piwi (`npm run poc`, `poc:firefox`, `poc:multipage`, `poc:all` in `apps/run-window-poc/`). This record
+**Status.** Proposed 2026-12-13. Step 1's worker and hub half is built: frames go as bytes from the worker to the
+hub (`bytes`), every page of a lane is listed and a viewer pins one (`pages`), and the editor's views get a sharper
+image of a page that stood still. Still to come in step 1: bytes from the hub to the windows, and the editors' worker
+panel and the desktop's lane view showing the pages; then steps 2 to 8. The still image is a JPEG at quality 90, not a
+PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
+base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
+a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,
+`poc:multipage`, `poc:all` in `apps/run-window-poc/`). This record
 takes its measures and what it showed works, not its code (D11). For local runs it takes over Part 3 of
 [live-view-next.md](live-view-next.md), the test's other pages. That proposal keeps its video (Part 7) and everything
 else. It revises two recorded rules, each where it says so: input only at a stop (D8) and no view shared by every
@@ -193,15 +199,18 @@ What stays Playwright's:
 
 - **Every page is a source.** The sources are the pages of every context the test uses (`context.pages()`,
   `context.on('page')`).
-  - A lane lists its pages with their address, title and viewport. It shows `lanePageShown`'s pick unless a viewer pins
-    another page.
-  - A page is filmed only while a sink watches it, each within the lane's CPU budget.
+  - A lane lists its pages with their address and viewport (`lane-pages`). It shows `lanePageShown`'s pick unless a
+    viewer pins another page (`pins`, four a lane at most). A page's title would take a call into the page, so the
+    list leaves it out. Built.
+  - A page is filmed only while a sink watches it, each within the lane's CPU budget, a page pinned and shown once.
 - **From inside the worker, for every browser**: `page.screencast` in `page-view.ts`, which covers Chromium, Firefox, a
   remote browser through `connectOptions` and, once tried, WebKit (spike E). No DevTools port.
   - What only Chromium offers goes through a browser session the worker opens itself (`newBrowserCDPSession`): the
     window's bounds, to bring a headed browser on screen.
-- **A still frame.** Once a page has not changed for 300 ms, the source sends a lossless image of it
-  (`page.screenshot`, an internal call). Text is exact, and a still page is no longer held to the trace's 800 px (RT18).
+- **A still frame.** Once a page has not changed for 300 ms, the source sends a sharper image of it
+  (`page.screenshot`, an internal call), a second apart at most, to the sinks that ask for one: a JPEG at quality 90
+  now, a PNG once masking leaves the test's thread. Text is legible, and a still page is no longer held to the trace's
+  800 px (RT18). Built: `PageViewOptions.still`, `LaneSink.stillQuality`.
 - **The browser's own surfaces.** The window draws the `<select>` list, the context menu, the cursor and the tooltip
   from what read-only functions report from the page.
   - These functions are fixed in the reporter and run as internal calls, never sent by the hub (run-control D8).
@@ -212,9 +221,11 @@ What stays Playwright's:
 
 ## Part 3: The stream
 
-- **Bytes end to end.** The run channel carries frames as live messages, the length-prefixed header and bytes that
-  `@piwitests/core/live-view` already defines for the team instance (`encodeLiveMessage`).
-  - It does so behind a feature, `binary-frames` (live-runs D11), with a lenient reader shipped a release ahead.
+- **Bytes end to end.** The run channel carries frames as run records: a zero byte no JSON line starts with, then the
+  length-prefixed header and bytes of `@piwitests/core/live-view`'s live messages (`encodeRunRecord`), among the
+  lines.
+  - It does so behind a feature, `bytes` (live-runs D11): the hub tells a worker that lists it (`bytes`), so a hub
+    that predates it never receives one, and needs no lenient reader. Built.
   - The hub forwards the bytes as they came.
   - The desktop window and the editors' pages read a WebSocket behind the hub token in place of base64 in an
     EventSource.
@@ -236,7 +247,8 @@ What stays Playwright's:
 - **Masking off the test's thread.** The JPEG work of `live-mask.ts` moves to a worker thread of the worker process
   (spike C). Masked pixels still never leave that process (live-runs D3 stands). A page with a password field then
   streams like any other.
-- **Encodings.** On the developer's machine: JPEG while the page moves, PNG once it stands still. VP9 stays
+- **Encodings.** On the developer's machine: JPEG while the page moves, a sharper JPEG once it stands still, PNG once
+  masking leaves the test's thread. VP9 stays
   live-view-next Part 7's, for the team instance.
 
 ## Part 4: Control: Watch, Assist, Take over
@@ -327,7 +339,7 @@ Each lane has one driver, as today. What the driver may do has three levels:
 | D2 | **A view of a hub's run, never a runner of its own.** Runs start as they do today: commands built by the editor service, the desktop app's `spawn_tests`, Piwi Runner's requests. | Live-runs D9: one owner per run, no daemon. The proof of concept's runner is what made it stand apart. |
 | D3 | **Frames from inside the worker, for every browser; no DevTools port.** | It covers Firefox, WebKit and remote browsers. A port opens the browser to every program on the machine, the reason live-runs keeps `browser.bind` as a hand-off. |
 | D4 | **Every page a source**, one screencast a page shared by its sinks at the largest size asked. | Playwright gives a page one screencast client; the proof of concept showed that popups and second pages matter (live-view-next Part 3). |
-| D5 | **Bytes end to end**, as `@piwitests/core/live-view`'s live messages, behind the `binary-frames` feature. | Base64 adds a third and a JSON parse at each hop; the framing exists for the team instance; live-runs D11. |
+| D5 | **Bytes end to end**, as `@piwitests/core/live-view`'s live messages behind a mark byte, behind the `bytes` feature. | Base64 adds a third and a JSON parse at each hop; the framing exists for the team instance; live-runs D11. |
 | D6 | **Size and pace per sink from how it is shown; a lossless still when the page stops.** | Measured: 15 frames a second a tile more than doubled the run's CPU and 5 added 60%; one PNG costs 33 ms of browser CPU and makes text exact. |
 | D7 | **Masking stays in the worker process, off the test's thread.** | Live-runs D3 stands; at 48 to 170 ms an image on the test's thread, a masked page is held to two frames a second. |
 | D8 | **Three control levels. Assist for local runs alone, one driver, shown to every viewer, an assisted attempt interactive.** Revises the rule that input needs a stop, for local runs. | Tests that wait for a person can be helped only while they run; run-control D8 and ci-run-control D6 stand. |

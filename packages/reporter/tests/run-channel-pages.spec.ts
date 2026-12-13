@@ -12,7 +12,8 @@ import { startServer, type FakeServer, withoutCi } from './_helpers.js';
 /**
  * The pages of a worker's lane, in a real Playwright run through the built package: a fake editor service on the socket
  * the run names asks the worker's lane, then for its pages (`pins`, none yet), hears them listed as a test opens a
- * second page and navigates it, pins that page, and hears its frames apart from the lane's, each naming its page.
+ * second page and navigates it, pins that page, and hears its frames apart from the lane's, each naming its page. A
+ * test whose page stands still then sends a sharper image of it, once the page painted nothing new for a moment.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -26,6 +27,10 @@ const SECOND = { width: 500, height: 400 };
 /** How long the test looks at its pages, before and after the second one navigates. */
 const LOOK_MS = 1500;
 
+/** A page that paints nothing once loaded, with text the sharper image shows exactly. */
+const STILL = `<!doctype html><meta charset="utf-8"><style>body { margin: 0; font: 14px sans-serif }</style>
+<p>${'Small text that a sharper image keeps legible. '.repeat(40)}</p>`;
+
 /** A page that paints all the time. */
 const ANIMATED = `<!doctype html><meta charset="utf-8"><style>body { margin: 0 }
 #spin { position: absolute; left: 100px; top: 100px; width: 80px; height: 80px; background: linear-gradient(red, blue); animation: s 1s linear infinite } @keyframes s { to { transform: rotate(360deg) } }</style><div id="spin"></div>`;
@@ -38,6 +43,10 @@ test('two pages', async ({ page, context }) => {
   await second.goto('${base}/second?token=hunter2');
   await page.waitForTimeout(${LOOK_MS});
   await second.goto('${base}/third');
+  await page.waitForTimeout(${LOOK_MS});
+});
+test('still page', async ({ page }) => {
+  await page.goto('${base}/still');
   await page.waitForTimeout(${LOOK_MS});
 });
 `;
@@ -82,6 +91,27 @@ function onMessage(message: RunToHub): void {
 const lanePages = () =>
   heard.filter((m): m is Extract<RunToHub, { type: 'lane-pages' }> => m.type === 'lane-pages' && m.test !== null);
 const laneFrames = () => heard.filter((m): m is LaneFrame => m.type === 'lane-frame' && 'data' in m);
+/** Playwright's id of the test titled `title`, as the worker began it. */
+const testId = (title: string) =>
+  heard.find(
+    (m): m is Extract<RunToHub, { type: 'test-begin' }> =>
+      m.type === 'test-begin' && m.title[m.title.length - 1] === title,
+  )?.testId;
+
+/**
+ * The first value of a JPEG's first quantization table: 3 at quality 90, 13 at quality 60 (the table's 16 scaled by
+ * libjpeg's quality factor).
+ */
+function firstQuantum(base64: string): number | null {
+  const data = Buffer.from(base64, 'base64');
+  for (let at = 2; at + 5 < data.length;) {
+    if (data[at] !== 0xff) return null;
+    const marker = data[at + 1]!;
+    if (marker === 0xdb) return data[at + 5]!;
+    at += 2 + data.readUInt16BE(at + 2);
+  }
+  return null;
+}
 
 function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
@@ -110,9 +140,9 @@ beforeAll(async () => {
     );
   });
   await new Promise<void>((resolve) => hub.listen(socketPath, resolve));
-  server = await startServer((_req, res) => {
+  server = await startServer((req, res) => {
     res.writeHead(200, { 'content-type': 'text/html' });
-    res.end(ANIMATED);
+    res.end(new URL(req.url, 'http://x').pathname === '/still' ? STILL : ANIMATED);
   });
   write('tests/pages.spec.cjs', SPEC(server.url));
   write(
@@ -171,8 +201,11 @@ afterAll(async () => {
 });
 
 describe('the pages of a worker’s lane', () => {
-  it('lets the test pass', () => {
-    expect(tests, output).toEqual([{ title: 'two pages', status: 'passed' }]);
+  it('lets the tests pass', () => {
+    expect(tests, output).toEqual([
+      { title: 'two pages', status: 'passed' },
+      { title: 'still page', status: 'passed' },
+    ]);
   });
 
   it('lists the lane’s pages as the test opens and navigates them, the page shown marked, credentials hidden', () => {
@@ -197,6 +230,21 @@ describe('the pages of a worker’s lane', () => {
     const shown = lanePages()
       .find((m) => m.pages.length === 2)!
       .pages.find((p) => p.shown)!.page;
-    for (const frame of ofLane) expect(frame).toMatchObject({ page: shown, ...VIEWPORT });
+    for (const frame of ofLane.filter((m) => m.test === testId('two pages'))) {
+      expect(frame).toMatchObject({ page: shown, ...VIEWPORT });
+    }
+  });
+
+  it('sends a sharper image of a page that stood still, and none of a page that keeps painting', () => {
+    const quanta = (title: string) =>
+      laneFrames()
+        .filter((m) => m.test === testId(title) && !m.pinned)
+        .map((m) => firstQuantum(m.data));
+    const still = quanta('still page');
+    expect(still.length, output).toBeGreaterThan(0);
+    expect(still.some((q) => q !== null && q <= 4)).toBe(true);
+    const moving = quanta('two pages');
+    expect(moving.length).toBeGreaterThan(0);
+    expect(moving.every((q) => q !== null && q >= 10)).toBe(true);
   });
 });

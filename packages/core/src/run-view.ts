@@ -13,6 +13,8 @@ export const MAX_VIEW_WIDTH = 1280;
 export const MAX_VIEW_HEIGHT = 800;
 /** The JPEG quality a view asks for. */
 export const VIEW_QUALITY = 60;
+/** The JPEG quality of the sharper image a view sends of a page that stood still. */
+export const STILL_QUALITY = 90;
 /** The longest frame sent, in bytes of JPEG: a longer one is dropped. */
 export const MAX_VIEW_FRAME = 384 * 1024;
 /** The longest frame's data, in characters of base64. */

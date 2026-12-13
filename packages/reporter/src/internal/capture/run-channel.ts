@@ -48,6 +48,7 @@ import {
   MAX_VIEW_WIDTH,
   LatestPacer,
   RateWindow,
+  STILL_QUALITY,
   VIEW_QUALITY,
   type ViewButton,
   type ViewInput,
@@ -172,6 +173,7 @@ const VIEW_FRAMES: Omit<LaneSink, 'busy' | 'send' | 'refuse'> = {
   quality: VIEW_QUALITY,
   fps: MAX_VIEW_FPS,
   maxFrameBytes: MAX_VIEW_FRAME,
+  stillQuality: STILL_QUALITY,
   lightQuality: LIGHT_QUALITY,
   shotMs: SHOT_MS,
 };

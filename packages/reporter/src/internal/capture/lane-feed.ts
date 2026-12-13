@@ -61,6 +61,11 @@ export interface LaneSink {
   /** The longest frame it takes, in bytes. */
   maxFrameBytes: number;
   /**
+   * The JPEG quality of the sharper image it takes of a page that stood still (`PageFrame.still`); a sink that leaves
+   * it out takes none.
+   */
+  stillQuality?: number;
+  /**
    * The quality of the lighter image taken in place of a frame too long, and how often at most; `shotMs` is also how
    * long a view waits, after a frame that did not go, before it takes an image of a still page.
    */
@@ -396,7 +401,7 @@ function pacerOf(own: Subscriber): LatestPacer<LaneFrame> {
     ...(own.sink.spacing ? { spacing: own.sink.spacing } : {}),
     busy: () => own.sink.busy(),
     send: (frame) => {
-      if (!subscribers.has(own) || !current(frame)) return;
+      if (!subscribers.has(own) || !current(frame) || (frame.still && !own.sink.stillQuality)) return;
       own.last = frame;
       own.sink.send(frame);
     },
@@ -467,12 +472,25 @@ export function subscribeLane(sink: LaneSink): LaneSubscription {
 }
 
 /** What the sinks ask together. */
-type Asked = Pick<LaneSink, 'maxWidth' | 'maxHeight' | 'quality' | 'fps' | 'maxFrameBytes' | 'lightQuality' | 'shotMs'>;
+type Asked = Pick<
+  LaneSink,
+  'maxWidth' | 'maxHeight' | 'quality' | 'fps' | 'maxFrameBytes' | 'lightQuality' | 'shotMs'
+> & { still: { quality: number; maxBytes: number } | null };
 
-/** What `fed` ask together: the largest size, the highest quality and pace, the smallest frame in bytes. */
+/**
+ * What `fed` ask together: the largest size, the highest quality and pace, the smallest frame in bytes; and of a page
+ * that stood still, the highest quality the sinks that take one ask, within the smallest frame they take.
+ */
 function asked(fed: Subscriber[]): Asked {
   const sinks = fed.map((subscriber) => subscriber.sink);
+  const sharp = sinks.filter((sink) => sink.stillQuality);
   return {
+    still: sharp.length
+      ? {
+          quality: Math.max(...sharp.map((sink) => sink.stillQuality!)),
+          maxBytes: Math.min(...sharp.map((sink) => sink.maxFrameBytes)),
+        }
+      : null,
     maxWidth: Math.max(...sinks.map((sink) => sink.maxWidth)),
     maxHeight: Math.max(...sinks.map((sink) => sink.maxHeight)),
     quality: Math.max(...sinks.map((sink) => sink.quality)),
@@ -584,6 +602,7 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
       return all.every((sink) => sink.spacing) ? Math.min(...all.map((sink) => sink.spacing!(frame))) : 0;
     },
     maxFrameBytes: options.maxFrameBytes,
+    ...(options.still ? { still: options.still } : {}),
     lightQuality: options.lightQuality,
     shotMs: options.shotMs,
     busy: () => shown.mask.resting || sinks().every((sink) => sink.busy()),
