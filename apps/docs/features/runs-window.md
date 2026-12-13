@@ -87,7 +87,7 @@ The view fills the window's width under a red **Live** badge. Only the window th
 ([what is sent](./watch-running-test#what-is-sent-and-kept)), and watching also pauses while the editor is out of
 reach. Under the page, the window shows what pixels cannot ([in your own tools](./live-view-layers#in-your-own-tools)),
 and **Open the trace so far**, in a watched page's head, opens Playwright's trace viewer on the running test's trace
-up to now ([Open the trace so far](./watch-running-test#open-the-trace-so-far)).
+up to now ([Open the trace so far](./local-traces#open-the-trace-so-far)).
 
 At a headless stop, which nobody sees, the picker, the recorder's panel and the check panel appear in the watched
 view, answered there as in a headed browser; their code reaches the editor the same way.

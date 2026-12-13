@@ -8,8 +8,8 @@ developer's machine and on the team instance.
 
 **Status.** Proposed 2026-12-13. Step 1's worker and hub half is built: frames go as bytes from the worker to the
 hub (`bytes`), every page of a lane is listed and a viewer pins one (`pages`), and the editor's views get a sharper
-image of a page that stood still. Still to come in step 1: bytes from the hub to the windows, and the editors' worker
-panel and the desktop's lane view showing the pages; then steps 2 to 8. The still image is a JPEG at quality 90, not a
+image of a page that stood still. The desktop tray's lane view lists the pages and pins one. Still to come in step 1:
+bytes from the hub to the windows, and the editors' worker panel showing the pages; then steps 2 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,

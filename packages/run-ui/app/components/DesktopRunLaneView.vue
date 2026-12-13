@@ -19,14 +19,24 @@
  * build, not Piwi Runner), shows the page of that test at each of its calls under the image (the host's `view`), which
  * the host's server reads while it shows (`setInspect`), following the lane's next tests, until it is turned off or the
  * lane is no longer watched; why the server refused to open it shows under the test, whoever asked
- * (`inspectRefusalOf`).
+ * (`inspectRefusalOf`). While the test has more than one page open and its worker's reporter lists them
+ * (`HubWorker.pages`), a row over the image names each, the one the test shows marked: a click on one shows it in
+ * place of the page the test shows (`pinPage`), which takes no clicks, keys nor pick, until **Follow the test**, a click
+ * on it again, or the page closes.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { isViewFrameData } from '@piwitests/core/run-view';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/stop';
 import type { DesktopLaneFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
-import { desktopLaneKey, desktopRunStop, type DesktopLaneAt, type DesktopLiveImageHandle } from '../utils/run-view';
+import {
+  desktopLaneKey,
+  desktopLanePageName,
+  desktopLanePageSize,
+  desktopRunStop,
+  type DesktopLaneAt,
+  type DesktopLiveImageHandle,
+} from '../utils/run-view';
 import { PLAIN_RUN_VIEW_HOST, RUN_VIEW_HOST } from '../utils/run-view-host';
 
 const props = defineProps<{
@@ -78,6 +88,50 @@ watch(refusedLane, (refused) => {
 });
 const stop = computed(() => desktopRunStop(props.worker));
 const takes = computed(() => (stop.value ? stopIntents(props.worker, stop.value) : []));
+
+// ── The pages ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The open pages of the lane's running test, while it is watched and its worker's reporter lists them. */
+const pages = computed(() => (watched.value ? (props.worker.pages ?? []) : []));
+/** The page the image shows in place of the one the test shows, of this worker alone; null while it follows the test. */
+const pinned = computed(() => {
+  const pin = hub.lanePin(runRef.value, lane.value);
+  return pin && pin.worker === props.worker.worker ? pin.page : null;
+});
+/** A pin's ask waits for the hub's answer: the row waits with it. */
+const pinning = ref(false);
+
+/** Shows a page of the lane in place of the one the test shows, or follows the test again (null). */
+async function pinTo(page: string | null): Promise<void> {
+  if (pinning.value) return;
+  pinning.value = true;
+  try {
+    // A pinned page takes no input: a stop the window drives is given back first.
+    if (page && interact.value) await interactOff();
+    const answer = await hub.pinPage(runRef.value, lane.value, page ? { worker: props.worker.worker, page } : null);
+    if (!answer.ok) emit('said', answer, {});
+  } finally {
+    pinning.value = false;
+  }
+}
+
+// A pin of a worker that left the lane, or of a page its test closed, follows the test again.
+watch(
+  () => [props.worker.worker, props.worker.pages?.map((page) => page.page).join() ?? null] as const,
+  ([worker, listed]) => {
+    const pin = hub.lanePin(runRef.value, lane.value);
+    if (!pin) return;
+    if (pin.worker !== worker || (listed !== null && !listed.split(',').includes(pin.page))) {
+      void hub.pinPage(runRef.value, lane.value, null);
+    }
+  },
+  { immediate: true },
+);
+
+/** A page's button's tooltip: its address, and what a click on it does. */
+function pageTitle(page: { page: string; url: string }): string {
+  return t(pinned.value === page.page ? 'runui_laneUnpinTitle' : 'runui_lanePinTitle', { url: page.url });
+}
 
 // ── The frames ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -147,7 +201,7 @@ onBeforeUnmount(() => {
 // ── At a stop ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** The stop the image shows takes the clicks and keys on it: Interact sends them. */
-const canInteract = computed(() => !!stop.value && current.value && takes.value.includes('input'));
+const canInteract = computed(() => !!stop.value && current.value && !pinned.value && takes.value.includes('input'));
 /** Where the clicks and keys on the image go: the stop it shows, while Interact is on. */
 const inputTarget = computed(() => {
   const at = stop.value;
@@ -161,7 +215,7 @@ const inputTarget = computed(() => {
       }
     : null;
 });
-const pickable = computed(() => !!stop.value && current.value && takes.value.includes('pick-at'));
+const pickable = computed(() => !!stop.value && current.value && !pinned.value && takes.value.includes('pick-at'));
 
 async function pickAt(point: { x: number; y: number }): Promise<void> {
   const since = stop.value?.since;
@@ -391,6 +445,45 @@ const note = computed((): { icon?: string; text: string } | null => {
         {{ t('runui_laneInspect') }}
       </UButton>
     </template>
+    <div
+      v-if="pages.length > 1"
+      role="group"
+      :aria-label="t('runui_lanePages')"
+      class="flex flex-wrap items-center gap-1 border-b border-default px-1.5 py-1"
+      data-testid="desktop-lane-pages"
+    >
+      <UButton
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        icon="i-lucide-locate"
+        :aria-pressed="!pinned"
+        :aria-disabled="pinning || undefined"
+        :class="pinned ? '' : PRESSED_TOGGLE_CLASS"
+        :title="t('runui_laneFollowTitle')"
+        @click="pinTo(null)"
+      >
+        {{ t('runui_laneFollow') }}
+      </UButton>
+      <UButton
+        v-for="page in pages"
+        :key="page.page"
+        size="xs"
+        color="neutral"
+        variant="ghost"
+        :icon="page.shown ? 'i-lucide-monitor-play' : 'i-lucide-app-window'"
+        :aria-pressed="pinned === page.page"
+        :aria-disabled="pinning || undefined"
+        :class="pinned === page.page ? PRESSED_TOGGLE_CLASS : ''"
+        :title="pageTitle(page)"
+        :data-page="page.page"
+        @click="pinTo(pinned === page.page ? null : page.page)"
+      >
+        <span class="max-w-48 truncate">{{ desktopLanePageName(page) }}</span>
+        <span v-if="desktopLanePageSize(page)" class="text-dimmed tabular-nums">{{ desktopLanePageSize(page) }}</span>
+        <span v-if="page.shown" class="sr-only">{{ t('runui_laneShownPage') }}</span>
+      </UButton>
+    </div>
     <DesktopRunLiveImage
       ref="liveImage"
       v-model:picking="picking"

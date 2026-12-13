@@ -155,6 +155,12 @@ interface HubState {
   laneTexts: Record<string, boolean>;
   /** The lanes whose page's text was asked and has not come yet, by `desktopLaneKey`. */
   laneTextAsking: Record<string, boolean>;
+  /**
+   * The page each lane shows in place of the one its test shows, by `desktopLaneKey`, as the person pinned it
+   * (`pinPage`): one of the worker's pages (`HubWorker.pages`), until they follow the test again or the lane is watched
+   * no more.
+   */
+  lanePins: Record<string, DesktopLanePin>;
   /** The worker tabs of each live run of several workers, by run (ref). A stream that opens again keeps them. */
   tabs: Record<string, WorkerTabs>;
   /**
@@ -195,6 +201,7 @@ const state = reactive<HubState>({
   laneLayers: {},
   laneTexts: {},
   laneTextAsking: {},
+  lanePins: {},
   tabs: {},
   inspecting: {},
   inspectRefusals: {},
@@ -216,6 +223,12 @@ const frameListeners = new Map<string, Set<(frame: DesktopFrame) => void>>();
 const latestFrames = new Map<string, DesktopFrame>();
 /** Hears a frame of a lane, and the view of the lane it came in (`laneView`). */
 export type DesktopLaneListener = (frame: DesktopLaneFrame, view: number) => void;
+
+/** A page of a lane's worker the window shows in place of the one its test shows: its id, of that worker alone. */
+export interface DesktopLanePin {
+  worker: number;
+  page: string;
+}
 
 const laneListeners = new Map<string, Set<DesktopLaneListener>>();
 /**
@@ -398,6 +411,9 @@ function heard(text: string): void {
     const { type: _type, ...frame } = message;
     if (!watchesLane(frame.ref, frame.lane)) return;
     const key = desktopLaneKey(frame.ref, frame.lane);
+    // A frame of another page than the one pinned was on its way as the pin was told.
+    const pin = state.lanePins[key];
+    if (pin && 'data' in frame && frame.page && frame.page !== pin.page) return;
     const view = state.laneViews[key] ?? 0;
     if ('data' in frame) latestLaneFrames.set(key, { frame, view });
     for (const listener of laneListeners.get(key) ?? []) listener(frame, view);
@@ -631,6 +647,7 @@ function close(): void {
     laneLayers: {},
     laneTexts: {},
     laneTextAsking: {},
+    lanePins: {},
     tabs: {},
     inspecting: {},
     inspectRefusals: {},
@@ -660,12 +677,42 @@ function forgetLane(ref: string, lane: number): void {
   latestLaneFrames.delete(key);
   delete state.laneLayers[key];
   delete state.laneTexts[key];
+  delete state.lanePins[key];
   endTextWait(key);
 }
 
-/** The layers a lane's watch asks of the hub: every one, the page's text once the person asked for it. */
-function layersOf(key: string): ReturnType<typeof laneLayersAsked> {
-  return laneLayersAsked(!!state.laneTexts[key]);
+/**
+ * What a lane's watch asks of the hub: every layer, the page's text once the person asked for it, and the page the
+ * person pinned.
+ */
+function watchOf(key: string): { layers: ReturnType<typeof laneLayersAsked>; page?: string } {
+  const pin = state.lanePins[key];
+  return { layers: laneLayersAsked(!!state.laneTexts[key]), ...(pin ? { page: pin.page } : {}) };
+}
+
+/**
+ * Shows a page of a lane the window watches in place of the one its test shows, or follows the test again (null): the
+ * hub hears the lane's watch again, and the image shows as the page last showed until a frame of the other one comes.
+ * A pin the hub refused leaves the one before. Answers what the hub said.
+ */
+async function pinPage(ref: string, lane: number, pin: DesktopLanePin | null): Promise<DesktopRunAnswer> {
+  const key = desktopLaneKey(ref, lane);
+  const before = state.lanePins[key] ? { ...state.lanePins[key] } : null;
+  if (samePin(before, pin)) return { ok: true, message: '' };
+  if (pin) state.lanePins[key] = { ...pin };
+  else delete state.lanePins[key];
+  if (!lanesTold.has(key)) return { ok: true, message: '' };
+  state.laneViews[key] = (state.laneViews[key] ?? 0) + 1;
+  const answer = await command({ type: 'watch', ref, lane, on: true, ...watchOf(key) });
+  if (!answer.ok && samePin(state.lanePins[key] ?? null, pin)) {
+    if (before) state.lanePins[key] = before;
+    else delete state.lanePins[key];
+  }
+  return answer;
+}
+
+function samePin(a: DesktopLanePin | null, b: DesktopLanePin | null): boolean {
+  return a?.page === b?.page && a?.worker === b?.worker;
 }
 
 /** How long the window says it reads the page's text before it gives up waiting for it. */
@@ -697,7 +744,7 @@ async function askText(ref: string, lane: number, on: boolean): Promise<DesktopR
   const kept = state.laneLayers[key];
   if (!on && kept) state.laneLayers[key] = markRaw({ ...kept, text: null, textRefused: null });
   if (!lanesTold.has(key)) return { ok: true, message: '' };
-  const answer = await command({ type: 'watch', ref, lane, on: true, layers: layersOf(key) });
+  const answer = await command({ type: 'watch', ref, lane, on: true, ...watchOf(key) });
   if (!answer.ok && timer && laneTextTimers.get(key) === timer) endTextWait(key);
   return answer;
 }
@@ -761,7 +808,7 @@ async function tellLanes(): Promise<Map<string, DesktopRunAnswer>> {
         ref,
         lane,
         on,
-        ...(on ? { layers: layersOf(key) } : {}),
+        ...(on ? watchOf(key) : {}),
       });
       answers.set(key, answer);
       if (!on || answer.ok || viewer !== stream) return;
@@ -915,6 +962,12 @@ export function useDesktopRunHub() {
     },
     /** Shows the page's text of a lane the window watches, takes it again (`on`), or hides it (`askText`). */
     askLaneText: askText,
+    /** The page of a lane the window shows in place of the one its test shows; null while it follows the test. */
+    lanePin(ref: string, lane: number): DesktopLanePin | null {
+      return state.lanePins[desktopLaneKey(ref, lane)] ?? null;
+    },
+    /** Shows a page of a lane in place of the one its test shows, or follows the test again (null, `pinPage`). */
+    pinPage,
     /**
      * Hears the frames of a lane the window watches, each with the view it came in, the latest one at once when one
      * came; returns the unsubscribe. While a listener hears it, the window shows the lane, and the hub sends its frames.

@@ -1125,6 +1125,114 @@ test.describe('Desktop run live view', () => {
     await expect(outdated).toHaveAttribute('title', 'Update the reporter to watch a running test');
   });
 
+  test('shows a page of a watched lane in place of the one its test shows, as the person pins it, and follows the test again', async ({
+    page,
+  }) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const commands = await playHub(page, (command) =>
+      command.type === 'watch' && command.page === 'p3'
+        ? { ok: false, message: 'The viewers of this worker pin 4 pages already.' }
+        : {},
+    );
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    const shop = { page: 'p1', url: 'http://localhost:3000/checkout?step=2', width: 1280, height: 720, shown: true };
+    const pay = { page: 'p2', url: 'https://pay.example.com/', width: 500, height: 400, shown: false };
+    const help = { page: 'p3', url: 'about:blank', width: null, height: null, shown: false };
+    await page.evaluate((event) => window.__hub.send(event), session({ ...WATCHABLE, pages: [shop] }));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    await worker.getByRole('button', { name: 'Watch', exact: true }).click();
+    const frame = (pageId: string, since: string | null = null) =>
+      page.evaluate((event) => window.__hub.send(event), {
+        type: 'lane-frame',
+        ref: REF,
+        lane: 0,
+        worker: 0,
+        test: 't1',
+        since,
+        width: 640,
+        height: 400,
+        data: image,
+        page: pageId,
+      });
+    await frame('p1');
+    const live = lane.getByRole('img', { name: LIVE, exact: true });
+    await expect(live).toBeVisible();
+
+    // One page: no row. Two: the row names each, by its host and path and its viewport, the one the test shows marked.
+    const pages = lane.getByRole('group', { name: 'Pages of the test' });
+    await expect(pages).toHaveCount(0);
+    await page.evaluate((event) => window.__hub.send(event), session({ ...WATCHABLE, pages: [shop, pay, help] }));
+    const follow = pages.getByRole('button', { name: 'Follow the test' });
+    const shopButton = pages.locator('[data-page="p1"]');
+    const payButton = pages.locator('[data-page="p2"]');
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await expect(shopButton).toHaveAccessibleName('localhost:3000/checkout 1280×720 the test shows this page');
+    await expect(payButton).toHaveAccessibleName('pay.example.com 500×400');
+    await expect(pages.locator('[data-page="p3"]')).toHaveAccessibleName('about:blank');
+    await expect(payButton).toHaveAttribute(
+      'title',
+      'https://pay.example.com/: click to show this page, whatever page the test shows. It takes no clicks or keys.',
+    );
+
+    // Pinned: the hub hears the lane's watch with the page, and the image shows as it last did until a frame of it.
+    await payButton.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch').at(-1))
+      .toMatchObject({ ref: REF, lane: 0, on: true, page: 'p2' });
+    await expect(payButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(follow).toHaveAttribute('aria-pressed', 'false');
+    await expect(payButton).toHaveAttribute('title', 'https://pay.example.com/: click to follow the test again');
+    const lastShown = lane.getByRole('img', { name: LAST_SEEN });
+    await expect(lastShown).toBeVisible();
+    // A frame of the page the test shows was on its way: the image does not take it.
+    await frame('p1');
+    await expect(lastShown).toBeVisible();
+    await frame('p2');
+    await expect(live).toBeVisible();
+
+    // At a stop, the pinned page takes no input: neither Interact nor Pick on the image is offered.
+    const atStop = {
+      ...stopped('s1', { intents: ['mock', 'view', 'input', 'pick-at'] }),
+      intents: WATCHABLE.intents,
+      pages: [shop, pay, help],
+    };
+    await page.evaluate((event) => window.__hub.send(event), session(atStop));
+    await expect(worker.getByText('Paused', { exact: true })).toBeVisible();
+    await frame('p2', 's1');
+    await expect(live).toBeVisible();
+    await expect(lane.getByRole('button', { name: 'Interact' })).toHaveCount(0);
+    await expect(lane.getByRole('button', { name: 'Pick on the image' })).toHaveCount(0);
+
+    // Follow the test: the hub hears the watch without a page, and the stop takes the input again.
+    await follow.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch').at(-1))
+      .toEqual(expect.not.objectContaining({ page: expect.anything() }));
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+    await frame('p1', 's1');
+    await expect(lane.getByRole('button', { name: 'Interact' })).toBeVisible();
+
+    // A pin the hub refuses says why, and leaves the image following the test.
+    await pages.locator('[data-page="p3"]').click();
+    await expect(worker.getByText('The viewers of this worker pin 4 pages already.')).toBeVisible();
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+
+    // The pinned page closes: the image follows the test again.
+    await payButton.click();
+    await expect.poll(() => commands.filter((c) => c.type === 'watch').at(-1)).toMatchObject({ page: 'p2' });
+    await page.evaluate((event) => window.__hub.send(event), session({ ...atStop, pages: [shop, help] }));
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch').at(-1))
+      .toEqual(expect.not.objectContaining({ page: expect.anything() }));
+    await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  });
+
   test('opens a watched lane’s trace so far from its page’s head, for a worker whose reporter answers, and says the hub’s answer', async ({
     page,
   }, testInfo) => {

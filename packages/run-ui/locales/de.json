@@ -839,6 +839,36 @@
   "runui_laneInspect": {
     "message": "Untersuchen"
   },
+  "runui_lanePages": {
+    "message": "Seiten des Tests"
+  },
+  "runui_laneFollow": {
+    "message": "Dem Test folgen"
+  },
+  "runui_laneFollowTitle": {
+    "message": "Die Seite zeigen, die der Test zeigt, während sie wechselt"
+  },
+  "runui_lanePinTitle": {
+    "message": "$url$: Klicken, um diese Seite zu zeigen, gleich welche Seite der Test zeigt. Sie nimmt keine Klicks oder Tasten an.",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example.com/cart"
+      }
+    }
+  },
+  "runui_laneUnpinTitle": {
+    "message": "$url$: Klicken, um wieder dem Test zu folgen",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example.com/cart"
+      }
+    }
+  },
+  "runui_laneShownPage": {
+    "message": "der Test zeigt diese Seite"
+  },
   "runui_workerWindowFailed": {
     "message": "Das Fenster konnte nicht geöffnet werden"
   },

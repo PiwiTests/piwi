@@ -58,7 +58,7 @@ it stopped, with **Show its page** to open the tray on it again.
 the pointer: its locator shows under the test, with **Copy**.
 
 Under a watched page, the tray shows what pixels cannot ([beside the image](./watch-running-test#beside-the-image)),
-and [**Open the trace so far**](./watch-running-test#open-the-trace-so-far) opens Playwright's trace viewer on the
+and [**Open the trace so far**](./local-traces#open-the-trace-so-far) opens Playwright's trace viewer on the
 test's trace.
 
 **Inspect**, beside it, shows that test's page at each call as [on the run page](./live-inspect), with the locator

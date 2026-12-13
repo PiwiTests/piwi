@@ -48,6 +48,14 @@ stays until the next one comes, dimmed in VS Code, the Runs window and the deskt
 a minimized Runs window) and starts again as it shows. It ends when you turn it off or close the view, or as the run
 ends.
 
+## A test's pages
+
+The view shows the test's `page`, or at a stop the stopped page. In the desktop app's tray, while the test has more
+than one page open (a popup, a second tab), a row over the image names each by its address and viewport, the one the
+test shows marked; it needs `@piwitests/reporter` newer than 0.83.1. A click on one shows it in place of the test's
+page, until **Follow the test**, a click on it again, or the page closes. A page shown so takes no clicks, keys or
+pick, and the viewers of a worker show four of its pages so at most.
+
 ## Beside the image
 
 Under the image, the editor's view, a CI run's lane included, the Runs window and the desktop app's tray show what the
@@ -55,6 +63,8 @@ pixels cannot: why the test waits, the page's events, its text and a filmstrip o
 ([in your own tools](./live-view-layers#in-your-own-tools)). While an editor watches a worker of your run, the page's
 events go to VS Code's `Piwi: Page` output, its console and uncaught errors to the JetBrains Piwi tool window's **Page**
 tab, each test named as it begins.
+[**Open the trace so far**](./local-traces#open-the-trace-so-far) opens Playwright's trace viewer on the running test's
+trace.
 
 ## The running line
 
@@ -64,21 +74,6 @@ inlay. Workers on one line share its mark (`Worker 2, Worker 4 · Click`). The w
 log; each other worker's comes from its reporter, four times a second at most, with a reporter newer than 0.71.0 (an
 older one's is marked only while watched). `piwi.runningLines` marks every running test's line, the watched worker's
 alone, or none ([settings](/reference/editor-settings#in-the-editor)).
-
-## Open the trace so far
-
-**Open the trace so far** opens Playwright's trace viewer on the running test's trace up to now, on the machine the
-run runs on, with a reporter newer than 0.68.0, while the worker runs a test: beside **Watch** in the VS Code panel
-(**Piwi: Open the trace so far**), in the JetBrains **Worker** tab, and in a watched page's head in the Runs window
-and the tray. The editor service or the desktop app's server asks the worker where its trace grows,
-checks that file, and starts the viewer with your project's own Playwright; the path never leaves it, and each tool
-hears why when the viewer does not start. Playwright 1.59 to 1.66 shows the trace as it stood when it opened: close
-it and choose the button again for what came since.
-
-It shows only where it can open: the machine has a display (on Linux, `DISPLAY` or `WAYLAND_DISPLAY` set), the tool
-knows the run's folder, and a Runs window reaches the hub without a forwarded port. The attempt must be traced, from
-its first browser context: `trace: 'on'` or `'retain-on-failure'` (`wrapConfig`'s default) traces every attempt,
-`'on-first-retry'` and `'on-all-retries'` a retry alone.
 
 ## Interact
 
@@ -109,7 +104,8 @@ gives way to a lighter image, twice a second; when even that is too heavy, the v
 
 - **One worker per editor.** The panel or tab watches one worker, a CI run's lane included: watching another moves it
   there.
-- **The test's `page`.** A popup or a second page is not shown. A download a click on the view starts and a dialog
+- **The test's `page`.** A popup or a second page shows only in the desktop app's tray, as you
+  [pick it](#a-test-s-pages). A download a click on the view starts and a dialog
   the page opens go to the test as its own would: Playwright deletes the download with the test's context, and
   dismisses the dialog unless the test handles it.
 - **An older reporter** shows a stopped test alone: the Runs window's row and the desktop app's tray hold their

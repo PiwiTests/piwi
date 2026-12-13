@@ -971,6 +971,42 @@
     "message": "Inspect",
     "description": "Toggle button over a watched worker's page: shows the page of its running test at each of its calls, under the image. A button: keep it short."
   },
+  "runui_lanePages": {
+    "message": "Pages of the test",
+    "description": "Label of the row of buttons over a watched worker's page, one for each page its running test has open (read by screen readers alone). Short."
+  },
+  "runui_laneFollow": {
+    "message": "Follow the test",
+    "description": "First button of the row of a watched worker's pages (runui_lanePages): pressed, the image shows the page the test shows now, whichever it is. A button: keep it short."
+  },
+  "runui_laneFollowTitle": {
+    "message": "Show the page the test shows, as it changes",
+    "description": "Tooltip of the Follow the test button (runui_laneFollow)."
+  },
+  "runui_lanePinTitle": {
+    "message": "$url$: click to show this page, whatever page the test shows. It takes no clicks or keys.",
+    "description": "Tooltip of a button of the row of a watched worker's pages (runui_lanePages): $url$ is the page's address. A click shows that page in the image in place of the one the test shows, and the image then plays none of the person's input on it.",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example.com/cart"
+      }
+    }
+  },
+  "runui_laneUnpinTitle": {
+    "message": "$url$: click to follow the test again",
+    "description": "Tooltip of the pressed button of the row of a watched worker's pages (runui_lanePages), the page the image shows now: $url$ is its address. A click shows the page the test shows again (runui_laneFollow).",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example.com/cart"
+      }
+    }
+  },
+  "runui_laneShownPage": {
+    "message": "the test shows this page",
+    "description": "Read by screen readers alone after a page's name in the row of a watched worker's pages (runui_lanePages): it is the page the running test shows now. Lower-case start: it follows the page's name."
+  },
   "runui_workerWindowFailed": {
     "message": "The window could not open",
     "description": "Title of an error notice when a worker's own window failed to open; the error's own text follows under it. A short sentence."

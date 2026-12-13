@@ -194,7 +194,7 @@ as a document with [Inspect](/features/live-inspect). What each sends and keeps 
 
 **A running test's trace up to now, opened in Playwright's trace viewer** on the machine the run runs on, with **Open
 the trace so far**. The attempt must be traced. Where the button shows and what it needs:
-[Open the trace so far](/features/watch-running-test#open-the-trace-so-far); the desktop app's **Inspect**, which reads
+[Open the trace so far](/features/local-traces#open-the-trace-so-far); the desktop app's **Inspect**, which reads
 the same trace: [Desktop app runs](/features/desktop-runs#watch).
 
 ### Trace view
