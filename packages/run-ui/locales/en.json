@@ -987,6 +987,26 @@
     "message": "Your clicks, the wheel and your keys on the view go to the test’s page while it runs. Esc on the view turns Assist off.",
     "description": "Line under a watched worker’s page while this window assists its running test (runui_laneAssist): what reaches the page, and how to stop."
   },
+  "runui_takeOver": {
+    "message": "Take over",
+    "description": "Button beside Pause on a running worker: pauses its test at the next call and turns Interact on there, so the person drives the page."
+  },
+  "runui_takeOverTitle": {
+    "message": "Pauses the test at its next call and turns Interact on there: your clicks and keys go to its page until you give it back.",
+    "description": "Tooltip of the Take over button (runui_takeOver)."
+  },
+  "runui_takeOverWaits": {
+    "message": "You take over once the call it runs ends. Assist the test from its page meanwhile.",
+    "description": "Line under a worker after Take over (runui_takeOver) while the pause waits for a long call, such as an expect, to end; the Assist button on its page works meanwhile."
+  },
+  "runui_giveBackResume": {
+    "message": "Give back and resume",
+    "description": "Button at the stop a Take over (runui_takeOver) reached: turns Interact off and resumes the test."
+  },
+  "runui_giveBackResumeTitle": {
+    "message": "Turns Interact off and resumes the test from where you left its page.",
+    "description": "Tooltip of the Give back and resume button (runui_giveBackResume)."
+  },
   "runui_assistedBy": {
     "message": "Assisted by $who$",
     "description": "Line under a watched worker's page while someone else assists its running test (runui_laneAssist): their clicks and keys reach the page. $who$ names the tool or person.",

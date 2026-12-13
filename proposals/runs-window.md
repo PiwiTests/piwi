@@ -22,8 +22,10 @@ worker or a page of a lane's row (`desktop_open_page_window`, `/desktop/run-page
 worker window, and the tray's worker tabs show each watched lane's page live: step 2 is built. In step 3, Assist is
 built for the desktop app's tray (`assist`): one person sends input to a watched lane's running test, the hub names
 who to every connection (`HubWorker.assistant`), and the attempt carries `piwi-assisted`, which keeps it from reading
-as flaky; the mouse is not yet put back where the test left it. Still to come: the rest of step 3, then steps 4 to
-8. The still image is a JPEG at quality 90, not a
+as flaky; the mouse is not yet put back where the test left it. Take over is built in the desktop app: it watches the
+lane, pauses the test, turns Interact on at that stop, and **Give back and resume** resumes it. Record from here moved
+to step 5: the desktop app's host declines Record, which writes into an editor, and the editors host the window
+there. Still to come: the rest of step 3, then steps 4 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,
@@ -399,10 +401,10 @@ first look), then steps 5 and 6 (the other hosts and the team instance).
 | --- | --- | --- |
 | 1 | **Bytes and pages** (core, reporter, editor hub): frames as live messages, every page a source, still frames. The editors' worker panel and the desktop's lane view show popups and exact text. Built. | M |
 | 2 | **The window in the desktop app**: run-ui's grid, timeline, page windows and Settings; the tray takes its compact layout. | L |
-| 3 | **Control**: Assist and Take over; the viewer's lists, menu, cursor and tooltip; Record from here; the proof of concept removed. | M |
+| 3 | **Control**: Assist and Take over; the viewer's lists, menu, cursor and tooltip; the proof of concept removed. | M |
 | 3b | **Waits for a person**: `piwi.waitForPerson`, the tile forward, the desktop's notification, Done. | S |
 | 4 | **The test tree and watch mode by imports** in the window. | M |
-| 5 | **The editors and Piwi Picker** host the window; the editors' pages read their frames as bytes. | M |
+| 5 | **The editors and Piwi Picker** host the window; the editors' pages read their frames as bytes; Record from here at a Take over's stop. | M |
 | 6 | **The team instance**: the run page on run-ui's lane components; adaptive Watch all, still images, other pages. | M |
 | 7 | **Watch mode by the coverage map**, each worker's cost live. | S |
 | 8 | **A suite with nothing installed**: `npx piwi runs`. | S |

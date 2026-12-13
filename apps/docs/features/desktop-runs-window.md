@@ -35,6 +35,15 @@ tiles beside it, and **All workers** goes back to the grid. A test of the run th
   <figcaption>Worker 1 large with its controls, the other workers as tiles beside it.</figcaption>
 </figure>
 
+## Take over
+
+**Take over**, beside **Pause** on a worker shown large and in the tray, hands you a running test's page: it watches
+the worker, pauses the test at its next call that acts on or checks the page, and turns
+[**Interact**](./watch-running-test#interact) on at that stop, so your clicks and keys go to the page. **Give back and
+resume** turns Interact off, gives the stop back, and resumes the test. A test inside a long call, such as an `expect`
+waiting for a heading, stops only once that call ends: the worker says so, and
+[**Assist**](./assist-running-test) works meanwhile.
+
 ## Page windows
 
 A tile's window button, a worker's **Open in a window**, here or in the tray, and the button beside a page in a

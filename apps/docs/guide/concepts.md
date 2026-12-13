@@ -189,6 +189,12 @@ watched worker's running test from the desktop app; every viewer reads who. The 
 and its result counts in no flaky score. How to turn it on and what ends it:
 [Assist a running test](/features/assist-running-test).
 
+### Take over
+
+**A running test paused at its next call, its page handed to you.** In the desktop app, **Take over** watches the
+worker, pauses its test and turns Interact on at that stop; **Give back and resume** resumes it. How a long call
+delays the stop: [Take over](/features/desktop-runs-window#take-over).
+
 ### Watch, Share live
 
 **Watch** shows a worker's page live, in your editor, Piwi Picker or the desktop app

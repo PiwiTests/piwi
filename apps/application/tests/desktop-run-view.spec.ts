@@ -1347,6 +1347,97 @@ test.describe('Desktop run live view', () => {
     await expect(worker.getByText(busy)).toBeVisible();
   });
 
+  test('takes over a running test: its lane watched, it pauses, Interact goes on at the stop, and Give back resumes', async ({
+    page,
+  }) => {
+    const image = await jpeg(page);
+    await installBridge(page);
+    const commands = await playHub(page);
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    await rerunFailed(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await page.evaluate((event) => window.__hub.send(event), session(WATCHABLE));
+    const worker = tray(page).locator('[data-shot="desktop-run-worker"]');
+    const lane = worker.locator('[data-shot="desktop-run-lane"]');
+    const takeOver = worker.getByTestId('desktop-take-over');
+    await expect(takeOver).toHaveText('Take over');
+    await expect(takeOver).toHaveAttribute(
+      'title',
+      'Pauses the test at its next call and turns Interact on there: your clicks and keys go to its page until you give it back.',
+    );
+
+    // Take over: the window watches the lane, then pauses the test at its next call.
+    await takeOver.click();
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'watch' || c.type === 'runControl'))
+      .toEqual([
+        expect.objectContaining({ type: 'watch', ref: REF, lane: 0, on: true }),
+        expect.objectContaining({ type: 'runControl', ref: REF, worker: 0, action: 'pause', since: null }),
+      ]);
+    await expect(takeOver).toHaveAttribute('aria-disabled', 'true');
+
+    // The Pause waits for a long call: the window says so, and Assist works meanwhile.
+    const waiting = {
+      title: "Expect toHaveText(getByRole('heading'))",
+      uri: SPEC_URI,
+      line: 3,
+      since: new Date().toISOString(),
+      endable: true,
+    };
+    const intents = [...WATCHABLE.intents, 'give-up', 'assist'];
+    await page.evaluate(
+      (event) => window.__hub.send(event),
+      session({ ...WATCHABLE, pausing: true, waiting, intents }),
+    );
+    await expect(worker.getByTestId('desktop-take-over-waits')).toHaveText(
+      'You take over once the call it runs ends. Assist the test from its page meanwhile.',
+    );
+    await expect(lane.getByRole('button', { name: 'Assist', exact: true })).toBeVisible();
+
+    // The stop comes: Interact is on, and the lane's view takes the clicks.
+    const atStop = { ...stopped('s1', { intents: ['mock', 'view', 'input', 'pick-at'] }), intents: WATCHABLE.intents };
+    await page.evaluate((event) => window.__hub.send(event), session(atStop));
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: 's1',
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    await expect(worker.getByTestId('desktop-take-over-waits')).toHaveCount(0);
+    await expect(lane.getByRole('button', { name: 'Interact' })).toHaveAttribute('aria-pressed', 'true');
+    const view = lane.getByRole('img', { name: LIVE_INPUT });
+    await view.click({ position: { x: 20, y: 20 } });
+    await expect.poll(() => commands.find((c) => c.type === 'input')).toMatchObject({ since: 's1', worker: 0 });
+
+    // Give back and resume: Interact goes off, the stop is given back, and the test resumes.
+    const giveBack = worker.getByTestId('desktop-give-back');
+    await expect(giveBack).toHaveText('Give back and resume');
+    await giveBack.click();
+    await expect(lane.getByRole('button', { name: 'Interact' })).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'drive'))
+      .toEqual([expect.objectContaining({ since: 's1', worker: 0, on: false })]);
+    await expect
+      .poll(() => commands.filter((c) => c.type === 'runControl').at(-1))
+      .toMatchObject({ action: 'resume', since: 's1' });
+
+    // A stop it did not take over offers no Give back.
+    await page.evaluate((event) => window.__hub.send(event), session(WATCHABLE));
+    await page.evaluate(
+      (event) => window.__hub.send(event),
+      session({ ...stopped('s2', { intents: ['mock', 'view', 'input', 'pick-at'] }), intents: WATCHABLE.intents }),
+    );
+    await expect(worker.getByRole('button', { name: 'Resume' })).toBeVisible();
+    await expect(giveBack).toHaveCount(0);
+  });
+
   test('opens a watched lane’s trace so far from its page’s head, for a worker whose reporter answers, and says the hub’s answer', async ({
     page,
   }, testInfo) => {

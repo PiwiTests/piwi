@@ -7,8 +7,10 @@
  * to run and its place, or a failure's error. Its controls (`controlsOf`): **Resume**, **Step** and **Finish** joined,
  * and apart at the row's end **Show the browser** and **End the test**, which ends it there, skipped (Resume alone at a
  * failure); **Pause** while it runs, with **Watch** where its reporter shows its lane (held, saying to update the
- * reporter, where it does not); while a Pause waits for the call the test runs, **End the test**, which gives the call
- * up; then, under **Code**, **Assert a region** and **Mock a request**, whose code comes to the window to copy, held
+ * reporter, where it does not), and **Take over** there, which watches the lane, pauses the test at its next call
+ * and turns Interact on at that stop, where **Give back and resume** turns it off and resumes (while the Pause waits in
+ * a long call, a line offers Assist meanwhile); while a Pause waits for the call the test runs, **End the test**, which
+ * gives the call up; then, under **Code**, **Assert a region** and **Mock a request**, whose code comes to the window to copy, held
  * until the page is watched where the stop takes them only then (`heldUntilWatched`). What a command answered, or what
  * a code made at this stop came to, shows under them, read out, while the worker stands there. Then its page, in its
  * card: the lane's while it is watched (`DesktopRunLaneView`), else the stop's (`DesktopRunStopPage`), who watches it
@@ -332,6 +334,57 @@ function giveBack(): void {
   else void drive(false);
 }
 
+// ── Take over ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Take over, beside Pause while the test runs and its lane can be watched. */
+const takeOverShown = computed(() => !stop.value && laneWatch.value === 'watch' && controls.value.includes('pause'));
+/** The test a Take over waits to stop, until it stops there, ends or another test runs. */
+const takingOver = ref<string | null>(null);
+/** The stop a Take over reached, which **Give back and resume** answers. */
+const tookOver = ref<string | null>(null);
+/** The Pause of a Take over waits for a long call to end: Assist works meanwhile. */
+const takeOverWaits = computed(() => !!takingOver.value && !!status.value.waiting);
+const giveBackShown = computed(() => !!since.value && tookOver.value === since.value);
+
+/** Take over: the lane watched, the test pauses at its next call, and Interact goes on at that stop. */
+async function takeOver(): Promise<void> {
+  const test = props.worker.test?.id;
+  if (waiting.value || takingOver.value || !test) return;
+  if (!watchedLane.value) {
+    const watched = await hub.setLaneWatch(props.session.ref, props.worker.parallelIndex, true);
+    if (!watched.ok) return say(watched, null);
+  }
+  takingOver.value = test;
+  const result = await send({ type: 'runControl', action: 'pause', since: null }, null);
+  if (result && !result.ok) {
+    takingOver.value = null;
+    say(result, null);
+  }
+}
+
+watch([since, () => props.worker.test?.id ?? null], ([at, test]) => {
+  if (!takingOver.value) return;
+  if (test !== takingOver.value) {
+    takingOver.value = null;
+    return;
+  }
+  if (at === null) return;
+  takingOver.value = null;
+  tookOver.value = at;
+  interact.value = true;
+});
+
+/** Give back and resume: Interact goes off, its input going first, then the test resumes from the stop. */
+async function giveBackResume(): Promise<void> {
+  const at = since.value;
+  if (waiting.value || !at) return;
+  const page = lanePage.value ?? stopPage.value;
+  if (interact.value && page) await page.interactOff();
+  if (since.value !== at) return;
+  tookOver.value = null;
+  await steer('resume');
+}
+
 /** Drives the stop (`on`: an agent waits until it is given back), or gives it back. */
 async function drive(on: boolean): Promise<void> {
   const at = since.value;
@@ -553,12 +606,43 @@ onBeforeUnmount(() => {
         >
           {{ words.say('runs_watch') }}
         </UButton>
+        <UButton
+          v-if="takeOverShown"
+          data-focus="take:over"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-hand"
+          :aria-disabled="waiting || !!takingOver || undefined"
+          :title="t('runui_takeOverTitle')"
+          data-testid="desktop-take-over"
+          @click="takeOver"
+        >
+          {{ t('runui_takeOver') }}
+        </UButton>
+        <UButton
+          v-if="giveBackShown"
+          data-focus="take:back"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-hand-helping"
+          :aria-disabled="waiting || undefined"
+          :title="t('runui_giveBackResumeTitle')"
+          data-testid="desktop-give-back"
+          @click="giveBackResume"
+        >
+          {{ t('runui_giveBackResume') }}
+        </UButton>
         <div v-if="joined.length && steering.length" class="ml-auto flex flex-wrap gap-1.5">
           <UButton v-for="what in steering" :key="what" size="xs" v-bind="look(what).attrs" @click="press(what)">
             {{ look(what).label }}
           </UButton>
         </div>
       </div>
+      <p v-if="takeOverWaits" class="text-xs text-muted" data-testid="desktop-take-over-waits">
+        {{ t('runui_takeOverWaits') }}
+      </p>
       <div
         v-if="code.length"
         role="group"

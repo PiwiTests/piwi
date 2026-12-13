@@ -32,7 +32,7 @@ service or the desktop app's server tells every tool that follows the run who as
 
 ## What ends it
 
-**Assist** again, `Esc` on the image, watching the worker off, or the test's end. What you hold down (a mouse button,
+**Assist** again, `Esc` on the image, watching the worker off, pinning another of its pages, or the test's end. What you hold down (a mouse button,
 a key) is let go first, once the input sent before has reached the page. The next test of the worker is nobody's to
 assist until someone presses **Assist** again.
 
