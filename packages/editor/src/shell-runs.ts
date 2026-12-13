@@ -237,12 +237,12 @@ export interface ShellRunsOptions {
 
 /**
  * Whether the hub's message to a window goes on to its stream: the runs, what each code came to, the frames of the
- * stops (`frame`) and the lanes (`lane-frame`) it watches, the layers of those lanes it asked for (`lane-layer`), and
- * the runs' attempts for their timeline (`attempt`). A joined peer hears no `welcome`, and its answers come back to the
- * command that asked.
+ * stops (`frame`) and the lanes (`lane-frame`) it watches, the layers of those lanes it asked for (`lane-layer`), the
+ * runs' attempts for their timeline (`attempt`) and what each lane costs (`cost`). A joined peer hears no `welcome`,
+ * and its answers come back to the command that asked.
  */
 function relayed(message: HubMessage): message is Extract<HubMessage, DesktopRunEvent> {
-  return ['session', 'code', 'frame', 'lane-frame', 'lane-layer', 'attempt'].includes(message.type);
+  return ['session', 'code', 'frame', 'lane-frame', 'lane-layer', 'attempt', 'cost'].includes(message.type);
 }
 
 /** Whether a process listens on the Unix socket `file`: false only when the connection is refused. */
