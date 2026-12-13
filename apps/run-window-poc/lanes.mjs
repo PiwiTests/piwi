@@ -30,31 +30,67 @@ const MAC_COMMANDS = { KeyA: 'selectAll', KeyX: 'cut', KeyC: 'copy', KeyZ: 'undo
 const MOUSE_ACTIONS = { down: 'mousePressed', up: 'mouseReleased', move: 'mouseMoved' };
 
 /**
- * One lane's browser, from the moment its worker names the port: waits for the browser to serve it, then shows the
- * newest page it has (a test's page, or the popup it opened) until that page closes.
+ * One lane's browser, from the moment its worker names the port: waits for the browser to serve it, then follows its
+ * pages. The lane's tile shows the newest (a test's page, or the popup it opened) until the person chooses another or
+ * a newer one opens, and a page window shows the page it watches: those pages are streamed, the others not.
  *
  * `host` is the run window's side: `settings` (read live), `headed`, `popped` (where the person put each lane's window),
- * `toViewers(data, { binary, latest })` and `testOf(lane)`.
+ * `watched(lane)` (the pages the page windows watch), `toViewers(data, { binary, page })` and `testOf(lane)`.
  */
 export function watchLane(lane, port, host) {
   let closed = false;
   let browser = null;
-  let shown = null;
-  const pages = [];
-  let switching = Promise.resolve();
+  /** The browser's pages in the order they opened: each one's address and title, by target id. */
+  const pages = new Map();
+  /** The page the lane's tile shows. */
+  let shownId = null;
+  /** The page whose window a headed browser last placed. */
+  let placedId = null;
+  /** The pages being streamed, by target id. */
+  const streams = new Map();
+  let syncing = Promise.resolve();
+  let titles = null;
   const reply = (message) => host.toViewers(JSON.stringify({ ...message, lane, test: host.testOf(lane) }));
+  const describe = () => ({
+    type: 'pages',
+    lane,
+    shown: shownId,
+    pages: [...pages].map(([id, page]) => ({ id, ...page })),
+  });
+  const tellPages = () => host.toViewers(JSON.stringify(describe()));
 
-  const show = (targetId) =>
-    (switching = switching.then(async () => {
-      await shown?.stop();
-      shown = null;
-      if (closed || pages.at(-1) !== targetId) return;
-      const attached = await browser.send('Target.attachToTarget', { targetId, flatten: true }).catch(() => null);
-      if (!attached || closed) return;
-      shown = streamPage(browser, targetId, attached.sessionId, lane, host, reply);
-      if (host.headed) await place(browser, targetId, host.popped.get(lane) ?? OFF_SCREEN).catch(() => {});
-      void shown.start();
+  /**
+   * Streams the pages the viewers show and stops the others, one change at a time; then each viewer gets the last
+   * frame of the pages it shows, which may be a page another viewer already showed.
+   */
+  const sync = () =>
+    (syncing = syncing.then(async () => {
+      if (closed || !browser) return;
+      const wanted = new Set([shownId, ...host.watched(lane)].filter((id) => pages.has(id)));
+      for (const [id, stream] of streams) {
+        if (wanted.has(id)) continue;
+        streams.delete(id);
+        await stream.stop();
+      }
+      for (const id of wanted) {
+        if (streams.has(id)) continue;
+        const attached = await browser.send('Target.attachToTarget', { targetId: id, flatten: true }).catch(() => null);
+        if (!attached || closed) continue;
+        const stream = streamPage(browser, id, attached.sessionId, lane, host, reply, () => id === shownId);
+        streams.set(id, stream);
+        void stream.start();
+      }
+      if (host.headed && streams.has(shownId) && placedId !== shownId) {
+        placedId = shownId;
+        await place(browser, shownId, host.popped.get(lane) ?? OFF_SCREEN).catch(() => {});
+      }
+      for (const stream of streams.values()) stream.repeat();
     }));
+  const show = (targetId) => {
+    shownId = targetId;
+    tellPages();
+    void sync();
+  };
 
   void (async () => {
     const url = await browserUrl(port, () => closed);
@@ -65,18 +101,33 @@ export function watchLane(lane, port, host) {
     if (host.headed) await noTranslation(browser).catch(() => {});
     browser.on('Target.targetCreated', ({ targetInfo }) => {
       if (targetInfo.type !== 'page' || targetInfo.url.startsWith('devtools://')) return;
-      pages.push(targetInfo.targetId);
-      void show(targetInfo.targetId);
+      pages.set(targetInfo.targetId, { url: targetInfo.url, title: targetInfo.title });
+      show(targetInfo.targetId);
     });
+    const update = (targetInfo) => {
+      const page = pages.get(targetInfo.targetId);
+      if (!page || (page.url === targetInfo.url && page.title === targetInfo.title)) return;
+      pages.set(targetInfo.targetId, { url: targetInfo.url, title: targetInfo.title });
+      tellPages();
+    };
+    browser.on('Target.targetInfoChanged', ({ targetInfo }) => update(targetInfo));
+    // Chromium tells a page's new address, not a title the page sets afterwards: the titles are read each second.
+    titles = setInterval(async () => {
+      const found = await browser.send('Target.getTargets').catch(() => null);
+      found?.targetInfos.forEach(update);
+    }, 1000);
     browser.on('Target.targetDestroyed', ({ targetId }) => {
-      const index = pages.indexOf(targetId);
-      if (index === -1) return;
-      pages.splice(index, 1);
-      if (shown?.targetId === targetId && pages.length) void show(pages.at(-1));
-      else if (shown?.targetId === targetId) switching = switching.then(() => shown?.stop());
+      if (!pages.delete(targetId)) return;
+      if (shownId === targetId) show([...pages.keys()].at(-1) ?? null);
+      else {
+        tellPages();
+        void sync();
+      }
     });
-    browser.on('Page.screencastFrame', (params, sessionId) => shown?.sessionId === sessionId && shown.onFrame(params));
-    browser.onClose(() => void shown?.stop());
+    browser.on('Page.screencastFrame', (params, sessionId) => {
+      for (const stream of streams.values()) if (stream.sessionId === sessionId) stream.onFrame(params);
+    });
+    browser.onClose(() => streams.forEach((stream) => void stream.stop()));
     await browser.send('Target.setDiscoverTargets', { discover: true }).catch(() => {});
   })();
 
@@ -86,21 +137,28 @@ export function watchLane(lane, port, host) {
       const info = await browser?.send('SystemInfo.getProcessInfo').catch(() => null);
       return info?.processInfo ?? null;
     },
+    /** The lane's pages and the one its tile shows, as the viewers get them. */
+    pages: describe,
+    /** The pages the page windows watch changed, or a viewer joined: it gets the last frame of its pages. */
+    rewatch: sync,
     handle(message) {
-      if (message.type === 'input') shown?.input.push(message.event);
-      else if (message.type === 'popout' && host.headed && shown)
-        place(browser, shown.targetId, message.back ? OFF_SCREEN : message.bounds).catch((error) =>
+      if (message.type === 'input') streams.get(message.target ?? shownId)?.input.push(message.event);
+      else if (message.type === 'show' && pages.has(message.target)) show(message.target);
+      else if (message.type === 'popout' && host.headed && shownId)
+        place(browser, shownId, message.back ? OFF_SCREEN : message.bounds).catch((error) =>
           reply({ type: 'worker-error', message: String(error?.message ?? error) }),
         );
     },
     /** New frame settings: the quality takes a new screencast, the frame rate and still frames apply as they come. */
     restart() {
-      switching = switching.then(() => shown?.restart());
+      syncing = syncing.then(() => Promise.all([...streams.values()].map((stream) => stream.restart())));
     },
     close() {
       closed = true;
-      switching = switching.then(async () => {
-        await shown?.stop();
+      clearInterval(titles);
+      syncing = syncing.then(async () => {
+        await Promise.all([...streams.values()].map((stream) => stream.stop()));
+        streams.clear();
         browser?.close();
       });
     },
@@ -188,35 +246,61 @@ function connect(url) {
  * the run window holds each acknowledgment for the rest of the frame interval: the page paints no more frames than
  * the viewers show. While the page changes, JPEG frames; once it has stood still a moment, one lossless frame of it.
  */
-function streamPage(browser, targetId, sessionId, lane, host, reply) {
+function streamPage(browser, targetId, sessionId, lane, host, reply, isShown) {
   const send = (method, params) => browser.send(method, params, sessionId);
+  const answer = (message) => reply({ ...message, target: targetId });
   let frames = 0;
   let last = null;
+  /** The page's viewport in CSS pixels, read again when the view changes size; a frame can cover more (a window). */
+  let viewport = null;
+  /** The last frame sent, for a viewer that starts showing this page. */
+  let lastSent = null;
   let moving = 0;
   let stillTimer = null;
   let ended = false;
   let ackAt = 0;
 
+  const toShowers = (frame) =>
+    host.toViewers(frame, { binary: true, page: { lane, target: targetId, shown: isShown() } });
+  const readViewport = () =>
+    send('Runtime.evaluate', { expression: `(${viewSize})()`, returnByValue: true })
+      .then(({ result }) => (viewport = result.value ?? viewport))
+      .catch(() => viewport);
+  // `w` × `h`: what the image covers, in CSS pixels; `vw` × `vh`: the page's viewport in it, from its top left corner.
   const sendFrame = (data, w, h, type) => {
     const header = Buffer.from(
-      JSON.stringify({ lane, test: host.testOf(lane), seq: frames++, sentAt: Date.now(), w, h, type }),
+      JSON.stringify({
+        lane,
+        target: targetId,
+        test: host.testOf(lane),
+        seq: frames++,
+        sentAt: Date.now(),
+        w,
+        h,
+        vw: viewport?.w ?? w,
+        vh: viewport?.h ?? h,
+        type,
+      }),
     );
     const length = Buffer.alloc(4);
     length.writeUInt32LE(header.length);
-    host.toViewers(Buffer.concat([length, header, data]), { binary: true, latest: `${lane}:${targetId}` });
+    lastSent = Buffer.concat([length, header, data]);
+    toShowers(lastSent);
   };
-  // The lossless frame takes the page's size as it is now: the last JPEG can be one Chromium sent while a window
-  // resized, the size of the whole window.
+  // The lossless frame covers the view the screencast's frames cover, at its own pixel size: it takes their size, or
+  // the viewport's when its shape differs (the view changed size since the last one).
   const sendStill = async () => {
     if (!host.settings.still) return;
     const at = moving;
-    const [shot, size] = await Promise.all([
-      send('Page.captureScreenshot', { format: 'png' }),
-      send('Runtime.evaluate', { expression: `(${viewSize})()`, returnByValue: true }),
-    ]).catch(() => []);
-    const { w, h } = size?.result.value ?? last;
-    if (shot && !ended && at === moving && host.settings.still)
-      sendFrame(Buffer.from(shot.data, 'base64'), w, h, 'image/png');
+    const [shot] = await Promise.all([send('Page.captureScreenshot', { format: 'png' }), readViewport()]).catch(
+      () => [],
+    );
+    if (!shot || ended || at !== moving || !host.settings.still) return;
+    const image = Buffer.from(shot.data, 'base64');
+    // A PNG's width and height are the 16th to 23rd bytes.
+    const sameShape = last && image.readUInt32BE(16) * last.h === image.readUInt32BE(20) * last.w;
+    const { w, h } = sameShape ? last : (viewport ?? last);
+    sendFrame(image, w, h, 'image/png');
   };
   const screencast = () =>
     send('Page.startScreencast', {
@@ -230,7 +314,10 @@ function streamPage(browser, targetId, sessionId, lane, host, reply) {
   return {
     targetId,
     sessionId,
-    input: controller(send, reply),
+    input: controller(send, answer),
+    repeat() {
+      if (lastSent && !ended) toShowers(lastSent);
+    },
     /** Starts the screencast: a page moving to another process for a navigation refuses it a moment, so again. */
     async start() {
       for (let tries = 0; tries < 50 && !ended; tries++) {
@@ -253,6 +340,7 @@ function streamPage(browser, targetId, sessionId, lane, host, reply) {
       // A frame like the one before shows nothing new, and would cover the lossless one.
       const bytes = Buffer.from(data, 'base64');
       if (last?.data.equals(bytes)) return;
+      if (last?.w !== metadata.deviceWidth || last?.h !== metadata.deviceHeight) void readViewport();
       last = { data: bytes, w: metadata.deviceWidth, h: metadata.deviceHeight };
       moving++;
       sendFrame(bytes, last.w, last.h, 'image/jpeg');
@@ -271,7 +359,7 @@ function streamPage(browser, targetId, sessionId, lane, host, reply) {
       clearTimeout(stillTimer);
       await send('Page.stopScreencast').catch(() => {});
       await browser.send('Target.detachFromTarget', { sessionId }).catch(() => {});
-      reply({ type: 'stream-end', frames });
+      answer({ type: 'stream-end', frames });
     },
   };
 }

@@ -1,49 +1,7 @@
-:root {
-  color-scheme: dark;
-  --bg: #11131a;
-  --panel: #191c26;
-  --line: #2a2f3d;
-  --text: #d8dcea;
-  --muted: #8b92a8;
-  --blue: #5b8cff;
-  --green: #3fb950;
-  --red: #f85149;
-  --amber: #d29922;
-}
-* {
-  box-sizing: border-box;
-}
 body {
-  margin: 0;
   height: 100vh;
   display: grid;
   grid-template: 'head head' auto 'list grid' 1fr 'list time' auto / 320px 1fr;
-  background: var(--bg);
-  color: var(--text);
-  font:
-    13px system-ui,
-    sans-serif;
-}
-button {
-  background: #262b39;
-  color: var(--text);
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  padding: 4px 10px;
-  font: inherit;
-  cursor: pointer;
-}
-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-button.primary {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: white;
-}
-.muted {
-  color: var(--muted);
 }
 .chip {
   border: 1px solid var(--line);
@@ -186,6 +144,7 @@ header {
 .tile.thumb .pop,
 .tile.thumb .retry,
 .tile.thumb .step,
+.tile.thumb .pages,
 .tile.thumb .note,
 .tile.thumb .foot .stream {
   display: none;
@@ -242,11 +201,6 @@ header {
   color: var(--amber);
   font-size: 11px;
 }
-.tile.control .ctl {
-  background: var(--blue);
-  border-color: var(--blue);
-  color: white;
-}
 .tile .step {
   padding: 0 10px 6px;
   color: var(--muted);
@@ -258,28 +212,66 @@ header {
   text-overflow: ellipsis;
   border-bottom: 1px solid var(--line);
 }
-.tile .screen {
-  position: relative;
+/* The page the tile shows on top, the worker's other pages under it. */
+.tile .pages {
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
 }
-.tile canvas {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  background: #0b0d12;
-  outline: none;
+.tile .page {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 4px 0 10px;
+  color: var(--muted);
+  cursor: pointer;
 }
-.tile.control canvas {
+.tile .page + .page {
+  border-top: 1px solid var(--line);
+}
+.tile .page:hover {
+  background: #ffffff0a;
+}
+.tile .page.shown {
+  color: var(--text);
   cursor: default;
 }
-.tile .note {
-  position: absolute;
-  left: 8px;
-  bottom: 8px;
-  padding: 3px 8px;
-  border-radius: 4px;
-  background: #000a;
-  font-size: 11px;
-  pointer-events: none;
+.tile .page.shown:hover {
+  background: none;
+}
+.tile .page.none {
+  cursor: default;
+}
+.tile .page .url {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: ui-monospace, monospace;
+}
+.tile .page .title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.tile .page .size {
+  margin-left: auto;
+  color: var(--muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tile .page .win {
+  margin-left: auto;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.tile canvas {
+  width: 100%;
+  aspect-ratio: 16 / 9;
 }
 .tile.idle canvas {
   opacity: 0.35;
@@ -377,58 +369,6 @@ header {
 .seg.timedOut,
 .seg.interrupted {
   background: var(--red);
-}
-.tile .popup {
-  position: absolute;
-  z-index: 2;
-  overflow-y: auto;
-  padding: 3px 0;
-  background: #fff;
-  color: #111;
-  border: 1px solid #8a8f9c;
-  border-radius: 4px;
-  box-shadow: 0 6px 18px #0008;
-  font-family: system-ui, sans-serif;
-  color-scheme: light;
-}
-.tile .popup [data-index] {
-  padding: 0.15em 0.6em;
-  white-space: nowrap;
-  cursor: default;
-}
-.tile .popup.menu [data-index] {
-  padding: 0.3em 1.6em 0.3em 1em;
-}
-.tile .popup .on {
-  background: #1a66d9;
-  color: #fff;
-}
-.tile .popup [aria-disabled='true'] {
-  color: #9aa0ad;
-}
-.tile .popup hr {
-  margin: 3px 0;
-  border: 0;
-  border-top: 1px solid #d5d8de;
-}
-.tile .popup .group {
-  padding: 0.2em 0.6em 0.1em;
-  font-weight: 600;
-}
-.tile .popup .group ~ [role='option'] {
-  padding-left: 1.2em;
-}
-.tile .tip {
-  position: absolute;
-  z-index: 3;
-  max-width: 60%;
-  padding: 2px 6px;
-  background: #fff;
-  color: #111;
-  border: 1px solid #8a8f9c;
-  box-shadow: 0 2px 6px #0006;
-  font-size: 12px;
-  pointer-events: none;
 }
 button.chip {
   background: none;

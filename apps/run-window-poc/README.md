@@ -78,7 +78,14 @@ While it runs:
   - The wheel scrolls the page, and a `title` shows as a tooltip after a moment still.
 - **Pop out** (headed browsers only) moves the worker's real window next to the run window; **Send back** puts it off the
   screen again. Every test that worker runs next opens there too.
-- A test that opens a popup or a second page shows its newest page; when that page closes, the one before it.
+- Under the test's step, each tile lists the worker's pages: the one it shows on top, with its address, title and
+  viewport size, then the others, newest first. A test that opens a popup or a second page shows the newest; a click on
+  another page shows that one instead, until a newer page opens. When the shown page closes, the tile shows the newest
+  left.
+- **⧉** on a page opens it in a window of its own, at its real size: one pixel of the page is one pixel on your
+  screen. Made smaller, the window shows the page smaller (the bar says how much); **Real size** sizes it back.
+  **Control** works there as in a tile. When that page closes, the window shows the page the worker's tile shows.
+- A page of another shape than the tile (a phone's viewport) shows whole, with bands beside it.
 - Each tile's footer shows the frames a second it receives and their size, and what the worker costs the machine:
   CPU in percent of one core and memory, its Node process and its browser's together. Its tooltip splits them into
   the worker, the browser process, the pages, the GPU process and Chromium's other services; the header adds up every
@@ -98,17 +105,21 @@ Protocol.
   Chromium (`--remote-debugging-port`, beside the pipe Playwright drives the browser over) and tells `start.mjs`
   which lane (the worker's `TEST_PARALLEL_INDEX`) it serves. It also sets headless or headed, the window off the
   screen and the scrollbars from the Settings, and adds `reporter.mjs`.
-- `lanes.mjs` connects to that port once the browser serves it and follows the browser's pages. It streams the newest
-  with Chromium's screencast (`Page.startScreencast`): Chromium sends the next frame once the last one is
-  acknowledged, and each acknowledgment waits out the frame interval, so a page paints no more frames than the tile
-  shows. It plays the window's input on the page (`Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`) and moves a
+- `lanes.mjs` connects to that port once the browser serves it and follows the browser's pages, with their address
+  and title (Chromium tells a new address, not a title the page sets afterwards: the titles are read each second). It
+  streams the page the tile shows, and each page a page window watches, with Chromium's screencast
+  (`Page.startScreencast`): Chromium sends the next frame once the last one is acknowledged, and each acknowledgment
+  waits out the frame interval, so a page paints no more frames than the tile shows. A page that is moving to another
+  process for a navigation refuses the screencast a moment: it is asked again. It plays the window's input on the page (`Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`) and moves a
   headed window (`Browser.setWindowBounds`). None of it shows among the test's steps or in its trace.
 - `reporter.mjs` sends the run's events (test begin, step, end) to the window, and writes the list for `--list`.
 - `usage.mjs` measures each worker once a second: the browser lists its processes with their CPU time
   (`SystemInfo.getProcessInfo`), the worker posts its own (`process.cpuUsage()`), and the system gives each process's
   memory: PSS on Linux (`/proc/<pid>/smaps_rollup`), resident memory elsewhere (`ps`, `tasklist`). On Linux it adds
   the browser's zygotes, which Chromium leaves out of its list.
-- The window draws each frame on a canvas and the attempts on the timeline.
+- The window draws each frame on a canvas and the attempts on the timeline. A page window (`viewer/page.html`) is a
+  viewer of one page: start.mjs sends it that page's frames alone, and the tile and the window share the code that
+  draws a page and sends your input to it (`viewer/screen.js`).
 - A `<select>` list is drawn by the browser outside the page, where no frame shows it: a press on a `<select>` (or
   Space, Alt+Down, F4 on a focused one) opens the window's own list instead, from the options read in the page, and
   your choice sets the option and fires `input` and `change`, as Playwright's `selectOption` does.
@@ -138,6 +149,8 @@ Protocol.
   a window back onto the screen, and a new window may take focus.
 - **A DevTools port per worker**: while a run lasts, each worker's Chromium serves DevTools on a free port of
   127.0.0.1, as `--remote-debugging-port` always does. Any program on your machine can connect to it in that time.
+- **A page window streams its page a second time** when the tile shows another page of the worker: the browser
+  paints for both, and the worker's CPU shows it.
 - **What a worker costs is its Node process and its browser's**: the worker's other processes (the `ffmpeg` that
   records videos, a server or a second browser a test starts) are not counted, nor are Playwright's runner and the run
   window. Memory outside Linux is resident memory, which counts what several processes share once for each of them.

@@ -1,0 +1,125 @@
+/* What the run window and a page window share: the colors, the controls, and a page's screen. */
+:root {
+  color-scheme: dark;
+  --bg: #11131a;
+  --panel: #191c26;
+  --line: #2a2f3d;
+  --text: #d8dcea;
+  --muted: #8b92a8;
+  --blue: #5b8cff;
+  --green: #3fb950;
+  --red: #f85149;
+  --amber: #d29922;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font:
+    13px system-ui,
+    sans-serif;
+}
+button {
+  background: #262b39;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 4px 10px;
+  font: inherit;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+button.primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: white;
+}
+.muted {
+  color: var(--muted);
+}
+.control .ctl {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: white;
+}
+.screen {
+  position: relative;
+}
+/* A page of another shape than the canvas shows whole, with bands beside it or above and below it. */
+.screen canvas {
+  display: block;
+  object-fit: contain;
+  background: #0b0d12;
+  outline: none;
+}
+.control .screen canvas {
+  cursor: default;
+}
+.screen .note {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 3px 8px;
+  border-radius: 4px;
+  background: #000a;
+  font-size: 11px;
+  pointer-events: none;
+}
+.screen .popup {
+  position: absolute;
+  z-index: 2;
+  overflow-y: auto;
+  padding: 3px 0;
+  background: #fff;
+  color: #111;
+  border: 1px solid #8a8f9c;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px #0008;
+  font-family: system-ui, sans-serif;
+  color-scheme: light;
+}
+.screen .popup [data-index] {
+  padding: 0.15em 0.6em;
+  white-space: nowrap;
+  cursor: default;
+}
+.screen .popup.menu [data-index] {
+  padding: 0.3em 1.6em 0.3em 1em;
+}
+.screen .popup .on {
+  background: #1a66d9;
+  color: #fff;
+}
+.screen .popup [aria-disabled='true'] {
+  color: #9aa0ad;
+}
+.screen .popup hr {
+  margin: 3px 0;
+  border: 0;
+  border-top: 1px solid #d5d8de;
+}
+.screen .popup .group {
+  padding: 0.2em 0.6em 0.1em;
+  font-weight: 600;
+}
+.screen .popup .group ~ [role='option'] {
+  padding-left: 1.2em;
+}
+.screen .tip {
+  position: absolute;
+  z-index: 3;
+  max-width: 60%;
+  padding: 2px 6px;
+  background: #fff;
+  color: #111;
+  border: 1px solid #8a8f9c;
+  box-shadow: 0 2px 6px #0006;
+  font-size: 12px;
+  pointer-events: none;
+}

@@ -3,10 +3,13 @@
 //
 //   node apps/run-window-poc/start.mjs [--config <playwright config>] [--headed] [--workers 3] [--fps 15] [--port 7600]
 //
-//   viewer   -> here    : run, stop, settings, input and popout for a lane (JSON)
+//   viewer   -> here    : run, stop, settings; input, show (a page in the tile), popout for a lane; watch (JSON)
 //   worker   -> here    : POST /lane, the DevTools port of the lane's Chromium
 //   reporter -> viewers : each attempt's begin and end, the call each test is in (JSON)
-//   here     -> viewers : frames (binary: u32 header length, JSON header, image), lists, menus, cursor (JSON)
+//   here     -> viewers : frames (binary: u32 header length, JSON header, image), pages, lists, menus, cursor (JSON)
+//
+// A viewer is the run window, which shows the page each lane's tile shows, or a page window (viewer/page.html), which
+// watches one page of a lane: it gets that page's frames alone.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -53,6 +56,11 @@ const FILES = {
   '/': ['viewer/index.html', 'text/html'],
   '/viewer.js': ['viewer/viewer.js', 'text/javascript'],
   '/viewer.css': ['viewer/viewer.css', 'text/css'],
+  '/screen.js': ['viewer/screen.js', 'text/javascript'],
+  '/screen.css': ['viewer/screen.css', 'text/css'],
+  '/page': ['viewer/page.html', 'text/html'],
+  '/page.js': ['viewer/page.js', 'text/javascript'],
+  '/page.css': ['viewer/page.css', 'text/css'],
   '/sample/app.html': ['sample/app.html', 'text/html'],
 };
 
@@ -68,6 +76,7 @@ const host = {
   popped: new Map(),
   laneTests: new Map(),
   testOf: (lane) => host.laneTests.get(lane) ?? null,
+  watched: (lane) => [...viewers].flatMap((viewer) => (viewer.watch?.lane === lane ? [viewer.watch.target] : [])),
   toViewers,
 };
 
@@ -75,12 +84,14 @@ const host = {
 const MAX_BUFFERED = 4 * 1024 * 1024;
 
 /**
- * Sends to each viewer. A message with a `latest` key (a page's frame) is one a viewer that is behind can skip: the
- * latest it skipped for that key goes once it has caught up, so it never keeps an older frame than the page shows.
+ * Sends to each viewer. A page's frame (`page`: its lane, its target and whether the lane's tile shows it) goes to the
+ * viewers that show that page, and is one a viewer that is behind can skip: the latest it skipped of each page goes
+ * once it has caught up, so it never keeps an older frame than the page shows.
  */
-function toViewers(data, { binary = false, latest = null } = {}) {
+function toViewers(data, { binary = false, page = null } = {}) {
+  const latest = page && `${page.lane}:${page.target}`;
   for (const viewer of viewers) {
-    if (viewer.readyState !== viewer.OPEN) continue;
+    if (viewer.readyState !== viewer.OPEN || (page && !shows(viewer, page))) continue;
     if (latest && viewer.bufferedAmount > MAX_BUFFERED) {
       viewer.held.set(latest, data);
       continue;
@@ -88,6 +99,15 @@ function toViewers(data, { binary = false, latest = null } = {}) {
     if (latest) viewer.held.delete(latest);
     viewer.send(data, { binary }, () => sendHeld(viewer));
   }
+}
+
+/**
+ * Whether a viewer shows a page: the run window, the page each lane's tile shows; a page window, the page it watches,
+ * or the one its lane's tile shows once that page has closed (`target` null).
+ */
+function shows(viewer, { lane, target, shown }) {
+  if (!viewer.watch) return shown;
+  return viewer.watch.lane === lane && (viewer.watch.target ? viewer.watch.target === target : shown);
 }
 
 /** The frames a viewer skipped while it was behind, each the latest of its page, as soon as it has room for them. */
@@ -137,6 +157,9 @@ sockets.on('connection', (socket, req) => {
   if (role === 'viewer') {
     if (req.headers.origin !== origin) return socket.close(1008, 'origin');
     socket.held = new Map();
+    // A page window names the lane and page it watches; the run window, none.
+    const lane = url.searchParams.get('lane');
+    socket.watch = lane === null ? null : { lane: Number(lane), target: url.searchParams.get('target') || null };
     viewers.add(socket);
     socket.send(
       JSON.stringify({
@@ -147,10 +170,16 @@ sockets.on('connection', (socket, req) => {
         tests: state.tests,
         listError: state.listError,
         run: state.run?.shown ?? null,
+        pages: [...lanes.values()].map((lane) => lane.pages()),
       }),
     );
-    socket.on('message', (raw) => onViewerMessage(JSON.parse(String(raw))));
-    socket.on('close', () => viewers.delete(socket));
+    // Every page's last frame, to the new viewer among the others.
+    for (const lane of lanes.values()) void lane.rewatch();
+    socket.on('message', (raw) => onViewerMessage(socket, JSON.parse(String(raw))));
+    socket.on('close', () => {
+      viewers.delete(socket);
+      if (socket.watch) void lanes.get(socket.watch.lane)?.rewatch();
+    });
     return;
   }
   if (url.searchParams.get('token') !== token) return socket.close(1008, 'token');
@@ -206,11 +235,17 @@ function readSettings(given) {
   };
 }
 
-function onViewerMessage(message) {
+function onViewerMessage(socket, message) {
   if (message.type === 'run') void startRun(message.ids ?? null);
   else if (message.type === 'stop') stopRun();
-  else if (message.type === 'input') lanes.get(message.lane)?.handle(message);
-  else if (message.type === 'popout') {
+  else if (message.type === 'input' || message.type === 'show') lanes.get(message.lane)?.handle(message);
+  else if (message.type === 'watch') {
+    // A page window watches one page of a lane, or (target null) the one the lane's tile shows.
+    const before = socket.watch?.lane;
+    socket.watch = { lane: Number(message.lane), target: message.target ? String(message.target) : null };
+    if (before !== undefined && before !== socket.watch.lane) void lanes.get(before)?.rewatch();
+    void lanes.get(socket.watch.lane)?.rewatch();
+  } else if (message.type === 'popout') {
     // Where the person put the lane's window: the next worker's windows in that lane open there too.
     if (message.back) host.popped.delete(message.lane);
     else host.popped.set(message.lane, message.bounds);

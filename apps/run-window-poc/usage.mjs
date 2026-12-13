@@ -64,7 +64,7 @@ function run(command, args) {
   return new Promise((resolve) => execFile(command, args, { windowsHide: true }, (_, stdout) => resolve(stdout ?? '')));
 }
 
-/** A worker that has not reported its CPU for this long has stopped. */
+/** A worker that has not reported its CPU for this long has stopped, as has one whose process is gone. */
 const STALE_MS = 3000;
 /** The parts of a worker the window shows, by the type Chromium gives each of its processes. */
 const PARTS = { browser: 'Browser', renderer: 'Pages', GPU: 'GPU' };
@@ -114,7 +114,8 @@ export function laneUsage() {
         const part = parts.get(name) ?? { name, cpu: 0, memory: 0, count: 0 };
         parts.set(name, { name, cpu: part.cpu + cpu, memory: part.memory + bytes, count: part.count + 1 });
       };
-      if (at - (reports.at(-1)?.at ?? 0) > STALE_MS) reports = [];
+      const last = reports.at(-1);
+      if (!last || at - last.at > STALE_MS || !memory.has(last.pid)) reports = [];
       const now = reports.at(-1);
       const before = reports.length > 1 ? reports[0] : null;
       const workerCpu = before && now.at > before.at ? (now.micros - before.micros) / 10 / (now.at - before.at) : 0;
