@@ -9372,28 +9372,28 @@ const SCENES = [
     },
   },
   {
-    name: 'desktop-worker-window',
+    name: 'desktop-page-window',
     description:
-      'A worker of a run the desktop app started, in a window of its own kept above the others (Open in a window): its test, where it stands, its controls and its page',
+      'A page window (desktop app): a page of a running test in a window of its own, smaller than its viewport to fit the window, its bar naming the worker, its test, the page’s address, its size and the share shown, with Real size',
+    tags: ['desktop'],
     mode: 'desktop',
     link: { path: '/home/dev/code/acme-checkout', exists: true },
-    route: '/desktop/run-worker?ref=desktop-41&lane=0',
-    viewport: { width: 520, height: 680 },
+    route: '/desktop/run-page?ref=desktop-41&lane=0',
+    viewport: { width: 960, height: 640 },
     async run({ page, goto, settle, shoot }) {
       const image = await shopPageJpeg(page.context());
-      await playDesktopRunHub(page, (command) =>
-        command.type === 'pausedPage' ? { image: { mime: 'image/jpeg', data: image, width: 1280, height: 800 } } : {},
-      );
-      await goto('/desktop/run-worker?ref=desktop-41&lane=0');
+      await playDesktopRunHub(page, () => ({}));
+      await goto('/desktop/run-page?ref=desktop-41&lane=0');
       await page.waitForFunction(() => window.__hub?.open() === 1);
       const root = '/home/dev/code/acme-checkout';
       const uri = `file://${root}/tests/checkout.spec.ts`;
       const worker = {
         worker: 0,
         parallelIndex: 0,
-        state: 'stopped',
+        state: 'running',
         pausing: false,
-        intents: ['assert-region', 'mock', 'view', 'input', 'pick-at'],
+        intents: ['mock', 'view', 'input', 'pick-at', 'watch'],
+        stop: null,
         test: {
           id: 't1',
           title: ['checkout', 'pays with a saved card'],
@@ -9403,17 +9403,10 @@ const SCENES = [
           retry: 0,
           cannotPause: null,
         },
-        stop: {
-          reason: 'page-pause',
-          title: "Click getByRole('button', { name: 'Pay now' })",
-          uri,
-          line: 17,
-          character: 4,
-          locator: "getByRole('button', { name: 'Pay now' })",
-          bar: false,
-          since: 's1',
-          intents: ['assert-region', 'mock', 'view', 'input', 'pick-at'],
-        },
+        pages: [
+          { page: 'p1', url: 'http://localhost:3000/checkout?step=2', width: 1280, height: 800, shown: true },
+          { page: 'p2', url: 'https://pay.example.com/', width: 500, height: 400, shown: false },
+        ],
       };
       const session = {
         ref: 'desktop-41',
@@ -9426,10 +9419,25 @@ const SCENES = [
       };
       await page.evaluate(() => window.__hub.send({ type: 'hello', viewer: 'f'.repeat(32) }));
       await page.evaluate((s) => window.__hub.send({ type: 'session', session: s }), session);
-      await page
-        .locator('[data-shot="desktop-run-worker"]')
-        .getByRole('img', { name: /stopped before/ })
-        .waitFor();
+      await page.evaluate(() => window.__hub.send({ type: 'listed' }));
+      const shown = page.locator('[data-shot="desktop-page-window"]');
+      await shown.waitFor();
+      await page.evaluate(
+        (data) =>
+          window.__hub.send({
+            type: 'lane-frame',
+            ref: 'desktop-41',
+            lane: 0,
+            worker: 0,
+            test: 't1',
+            since: null,
+            width: 1280,
+            height: 800,
+            data,
+          }),
+        image,
+      );
+      await shown.locator('img').waitFor();
       await settle();
       await shoot('');
     },
@@ -11511,9 +11519,14 @@ const SCENES = [
   {
     name: 'desktop-run-workers',
     description:
-      'Local runs tray (desktop app): a run of two workers, one stopped at its page.pause() with its page watched live, the other running, at the tray’s width, at 390 px and in dark mode',
+      'Local runs tray (desktop app): a run of two workers, one stopped at its page.pause() with its page watched live, the other running, at the tray’s width, at 390 px and in dark mode; then the running worker watched, its tab showing its page live',
     tags: ['desktop'],
-    outputs: ['desktop-run-workers.png', 'desktop-run-workers-narrow.png', 'desktop-run-workers-dark.png'],
+    outputs: [
+      'desktop-run-workers.png',
+      'desktop-run-workers-narrow.png',
+      'desktop-run-workers-dark.png',
+      'desktop-run-workers-tabs.png',
+    ],
     mode: 'desktop',
     link: { path: '/home/dev/code/acme-checkout', exists: true },
     localRunId: 41,
@@ -11562,7 +11575,7 @@ const SCENES = [
         parallelIndex: 1,
         state: 'running',
         pausing: false,
-        intents,
+        intents: [...intents, 'watch'],
         test: test('t2', ['checkout', 'refunds a returned mug'], 31),
         stop: null,
       };
@@ -11602,6 +11615,30 @@ const SCENES = [
       await page.evaluate(() => document.documentElement.classList.add('dark'));
       await settle();
       await shoot('dark', { of: '[aria-label="Local runs"]', pad: 0 });
+
+      // The running worker watched: its tab shows its page live above its name.
+      await page.evaluate(() => document.documentElement.classList.remove('dark'));
+      await tray.getByRole('tab', { name: /worker 2/ }).click();
+      const second = tray.locator('[data-worker="desktop-41|1"]');
+      await second.getByRole('button', { name: 'Watch', exact: true }).click();
+      await page.evaluate(
+        (data) =>
+          window.__hub.send({
+            type: 'lane-frame',
+            ref: 'desktop-41',
+            lane: 1,
+            worker: 1,
+            test: 't2',
+            since: null,
+            width: 1280,
+            height: 800,
+            data,
+          }),
+        image,
+      );
+      await tray.getByTestId('desktop-run-tab-thumb').locator('img').waitFor();
+      await settle();
+      await shoot('tabs', { of: '[aria-label="Local runs"]', pad: 0 });
     },
   },
   {

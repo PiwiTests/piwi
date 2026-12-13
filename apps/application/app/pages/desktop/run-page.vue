@@ -1,18 +1,23 @@
 <script setup lang="ts">
 /**
- * Desktop shell only: one worker of a run in a window of its own, which the shell keeps above the others
- * (`desktop_open_worker_window`, from the worker's **Open in a window** in the Local runs tray): its test, where it
- * stands, its controls and its page live, as the tray shows them (`DesktopRunWorker`). The run is named by `?ref=` and
- * the worker by its lane, `?lane=` (Playwright's `parallelIndex`, which the worker replacing a failed one keeps). The
- * window holds the runs' hub stream itself (`useDesktopRunHub`) while its run goes on, present on the runs while it is
- * not hidden, and lets it go once the run ended; the hub plugin leaves it alone. Once the run ended, it says how the run
- * came out, as its process counted it, and **Show in Local runs** asks the dashboard window over `RUN_OUTPUT_CHANNEL`
- * to open its tray on the run and come to the front. A window of its own: no layout.
+ * Desktop shell only: a page window, a page of a running test in a window of its own at its real size
+ * (`desktop_open_page_window`, from a worker's **Open in a window** in the Local runs tray or the Runs window, a page of
+ * a lane's row of pages, a tile of the Runs window), as the layer draws it (`DesktopRunPageWindow`). The run is named
+ * by `?ref=`, the worker by its lane, `?lane=` (Playwright's `parallelIndex`, which the worker replacing a failed one
+ * keeps), and the page by `?page=`, one of the lane's pages, or none for the page its test shows. **Real size** asks the
+ * dashboard window to size the window to the page's viewport (`openDesktopPageWindow`). The window holds the runs' hub
+ * stream itself (`useDesktopRunHub`) while its run goes on, present on the runs while it is not hidden, and lets it go
+ * once the run ended; the hub plugin leaves it alone. Once the run ended, it says how the run came out, as its process
+ * counted it, and **Show in Local runs** asks the dashboard window over `RUN_OUTPUT_CHANNEL` to open its tray on the run
+ * and come to the front. A window of its own: no layout.
  */
+import { isLanePageId } from '@piwitests/core/run-channel';
 import { progressWords } from '@piwitests/run-model/outcome';
 import { testName } from '@piwitests/run-model/stop';
 import { englishRunSpeaker } from '@piwitests/run-model/words';
+import type { DesktopPageWindowAsk } from '@piwitests/run-ui/runs-window';
 import { DESKTOP_APP_NAME } from '#shared/piwi-ecosystem';
+import { openDesktopPageWindow } from '~/utils/desktop-runs-window';
 import { RUN_OUTPUT_CHANNEL, type RunOutputMessage } from '~/utils/run-output-channel';
 
 definePageMeta({ layout: false });
@@ -20,6 +25,7 @@ definePageMeta({ layout: false });
 const route = useRoute();
 const runRef = String(route.query.ref ?? '');
 const lane = Number(route.query.lane);
+const page = isLanePageId(route.query.page) ? route.query.page : null;
 
 const hub = useDesktopRunHub();
 const session = computed(() => hub.state.sessions[runRef]);
@@ -51,21 +57,16 @@ function showInLocalRuns() {
   channel?.postMessage({ type: 'show-run', ref: runRef } satisfies RunOutputMessage);
 }
 
+function realSize(ask: DesktopPageWindowAsk) {
+  void openDesktopPageWindow(ask);
+}
+
 useHead({
   title: computed(() => {
     const test = worker.value?.test;
     return test ? `${testName(test)} · ${DESKTOP_APP_NAME}` : DESKTOP_APP_NAME;
   }),
 });
-
-/** What the live region reads out: what a command answered. */
-const announcement = ref('');
-function announce(text: string) {
-  announcement.value = '';
-  requestAnimationFrame(() => {
-    announcement.value = text;
-  });
-}
 
 const visibility = useDocumentVisibility();
 function letGo() {
@@ -89,10 +90,17 @@ onBeforeUnmount(letGo);
 </script>
 
 <template>
-  <main class="min-h-dvh bg-default">
-    <DesktopRunWorker v-if="session && worker" :session="session" :worker="worker" @announce="announce" />
+  <main class="h-dvh bg-default">
+    <DesktopRunPageWindow
+      v-if="session && worker"
+      :session="session"
+      :worker="worker"
+      :page="page"
+      resizable
+      @real-size="realSize"
+    />
     <div v-else-if="ended" class="space-y-3 p-4">
-      <p role="status" class="text-sm text-highlighted" data-testid="run-worker-outcome">
+      <p role="status" class="text-sm text-highlighted" data-testid="run-page-outcome">
         {{ outcome ? `This run ended: ${outcome}.` : 'This run ended.' }}
       </p>
       <UButton size="sm" color="neutral" variant="outline" icon="i-lucide-panel-bottom-open" @click="showInLocalRuns">
@@ -101,6 +109,5 @@ onBeforeUnmount(letGo);
     </div>
     <p v-else-if="hub.state.listed" class="p-4 text-sm text-muted">This worker has no test running now.</p>
     <p v-else class="p-4 text-sm text-muted">Connecting to the run…</p>
-    <p role="status" aria-live="polite" class="sr-only">{{ announcement }}</p>
   </main>
 </template>

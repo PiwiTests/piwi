@@ -1007,17 +1007,63 @@
     "message": "the test shows this page",
     "description": "Read by screen readers alone after a page's name in the row of a watched worker's pages (runui_lanePages): it is the page the running test shows now. Lower-case start: it follows the page's name."
   },
-  "runui_workerWindowFailed": {
-    "message": "The window could not open",
-    "description": "Title of an error notice when a worker's own window failed to open; the error's own text follows under it. A short sentence."
+  "runui_pageWindowFailed": {
+    "message": "The page window could not open",
+    "description": "Title of an error notice when a page window (a page of a running test in a window of its own) failed to open; the error's own text follows under it. A short sentence."
   },
-  "runui_workerOpenWindowTitle": {
-    "message": "Open in a window, kept above the others",
-    "description": "Tooltip of the icon button beside a worker's test name: it opens the worker in a window of its own, kept above the app's other windows."
+  "runui_pageWindowOpenTitle": {
+    "message": "Open the page in a window, at its real size",
+    "description": "Tooltip of the icon button that opens the page a worker's test shows in a window of its own, at the page's real size."
   },
-  "runui_workerOpenWindowLabel": {
-    "message": "Open this worker in a window, kept above the others",
-    "description": "Name screen readers give the icon button beside a worker's test name: it opens the worker in a window of its own, kept above the app's other windows."
+  "runui_pageWindowOpenWorker": {
+    "message": "Open worker $number$’s page in a window",
+    "description": "Name screen readers give the icon button that opens the page worker $number$'s test shows in a window of its own, at its real size. $number$ is the worker's number.",
+    "placeholders": {
+      "number": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "runui_pageWindowOpenPage": {
+    "message": "Open $url$ in a window",
+    "description": "Name screen readers give the icon button beside a page in the row of a watched worker's pages (runui_lanePages): it opens that page in a window of its own, at its real size. $url$ is the page's address.",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example/cart"
+      }
+    }
+  },
+  "runui_pageWindowRealSize": {
+    "message": "Real size",
+    "description": "Button of a page window: it sizes the window so the page shows at its real size, one pixel of the page for one pixel of the screen. A button: keep it short."
+  },
+  "runui_pageWindowRealSizeTitle": {
+    "message": "Size this window to the page’s viewport",
+    "description": "Tooltip of runui_pageWindowRealSize."
+  },
+  "runui_pageWindowFollows": {
+    "message": "Follows the test",
+    "description": "Note in a page window's bar once the page it opened on has closed: the window shows the page the test shows. Short."
+  },
+  "runui_pageWindowFollowsTitle": {
+    "message": "The page this window opened on has closed: it shows the page the test shows.",
+    "description": "Tooltip of runui_pageWindowFollows."
+  },
+  "runui_pageWindowScaled": {
+    "message": "$size$ at $percent$",
+    "description": "A page window's page size while the page shows smaller than its real size: $size$ is its viewport (1280×720), $percent$ the share of its real size it shows at (80%).",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "80%"
+      },
+      "size": {
+        "content": "$2",
+        "example": "1280×720"
+      }
+    }
   },
   "runui_workerCannotPause": {
     "message": "This test never stops: $reason$",

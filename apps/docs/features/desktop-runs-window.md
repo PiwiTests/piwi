@@ -1,6 +1,6 @@
 ---
 title: Runs window in the desktop app
-description: "The desktop app's Runs window: every worker of a Playwright run live as a tile, sized and paced to how it shows, one worker large with its controls, and the run's timeline of tests per worker."
+description: "The desktop app's Runs window: every worker of a Playwright run live as a tile, sized and paced to how it shows, one worker large with its controls, the run's timeline of tests per worker, and a page in a window of its own at its real size."
 lang: en-US
 ---
 
@@ -24,6 +24,16 @@ A click on a tile shows that worker large, as the tray shows a worker ([Desktop 
 controls, its page at 15 frames a second with its other pages to pin, and its layers. The other workers stay as small
 tiles beside it, and **All workers** goes back to the grid. A test of the run that stops, at a breakpoint, a
 `page.pause()` or a failure held at its line, shows its worker large while every worker shows as a tile.
+
+## Page windows
+
+A tile's window button, a worker's **Open in a window**, here or in the tray, and the button beside a page in a
+watched worker's row of pages open that page in a window of its own, at its real size: its viewport, as your reporter
+names it. Its bar names the worker, its test, the page's address and its viewport. A window smaller than the page
+shows it whole, smaller, and says at what share of its size (`1280×720 at 94%`); **Real size** sizes the window to the
+page again. A window opened on a page other than the one the test shows keeps it until it closes, then follows the
+test, and says so. One window a page: opening it again brings it forward. A page window opens where you left the
+last one, and says how the run ended once it does.
 
 ## The timeline
 

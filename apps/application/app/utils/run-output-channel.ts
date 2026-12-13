@@ -8,10 +8,12 @@
  * one of its pages there, or show it in the tray again (`back`). The dashboard window answers with the run's `state`:
  * its header, what it offers, its results and the lines the window does not have yet. A dashboard window that reloaded
  * asks a window the page before had open whether it is still there (`ask`), and the window answers `ready` again. A
- * worker's window asks the dashboard window to show the run of the hub's run it names in Local runs (`show-run`), and
- * either window to open a file in the editor (`open-in-ide`), which only the dashboard window's grant does.
+ * page window asks the dashboard window to show the run of the hub's run it names in Local runs (`show-run`), and each
+ * of a run's windows (`isDesktopRunWindow`) asks it to open a file in the editor (`open-in-ide`) and to open a page
+ * window, or size one (`open-page-window`), which only the dashboard window's grant does.
  */
 import type { RunOutputLine, RunResultRow } from '@piwitests/run-ui/run-output';
+import type { DesktopPageWindowAsk } from '@piwitests/run-ui/runs-window';
 import type { OpenTarget } from '~/composables/useOpenInIde';
 import type { BadgeColor } from '~/utils';
 
@@ -89,7 +91,8 @@ export type RunOutputMessage =
   | { type: 'rerun-test'; name: string; key: number; row: string; hold: boolean }
   | { type: 'open'; name: string; key: number; page: RunWindowPage }
   | { type: 'show-run'; ref: string }
-  | { type: 'open-in-ide'; target: OpenTarget };
+  | { type: 'open-in-ide'; target: OpenTarget }
+  | { type: 'open-page-window'; ask: DesktopPageWindowAsk };
 
 /** Whether `path` is a path of this app's own origin, as a link of the run's live view names one. */
 export function isAppPath(path: string): boolean {

@@ -869,14 +869,57 @@
   "runui_laneShownPage": {
     "message": "le test affiche cette page"
   },
-  "runui_workerWindowFailed": {
-    "message": "La fenêtre n’a pas pu s’ouvrir"
+  "runui_pageWindowFailed": {
+    "message": "La fenêtre de la page n’a pas pu s’ouvrir"
   },
-  "runui_workerOpenWindowTitle": {
-    "message": "Ouvrir dans une fenêtre, gardée au-dessus des autres"
+  "runui_pageWindowOpenTitle": {
+    "message": "Ouvrir la page dans une fenêtre, à sa taille réelle"
   },
-  "runui_workerOpenWindowLabel": {
-    "message": "Ouvrir ce worker dans une fenêtre, gardée au-dessus des autres"
+  "runui_pageWindowOpenWorker": {
+    "message": "Ouvrir la page du worker $number$ dans une fenêtre",
+    "description": "Name screen readers give the icon button that opens the page worker $number$'s test shows in a window of its own, at its real size. $number$ is the worker's number.",
+    "placeholders": {
+      "number": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "runui_pageWindowOpenPage": {
+    "message": "Ouvrir $url$ dans une fenêtre",
+    "description": "Name screen readers give the icon button beside a page in the row of a watched worker's pages (runui_lanePages): it opens that page in a window of its own, at its real size. $url$ is the page's address.",
+    "placeholders": {
+      "url": {
+        "content": "$1",
+        "example": "https://shop.example/cart"
+      }
+    }
+  },
+  "runui_pageWindowRealSize": {
+    "message": "Taille réelle"
+  },
+  "runui_pageWindowRealSizeTitle": {
+    "message": "Donner à cette fenêtre la taille du viewport de la page"
+  },
+  "runui_pageWindowFollows": {
+    "message": "Suit le test"
+  },
+  "runui_pageWindowFollowsTitle": {
+    "message": "La page sur laquelle cette fenêtre s’est ouverte est fermée : elle montre la page que montre le test."
+  },
+  "runui_pageWindowScaled": {
+    "message": "$size$ à $percent$",
+    "description": "A page window's page size while the page shows smaller than its real size: $size$ is its viewport (1280×720), $percent$ the share of its real size it shows at (80%).",
+    "placeholders": {
+      "percent": {
+        "content": "$1",
+        "example": "80%"
+      },
+      "size": {
+        "content": "$2",
+        "example": "1280×720"
+      }
+    }
   },
   "runui_workerCannotPause": {
     "message": "Ce test ne s’arrête jamais : $reason$",

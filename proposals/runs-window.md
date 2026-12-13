@@ -17,7 +17,9 @@ panels and the desktop window ask 15 frames a second. The hub tells each attempt
 ends (`attempt`), and the desktop window keeps them for the timeline (`@piwitests/run-model/timeline`). The desktop
 app's Runs window is built (`/desktop/runs`, `DesktopRunsWindow` in run-ui): a tile a worker at 5 frames a second and
 the size it shows at, one large at 15 on a click, the run's timeline, Stop, its settings, and it opens as each run the
-person attends begins. Still to come: the rest of step 2 (its page windows and the tray's compact layout), then steps
+person attends begins. A page window shows one page of a lane at its real size, or smaller to fit, from a tile, a
+worker or a page of a lane's row (`desktop_open_page_window`, `/desktop/run-page`), in place of the always-on-top
+worker window, and the tray's worker tabs show each watched lane's page live: step 2 is built. Still to come: steps
 3 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15

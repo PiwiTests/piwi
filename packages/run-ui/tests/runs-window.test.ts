@@ -8,6 +8,8 @@ import {
   desktopAttemptMark,
   desktopAttemptTitle,
   desktopDuration,
+  desktopPageFit,
+  desktopPageWindowAsk,
   desktopShownRun,
   desktopTimelineTick,
   readStoredRunsWindowSettings,
@@ -121,5 +123,64 @@ describe('readStoredRunsWindowSettings', () => {
     });
     expect(readStoredRunsWindowSettings(null)).toEqual(DEFAULT_RUNS_WINDOW_SETTINGS);
     expect(readStoredRunsWindowSettings('{nope')).toEqual(DEFAULT_RUNS_WINDOW_SETTINGS);
+  });
+});
+
+describe('desktopPageWindowAsk', () => {
+  const pages = [
+    { page: 'p1', url: 'http://localhost:3000/', width: 1280, height: 720, shown: false },
+    { page: 'p2', url: 'https://pay.example.com/', width: 500, height: 400, shown: true },
+    { page: 'p3', url: 'about:blank', width: null, height: null, shown: false },
+  ];
+
+  test('asks for the viewport of the page named, or the page the test shows, with the bar over it', () => {
+    expect(desktopPageWindowAsk('desktop-41', { parallelIndex: 1, pages }, 'p1')).toEqual({
+      ref: 'desktop-41',
+      lane: 1,
+      page: 'p1',
+      width: 1280,
+      height: 761,
+    });
+    expect(desktopPageWindowAsk('desktop-41', { parallelIndex: 1, pages }, null)).toMatchObject({
+      page: null,
+      width: 500,
+      height: 441,
+    });
+  });
+
+  test('asks for Playwright’s default viewport for a page with no size and a reporter that lists no pages', () => {
+    expect(desktopPageWindowAsk('desktop-41', { parallelIndex: 0, pages }, 'p3')).toMatchObject({
+      width: 1280,
+      height: 761,
+    });
+    expect(desktopPageWindowAsk('desktop-41', { parallelIndex: 0 }, null)).toMatchObject({ width: 1280, height: 761 });
+  });
+});
+
+describe('desktopPageFit', () => {
+  test('shows a page at its real size in a room large enough, never larger', () => {
+    expect(desktopPageFit({ width: 500, height: 400 }, { width: 1280, height: 720 })).toEqual({
+      width: 500,
+      height: 400,
+      scale: 1,
+    });
+  });
+
+  test('shows a page smaller to fit the room, by its narrower side', () => {
+    expect(desktopPageFit({ width: 1280, height: 720 }, { width: 640, height: 720 })).toEqual({
+      width: 640,
+      height: 360,
+      scale: 0.5,
+    });
+    expect(desktopPageFit({ width: 1280, height: 720 }, { width: 1280, height: 360 })).toEqual({
+      width: 640,
+      height: 360,
+      scale: 0.5,
+    });
+  });
+
+  test('answers nothing without a viewport or a room', () => {
+    expect(desktopPageFit(null, { width: 1280, height: 720 })).toBeNull();
+    expect(desktopPageFit({ width: 1280, height: 720 }, { width: 0, height: 0 })).toBeNull();
   });
 });

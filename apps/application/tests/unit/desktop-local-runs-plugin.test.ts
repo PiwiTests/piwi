@@ -52,8 +52,8 @@ describe('a window’s Local runs across a reload', () => {
     expect(calls).toEqual(['read', 'forget', 'keep']);
   });
 
-  test('keeps nothing in a run’s output window or a worker’s window', async () => {
-    for (const label of ['output-piwi-run-output-3_1', 'worker-desktop-41-0_1']) {
+  test('keeps nothing in a run’s output window, a page window or the Runs window', async () => {
+    for (const label of ['output-piwi-run-output-3_1', 'page-desktop-41-0', 'page-desktop-41-0-p2', 'runs']) {
       const { calls, listeners } = await plugin(label);
       expect(calls).toEqual([]);
       expect(listeners).toEqual({});

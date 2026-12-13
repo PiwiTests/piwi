@@ -336,7 +336,7 @@ describe('the window’s hold on its runs’ hub', () => {
     expect(presents).toEqual([false, true, false]);
   });
 
-  test('in another window, holds for that window’s own runs alone; in a run’s output window, nothing', async () => {
+  test('in another window, holds for that window’s own runs alone; in a run’s own windows, nothing', async () => {
     const other = await plugin('aux-1');
     other.emit({ type: 'hub-runs', live: 1 });
     await settle();
@@ -346,9 +346,14 @@ describe('the window’s hold on its runs’ hub', () => {
     expect(other.wants.at(-1)).toBe(true);
     vi.unstubAllGlobals();
     vi.resetModules();
-    const output = await plugin('output-run_1');
-    expect(output.useHub).not.toHaveBeenCalled();
-    expect(output.wants).toEqual([]);
+    // A run's output window, a page window and the Runs window hold the stream themselves.
+    for (const label of ['output-run_1', 'page-desktop-41-0', 'page-desktop-41-0-p2', 'runs']) {
+      vi.unstubAllGlobals();
+      vi.resetModules();
+      const own = await plugin(label);
+      expect(own.useHub).not.toHaveBeenCalled();
+      expect(own.wants).toEqual([]);
+    }
   });
 
   test('tells the system of a stop once: from the window whose tray owns its run, else the dashboard window', async () => {

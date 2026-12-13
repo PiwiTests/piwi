@@ -4,11 +4,12 @@
  * reads them as it starts (`readKeptForReload`), which drops them from the storage, and takes them back once it
  * hydrated (`takeBackAfterReload`): the runs the shell still runs are followed again, with their Hold failures and
  * their separate output windows, and those that ended meanwhile end with their exit codes. A page that shows again
- * (`pageshow`) drops what it kept. A run's output window and a worker's window show no runs of their own.
+ * (`pageshow`) drops what it kept. A run's own windows (`isDesktopRunWindow`) show no runs of their own.
  */
+import { isDesktopRunWindow } from '~/utils/desktop-runs-window';
+
 export default defineNuxtPlugin((nuxtApp) => {
-  const label = tauriWindowLabel();
-  if (!tauriCore() || label?.startsWith('output-') || label?.startsWith('worker-')) return;
+  if (!tauriCore() || isDesktopRunWindow(tauriWindowLabel())) return;
   const store = useDesktopLocalRuns();
   store.readKeptForReload();
   window.addEventListener('pagehide', (event) => {

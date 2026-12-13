@@ -1,9 +1,10 @@
 /**
  * The Runs window's pure half (`@piwitests/run-ui/runs-window`): which run it shows, how its timeline marks and names
- * an attempt, the labels of the timeline's axis, and the settings the window keeps in the local storage of the app's
- * origin, which every window of the app reads.
+ * an attempt, the labels of the timeline's axis, the settings the window keeps in the local storage of the app's
+ * origin, which every window of the app reads, and the size a page window opens at.
  */
-import type { HubAttempt, HubSession } from '@piwitests/core/run-hub';
+import type { LanePage } from '@piwitests/core/run-channel';
+import type { HubAttempt, HubSession, HubWorker } from '@piwitests/core/run-hub';
 import {
   DEFAULT_RUNS_WINDOW_SETTINGS,
   readRunsWindowSettings,
@@ -103,4 +104,53 @@ export function readStoredRunsWindowSettings(raw: string | null): RunsWindowSett
   } catch {
     return { ...DEFAULT_RUNS_WINDOW_SETTINGS };
   }
+}
+
+/**
+ * A page window asked of the host: a page of a running test in a window of its own, at `width` × `height` CSS pixels
+ * (its viewport and the window's bar over it). `page` names one of the lane's pages (`HubWorker.pages`), or none for
+ * the page its test shows.
+ */
+export interface DesktopPageWindowAsk {
+  ref: string;
+  lane: number;
+  page: string | null;
+  width: number;
+  height: number;
+}
+
+/** The height of a page window's bar over its page, in CSS pixels, as `DesktopRunPageWindow` draws it. */
+export const PAGE_WINDOW_BAR_PX = 41;
+
+/** The viewport a page window opens at when the worker's reporter names none: Playwright's default. */
+const DEFAULT_PAGE_VIEWPORT = { width: 1280, height: 720 };
+
+/**
+ * The page window of a worker's `page` (one of its pages, or none for the page its test shows) at the page's real size:
+ * its viewport as the worker's reporter lists it, else Playwright's default, and the window's bar over it.
+ */
+export function desktopPageWindowAsk(
+  ref: string,
+  worker: Pick<HubWorker, 'parallelIndex' | 'pages'>,
+  page: string | null,
+): DesktopPageWindowAsk {
+  const listed: Pick<LanePage, 'width' | 'height'> | undefined = worker.pages?.find((each) =>
+    page ? each.page === page : each.shown,
+  );
+  const width = listed?.width && listed.height ? listed.width : DEFAULT_PAGE_VIEWPORT.width;
+  const height = listed?.width && listed.height ? listed.height : DEFAULT_PAGE_VIEWPORT.height;
+  return { ref, lane: worker.parallelIndex, page, width, height: height + PAGE_WINDOW_BAR_PX };
+}
+
+/**
+ * How a page shows in a page window's room of `room` CSS pixels: at its real size, or smaller to fit, never larger; its
+ * size there and the share of its real size (1 at its real size). Null without a viewport or a room.
+ */
+export function desktopPageFit(
+  viewport: { width: number; height: number } | null,
+  room: { width: number; height: number },
+): { width: number; height: number; scale: number } | null {
+  if (!viewport || viewport.width <= 0 || viewport.height <= 0 || room.width <= 0 || room.height <= 0) return null;
+  const scale = Math.min(1, room.width / viewport.width, room.height / viewport.height);
+  return { width: Math.floor(viewport.width * scale), height: Math.floor(viewport.height * scale), scale };
 }

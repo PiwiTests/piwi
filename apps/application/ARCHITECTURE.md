@@ -326,8 +326,9 @@ Each entry names folders under `server/api/`.
   `pages/desktop/run-output.vue` over a `BroadcastChannel`, `app/utils/run-output-channel.ts`, and do what it asks).
   That window shows the run whole: its workers live from the hub it reads itself, its Hold failures
   (`useDesktopRunHold`), what it failed on (`useDesktopLocalRunRows`), and Run again, which moves the window to the run
-  it starts (`moveWindow`, `windowNames`). A worker's window (`pages/desktop/run-worker.vue`) says how its run came out
-  once it ended, and asks the dashboard window over the same channel to show the run in the tray. An ended run lists what
+  it starts (`moveWindow`, `windowNames`). A page window (`pages/desktop/run-page.vue`) says how its run came out
+  once it ended, and asks the dashboard window over the same channel to show the run in the tray or to open a page
+  window, which only its grant does (`app/utils/desktop-runs-window.ts`). An ended run lists what
   it failed on (`DesktopLocalRunResults`: its Piwi runs, else its output's summary), each test to open or run again
   (`rerunTests`). A run's state and count
   come from `useDesktopRunBadge` (`desktopRunProgress`, its steps' `HubProgress`), and a reload keeps the tray's runs
@@ -336,7 +337,7 @@ Each entry names folders under `server/api/`.
   sidebar's `DesktopLocalRunsIndicator` opens and closes the tray, marking the runs that ended `unseen`. The live view (`useDesktopRunHub`, the `DesktopRun*`
   components, their pure half `@piwitests/run-ui/run-view`) is the `@piwitests/run-ui` layer's, which Piwi Runner's
   window shows too; the app's own half is `app/utils/desktop-run-view.ts`, and its plugin `run-view-host.ts` gives the
-  layer a worker's own window, the Open in editor link and a lane's Inspect (`RUN_VIEW_HOST`). On the run
+  layer a page window, the Open in editor link and a lane's Inspect (`RUN_VIEW_HOST`). On the run
   page, a running row of a run the shell started offers Pause and watch (`TestRowDesktopWorker`), its worker found
   among the live runs that report the run (`useDesktopRunSessions`, `desktopSessionsOfRun`, `desktopRowWorker`).
   Agents reach the same runs through `/mcp` (the run tools, below).

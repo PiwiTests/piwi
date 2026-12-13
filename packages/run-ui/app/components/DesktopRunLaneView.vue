@@ -23,7 +23,8 @@
  * (`inspectRefusalOf`). While the test has more than one page open and its worker's reporter lists them
  * (`HubWorker.pages`), a row over the image names each, the one the test shows marked: a click on one shows it in
  * place of the page the test shows (`pinPage`), which takes no clicks, keys nor pick, until **Follow the test**, a click
- * on it again, or the page closes.
+ * on it again, or the page closes; beside each, for a host that opens page windows (`RUN_VIEW_HOST`'s `pageWindow`), a
+ * button opens that page in a window of its own at its real size.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
@@ -33,6 +34,7 @@ import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/st
 import type { DesktopLaneFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
 import { desktopLaneKey, desktopRunStop, type DesktopLaneAt, type DesktopLiveImageHandle } from '../utils/run-view';
 import { PLAIN_RUN_VIEW_HOST, RUN_VIEW_HOST } from '../utils/run-view-host';
+import { desktopPageWindowAsk } from '../utils/runs-window';
 
 const props = defineProps<{
   session: HubSession;
@@ -124,6 +126,18 @@ watch(
   },
   { immediate: true },
 );
+
+/** A page window: offered in a window of the shell, where the host opens them. */
+const pageWindow = inject(RUN_VIEW_HOST, PLAIN_RUN_VIEW_HOST).pageWindow;
+const windowable = ref(false);
+onMounted(() => (windowable.value = !!pageWindow && !!tauriCore() && tauriWindowLabel() !== null));
+const toast = useToast();
+
+/** One of the lane's pages in a window of its own, at its real size. */
+async function openPageWindow(page: string): Promise<void> {
+  const failed = await pageWindow?.(desktopPageWindowAsk(runRef.value, props.worker, page));
+  if (failed) toast.add({ title: t('runui_pageWindowFailed'), description: failed, color: 'error' });
+}
 
 /** A page's button's tooltip: its address, and what a click on it does. */
 function pageTitle(page: { page: string; url: string }): string {
@@ -467,24 +481,37 @@ const note = computed((): { icon?: string; text: string } | null => {
       >
         {{ t('runui_laneFollow') }}
       </UButton>
-      <UButton
-        v-for="page in pages"
-        :key="page.page"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        :icon="page.shown ? 'i-lucide-monitor-play' : 'i-lucide-app-window'"
-        :aria-pressed="pinned === page.page"
-        :aria-disabled="pinning || undefined"
-        :class="pinned === page.page ? PRESSED_TOGGLE_CLASS : ''"
-        :title="pageTitle(page)"
-        :data-page="page.page"
-        @click="pinTo(pinned === page.page ? null : page.page)"
-      >
-        <span class="max-w-48 truncate">{{ lanePageName(page) }}</span>
-        <span v-if="lanePageSize(page)" class="text-dimmed tabular-nums">{{ lanePageSize(page) }}</span>
-        <span v-if="page.shown" class="sr-only">{{ t('runui_laneShownPage') }}</span>
-      </UButton>
+      <template v-for="page in pages" :key="page.page">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          :icon="page.shown ? 'i-lucide-monitor-play' : 'i-lucide-app-window'"
+          :aria-pressed="pinned === page.page"
+          :aria-disabled="pinning || undefined"
+          :class="pinned === page.page ? PRESSED_TOGGLE_CLASS : ''"
+          :title="pageTitle(page)"
+          :data-page="page.page"
+          @click="pinTo(pinned === page.page ? null : page.page)"
+        >
+          <span class="max-w-48 truncate">{{ lanePageName(page) }}</span>
+          <span v-if="lanePageSize(page)" class="text-dimmed tabular-nums">{{ lanePageSize(page) }}</span>
+          <span v-if="page.shown" class="sr-only">{{ t('runui_laneShownPage') }}</span>
+        </UButton>
+        <UButton
+          v-if="windowable"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-picture-in-picture-2"
+          class="-ml-1"
+          :title="t('runui_pageWindowOpenTitle')"
+          :aria-label="t('runui_pageWindowOpenPage', { url: page.url })"
+          :data-page-window="page.page"
+          data-testid="desktop-lane-page-window"
+          @click="openPageWindow(page.page)"
+        />
+      </template>
     </div>
     <DesktopRunLiveImage
       ref="liveImage"

@@ -39,6 +39,7 @@ import {
 } from '@piwitests/run-model/stop';
 import type { DesktopRunAnswer } from '../composables/useDesktopRunHub';
 import { PLAIN_RUN_VIEW_HOST, RUN_VIEW_HOST } from '../utils/run-view-host';
+import { desktopPageWindowAsk } from '../utils/runs-window';
 import {
   DESKTOP_RUN_HUB,
   DESKTOP_RUN_ICONS,
@@ -69,35 +70,25 @@ const since = computed(() => stop.value?.since ?? null);
 const place = computed(() => (stop.value ? stopPlace(stop.value, props.session.root) : null));
 
 /**
- * The window that shows the worker: the app's main window, which alone holds the shell's commands (Open in a window,
- * the editor's launcher), or a worker's window, which holds none. Outside the shell (no window), the main window's.
+ * The window that shows the worker: the app's main window, which alone holds the shell's commands (the editor's
+ * launcher), or another of its windows, which holds none. Outside the shell (no window), the main window's.
  */
 const mainWindow = ref(true);
-/** What the host adds: a worker's own window and the link to a stop's file (`RunViewHost`). */
+/** What the host adds: a page window and the link to a stop's file (`RunViewHost`). */
 const host = inject(RUN_VIEW_HOST, PLAIN_RUN_VIEW_HOST);
-/** Open in a window: offered in the host's main window alone, whose tray shows the worker, where the host has it. */
+/** Open in a window: offered in a window of the shell, where the host opens page windows. */
 const windowable = ref(false);
 onMounted(() => {
   const label = tauriWindowLabel();
   mainWindow.value = label === null || label === 'main';
-  windowable.value = host.workerWindows && !!tauriCore() && label === 'main';
+  windowable.value = !!host.pageWindow && !!tauriCore() && label !== null;
 });
 
 const toast = useToast();
-/** This worker in a window of its own, kept above the others, its status, controls and page live; by its lane. */
+/** The page this worker's test shows, in a window of its own at its real size (a page window), by its lane. */
 async function openWindow() {
-  try {
-    await tauriCore()?.invoke('desktop_open_worker_window', {
-      runRef: props.session.ref,
-      lane: props.worker.parallelIndex,
-    });
-  } catch (error) {
-    toast.add({
-      title: t('runui_workerWindowFailed'),
-      description: errorMessage(error, t('runui_commonUnknownError')),
-      color: 'error',
-    });
-  }
+  const failed = await host.pageWindow?.(desktopPageWindowAsk(props.session.ref, props.worker, null));
+  if (failed) toast.add({ title: t('runui_pageWindowFailed'), description: failed, color: 'error' });
 }
 /**
  * The stop's file in the run's folder, which opens in the editor, relative to it; null for one outside it. The folder
@@ -474,8 +465,8 @@ onBeforeUnmount(() => {
           color="neutral"
           variant="ghost"
           icon="i-lucide-picture-in-picture-2"
-          :title="t('runui_workerOpenWindowTitle')"
-          :aria-label="t('runui_workerOpenWindowLabel')"
+          :title="t('runui_pageWindowOpenTitle')"
+          :aria-label="t('runui_pageWindowOpenWorker', { number: String(worker.parallelIndex + 1) })"
           data-testid="desktop-worker-window"
           @click="openWindow"
         />
