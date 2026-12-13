@@ -300,11 +300,11 @@ export interface StopsChange {
 }
 
 /**
- * Whether input sent to a stop's page is the person acting on it: a press, a click, a key, text or the wheel; a pointer
- * moving, or a button or key let go, is not.
+ * Whether input sent to a stop's page is the person acting on it: a press, a click, a key, text, the wheel, an option or
+ * a menu entry chosen; a pointer moving, or a button or key let go, is not.
  */
 export function actsOnPage(events: readonly ViewInput[]): boolean {
-  return events.some((e) => e.type === 'text' || e.type === 'wheel' || (e.action !== 'move' && e.action !== 'up'));
+  return events.some((e) => (e.type === 'mouse' || e.type === 'key' ? e.action !== 'move' && e.action !== 'up' : true));
 }
 
 /** What a control from the editor records: the slot the person is on, a wait for a slot's next stop, and the answer. */
