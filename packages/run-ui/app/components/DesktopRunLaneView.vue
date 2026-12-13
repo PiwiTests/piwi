@@ -328,14 +328,21 @@ async function toggle(): Promise<void> {
   // before the watch ends, which would give it back unsaid.
   if (!on) {
     hub.setWatchLive(runRef.value, props.worker.worker, false);
-    if (interact.value) {
+    if (interact.value || assisting.value) {
       leaving = true;
-      await interactOff();
+      if (interact.value) await interactOff();
+      if (assisting.value) await setAssist(false);
       leaving = false;
     }
   }
   void hub.setLaneWatch(runRef.value, lane.value, on);
 }
+
+// A view that goes away while it assists gives the test back: no image of it takes input any more.
+onBeforeUnmount(() => {
+  if (assisting.value && !stop.value)
+    void hub.command({ type: 'assist', ref: runRef.value, lane: lane.value, on: false });
+});
 
 /** The stop the image's input drove last (all but the pointer's moves). */
 const playedAt = ref<string | null>(null);

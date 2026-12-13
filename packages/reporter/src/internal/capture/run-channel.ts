@@ -339,10 +339,15 @@ function freshInput(): InputState {
 }
 
 let input = freshInput();
-/** The running test a person assists (Assist), and their input's state; null while nobody does. */
-let assisted: { test: string; input: InputState } | null = null;
-/** The running attempt's test, once a person assisted it: its fixtures mark it (`attemptAssisted`). */
+/**
+ * The running test a person assists (Assist), their input's state, and the page their input last played on, where what
+ * it holds down is let go; null while nobody does.
+ */
+let assisted: { test: string; input: InputState; page: Page | null } | null = null;
+/** The running attempt's test, once a person assisted it: its fixtures mark it (`closeAttemptAssist`). */
 let assistedAttempt: string | null = null;
+/** The running attempt's test once its fixtures decided whether it was assisted: no Assist begins after. */
+let assistClosed: string | null = null;
 /** A pick on an image runs: the next one waits for its answer. */
 let pickingAt = false;
 
@@ -452,6 +457,7 @@ export async function openRunChannel(
     // Nobody hears the views any more.
     if (view) void stopView();
     if (laneView) void stopLaneView();
+    void endAssist();
     if (!held || held.bar) return;
     // A stop no bar can answer goes on: nobody else can.
     console.log(`[piwi] The connection to ${runHost()} closed: the test goes on.`);
@@ -584,6 +590,7 @@ export function tellHub(message: RunToHub): void {
     testRunning = true;
     runningTestId = message.testId;
     assistedAttempt = null;
+    assistClosed = null;
     dropPendingPosition();
     laneGeneration++;
     // The filmstrip of the test before goes nowhere any more.
@@ -976,6 +983,8 @@ async function stopLaneView(): Promise<IntentAnswer> {
   for (const pinned of pinViews.values()) void within(pinned.view.close(), VIEW_END_MS);
   pinViews.clear();
   endDriven();
+  // Input plays only while the lane view is on.
+  await endAssist();
   if (shown) await within(shown.close(), VIEW_END_MS);
   return { ok: true, message: 'The live view is off.' };
 }
@@ -1404,8 +1413,13 @@ async function playEvent(page: Page, event: ViewInput, own: InputState): Promise
   }
 }
 
-/** Whether a person assisted the running attempt of the test `testId` (Assist): its fixtures mark it. */
-export function attemptAssisted(testId: string): boolean {
+/**
+ * Whether a person assisted the running attempt of the test `testId` (Assist), for its fixtures to mark it: from then
+ * on nobody assists it, and an Assist asked after is refused.
+ */
+export function closeAttemptAssist(testId: string): boolean {
+  assistClosed = testId;
+  if (assisted?.test === testId) void endAssist();
   return assistedAttempt === testId;
 }
 
@@ -1419,26 +1433,29 @@ async function assist(test: string, on: boolean): Promise<IntentAnswer> {
     if (assisted?.test === test) await endAssist();
     return { ok: true, message: 'Nobody assists the test.' };
   }
-  if (runningTestId !== test) return { ok: false, message: WENT_ON };
+  if (runningTestId !== test || assistClosed === test) return { ok: false, message: WENT_ON };
   if (held) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
   if (!laneView) return { ok: false, message: 'The lane view is off: watch the lane first.' };
   if (assisted?.test !== test) {
     await endAssist();
-    assisted = { test, input: freshInput() };
+    assisted = { test, input: freshInput(), page: null };
   }
   assistedAttempt = test;
   return { ok: true, message: 'The test is assisted.' };
 }
 
-/** Nobody assists the running test any more: the input playing is waited for, and what it holds down is let go. */
+/**
+ * Nobody assists the running test any more: the input playing is waited for, and what it holds down is let go on the
+ * page it played on.
+ */
 async function endAssist(): Promise<void> {
   const ending = assisted;
   if (!ending) return;
   assisted = null;
   const own = ending.input;
-  const page = lanePageNow();
   own.end();
   await within(own.playing, VIEW_END_MS);
+  const page = ending.page;
   if (page && !page.isClosed() && (own.buttons.size || own.keys.size)) {
     await within(
       internalCall(page, async () => {
@@ -1471,6 +1488,7 @@ function playAssist(test: string, events: ViewInput[]): Promise<IntentAnswer> {
     return Promise.resolve({ ok: false, message: `Too much input: ${MAX_VIEW_EVENT_RATE} events a second at most.` });
   }
   own.waiting++;
+  helping.page = page;
   /** Whether the message goes on: the test still runs, assisted, with no stop, on the page the lane shows. */
   const going = (): boolean =>
     assisted === helping &&

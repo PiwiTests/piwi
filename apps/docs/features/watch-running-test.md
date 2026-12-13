@@ -50,8 +50,8 @@ ends.
 
 ## A test's pages
 
-The view shows the test's `page`, or at a stop the stopped page. In the desktop app's tray, VS Code's worker panel and
-the JetBrains **Worker 2** tab, while the test has more than one page open (a popup, a second tab), a row over the
+The view shows the test's `page`, or at a stop the stopped page. In the desktop app's tray and Runs window, VS Code's
+worker panel and the JetBrains **Worker 2** tab, while the test has more than one page open (a popup, a second tab), a row over the
 image names each by its address and viewport, the one the test shows marked; it needs `@piwitests/reporter` newer than
 0.83.1. A click on one shows it in place of the test's
 page, until **Follow the test**, a click on it again, or the page closes. A page shown so takes no clicks, keys or
@@ -91,7 +91,7 @@ gives the stop back.
 ## Assist
 
 Your clicks and keys can reach a watched test's page while it runs, without a stop: that is
-[**Assist**](./assist-running-test), in the desktop app's tray.
+[**Assist**](./assist-running-test), in the desktop app.
 
 ## What is sent and kept
 
@@ -110,8 +110,8 @@ gives way to a lighter image, twice a second; when even that is too heavy, the v
 
 - **One worker per editor.** The panel or tab watches one worker, a CI run's lane included: watching another moves it
   there.
-- **The test's `page`.** A popup or a second page shows only in the desktop app's tray, as you
-  [pick it](#a-test-s-pages). A download a click on the view starts and a dialog
+- **The test's `page`.** A popup or a second page shows only where you can [pick it](#a-test-s-pages): not in Piwi
+  Picker's Runs window. A download a click on the view starts and a dialog
   the page opens go to the test as its own would: Playwright deletes the download with the test's context, and
   dismisses the dialog unless the test handles it.
 - **An older reporter** shows a stopped test alone: the Runs window's row and the desktop app's tray hold their

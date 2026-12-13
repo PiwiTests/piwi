@@ -181,7 +181,7 @@ import { guardScreencast } from './page-view.js';
 import type { LiveCall } from '@piwitests/core/live-view';
 import { stepLabel } from '@piwitests/core/step-analysis';
 import {
-  attemptAssisted,
+  closeAttemptAssist,
   closeRunChannel,
   editorSendAddress,
   editorShows,
@@ -4622,7 +4622,7 @@ export const piwiFixtures: Fixtures<
           });
         }
         if (sink.flake) await recordFlakeAttempt(sink.flake, testInfo);
-        if (attemptAssisted(testInfo.testId)) {
+        if (closeAttemptAssist(testInfo.testId)) {
           testInfo.annotations.push({ type: ASSISTED_ANNOTATION, description: ASSISTED_DESCRIPTION });
         }
         try {

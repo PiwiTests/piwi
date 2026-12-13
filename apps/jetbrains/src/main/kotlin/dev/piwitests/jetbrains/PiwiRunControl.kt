@@ -1816,6 +1816,7 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         val previous = watchingLane
         watchingLane = null
         if (acceptedLane === previous) acceptedLane = null
+        pinAsking = false
         pendingLaneFrame.set(null)
         if (previous != null) {
             requestLaneView(previous.copy(on = false))

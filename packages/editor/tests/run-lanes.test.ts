@@ -355,6 +355,8 @@ describe('a running test assisted in the run sessions', () => {
     const assisting = sessions.assist({ ref: 'ed-1', lane: 0 }, picker, true);
     expect(await answer(w, 'assist')).toMatchObject({ test: 't0', on: true });
     expect(await assisting).toMatchObject({ ok: true });
+    expect(sessions.attemptsOf('ed-1').find((attempt) => attempt.test === 't0')).toMatchObject({ assisted: true });
+    expect(sessions.attemptsOf('ed-1').find((attempt) => attempt.test === 't1')).not.toHaveProperty('assisted');
     expect(sessions.presenceFor('ed-1', desktop)?.workers.get(0)?.assistant).toEqual({
       kind: 'picker',
       name: 'Piwi Picker',
@@ -365,7 +367,9 @@ describe('a running test assisted in the run sessions', () => {
       message: 'Piwi Picker assists this test now.',
     });
 
-    const click = [{ type: 'mouse' as const, action: 'click' as const, x: 5, y: 6, button: 'left' as const }];
+    const click = [
+      { type: 'mouse' as const, action: 'click' as const, x: 5, y: 6, button: 'left' as const, clickCount: 1 },
+    ];
     expect(await sessions.assistInput({ ref: 'ed-1', worker: 0, test: 't0' }, desktop, click)).toEqual({
       ok: false,
       message: 'Assist the test first.',
@@ -395,6 +399,53 @@ describe('a running test assisted in the run sessions', () => {
     expect(await answer(w, 'assist', undefined, 1)).toMatchObject({ test: 't0', on: false });
     await leaving;
     expect(sessions.presenceFor('ed-1', desktop)?.workers.get(0)?.assistant).toBeNull();
+  });
+
+  test('refuses a viewer that names no person or pins another page, and ends a person’s Assist as they pin one', async () => {
+    const { sessions, join } = harness();
+    const w = join(0, 0, ['view-lane', 'pages', 'assist']);
+    const person = { ...viewer(), who: { kind: 'desktop' as const, name: 'the desktop app' } };
+    await watch(w, sessions.watchLane({ ref: 'ed-1', lane: 0, on: true }, person));
+    w.read({
+      type: 'lane-pages',
+      test: 't0',
+      pages: [
+        { page: 'p1', url: 'https://shop.test/', width: 1280, height: 720, shown: true },
+        { page: 'p2', url: 'https://pay.test/', width: 500, height: 600, shown: false },
+      ],
+    });
+    await waitFor(() => (sessions.presenceFor('ed-1', person) ? true : undefined));
+    expect(await sessions.watchLane({ ref: 'ed-1', lane: 0, on: true, page: 'p9' }, person)).toEqual({
+      ok: false,
+      message: 'The worker has no such page open.',
+    });
+    expect(await sessions.assist({ ref: 'ed-1', lane: 0 }, { ...person, who: undefined }, true)).toEqual({
+      ok: false,
+      message: 'Assist is a person’s.',
+    });
+
+    const pinning = sessions.watchLane({ ref: 'ed-1', lane: 0, on: true, page: 'p2' }, person);
+    w.answerAll();
+    expect(await pinning).toMatchObject({ ok: true });
+    expect(await sessions.assist({ ref: 'ed-1', lane: 0 }, person, true)).toEqual({
+      ok: false,
+      message: 'Show the page the test is on to assist it: input goes to that page.',
+    });
+
+    const back = sessions.watchLane({ ref: 'ed-1', lane: 0, on: true }, person);
+    w.answerAll();
+    expect(await back).toMatchObject({ ok: true });
+    const assisting = sessions.assist({ ref: 'ed-1', lane: 0 }, person, true);
+    await answer(w, 'assist');
+    expect(await assisting).toMatchObject({ ok: true });
+    expect(sessions.presenceFor('ed-1', person)?.workers.get(0)?.assistant).not.toBeNull();
+
+    // Pinning another page gives the Assist back, and the worker hears it.
+    const repinning = sessions.watchLane({ ref: 'ed-1', lane: 0, on: true, page: 'p2' }, person);
+    w.answerAll();
+    expect(await answer(w, 'assist', undefined, 1)).toMatchObject({ test: 't0', on: false });
+    await repinning;
+    expect(sessions.presenceFor('ed-1', person)?.workers.get(0)?.assistant).toBeNull();
   });
 
   test('ends with its test: the next test of the worker is nobody’s to assist', async () => {

@@ -857,8 +857,9 @@ export interface HubShareWindowMessage {
  * the first); its titles joined with ` › `, cut to `MAX_HUB_MESSAGE`; its Playwright project (empty for a config
  * without projects); when it began and ended by the hub's clock, in ms since the epoch (`ended` null while it runs);
  * Playwright's status once it ended (`passed`, `failed`, `timedOut`, `skipped`, `interrupted` for a worker that left
- * first), and whether that is the status it was expected to end with (`ok`), both null while it runs; and how long it
- * stood at stops (`pausedMs`).
+ * first), and whether that is the status it was expected to end with (`ok`), both null while it runs; how long it
+ * stood at stops (`pausedMs`); and whether a person assisted it or an earlier attempt of its test (`assisted`), so its
+ * result never reads as flaky.
  */
 export interface HubAttempt {
   n: number;
@@ -872,6 +873,7 @@ export interface HubAttempt {
   status: string | null;
   ok: boolean | null;
   pausedMs: number;
+  assisted?: true;
 }
 
 /**
@@ -1481,7 +1483,7 @@ function readSession(value: unknown): HubSession | null {
 /** An attempt of a run's test, field by field; null when it is not one. */
 function readAttempt(value: unknown): HubAttempt | null {
   if (!isObject(value)) return null;
-  const { n, lane, test, retry, title, project, began, ended, status, ok, pausedMs } = value;
+  const { n, lane, test, retry, title, project, began, ended, status, ok, pausedMs, assisted } = value;
   if (![n, lane, retry, pausedMs].every((v) => isInt(v, 0)) || !isInt(began, 0, Number.MAX_SAFE_INTEGER)) return null;
   if (str(test, 256) === null || str(title, MAX_HUB_MESSAGE) === null || str(project, 200) === null) return null;
   const done = ended !== null;
@@ -1499,6 +1501,7 @@ function readAttempt(value: unknown): HubAttempt | null {
     status: status as string | null,
     ok: ok as boolean | null,
     pausedMs: pausedMs as number,
+    ...(assisted === true ? { assisted: true as const } : {}),
   };
 }
 

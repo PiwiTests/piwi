@@ -1400,8 +1400,10 @@ it lasts, the assistant's `input` with `since: null` and the test's id goes to t
 (`RunSessions.assistInput`), refused to anyone else, once the test ended and while a stop holds, whose own input plays
 there; the test takes the assistant's input again once the stop is answered. It ends with the test (its `test-begin`
 or `test-end`), the assistant leaving the lane or `assist` off (`endAssist`), the worker then releasing what the
-person held down. The worker marks the attempt `piwi-assisted` (`ASSISTED_ANNOTATION`), and the
-retries after it.
+person held down. A viewer that pins another page gives its Assist back, and one pinning a page is refused it: input
+goes to the page the test is on. The worker marks the attempt `piwi-assisted` (`ASSISTED_ANNOTATION`), and the
+retries after it; the hub marks it too (`HubAttempt.assisted`, `Session.assistedTests`), so the timeline counts a retry
+that passed after it as no flake.
 
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a

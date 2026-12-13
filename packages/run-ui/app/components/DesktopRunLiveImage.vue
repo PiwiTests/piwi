@@ -204,7 +204,7 @@ const at = (event: MouseEvent) =>
   img.value && viewport.value ? desktopImagePoint(img.value, event, viewport.value) : null;
 
 function onPointerDown(event: PointerEvent): void {
-  if ((event.shiftKey && props.input?.since) || picking.value) {
+  if ((event.shiftKey && props.input?.since !== null) || picking.value) {
     event.preventDefault();
     const point = at(event);
     if (point) emit('pick', point);

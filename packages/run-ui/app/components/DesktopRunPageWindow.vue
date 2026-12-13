@@ -101,8 +101,10 @@ const imageStyle = computed(() =>
   fit.value ? { width: `${fit.value.width}px`, height: `${fit.value.height}px` } : { width: '100%', height: '100%' },
 );
 
+/** Sizes this window to the real size of the page it shows: its own page, else the test's once its own closed. */
 function realSize(): void {
-  emit('realSize', desktopPageWindowAsk(runRef.value, props.worker, lost.value ? null : props.page));
+  const shownSize = desktopPageWindowAsk(runRef.value, props.worker, lost.value ? null : props.page);
+  emit('realSize', { ...shownSize, page: props.page });
 }
 
 // ── The frames ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -175,7 +177,7 @@ onBeforeUnmount(() => listen(false));
       <span class="flex-1" />
       <span
         v-if="lost"
-        class="shrink-0 text-xs text-muted"
+        class="min-w-0 truncate text-xs text-muted"
         :title="t('runui_pageWindowFollowsTitle')"
         data-testid="page-window-follows"
       >
@@ -189,7 +191,11 @@ onBeforeUnmount(() => listen(false));
       >
         {{ lanePageName(shownPage) }}
       </span>
-      <span v-if="sizeText" class="shrink-0 text-xs text-muted tabular-nums" data-testid="page-window-size">
+      <span
+        v-if="sizeText"
+        class="hidden shrink-0 text-xs text-muted tabular-nums min-[480px]:inline"
+        data-testid="page-window-size"
+      >
         {{ sizeText }}
       </span>
       <UButton
@@ -198,10 +204,12 @@ onBeforeUnmount(() => listen(false));
         color="neutral"
         variant="outline"
         icon="i-lucide-scaling"
+        class="shrink-0"
+        :aria-label="t('runui_pageWindowRealSize')"
         :title="t('runui_pageWindowRealSizeTitle')"
         @click="realSize"
       >
-        {{ t('runui_pageWindowRealSize') }}
+        <span class="hidden min-[420px]:inline">{{ t('runui_pageWindowRealSize') }}</span>
       </UButton>
     </header>
     <div ref="room" class="relative grid min-h-0 flex-1 place-items-center overflow-hidden bg-muted">

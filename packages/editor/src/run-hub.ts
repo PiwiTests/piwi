@@ -884,8 +884,10 @@ export class RunHub {
       label: info.label,
       command: cut(info.command, MAX_HUB_COMMAND),
       project: cut(info.project, MAX_HUB_PROJECT),
-      workers: session.workers.map(({ takes: _takes, waiting, traces, ...worker }) => ({
+      workers: session.workers.map(({ takes: _takes, waiting, traces, pinned: _pinned, pages, ...worker }) => ({
         ...worker,
+        // The page labels and the pin are the editor client's: a hub connection hears the pages as the worker lists them.
+        ...(pages?.length ? { pages: pages.map(({ name: _name, size: _size, ...page }) => page) } : {}),
         ...(traces ? { traces: true as const } : {}),
         // Each surface names the stop's line where it stands now, as the editor does.
         ...(worker.stop

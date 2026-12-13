@@ -1,6 +1,6 @@
 ---
 title: Assist a running test
-description: "Send your clicks and keys to the page of a test running on your machine, from the desktop app's tray, while the test goes on: one person at a time, shown to every viewer, the attempt kept out of flaky scores."
+description: "Send your clicks and keys to the page of a test running on your machine, from the desktop app, while the test goes on: one person at a time, shown to every viewer, the attempt kept out of flaky scores."
 lang: en-US
 ---
 
@@ -16,7 +16,7 @@ waiting for the code passes once you type it.
 ## Where it is
 
 In the desktop app's [Local runs tray](./desktop-runs), once you [watch](./watch-running-test) a worker whose test
-runs, **Assist** shows in the head of its page, with `@piwitests/reporter` newer than 0.83.1. Pressed, the image takes
+runs, and in its [Runs window](./desktop-runs-window) on a worker shown large, **Assist** shows in the head of its page, with `@piwitests/reporter` newer than 0.83.1. Pressed, the image takes
 your input: a click on the image clicks the page at that point, and the keyboard goes to the page once a click took
 it.
 
@@ -46,12 +46,12 @@ failed attempt someone helped says nothing of the test's own stability.
 
 - **Local runs only.** A CI run's [live view](./live-view), and a run [shared live](./share-live) on the team
   instance, offer no **Assist**.
-- **The desktop app's tray.** Piwi Picker's Runs window and the editors offer no **Assist**, and show no one
-  assisting.
+- **The desktop app.** Piwi Picker's Runs window and the editors offer no **Assist**, and show no one assisting.
 - **Playwright's mouse and keyboard.** Your input plays as a test's own calls play, on the page's viewport.
 
 ## Related
 
 - [Watch a local test](./watch-running-test)
 - [The desktop app's Local runs tray](./desktop-runs)
+- [Runs window in the desktop app](./desktop-runs-window)
 - [Who drives a stop](./runs-window#who-drives-a-stop)

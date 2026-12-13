@@ -242,7 +242,7 @@ export function lanePageNow(): Page | null {
   return lanePageShown();
 }
 
-/** The id of a page the browser opened in this worker: `p` and the order it was seen in, the same for its whole life. */
+/** The id of a page of this worker: `p` and the order it was first named in, the same for its whole life. */
 export function lanePageId(page: Page): string {
   let id = pageIds.get(page);
   if (!id) {
@@ -260,18 +260,20 @@ export interface LanePageNow {
 }
 
 /**
- * The open pages of the lane while a test runs or the worker stands at a stop, oldest first, at most `max`, the page
- * shown always among them; none between two tests.
+ * The open pages of the lane while a test runs or the worker stands at a stop, at most `max`, the page shown always
+ * among them; none between two tests. The pages the browser opened come oldest first, the newest kept past `max`; the
+ * page shown comes last when it is not among them or the list is cut.
  */
 export function lanePages(max: number): LanePageNow[] {
   const shown = lanePageShown();
   if (!test && !stop) return [];
   const open = opened.filter((page) => !page.isClosed());
   if (shown && !open.includes(shown)) open.push(shown);
-  const kept = open.length <= max ? open : [...open.filter((page) => page !== shown).slice(-(max - 1)), shown!];
-  return kept
-    .filter((page): page is Page => !!page)
-    .map((page) => ({ page, id: lanePageId(page), shown: page === shown }));
+  let kept = open;
+  if (open.length > max) {
+    kept = shown ? [...open.filter((page) => page !== shown).slice(-(max - 1)), shown] : open.slice(-max);
+  }
+  return kept.map((page) => ({ page, id: lanePageId(page), shown: page === shown }));
 }
 
 /** An open page of the lane by its id (`lanePageId`); null for none. */
@@ -358,7 +360,7 @@ function restamp(): void {
     if (kept.test !== (test?.id ?? null)) continue;
     const framed: LaneFrame = { ...kept, stop: stop?.id ?? null };
     shown.latest = framed;
-    for (const subscriber of fed) subscriber.pacer.offer(framed);
+    for (const subscriber of fed) give(subscriber, framed);
   }
 }
 
@@ -401,15 +403,24 @@ function pacerOf(own: Subscriber): LatestPacer<LaneFrame> {
     ...(own.sink.spacing ? { spacing: own.sink.spacing } : {}),
     busy: () => own.sink.busy(),
     send: (frame) => {
-      if (!subscribers.has(own) || !current(frame) || (frame.still && !own.sink.stillQuality)) return;
+      if (!subscribers.has(own) || !current(frame)) return;
       own.last = frame;
       own.sink.send(frame);
     },
   });
 }
 
-/** Give a subscriber a frame at its pace, or why none goes at once. */
+/** Whether a subscriber takes `kept`: a sharper image of a still page goes only to a sink that asks for one. */
+function takes(own: Subscriber, kept: Kept | null): kept is Kept {
+  return !!kept && ('refused' in kept || !kept.still || !!own.sink.stillQuality);
+}
+
+/**
+ * Give a subscriber a frame at its pace, or why none goes at once. A still page's image it does not take never goes,
+ * and leaves the frame waiting in its place.
+ */
 function give(own: Subscriber, kept: Kept): void {
+  if (!takes(own, kept)) return;
   if (!('refused' in kept)) return own.pacer.offer(kept);
   own.last = kept;
   own.sink.refuse(kept.refused, kept.at);
@@ -434,13 +445,15 @@ export function subscribeLane(sink: LaneSink): LaneSubscription {
       }
     },
     resend: () => {
-      const kept = own.last ?? sourceOf(own)?.latest ?? null;
+      const latest = sourceOf(own)?.latest ?? null;
+      const kept = own.last ?? (takes(own, latest) ? latest : null);
       if (!subscribers.has(own) || !kept || !current(kept)) return;
       if ('refused' in kept) sink.refuse(kept.refused, kept.at);
       else sink.send(kept);
     },
     latest: () => {
-      const kept = sourceOf(own)?.latest ?? own.last ?? null;
+      const latest = sourceOf(own)?.latest ?? null;
+      const kept = (takes(own, latest) ? latest : null) ?? own.last ?? null;
       return subscribers.has(own) && kept && !('refused' in kept) && current(kept) ? kept : null;
     },
     refresh: () => {
@@ -613,7 +626,7 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
       if (!live()) return;
       const framed: LaneFrame = { ...frame, test: test?.id ?? null, stop: stop?.id ?? null, page: id };
       shown.latest = framed;
-      for (const subscriber of subscribersOf(shown.page)) subscriber.pacer.offer(framed);
+      for (const subscriber of subscribersOf(shown.page)) give(subscriber, framed);
     },
     refuse: (why) => {
       if (!live()) return;

@@ -762,6 +762,8 @@ interface Session {
   /** The run's attempts, the latest `MAX_HUB_ATTEMPTS`, and how many began: the next one's number. */
   attempts: HubAttempt[];
   attemptsBegun: number;
+  /** The tests a person assisted: each attempt of theirs from then on is assisted too (`HubAttempt.assisted`). */
+  assistedTests: Set<string>;
 }
 
 /** Why a worker's running test cannot be assisted: its reporter predates it. */
@@ -989,6 +991,7 @@ export class RunSessions {
       started: Date.now(),
       attempts: [],
       attemptsBegun: 0,
+      assistedTests: new Set(),
     };
     this.sessions.set(ref, session);
     // A terminal's run a person attends starts with the editor's breakpoints, as lines of its code: the files as they
@@ -1826,6 +1829,10 @@ export class RunSessions {
     if (page !== undefined && worker && !worker.features.has('pages')) {
       return { ok: false, message: 'Update the reporter to pin a page: this one shows the page its test is on alone.' };
     }
+    // Once the worker lists its pages, a pin names one of them.
+    if (page !== undefined && worker?.pages && !worker.pages.some((each) => each.page === page)) {
+      return { ok: false, message: 'The worker has no such page open.' };
+    }
     const pins = session.lanePins.get(lane) ?? new Map<Viewer, string>();
     if (page !== undefined && pins.get(viewer) !== page) {
       const others = new Set([...pins].filter(([who]) => who !== viewer).map(([, pinned]) => pinned));
@@ -1868,6 +1875,11 @@ export class RunSessions {
     this.sendLayers(session, worker);
     if (own?.on) this.sendPins(session, worker);
     this.sendPace(session, worker);
+    // A viewer that pins another page no longer watches the test's: it gives back the stop it drove, and its Assist.
+    if (repinned && page !== undefined) {
+      this.letGo(session, worker, viewer);
+      if (worker.assistant === viewer) void this.endAssist(session, worker, true);
+    }
     // The editor's client hears its own pin (`RunWorker.pinned`).
     if (repinned) this.changed(session);
     const answer = await starting;
@@ -2352,8 +2364,11 @@ export class RunSessions {
       return { ok: true, message: '' };
     }
     if (!worker.features.has('assist')) return { ok: false, message: ASSIST_NEEDS_UPDATE };
-    if (!viewer.who) return { ok: false, message: 'Assist is a person’s.' };
+    if (!viewer.who || viewer === AGENT_VIEWER) return { ok: false, message: 'Assist is a person’s.' };
     if (worker.stop) return { ok: false, message: 'The test stands at a stop: its input plays there.' };
+    if (this.pinOf(worker, viewer)) {
+      return { ok: false, message: 'Show the page the test is on to assist it: input goes to that page.' };
+    }
     if (!worker.lane?.on || !this.laneOf(worker)?.has(viewer)) {
       return { ok: false, message: 'Watch the lane to assist its test.' };
     }
@@ -2364,8 +2379,17 @@ export class RunSessions {
     }
     worker.assistant = viewer;
     this.changed(session);
-    const answer = (await this.ask(worker, 'assist', 0, { test: worker.test.id, on: true })) as IntentAnswer | null;
-    if (answer?.ok) return answer;
+    const test = worker.test.id;
+    const answer = (await this.ask(worker, 'assist', 0, { test, on: true })) as IntentAnswer | null;
+    if (answer?.ok) {
+      session.assistedTests.add(test);
+      const attempt = worker.attempt;
+      if (attempt?.test === test && !attempt.assisted) {
+        attempt.assisted = true;
+        this.options.attempt?.(session.ref, session.started, { ...attempt });
+      }
+      return answer;
+    }
     if (worker.assistant === viewer) {
       worker.assistant = null;
       this.changed(session);
@@ -3099,6 +3123,7 @@ export class RunSessions {
       status: null,
       ok: null,
       pausedMs: 0,
+      ...(session.assistedTests.has(test.id) ? { assisted: true as const } : {}),
     };
     worker.attempt = attempt;
     session.attempts.push(attempt);
@@ -3111,7 +3136,12 @@ export class RunSessions {
     const attempt = worker.attempt;
     if (!attempt) return;
     worker.attempt = null;
-    Object.assign(attempt, { ended: Math.max(Date.now(), attempt.began), status, ok, pausedMs });
+    Object.assign(attempt, {
+      ended: Math.max(Date.now(), attempt.began),
+      status,
+      ok,
+      pausedMs: Math.max(0, Math.round(pausedMs) || 0),
+    });
     this.options.attempt?.(session.ref, session.started, { ...attempt });
   }
 
@@ -3323,15 +3353,6 @@ export class RunSessions {
   }
 }
 
-/** The lane `parallelIndex` of a run as it stands while the worker `index` is its worker; null otherwise. */
-/**
- * A frame a worker sent as a run record, as its line would carry it: its image in base64, for the viewers, which every
- * transport sends as text. A record skips the check of that text as it is read, the cost of a frame as a line.
- */
-/**
- * Whether a lane's frame goes to a viewer that pinned `pin` (undefined for none): a frame of a pinned page to its
- * pinners alone, any other to the viewers that pinned none.
- */
 /**
  * A worker's open pages as the editor's client hears them, each named as a row shows it, with the page its own worker
  * view pins (`RunWorker.pages`, `RunWorker.pinned`): the client's viewers are the editor's.
@@ -3350,11 +3371,16 @@ function pagesField(
   return field;
 }
 
+/**
+ * Whether a lane's frame goes to a viewer that pinned `pin` (undefined for none): a frame of a pinned page to its
+ * pinners alone, any other to the viewers that pinned none.
+ */
 function pinnedFor(pin: string | undefined, frame: object): boolean {
   const { page, pinned } = frame as { page?: string; pinned?: true };
   return pin === (pinned ? page : undefined);
 }
 
+/** The lane `parallelIndex` of a run as it stands while the worker `index` is its worker; null otherwise. */
 function laneOfWorker(session: Session, index: number, parallelIndex: number): HubLane | null {
   const lane = session.laneStates.get(parallelIndex);
   return lane?.worker === index ? lane : null;

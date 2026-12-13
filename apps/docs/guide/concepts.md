@@ -185,7 +185,7 @@ the stop from an agent. How a stop is taken and given back:
 ### Assist
 
 **A person's clicks and keys on a running test's page, while the test goes on.** One person at a time assists a
-watched worker's running test from the desktop app's tray; every viewer reads who. The attempt is marked as assisted,
+watched worker's running test from the desktop app; every viewer reads who. The attempt is marked as assisted,
 and its result counts in no flaky score. How to turn it on and what ends it:
 [Assist a running test](/features/assist-running-test).
 

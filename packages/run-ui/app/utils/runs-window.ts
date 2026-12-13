@@ -43,15 +43,18 @@ export function desktopDuration(ms: number, words: RunUiWords = ENGLISH_RUN_UI_W
   return words.t('runui_durationMinutes', { minutes: Math.floor(whole / 60), seconds: whole % 60 });
 }
 
-/** An attempt's mark on the timeline: its outcome's palette entry and words; `running` while it runs. */
-export function desktopAttemptMark(attempt: Pick<HubAttempt, 'ended' | 'status' | 'retry'>): {
+/**
+ * An attempt's mark on the timeline: its outcome's palette entry and words; `running` while it runs, and a pass on a
+ * retry `flaky` unless a person assisted its test.
+ */
+export function desktopAttemptMark(attempt: Pick<HubAttempt, 'ended' | 'status' | 'retry' | 'assisted'>): {
   palette: StatusPaletteKey;
   label: RunUiPlainKey;
 } {
   if (attempt.ended === null) return { palette: 'running', label: 'runui_timelineRunning' };
   switch (attempt.status) {
     case 'passed':
-      return attempt.retry > 0
+      return attempt.retry > 0 && !attempt.assisted
         ? { palette: 'flaky', label: 'runui_resultFlaky' }
         : { palette: 'passed', label: 'runui_resultPassed' };
     case 'failed':

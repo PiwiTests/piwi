@@ -14,6 +14,7 @@ import type {
   HubCodeMessage,
   HubLaneFrameMessage,
   HubLaneFrameRefusal,
+  HubAttemptMessage,
   HubLaneLayerMessage,
   HubSessionMessage,
 } from '@piwitests/core/run-hub';
@@ -85,6 +86,8 @@ export type DesktopRunEvent =
    * said, the page's text, an image of its filmstrip. Kept nowhere on the way.
    */
   | HubLaneLayerMessage
+  /** An attempt of a run's test as it begins and as it ends, and each run's attempts so far as the stream opens. */
+  | HubAttemptMessage
   /** What each code made at a stop came to, whichever surface started it: its sentence. */
   | HubCodeMessage
   /** The code itself, made at a stop of a run, for the window to copy; the latest ones again as the stream opens. */

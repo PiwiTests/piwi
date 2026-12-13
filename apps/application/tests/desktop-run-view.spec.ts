@@ -2834,7 +2834,7 @@ test.describe('Desktop run live view', () => {
     await expect(tiles).toHaveCount(1);
     await expect(tiles.nth(0)).toContainText('cart › adds');
     await expect.poll(() => lastWatch(0)?.pace).toEqual({ fps: 15, width: 1280, height: 800 });
-    await expect(timeline.getByRole('button', { name: 'Worker 1' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(timeline.getByRole('button', { name: 'Worker 1' })).toHaveAttribute('aria-current', 'true');
     await runsWindow.getByRole('button', { name: 'All workers' }).click();
     await expect(tiles).toHaveCount(2);
     await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toHaveCount(0);

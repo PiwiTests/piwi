@@ -889,6 +889,24 @@ describe('the window', () => {
     worker.socket.destroy();
   });
 
+  it('hears each attempt of a run for its timeline, as it begins and as the stream opens', async () => {
+    const before = await openWindow();
+    const worker = new Worker(folder).attach('desktop-23');
+    worker.begin();
+    await waitFor(() => runs.sessions.current().some((s) => s.ref === 'desktop-23'));
+    const attemptOf = (events: readonly DesktopRunEvent[]) =>
+      events.find((e) => e.type === 'attempt' && e.ref === 'desktop-23');
+    await waitFor(() => attemptOf(before.events));
+    expect(attemptOf(before.events)).toMatchObject({
+      attempt: { test: 'id-pays', title: 'checkout › pays', lane: 0, ended: null },
+    });
+    const after = await openWindow();
+    await waitFor(() => attemptOf(after.events));
+    before.close();
+    after.close();
+    worker.socket.destroy();
+  });
+
   it('names its stream, and refuses a command of a stream that is not open or that is no command', async () => {
     const window = await openWindow();
     expect(window.events[0]).toEqual({ type: 'hello', viewer: window.viewer });

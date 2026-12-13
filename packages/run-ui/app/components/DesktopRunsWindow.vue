@@ -15,7 +15,7 @@ import type { HubSession } from '@piwitests/core/run-hub';
 import { FOCUSED_LANE_PACE } from '@piwitests/core/run-view';
 import { gridColumns } from '@piwitests/run-model/grid';
 import { progressWords } from '@piwitests/run-model/outcome';
-import { desktopRunName } from '../utils/run-view';
+import { desktopLaneKey, desktopRunName } from '../utils/run-view';
 import { desktopShownRun } from '../utils/runs-window';
 import type { RunUiPlainKey } from '../utils/run-ui-words';
 
@@ -97,6 +97,10 @@ const endedText = computed(() => {
 const workers = computed(() => [...(session.value?.workers ?? [])].sort((a, b) => a.parallelIndex - b.parallelIndex));
 /** The lanes the window watches, and of which run. */
 let watching: { ref: string; lanes: Set<number> } | null = null;
+/**
+ * Watches each of `lanes` of the run `ref`, and stops watching another run's: a lane already asked is asked again only
+ * when it is off and the hub did not refuse it, as after the person turned Watch off in the large view.
+ */
 function watchLanes(ref: string | null, lanes: readonly number[]): void {
   if (watching && watching.ref !== ref) {
     for (const lane of watching.lanes) void hub.setLaneWatch(watching.ref, lane, false);
@@ -105,14 +109,19 @@ function watchLanes(ref: string | null, lanes: readonly number[]): void {
   if (!ref) return;
   watching ??= { ref, lanes: new Set() };
   for (const lane of lanes) {
-    if (watching.lanes.has(lane)) continue;
+    const refused = !!hub.state.laneRefusals[desktopLaneKey(ref, lane)];
+    if (watching.lanes.has(lane) && (refused || hub.watchesLane(ref, lane))) continue;
     watching.lanes.add(lane);
     void hub.setLaneWatch(ref, lane, true);
   }
 }
+
+/** The lane of the worker shown large; null while every worker shows as a tile. */
+const focused = ref<number | null>(null);
 onMounted(() => {
+  // Back on the grid, every tile watches its lane again.
   watch(
-    () => [shownRef.value, workers.value.map((worker) => worker.parallelIndex).join()] as const,
+    () => [shownRef.value, workers.value.map((worker) => worker.parallelIndex).join(), focused.value === null] as const,
     ([ref]) =>
       watchLanes(
         ref,
@@ -122,9 +131,6 @@ onMounted(() => {
   );
 });
 onBeforeUnmount(() => watchLanes(null, []));
-
-/** The lane of the worker shown large; null while every worker shows as a tile. */
-const focused = ref<number | null>(null);
 watch(shownRef, () => (focused.value = null));
 const focusedWorker = computed(() => workers.value.find((worker) => worker.parallelIndex === focused.value) ?? null);
 const others = computed(() => workers.value.filter((worker) => worker !== focusedWorker.value));

@@ -1014,7 +1014,7 @@ describe('a lane watched on the hub', () => {
       pausedMs: 0,
     };
     const ended = { ...running, ended: 1_797_000_004_500, status: 'failed', ok: false, pausedMs: 1200 };
-    for (const attempt of [running, ended, { ...ended, status: 'failed', ok: true }]) {
+    for (const attempt of [running, ended, { ...ended, status: 'failed', ok: true }, { ...ended, assisted: true }]) {
       expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', started: 1_796_999_990_000, attempt }))).toEqual({
         type: 'attempt',
         ref: 'ed-1',
@@ -1033,6 +1033,11 @@ describe('a lane watched on the hub', () => {
     ]) {
       expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', started: 1_796_999_990_000, attempt }))).toBeNull();
     }
+    const strange = parseHubMessage(
+      json({ type: 'attempt', ref: 'ed-1', started: 1, attempt: { ...ended, assisted: 1 } }),
+    );
+    expect(strange).toMatchObject({ attempt: ended });
+    expect(strange).not.toHaveProperty('attempt.assisted');
     expect(parseHubMessage(json({ type: 'attempt', ref: '../x', started: 0, attempt: running }))).toBeNull();
     expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', attempt: running }))).toBeNull();
     expect(parseHubMessage(json({ type: 'session', session: { ...session, started: running.began } }))).toEqual({

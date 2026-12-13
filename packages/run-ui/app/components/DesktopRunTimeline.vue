@@ -85,7 +85,7 @@ const ticks = computed(() =>
           type="button"
           class="rounded px-1.5 py-0.5 text-left text-xs text-highlighted hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
           :class="focused === row.lane ? PRESSED_TOGGLE_CLASS : ''"
-          :aria-pressed="focused === row.lane"
+          :aria-current="focused === row.lane ? 'true' : undefined"
           @click="emit('focus', row.lane)"
         >
           {{ row.name }}
@@ -98,6 +98,8 @@ const ticks = computed(() =>
             :class="[bar.color, bar.running ? 'animate-pulse' : '']"
             :style="bar.style"
             :title="bar.title"
+            role="img"
+            :aria-label="bar.title"
             data-testid="runs-window-timeline-bar"
             @click="emit('focus', row.lane)"
           />

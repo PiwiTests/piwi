@@ -86,6 +86,7 @@ describe('desktopAttemptMark', () => {
     const ended = { ...ATTEMPT, ended: 12_000 };
     expect(desktopAttemptMark({ ...ended, status: 'passed' }).palette).toBe('passed');
     expect(desktopAttemptMark({ ...ended, status: 'passed', retry: 1 }).palette).toBe('flaky');
+    expect(desktopAttemptMark({ ...ended, status: 'passed', retry: 1, assisted: true }).palette).toBe('passed');
     expect(desktopAttemptMark({ ...ended, status: 'failed' }).palette).toBe('failed');
     expect(desktopAttemptMark({ ...ended, status: 'timedOut' }).palette).toBe('failed');
     expect(desktopAttemptMark({ ...ended, status: 'interrupted' }).palette).toBe('interrupted');
