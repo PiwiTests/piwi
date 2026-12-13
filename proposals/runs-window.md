@@ -11,7 +11,8 @@ nothing of Piwi (`npm run poc`, `poc:firefox`, `poc:multipage`, `poc:all` in `ap
 takes its measures and what it showed works, not its code (D11). For local runs it takes over Part 3 of
 [live-view-next.md](live-view-next.md), the test's other pages. That proposal keeps its video (Part 7) and everything
 else. It revises two recorded rules, each where it says so: input only at a stop (D8) and no view shared by every
-host (D1). Nothing here is on [`ROADMAP.md`](../ROADMAP.md) yet.
+host (D1). Its open questions were decided on 2026-12-13 (D13 to D19), and it is built in Piwi itself, in the order of
+[Delivery](#delivery), in three pull requests. Nothing here is on [`ROADMAP.md`](../ROADMAP.md) yet.
 
 **Summary.**
 
@@ -28,6 +29,9 @@ host (D1). Nothing here is on [`ROADMAP.md`](../ROADMAP.md) yet.
   - **Take over**: the test pauses at its next call, takes input there, and goes on when it is given back.
 - **The test tree and a watch mode** in the window: the checkout's tests as the editors list them, run by any node.
   A watched node runs again on save, chosen by what the test imports, then by what Piwi's coverage map says it reaches.
+- **Waits for a person**: `piwi.waitForPerson('Type the code sent to the phone')` brings the test's tile forward and
+  lets the person help it; in CI it fails at once with its text.
+- **A first look with nothing installed**: `npx piwi runs` opens the window on any Playwright suite.
 - **A second stream layer**:
   - frames as bytes from the worker to the window, with no base64 or JSON on the way;
   - each tile's size and pace taken from how it is shown;
@@ -179,10 +183,10 @@ What stays Playwright's:
     window icon and Chromium's Dock icon do not apply.
 - **Piwi Runner**: the same page, without Inspect, as its run view is today.
 - **Editors.** The editor service serves the page on the loopback interface, behind its hub token. VS Code opens it in
-  a webview panel; JetBrains in JCEF (live-runs open question 9), or in the desktop app when one is paired. The worker
-  panel stays, for one lane beside the code.
-- **Piwi Picker's Runs window**: the grid in its own rendering, from run-model's decisions, or the hub's page in its
-  place ([open question 2](#open-questions)).
+  a webview panel; JetBrains in a JCEF tool window, or the system browser where the IDE has no JCEF (D17; live-runs
+  open question 9). The worker panel stays, for one lane beside the code.
+- **Piwi Picker's Runs window** opens the hub's page in its window (D16): the same code as every host. The extension
+  keeps its pairing, its shortcuts and Pause all, Resume all and Stop.
 - **Team instance**: the run page uses the same lane components for CI and shared runs (Part 7).
 
 ## Part 2: Sources: every page, from inside the worker
@@ -223,6 +227,8 @@ What stays Playwright's:
   | Another tile in sight | 5 a second |
   | Off screen, a hidden or minimized window | 0 |
 
+  These are the defaults (D19); the Settings change them.
+
   The worker films each page at the largest size and pace asked, as `lane-feed.ts` does, and each hop keeps the latest
   frame of a page that a slower reader missed.
 - **The budget leads.** The lane CPU budget of 400 ms a second stays the rule. Each tile shows its worker's CPU, and
@@ -243,6 +249,8 @@ Each lane has one driver, as today. What the driver may do has three levels:
     Assist is asked for per lane and lasts until the test ends.
   - **Shown to everyone.** Every viewer of the lane sees "Assisted by Ada", and an assisted attempt is interactive
     (live-runs D13): no notification, no pull-request feedback, and its time is left out of Stuck?.
+  - **Kept, out of the scores** (D14). The attempt is stored and shown with its mark, and left out of flaky scores and
+    trends, as a test stopped at a breakpoint is.
   - **How input reaches the page.** Through the page's mouse and keyboard, as internal calls, as **Interact** sends it.
     When Assist ends, held buttons and keys are released and the mouse goes back where the test left it (spike D).
   - It revises the rule that input needs a stop (`run-model/view-input.ts`, the `stop` field of `input` on the wire),
@@ -252,12 +260,13 @@ Each lane has one driver, as today. What the driver may do has three levels:
     DK2). The window says so and offers Assist meanwhile.
   - **Record from here** at that stop sends the record intent, and the IDE client writes the code (run-control D6).
 
-Two further ideas:
-
-- **Waits for a person.** A fixture call names the wait: `piwi.waitForPerson('Type the code sent to the phone')`.
-  - While it waits, the tile comes forward, the desktop app notifies, and Assist is offered for that test alone.
-  - In CI or an unattended run it fails at once, with its text.
-  - It needs a product decision ([open question 4](#open-questions)).
+- **Waits for a person.** A call of the capture fixtures names the wait:
+  `await piwi.waitForPerson('Type the code sent to the phone', { until: page.getByText('Signed in') })`.
+  - While it waits, the tile comes forward, the desktop app notifies, and Assist is granted for that test alone. The
+    wait ends when `until` shows, when the person clicks **Done**, or at its timeout.
+  - In CI or an unattended run, where nobody can help, it fails at once with its text (D15).
+  - The wait is a step of the test, named by its text, and its time is left out of Stuck? and of the test's timeout,
+    as a pause is.
 - **Agents hold the wheel the same way.** An agent acts at a stop by element ref (run-control D13). The window marks
   each of its actions on the tile at the action point, and a person's click takes the wheel back (live-runs P6).
 
@@ -298,12 +307,16 @@ Two further ideas:
 - **Every page of a test as tabs** (live-view-next Part 3), within the run's byte rate.
 - **No input.** ci-run-control D6 stands. A run a developer shares takes input only on their machine (live-runs D7).
 
-## Part 8: A suite with nothing installed (optional)
+## Part 8: A suite with nothing installed
 
-- **One command for a first look**: a command of the published `@piwitests/server` that runs a hub and the window for a
-  folder, before `npx @piwitests/reporter init`.
-  - It wraps the folder's config in a copy for the length of each command, as the proof of concept's `--config` does.
-  - The copy loads the reporter (MIT) and its capture by path; nothing goes in the project's `package.json`.
+- **One command for a first look**: `npx piwi runs` in a project that has the reporter, `npx @piwitests/reporter runs`
+  in one that has nothing of Piwi (D18).
+  - The reporter's CLI holds no hub and no window: they are FSL. It loads `@piwitests/server` at run time, from the
+    project or from npx's cache, as it loads `@piwitests/shards`, and checks its API version. When neither has it, the
+    CLI says which command fetches it, and in a terminal asks before running it.
+  - The server's half runs a hub and the window for the folder. It wraps the folder's config in a copy for the length
+    of each command, as the proof of concept's `--config` does; the copy loads the reporter and its capture by path, so
+    nothing goes in the project's `package.json`.
 - **Where it opens**: in the desktop app when it is installed, else in an app window of Playwright's Chromium.
 
 ## Decisions
@@ -322,6 +335,13 @@ Two further ideas:
 | D10 | **Playwright's tools keep their place**: UI mode stays a **Run once** choice, a run can be bound on request (run-control D11), the reporter stays out of UI mode. | The window adds to Playwright's tools; it does not take them away. |
 | D11 | **The proof of concept's code does not move into the reporter.** The worker's half is written in the reporter (MIT), on `page-view.ts` and `lane-feed.ts`. The window's code may move from `apps/run-window-poc/` to run-ui and the desktop app, FSL to FSL. | The root guide's licensing rule; run-control D12. |
 | D12 | **The proof of concept is removed** once the window has its grid and its control (step 3). | Two windows for one job would read as two products. |
+| D13 | **The name is the Runs window, in every host**; Piwi Picker's window becomes one host of it. | One vocabulary across the tools (live-runs DK17, [developer-loop-audit.md](developer-loop-audit.md) §9); "run window" is one letter from it. |
+| D14 | **An assisted attempt is kept, marked interactive, and left out of flaky scores and trends.** | It is a real result someone helped, not a signal of the suite; a breakpoint's attempt is treated the same way (run-control D10). |
+| D15 | **`waitForPerson` fails at once with its text in CI and in unattended runs.** | Nobody can help there; failing at once costs no time and says what needed a person. |
+| D16 | **Piwi Picker opens the hub's page.** | One implementation of the grid, the timeline and the tree. |
+| D17 | **JetBrains hosts the page in JCEF, the system browser where JCEF is missing.** | Inside the IDE as in VS Code; some IDE builds turn JCEF off. |
+| D18 | **`npx piwi runs` is the first look**, the reporter's CLI loading `@piwitests/server` at run time. | The command people already have; the FSL hub and window stay out of the MIT package, as `@piwitests/shards` does. |
+| D19 | **5 frames a second a tile, 15 for the focused lane and page windows, none off screen**, by default. | Measured: 5 a second a tile added 60% to the run's CPU on four cores, 15 more than doubled it. |
 
 ## Spikes
 
@@ -339,18 +359,21 @@ Two further ideas:
 
 ## Delivery
 
-Each step is usable on its own; sizes are relative (S, M, L).
+Each step is usable on its own; sizes are relative (S, M, L). The steps land in three pull requests: steps 1 to 3
+(the stream, the desktop window and control), steps 4, 7 and 8 with waits for a person (the tree, watch mode and the
+first look), then steps 5 and 6 (the other hosts and the team instance).
 
 | Step | Content | Size |
 | --- | --- | --- |
 | 1 | **Bytes and pages** (core, reporter, editor hub): frames as live messages, every page a source, still frames. The editors' worker panel and the desktop's lane view show popups and exact text. | M |
 | 2 | **The window in the desktop app**: run-ui's grid, timeline, page windows and Settings; the tray takes its compact layout. | L |
 | 3 | **Control**: Assist and Take over; the viewer's lists, menu, cursor and tooltip; Record from here; the proof of concept removed. | M |
+| 3b | **Waits for a person**: `piwi.waitForPerson`, the tile forward, the desktop's notification, Done. | S |
 | 4 | **The test tree and watch mode by imports** in the window. | M |
 | 5 | **The editors and Piwi Picker** host the window. | M |
 | 6 | **The team instance**: the run page on run-ui's lane components; adaptive Watch all, still images, other pages. | M |
 | 7 | **Watch mode by the coverage map**, each worker's cost live. | S |
-| 8 | **A suite with nothing installed** (optional). | S |
+| 8 | **A suite with nothing installed**: `npx piwi runs`. | S |
 
 The run channel's new feature and messages join [1.0-stabilization.md](1.0-stabilization.md) as they are built.
 
@@ -371,8 +394,8 @@ The run channel's new feature and messages join [1.0-stabilization.md](1.0-stabi
 
 - **CPU.** Tiles cost: 15 frames a second a tile more than doubled the run's CPU on four cores. The defaults are 5 a second a
   tile and 15 for the focused one, and the pace drops when a worker nears its budget.
-- **Assisted results.** A pass someone helped is not a pass of the suite. It is marked interactive, and whether it
-  counts in flaky scores is [open question 3](#open-questions).
+- **Assisted results.** A pass someone helped is not a pass of the suite: it is marked interactive and left out of
+  flaky scores (D14).
 - **Version skew.** Six release trains: features, not versions (live-runs D11).
 - **Webviews differ.** WKWebView, WebView2 and WebKitGTK do not draw canvases at the same cost (spike G).
 - **The trace's screencast.** It caps moving frames near 800 px. Still frames lift the cap for a still page; full-size
@@ -389,11 +412,5 @@ The run channel's new feature and messages join [1.0-stabilization.md](1.0-stabi
 
 ## Open questions
 
-1. **The name.** "Runs window" in every host makes Piwi Picker's window one host of it. "Run window", the proof of
-   concept's name, is one letter from it.
-2. **Piwi Picker.** Draw the grid itself from run-model's decisions, or open the hub's page.
-3. **Assisted attempts.** Do they count in flaky scores and in a test's history?
-4. **Waits for a person.** A fixture of Piwi's, or Assist alone?
-5. **The command with nothing installed.** Which package, and which name.
-6. **Default paces.** 5 a second a tile and 15 for the focused lane, or lower on laptops on battery?
-7. **JetBrains.** JCEF, or the desktop app when it is installed?
+1. **Fetching the server for `npx piwi runs`.** Run it through npx after asking, or only print the command?
+2. **Pace on battery.** Lower the defaults when the machine runs on battery?
