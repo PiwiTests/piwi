@@ -1416,5 +1416,107 @@
   "runui_runsWaiting": {
     "message": "A test waits at a stop",
     "description": "Read by a screen reader on a run’s line in the list of runs, beside a pause mark: a test of the run stands stopped at a line, waiting for an answer."
+  },
+  "runui_runsWindowTitle": {
+    "message": "Runs window",
+    "description": "Title of the window that shows a whole run live, each worker's page as a tile, its timeline under them. The window's title begins with it."
+  },
+  "runui_runsWindowRun": {
+    "message": "Run",
+    "description": "Label of the list that picks which run the Runs window shows."
+  },
+  "runui_runsWindowNone": {
+    "message": "No run is going. Each run the app starts shows here, each worker’s page live.",
+    "description": "The Runs window while no run goes and none ended since it opened."
+  },
+  "runui_runsWindowEnded": {
+    "message": "This run ended.",
+    "description": "The Runs window once the run it shows ended, when its process did not say how it came out."
+  },
+  "runui_runsWindowEndedOutcome": {
+    "message": "This run ended: $outcome$.",
+    "description": "The Runs window once the run it shows ended. $outcome$ is how it came out, as its process counted it (Failed · 3 of 12 tests failed).",
+    "placeholders": {
+      "outcome": {
+        "content": "$1",
+        "example": "Failed · 3 of 12 tests failed"
+      }
+    }
+  },
+  "runui_runsWindowAllWorkers": {
+    "message": "All workers",
+    "description": "Button over the worker shown large in the Runs window: shows every worker as a tile again."
+  },
+  "runui_runsWindowShowLarge": {
+    "message": "Show worker $number$ large",
+    "description": "Name of a worker's tile in the Runs window, which shows that worker large when clicked. $number$ is the worker's number.",
+    "placeholders": {
+      "number": {
+        "content": "$1",
+        "example": "2"
+      }
+    }
+  },
+  "runui_runsWindowWorkersLabel": {
+    "message": "Workers",
+    "description": "Accessible name of the grid of worker tiles in the Runs window."
+  },
+  "runui_runsWindowSettings": {
+    "message": "Settings",
+    "description": "Button of the Runs window that opens its settings."
+  },
+  "runui_runsWindowSettingsTitle": {
+    "message": "Runs window settings",
+    "description": "Title of the Runs window's settings."
+  },
+  "runui_runsWindowTileFps": {
+    "message": "Frames a second, each tile",
+    "description": "Label of the setting of how many frames a second each worker's tile shows."
+  },
+  "runui_runsWindowTileFpsHint": {
+    "message": "Fewer frames leave more of the machine to the tests.",
+    "description": "Under the tiles' frames a second setting."
+  },
+  "runui_runsWindowFocusedFps": {
+    "message": "Frames a second, the worker shown large",
+    "description": "Label of the setting of how many frames a second the worker shown large shows."
+  },
+  "runui_runsWindowOpenOnRun": {
+    "message": "Open this window as each run begins",
+    "description": "Checkbox of the Runs window's settings: the app opens the window each time it starts a run."
+  },
+  "runui_tileIdle": {
+    "message": "Waiting for the next test",
+    "description": "In a worker's tile of the Runs window, while the worker runs no test."
+  },
+  "runui_tileNoFrame": {
+    "message": "Waiting for the page",
+    "description": "In a worker's tile of the Runs window, before the first image of its page comes."
+  },
+  "runui_timelineLabel": {
+    "message": "Timeline",
+    "description": "Heading of the Runs window's timeline: each test's attempts on its worker's row."
+  },
+  "runui_timelineEmpty": {
+    "message": "Each test shows here as it runs, on its worker’s row.",
+    "description": "The Runs window's timeline before any test began."
+  },
+  "runui_timelineRunning": {
+    "message": "Running",
+    "description": "In the tooltip of a test's bar on the timeline: the test still runs."
+  },
+  "runui_timelineRetry": {
+    "message": "retry $retry$",
+    "description": "In the tooltip of a test's bar on the timeline: which retry this attempt is. $retry$ is its number, from 1.",
+    "placeholders": {
+      "retry": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "runui_runsWindowConnecting": {
+    "message": "Connecting to the runs…",
+    "description": "The Runs window while its stream of the runs has not opened yet."
   }
 }

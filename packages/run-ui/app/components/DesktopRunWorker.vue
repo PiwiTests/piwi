@@ -24,6 +24,7 @@
  * as text.
  */
 import type { HubKeptRequest, HubSession, HubWorker } from '@piwitests/core/run-hub';
+import type { LanePace } from '@piwitests/core/run-view';
 import { CONTROLS, JOINED, STEERING, controlTitle, controlsOf, type Control } from '@piwitests/run-model/controls';
 import { driverOf, watchersLine } from '@piwitests/run-model/presence';
 import { workerStatus } from '@piwitests/run-model/status';
@@ -54,6 +55,8 @@ const props = defineProps<{
   worker: HubWorker;
   /** A command of the whole run (Pause all, Resume all) is on its way: the buttons wait for it too. */
   runBusy?: boolean;
+  /** The pace its lane's page shows at while it is watched: `FOCUSED_LANE_PACE` when none is named. */
+  lanePace?: LanePace;
 }>();
 const emit = defineEmits<{ announce: [text: string]; busy: [on: boolean] }>();
 
@@ -621,6 +624,7 @@ onBeforeUnmount(() => {
       :busy="waiting"
       :give-back="giveBackAt"
       :watchers="watchers"
+      :pace="lanePace"
       v-model:interact="interact"
       @said="heardPage"
       @picking="busy = $event"

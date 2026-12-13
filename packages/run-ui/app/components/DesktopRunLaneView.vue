@@ -5,7 +5,8 @@
  * (on the worker's row of controls while its test runs, in the card's head at a stop) shows the page of the lane's
  * running test as it paints, and of each stop it comes to, through its tests and the workers Playwright starts in it,
  * until it is turned off or the run ends (the run page's **Watch** and **Pause and watch** turn it on too, through
- * `useDesktopRunHub`). The frames are drawn into one image (`DesktopRunLiveImage`), which keeps the last one, dimmed
+ * `useDesktopRunHub`). The frames come at the pace the view names (`pace`: a lane shown alone's by default), and are
+ * drawn into one image (`DesktopRunLiveImage`), which keeps the last one, dimmed
  * and marked as running, until a frame of the page as it is now comes (`laneFrameNow`): across a Step, a Resume and
  * between two tests, as the tray opens again or the window shows again (a frame of an earlier view of the lane), and
  * while the lane says why it sends none. At a stop of a test, the stop takes the clicks, the keys (with **Interact**
@@ -25,6 +26,7 @@
  * on it again, or the page closes.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
+import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
 import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/stop';
@@ -41,6 +43,8 @@ const props = defineProps<{
   giveBack: (since: string) => Promise<void>;
   /** Who watches the page, in the card's head. */
   watchers?: string | null;
+  /** The pace the image shows the page at (`LanePace`): `FOCUSED_LANE_PACE` when none is named. */
+  pace?: LanePace;
 }>();
 
 const emit = defineEmits<{
@@ -173,7 +177,7 @@ function listen(on: boolean): void {
   unlisten?.();
   unlisten = null;
   if (on) {
-    unlisten = hub.onLaneFrame(runRef.value, lane.value, heard);
+    unlisten = hub.onLaneFrame(runRef.value, lane.value, heard, props.pace ?? FOCUSED_LANE_PACE);
     return;
   }
   shown.value = null;
@@ -185,6 +189,12 @@ function listen(on: boolean): void {
 onMounted(() => listen(watched.value));
 // Once the card is drawn: the frame kept comes at once, into its image.
 watch(watched, listen, { flush: 'post' });
+watch(
+  () => props.pace ?? FOCUSED_LANE_PACE,
+  (pace) => {
+    if (unlisten) hub.paceLane(runRef.value, lane.value, heard, pace);
+  },
+);
 onBeforeUnmount(() => {
   unlisten?.();
   unlisten = null;

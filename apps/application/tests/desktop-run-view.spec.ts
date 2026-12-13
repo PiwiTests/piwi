@@ -2509,4 +2509,127 @@ test.describe('Desktop run live view', () => {
     await expect(tray(page).getByRole('button', { name: 'Restore local runs' })).toBeVisible();
     await expect(edge).toHaveAttribute('aria-valuenow', String(await edge.getAttribute('aria-valuemax')));
   });
+
+  test('shows each worker of a run as a tile in the Runs window, one large as it is clicked, its timeline, Stop and its end', async ({
+    page,
+  }) => {
+    const image = await jpeg(page);
+    const commands = await playHub(page);
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/desktop/runs');
+    await waitForHydration(page);
+    await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
+    await page.evaluate(() => window.__hub.send({ type: 'listed' }));
+    const runsWindow = page.getByTestId('runs-window');
+    await expect(runsWindow.getByText(/^No run is going\./)).toBeVisible();
+
+    // A run of two workers: a tile each, side by side, and the window watches both lanes at the tiles' pace.
+    const started = Date.now() - 4000;
+    const second = { ...WATCHABLE, worker: 1, parallelIndex: 1, test: { ...TEST, id: 't2', title: ['cart', 'adds'] } };
+    const run = sessionOf([WATCHABLE, second]);
+    await page.evaluate((event) => window.__hub.send(event), { ...run, session: { ...run.session, started } });
+    const tiles = runsWindow.getByTestId('runs-window-tile');
+    await expect(tiles).toHaveCount(2);
+    await expect(tiles.nth(0)).toContainText('checkout › pays');
+    await expect(tiles.nth(1)).toContainText('cart › adds');
+    const [first, next] = [await tiles.nth(0).boundingBox(), await tiles.nth(1).boundingBox()];
+    expect(next!.x).toBeGreaterThan(first!.x);
+    const lastWatch = (lane: number) =>
+      commands.filter((c) => c.type === 'watch' && c.lane === lane).at(-1) as
+        | (Command & { on: boolean; pace: { fps: number; width: number; height: number } })
+        | undefined;
+    for (const lane of [0, 1]) {
+      await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(5);
+      expect(lastWatch(lane)).toMatchObject({ ref: REF, on: true, viewer: VIEWER });
+      expect(lastWatch(lane)!.pace.width).toBeLessThan(1280);
+      expect(lastWatch(lane)!.pace.width % 64).toBe(0);
+    }
+    await expect(tiles.nth(0)).toContainText('Waiting for the page');
+    await page.evaluate((event) => window.__hub.send(event), {
+      type: 'lane-frame',
+      ref: REF,
+      lane: 0,
+      worker: 0,
+      test: 't1',
+      since: null,
+      width: 640,
+      height: 400,
+      data: image,
+    });
+    await expect(tiles.nth(0).locator('img')).toBeVisible();
+
+    // The timeline: a row a worker, a bar an attempt, an ended one in its outcome's color.
+    const attempt = (n: number, lane: number, extra: Record<string, unknown> = {}) =>
+      page.evaluate((event) => window.__hub.send(event), {
+        type: 'attempt',
+        ref: REF,
+        started,
+        attempt: {
+          n,
+          lane,
+          test: `t${lane + 1}`,
+          retry: 0,
+          title: lane ? 'cart › adds' : 'checkout › pays',
+          project: 'chromium',
+          began: started + 500,
+          ended: null,
+          status: null,
+          ok: null,
+          pausedMs: 0,
+          ...extra,
+        },
+      });
+    const timeline = runsWindow.getByTestId('runs-window-timeline');
+    await expect(timeline).toContainText('Each test shows here as it runs');
+    await attempt(0, 0, { ended: started + 2500, status: 'failed', ok: false });
+    await attempt(1, 1);
+    await expect(timeline.getByTestId('runs-window-timeline-row')).toHaveCount(2);
+    const bars = timeline.getByTestId('runs-window-timeline-bar');
+    await expect(bars).toHaveCount(2);
+    await expect(bars.nth(0)).toHaveAttribute('title', /^checkout › pays · chromium · Failed · /);
+    await expect(bars.nth(1)).toHaveAttribute('title', /^cart › adds · chromium · Running/);
+
+    // A click on a tile shows its worker large, at the large pace, the other a tile beside it; All workers goes back.
+    await tiles.nth(0).getByRole('button', { name: 'Show worker 1 large' }).click();
+    await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toBeVisible();
+    await expect(tiles).toHaveCount(1);
+    await expect(tiles.nth(0)).toContainText('cart › adds');
+    await expect.poll(() => lastWatch(0)?.pace).toEqual({ fps: 15, width: 1280, height: 800 });
+    await expect(timeline.getByRole('button', { name: 'Worker 1' })).toHaveAttribute('aria-pressed', 'true');
+    await runsWindow.getByRole('button', { name: 'All workers' }).click();
+    await expect(tiles).toHaveCount(2);
+    await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toHaveCount(0);
+    // The timeline's row shows its worker large too.
+    await timeline.getByRole('button', { name: 'Worker 2' }).click();
+    await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toBeVisible();
+    await runsWindow.getByRole('button', { name: 'All workers' }).click();
+    await expect(tiles).toHaveCount(2);
+
+    // Settings: fewer frames a second for the tiles, kept for the next window, and the lanes asked again at that pace.
+    await runsWindow.getByRole('button', { name: 'Settings' }).click();
+    const settings = page.getByRole('dialog', { name: 'Runs window settings' });
+    await expect(settings.getByRole('checkbox', { name: 'Open this window as each run begins' })).toBeChecked();
+    await settings.getByRole('slider').first().focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window'))).toContain('"tileFps":4');
+    await page.keyboard.press('Escape');
+    await expect(settings).toHaveCount(0);
+    for (const lane of [0, 1]) await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(4);
+
+    // Stop asks the hub to stop the run, as the window that started it does.
+    await runsWindow.getByRole('button', { name: 'Stop', exact: true }).click();
+    await expect.poll(() => commands.filter((c) => c.type === 'stop')).toEqual([expect.objectContaining({ ref: REF })]);
+
+    // The run ends, failed: the window says how, as its process counted it, and keeps its timeline.
+    const progress = { total: 2, done: 2, failed: 1, flaky: 0, skipped: 0, status: 'failed', failure: null };
+    await page.evaluate((event) => window.__hub.send(event), {
+      ...run,
+      session: { ...run.session, started, workers: [], ended: true, progress },
+    });
+    await expect(runsWindow.getByTestId('runs-window-ended')).toHaveText(/^This run ended: Failed · .*1 failed\.$/);
+    await expect(tiles).toHaveCount(0);
+    await expect(bars).toHaveCount(2);
+    await expect(runsWindow.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
+  });
 });

@@ -13,10 +13,12 @@ one, and the desktop window gets its frames as bytes: step 1 is built. Bytes to 
 whose page reads the hub in each editor; until then their one lane comes as base64 in the language server's
 notifications, about 1.6% of a core at 15 frames a second. In step 2, each viewer of a lane names its pace and size
 (`pace`): the worker sends each page at the fastest pace and the largest size its viewers ask, and the editors' worker
-panels and the desktop window ask 15 frames a second; tiles ask theirs with the Runs window. The hub tells each
-attempt of a run's tests as it begins and ends (`attempt`), and the desktop window keeps them for the timeline
-(`@piwitests/run-model/timeline`). Still to come: the rest of step 2 (the window's page, its page windows and the
-tray's compact layout), then steps 3 to 8. The still image is a JPEG at quality 90, not a
+panels and the desktop window ask 15 frames a second. The hub tells each attempt of a run's tests as it begins and
+ends (`attempt`), and the desktop window keeps them for the timeline (`@piwitests/run-model/timeline`). The desktop
+app's Runs window is built (`/desktop/runs`, `DesktopRunsWindow` in run-ui): a tile a worker at 5 frames a second and
+the size it shows at, one large at 15 on a click, the run's timeline, Stop, its settings, and it opens as each run the
+person attends begins. Still to come: the rest of step 2 (its page windows and the tray's compact layout), then steps
+3 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,

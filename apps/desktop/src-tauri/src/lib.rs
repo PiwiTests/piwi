@@ -2573,6 +2573,40 @@ async fn desktop_open_worker_window(app: tauri::AppHandle, run_ref: String, lane
     Ok(label)
 }
 
+/// Label of the Runs window ([`desktop_open_runs_window`]): one window.
+const RUNS_WINDOW_LABEL: &str = "runs";
+
+/// Open the Runs window, or bring it forward when it is open, and return its
+/// label: the dashboard's `/desktop/runs` page, every worker of a run the
+/// shell starts live, each a tile, with the run's timeline. The page reads the
+/// runs' hub itself, behind the desktop guard as the dashboard window does: the
+/// window holds no IPC grant (the capabilities name the main window only) and
+/// stays on the sidecar's origin.
+#[tauri::command]
+async fn desktop_open_runs_window(app: tauri::AppHandle) -> Result<String, String> {
+    if let Some(window) = app.get_webview_window(RUNS_WINDOW_LABEL) {
+        bring_to_front(&window);
+        return Ok(RUNS_WINDOW_LABEL.into());
+    }
+    let port = live_sidecar_port(&app).ok_or("the server is not running")?;
+    let url = tauri::Url::parse(&format!("{}/desktop/runs", sidecar_origin(port))).map_err(|e| e.to_string())?;
+    let window = tauri::WebviewWindowBuilder::new(&app, RUNS_WINDOW_LABEL, tauri::WebviewUrl::External(url))
+        .title(APP_NAME)
+        .inner_size(1280.0, 860.0)
+        .min_inner_size(480.0, 360.0)
+        .zoom_hotkeys_enabled(RUNTIME_WINDOW_ZOOM)
+        .on_document_title_changed(|window, title| {
+            let _ = window.set_title(&title);
+        })
+        .on_navigation(move |url| is_sidecar_url(url, port))
+        .build()
+        .map_err(|e| e.to_string())?;
+    keep_window_if_live(live_sidecar_port(&app), port, || {
+        let _ = window.close();
+    })?;
+    Ok(RUNS_WINDOW_LABEL.into())
+}
+
 /// Close the run output windows opened under `name`
 /// ([`desktop_open_output_window`]).
 #[tauri::command]
@@ -3627,6 +3661,7 @@ pub fn run() {
             desktop_open_window,
             desktop_open_output_window,
             desktop_open_worker_window,
+            desktop_open_runs_window,
             desktop_close_output_window,
             desktop_close_other_output_windows,
             desktop_bring_to_front,

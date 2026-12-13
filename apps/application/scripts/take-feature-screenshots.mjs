@@ -9435,6 +9435,136 @@ const SCENES = [
     },
   },
   {
+    name: 'desktop-runs-window',
+    description:
+      'Runs window (desktop app): a run of four workers as tiles, each page live, the run’s timeline under them; then one worker large on a click, the others beside it; then at the window’s smallest width',
+    tags: ['desktop'],
+    outputs: ['desktop-runs-window.png', 'desktop-runs-window-focused.png', 'desktop-runs-window-narrow.png'],
+    mode: 'desktop',
+    route: '/desktop/runs',
+    viewport: { width: 1280, height: 860 },
+    async run({ page, goto, settle, shoot }) {
+      const shop = await shopPageJpeg(page.context());
+      const signIn = await (async () => {
+        const shot = await page.context().newPage();
+        await shot.setViewportSize({ width: 1280, height: 800 });
+        await shot.setContent(`<!doctype html><style>
+          body { margin: 0; font: 22px system-ui, sans-serif; color: #1f2937; background: #f9fafb }
+          header { background: #4c1d95; color: #fff; padding: 22px 40px; font-weight: 700; font-size: 28px; text-align: center }
+          form { margin: 80px auto; width: 460px; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 36px }
+          input { display: block; width: 100%; box-sizing: border-box; margin: 10px 0 22px; padding: 14px; font: inherit; border: 1px solid #d1d5db; border-radius: 8px }
+          button { width: 100%; padding: 16px; font: inherit; font-weight: 600; color: #fff; background: #6d28d9; border: 0; border-radius: 10px }
+        </style><header>Acme shop</header><form><h1>Sign in</h1><label>Email<input value="dev@acme.test"></label>
+          <label>Password<input type="password" value="secret"></label><button>Sign in</button></form>`);
+        const data = (await shot.screenshot({ type: 'jpeg', quality: 70 })).toString('base64');
+        await shot.close();
+        return data;
+      })();
+      await playDesktopRunHub(page, () => ({}));
+      await goto('/desktop/runs');
+      await page.waitForFunction(() => window.__hub?.open() === 1);
+      const root = '/home/dev/code/acme-checkout';
+      const uri = `file://${root}/tests/checkout.spec.ts`;
+      const tests = [
+        ['checkout', 'pays with a saved card'],
+        ['account', 'signs in with a password'],
+        ['cart', 'keeps items after a reload'],
+        ['account', 'resets a forgotten password'],
+      ];
+      const workers = tests.map((title, lane) => ({
+        worker: lane,
+        parallelIndex: lane,
+        state: 'running',
+        pausing: false,
+        intents: ['mock', 'view', 'input', 'pick-at', 'watch'],
+        stop: null,
+        test: { id: `t${lane}`, title, uri, line: 10 + lane * 12, project: 'chromium', retry: 0, cannotPause: null },
+      }));
+      const started = Date.now() - 95_000;
+      const session = {
+        ref: 'desktop-41',
+        root,
+        label: 'acme-checkout',
+        command: null,
+        project: 'checkout-web',
+        workers,
+        ended: false,
+        started,
+      };
+      await page.evaluate(() => window.__hub.send({ type: 'hello', viewer: 'f'.repeat(32) }));
+      await page.evaluate((s) => window.__hub.send({ type: 'session', session: s }), session);
+      const ended = [
+        [0, 'cart › adds an item', 2, 14, 'passed'],
+        [1, 'account › signs out', 1, 11, 'passed'],
+        [2, 'search › finds a mug', 3, 19, 'failed'],
+        [3, 'cart › empties the cart', 2, 9, 'passed'],
+        [0, 'checkout › applies a coupon', 15, 41, 'passed'],
+        [1, 'account › edits the profile', 12, 37, 'passed'],
+        [2, 'search › finds a mug', 20, 33, 'passed'],
+        [3, 'checkout › shows the total', 10, 58, 'passed'],
+        [2, 'cart › removes an item', 34, 66, 'skipped'],
+      ];
+      let n = 0;
+      const attempt = (lane, title, from, to, status, retry = 0) =>
+        page.evaluate((event) => window.__hub.send(event), {
+          type: 'attempt',
+          ref: 'desktop-41',
+          started,
+          attempt: {
+            n: n++,
+            lane,
+            test: `${lane}-${title}`,
+            retry,
+            title,
+            project: 'chromium',
+            began: started + from * 1000,
+            ended: to === null ? null : started + to * 1000,
+            status: to === null ? null : status,
+            ok: to === null ? null : status !== 'failed',
+            pausedMs: 0,
+          },
+        });
+      for (const [lane, title, from, to, status] of ended) {
+        await attempt(lane, title, from, to, status, title === 'search › finds a mug' && from === 20 ? 1 : 0);
+      }
+      const running = [42, 38, 67, 59];
+      for (const [lane, title] of tests.entries()) await attempt(lane, title.join(' › '), running[lane], null, null);
+      const frame = (lane) =>
+        page.evaluate((event) => window.__hub.send(event), {
+          type: 'lane-frame',
+          ref: 'desktop-41',
+          lane,
+          worker: lane,
+          test: `t${lane}`,
+          since: null,
+          width: 1280,
+          height: 800,
+          data: lane % 2 ? signIn : shop,
+        });
+      const tiles = page.getByTestId('runs-window-tile');
+      await tiles.nth(3).waitFor();
+      for (const lane of [0, 1, 2, 3]) await frame(lane);
+      for (const lane of [0, 1, 2, 3]) await tiles.nth(lane).locator('img').waitFor();
+      await settle();
+      await shoot('');
+
+      await tiles.nth(0).getByRole('button', { name: 'Show worker 1 large' }).click();
+      await page.locator('[data-shot="desktop-run-worker"]').waitFor();
+      await frame(0);
+      for (const lane of [1, 2, 3]) await frame(lane);
+      await page.locator('[data-shot="desktop-run-lane"]').getByRole('img').first().waitFor();
+      await settle();
+      await shoot('focused');
+
+      await page.getByRole('button', { name: 'All workers' }).click();
+      await page.setViewportSize({ width: 480, height: 860 });
+      await tiles.nth(3).waitFor();
+      for (const lane of [0, 1, 2, 3]) await frame(lane);
+      await settle();
+      await shoot('narrow');
+    },
+  },
+  {
     name: 'desktop-editor-run-note',
     description:
       'Run page in the desktop app while an editor follows a run that reports to the app: the run’s header names the editor, then says which worker waits at a stop, its test and its place, which opens in the IDE, also at 390 px; then the same two states in the Local runs tray, for a reproduction the app runs on the editor’s run channel (desktop shell)',

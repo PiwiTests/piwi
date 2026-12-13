@@ -10,7 +10,8 @@
  * `picking`, names the point under the pointer instead (`pick`). The input and the points come from the run model the
  * tray shares with Piwi Picker's Runs window (`@piwitests/run-model/view-input`, `pagePoint`). `dimmed` shows an image
  * that is no longer the page as it is now, and `mark` says over it what it shows. It fills the width of its page card
- * (`DesktopRunPageCard`), and while it takes the input, says how under it.
+ * (`DesktopRunPageCard`), and while it takes the input, says how under it; with `fit`, a Runs window's tile, which
+ * takes no input, it shows the whole page inside the box it is given.
  */
 import type { ViewButton, ViewInput } from '@piwitests/core/run-view';
 import { ViewInputBatcher, keyOnView, pastedText, type ViewModifier } from '@piwitests/run-model/view-input';
@@ -25,6 +26,8 @@ const props = defineProps<{
   dimmed?: boolean;
   /** What the mark over the image says: `Live`, with its dot, or `Running…` (`running`); none when null. */
   mark?: 'live' | 'running' | null;
+  /** The whole page shows inside the box the image is given, its height included: a tile, which takes no input. */
+  fit?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -130,7 +133,7 @@ defineExpose({
 
 // ── The input on the image ────────────────────────────────────────────────────────────────────────────────────────
 
-const inputOn = computed(() => !!props.input && !!viewport.value);
+const inputOn = computed(() => !props.fit && !!props.input && !!viewport.value);
 /** Names the stop the input goes to now: a batcher of its own for each. */
 const inputKey = computed(() => {
   const target = props.input;
@@ -296,8 +299,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div v-show="viewport">
-    <div class="relative">
+  <div v-show="viewport" :class="fit ? 'h-full' : ''">
+    <div class="relative" :class="fit ? 'h-full' : ''">
       <img
         ref="img"
         :alt="alt"
@@ -306,7 +309,11 @@ onBeforeUnmount(() => {
         :data-acting="input?.acting ? '' : undefined"
         draggable="false"
         class="block w-full bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary select-none transition-opacity"
-        :class="[dimmed ? 'opacity-50' : '', picking ? 'cursor-crosshair' : inputOn ? 'cursor-default' : '']"
+        :class="[
+          fit ? 'h-full object-contain' : '',
+          dimmed ? 'opacity-50' : '',
+          picking ? 'cursor-crosshair' : inputOn ? 'cursor-default' : '',
+        ]"
         @pointerdown="onPointerDown"
         @mousedown="onMouseDown"
         @pointermove="onPointerMove"

@@ -1046,6 +1046,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/local-runs-tray',
       },
       {
+        title: 'Runs window in the desktop app',
+        summary:
+          "Every worker of a run live as a tile, each at the pace and size it shows at, one worker large with its controls on a click, and the run's timeline of tests per worker under them.",
+        needs: ['desktop', 'fixtures'],
+        where: 'Desktop app → Local runs → Runs window',
+        doc: 'features/desktop-runs-window',
+      },
+      {
         title: 'Run on my machine',
         summary:
           'Ask the desktop app or Piwi Runner on your own machine to run tests from the dashboard; the app asks before every run, and the run it reports is yours alone, kept out of everything the team sees. Experimental, off by default.',

@@ -9,7 +9,8 @@ lang: en-US
 <Needs reporter fixtures extension />
 
 Piwi Picker's Runs window, a window of its own beside the test's browser, follows the runs VS Code, a JetBrains IDE
-or the [desktop app](#the-desktop-app-s-runs) starts: it pauses, steps and resumes them, writes code from a stop through the editor and, for a headless or remote
+or the [desktop app](#the-desktop-app-s-runs) starts (the desktop app has [its own](./desktop-runs-window), a tile
+a worker): it pauses, steps and resumes them, writes code from a stop through the editor and, for a headless or remote
 test, shows its page live, takes your clicks and keys on it, and picks a locator on its image. The editor shows the
 same stops: [Pause and step from the editor](./editor-run-control).
 

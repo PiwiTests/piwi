@@ -16,7 +16,8 @@
  * is kept, in memory, until the view ends or the lane is no longer watched. Commands go to
  * `POST /api/desktop/runs/commands`, naming the stream (`viewer`); `show` says which runs hold their failures (**Hold failures**), so a failure
  * no pause bar shows is held in them, and is said again as the stream opens again; `watch` says which lanes the window
- * shows now: those watched that a listener shows while the window is not hidden, said again as the stream opens again.
+ * shows now: those watched that a listener shows while the window is not hidden, said again as the stream opens again,
+ * each at the fastest pace its listeners show it at (a tile's, the lane shown large's), said again as that changes.
  * Each time the window shows a lane again, its view goes up (`laneView`): a frame of an earlier view, the one kept
  * included, is the page as it last showed. Each `watch` of a lane asks its layers (`@piwitests/run-model/layers`): every
  * one but the page's text, which the person asks for (`askLaneText`, which takes it now and follows it after, and
@@ -58,7 +59,7 @@ import {
   type HubWorker,
 } from '@piwitests/core/run-hub';
 import type { RunPage } from '@piwitests/core/run-channel';
-import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
+import { FOCUSED_LANE_PACE, fastestLanePace, type LanePace } from '@piwitests/core/run-view';
 import type { StopCode } from '@piwitests/editor/run-host';
 import {
   isDesktopRunViewer,
@@ -67,6 +68,7 @@ import {
   type DesktopRunPick,
 } from '@piwitests/editor/shell-run-events';
 import { errorMessage } from '@piwitests/run-ui/text';
+import { samePace } from '@piwitests/run-model/grid';
 import { tabsAdvanced, tabsAfter, tabsChosen, type WorkerTabs } from '@piwitests/run-model/tabs';
 import { takeAttempt, type RunAttempts } from '@piwitests/run-model/timeline';
 import { RUN_ANSWER_KEYS } from '@piwitests/run-model/words';
@@ -244,14 +246,21 @@ export interface DesktopLanePin {
   page: string;
 }
 
-const laneListeners = new Map<string, Set<DesktopLaneListener>>();
+/**
+ * Who hears the frames of each lane, by `desktopLaneKey`, each with the pace it shows them at (`LanePace`): the lane asks
+ * the fastest of them.
+ */
+const laneListeners = new Map<string, Map<DesktopLaneListener, LanePace>>();
 /**
  * The latest frame of each lane the window watches, with the view it came in, in memory alone, until the lane is no
  * longer watched.
  */
 const latestLaneFrames = new Map<string, { frame: Extract<DesktopLaneFrame, { data: Blob }>; view: number }>();
-/** The lanes the server was told the window watches, on this stream, by `desktopLaneKey`. */
-let lanesTold = new Map<string, { ref: string; lane: number }>();
+/**
+ * The lanes the server was told the window watches, on this stream, by `desktopLaneKey`, each with the pace it was told
+ * (null until a watch carried one).
+ */
+let lanesTold = new Map<string, { ref: string; lane: number; pace: LanePace | null }>();
 /** A change of the lanes the window shows waits for the end of the tick: a listener that comes back changes none. */
 let lanesQueued: Promise<Map<string, DesktopRunAnswer>> | null = null;
 /** Ends the wait for each lane's page's text `TEXT_WAIT_MS` after its latest ask, by `desktopLaneKey`. */
@@ -622,7 +631,7 @@ function heardLaneFrame(frame: DesktopLaneFrame): void {
   if (pin && 'data' in frame && frame.page && frame.page !== pin.page) return;
   const view = state.laneViews[key] ?? 0;
   if ('data' in frame) latestLaneFrames.set(key, { frame, view });
-  for (const listener of laneListeners.get(key) ?? []) listener(frame, view);
+  for (const listener of laneListeners.get(key)?.keys() ?? []) listener(frame, view);
 }
 
 function keep(item: Extract<DesktopRunEvent, { type: 'stop-code' | 'pick' }>): void {
@@ -726,16 +735,25 @@ function forgetLane(ref: string, lane: number): void {
   endTextWait(key);
 }
 
+/** The pace a lane asks: the fastest its listeners show it at, `FOCUSED_LANE_PACE` while none listens. */
+function lanePaceOf(key: string): LanePace {
+  const listeners = laneListeners.get(key);
+  return listeners?.size ? fastestLanePace([...listeners.values()]) : FOCUSED_LANE_PACE;
+}
+
 /**
  * What a lane's watch asks of the hub: every layer, the page's text once the person asked for it, the page the person
- * pinned, and the pace of a lane shown alone.
+ * pinned, and the pace its listeners show it at (`lanePaceOf`), kept as told when the lane was.
  */
 function watchOf(key: string): { layers: ReturnType<typeof laneLayersAsked>; page?: string; pace: LanePace } {
   const pin = state.lanePins[key];
+  const pace = lanePaceOf(key);
+  const told = lanesTold.get(key);
+  if (told) told.pace = pace;
   return {
     layers: laneLayersAsked(!!state.laneTexts[key]),
     ...(pin ? { page: pin.page } : {}),
-    pace: FOCUSED_LANE_PACE,
+    pace,
   };
 }
 
@@ -824,8 +842,9 @@ function shownLanes(): Map<string, { ref: string; lane: number }> {
 }
 
 /**
- * Tells the server which lanes the window shows, what changed since it was told last, once this tick ends; answers
- * what the hub said of each lane it was told of. A lane the hub would not show is watched no more, and says why.
+ * Tells the server which lanes the window shows, what changed since it was told last, the pace of a lane it shows
+ * still included, once this tick ends; answers what the hub said of each lane it was told of. A lane the hub would not
+ * show is watched no more, and says why.
  */
 function tellLanesSoon(): Promise<Map<string, DesktopRunAnswer>> {
   lanesQueued ??= Promise.resolve().then(() => {
@@ -840,16 +859,25 @@ async function tellLanes(): Promise<Map<string, DesktopRunAnswer>> {
   const stream = viewer;
   if (!stream) return answers;
   const shown = shownLanes();
+  const repaced = [...shown]
+    .filter(([key]) => {
+      const told = lanesTold.get(key);
+      return !!told && !samePace(told.pace, lanePaceOf(key));
+    })
+    .map(([key, at]) => ({ key, ...at, on: true }));
   const changes = [
     ...[...shown].filter(([key]) => !lanesTold.has(key)).map(([key, at]) => ({ key, ...at, on: true })),
-    ...[...lanesTold].filter(([key]) => !shown.has(key)).map(([key, at]) => ({ key, ...at, on: false })),
+    ...[...lanesTold]
+      .filter(([key]) => !shown.has(key))
+      .map(([key, at]) => ({ key, ref: at.ref, lane: at.lane, on: false })),
   ];
   for (const { key, ref, lane, on } of changes) {
     if (on) {
-      lanesTold.set(key, { ref, lane });
+      lanesTold.set(key, { ref, lane, pace: null });
       state.laneViews[key] = (state.laneViews[key] ?? 0) + 1;
     } else lanesTold.delete(key);
   }
+  changes.push(...repaced);
   await Promise.all(
     changes.map(async ({ key, ref, lane, on }) => {
       const { answer, reached } = await send({
@@ -1019,13 +1047,14 @@ export function useDesktopRunHub() {
     pinPage,
     /**
      * Hears the frames of a lane the window watches, each with the view it came in, the latest one at once when one
-     * came; returns the unsubscribe. While a listener hears it, the window shows the lane, and the hub sends its frames.
+     * came; returns the unsubscribe. While a listener hears it, the window shows the lane, and the hub sends its frames
+     * at the fastest pace its listeners show them at: `pace`, `FOCUSED_LANE_PACE` for a listener that names none.
      */
-    onLaneFrame(ref: string, lane: number, listener: DesktopLaneListener): () => void {
+    onLaneFrame(ref: string, lane: number, listener: DesktopLaneListener, pace?: LanePace): () => void {
       const key = desktopLaneKey(ref, lane);
-      const listeners = laneListeners.get(key) ?? new Set();
+      const listeners = laneListeners.get(key) ?? new Map<DesktopLaneListener, LanePace>();
       laneListeners.set(key, listeners);
-      listeners.add(listener);
+      listeners.set(listener, pace ?? FOCUSED_LANE_PACE);
       void tellLanesSoon();
       const latest = latestLaneFrames.get(key);
       if (latest) listener(latest.frame, latest.view);
@@ -1034,6 +1063,16 @@ export function useDesktopRunHub() {
         if (listeners.size === 0) laneListeners.delete(key);
         void tellLanesSoon();
       };
+    },
+    /**
+     * The pace a listener of a lane shows its frames at now (`onLaneFrame`'s `pace`): the hub hears the lane's watch
+     * again, once the tick ends, when the fastest of them changed.
+     */
+    paceLane(ref: string, lane: number, listener: DesktopLaneListener, pace: LanePace): void {
+      const listeners = laneListeners.get(desktopLaneKey(ref, lane));
+      if (!listeners?.has(listener) || samePace(listeners.get(listener) ?? null, pace)) return;
+      listeners.set(listener, pace);
+      void tellLanesSoon();
     },
     /** Whether the window has Inspect of a lane of a run open. */
     inspecting(ref: string, lane: number): boolean {
