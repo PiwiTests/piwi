@@ -9,8 +9,9 @@ developer's machine and on the team instance.
 **Status.** Proposed 2026-12-13. Step 1's worker and hub half is built: frames go as bytes from the worker to the
 hub (`bytes`), every page of a lane is listed and a viewer pins one (`pages`), and the editor's views get a sharper
 image of a page that stood still. The desktop tray's lane view and both editors' worker panels list the pages and pin
-one, and the desktop window gets its frames as bytes. Still to come in step 1: bytes to the editors' pages; then steps 2
-to 8. The still image is a JPEG at quality 90, not a
+one, and the desktop window gets its frames as bytes: step 1 is built. Bytes to the editors' pages moved to step 5,
+whose page reads the hub in each editor; until then their one lane comes as base64 in the language server's
+notifications, about 1.6% of a core at 15 frames a second. Still to come: steps 2 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,
@@ -191,7 +192,8 @@ What stays Playwright's:
 - **Piwi Runner**: the same page, without Inspect, as its run view is today.
 - **Editors.** The editor service serves the page on the loopback interface, behind its hub token. VS Code opens it in
   a webview panel; JetBrains in a JCEF tool window, or the system browser where the IDE has no JCEF (D17; live-runs
-  open question 9). The worker panel stays, for one lane beside the code.
+  open question 9). The worker panel stays, for one lane beside the code, and reads its frames as bytes through the
+  same connection (Part 3).
 - **Piwi Picker's Runs window** opens the hub's page in its window (D16): the same code as every host. The extension
   keeps its pairing, its shortcuts and Pause all, Resume all and Stop.
 - **Team instance**: the run page uses the same lane components for CI and shared runs (Part 7).
@@ -231,8 +233,9 @@ What stays Playwright's:
   - The desktop window reads its stream (`/api/desktop/runs/events`) in the run channel's framing: each message a
     line, each frame a run record of its message and its JPEG, drawn from a `Blob`. The stream keeps its route, its
     authentication and its backpressure; a transport without bytes, the hub's WebSocket, still gets base64. Built.
-  - The editors' pages read a WebSocket behind the hub token in place of base64 in the language server's
-    notifications.
+  - The editors' pages read the hub's WebSocket behind the hub token in place of base64 in the language server's
+    notifications, with step 5's page: the connection that page opens, its webview's origin allowed by name, is the
+    one they need. A connection of their own before it would be a second hub client in each editor, for one lane.
 - **Each sink asks for what it shows.** Size: the CSS pixels it draws at, times the screen's pixel ratio. Pace, by how
   it is shown:
 
@@ -381,12 +384,12 @@ first look), then steps 5 and 6 (the other hosts and the team instance).
 
 | Step | Content | Size |
 | --- | --- | --- |
-| 1 | **Bytes and pages** (core, reporter, editor hub): frames as live messages, every page a source, still frames. The editors' worker panel and the desktop's lane view show popups and exact text. | M |
+| 1 | **Bytes and pages** (core, reporter, editor hub): frames as live messages, every page a source, still frames. The editors' worker panel and the desktop's lane view show popups and exact text. Built. | M |
 | 2 | **The window in the desktop app**: run-ui's grid, timeline, page windows and Settings; the tray takes its compact layout. | L |
 | 3 | **Control**: Assist and Take over; the viewer's lists, menu, cursor and tooltip; Record from here; the proof of concept removed. | M |
 | 3b | **Waits for a person**: `piwi.waitForPerson`, the tile forward, the desktop's notification, Done. | S |
 | 4 | **The test tree and watch mode by imports** in the window. | M |
-| 5 | **The editors and Piwi Picker** host the window. | M |
+| 5 | **The editors and Piwi Picker** host the window; the editors' pages read their frames as bytes. | M |
 | 6 | **The team instance**: the run page on run-ui's lane components; adaptive Watch all, still images, other pages. | M |
 | 7 | **Watch mode by the coverage map**, each worker's cost live. | S |
 | 8 | **A suite with nothing installed**: `npx piwi runs`. | S |
