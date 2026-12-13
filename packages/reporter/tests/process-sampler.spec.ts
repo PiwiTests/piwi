@@ -481,6 +481,11 @@ describe('RunSampler', () => {
         ],
       },
     ]);
+    // What each worker costs now, for the hub: its cores since the reading before, and its latest memory.
+    expect([...sampler.liveWorkers()].sort((a, b) => a.pid - b.pid)).toEqual([
+      { pid: 200, cpu: 0.5, memoryBytes: (70_000 + 80_000) * 1024 },
+      { pid: 201, cpu: 0, memoryBytes: 55_000 * 1024 },
+    ]);
   });
 
   it('keeps the role of a worker that exited and is not reaped yet, whose command line reads empty', async () => {

@@ -10,7 +10,8 @@ import { RunHubLink } from '../src/internal/streaming/run-hub-link.js';
 
 /**
  * The run's page on the instance, as the run's own connection tells the hub: each page that reads and differs from
- * the last, so the run the stream opened replaces the one the global setup registered, and nothing after `run-end`.
+ * the last, so the run the stream opened replaces the one the global setup registered, and nothing after `run-end`;
+ * and what each worker costs, once a second.
  */
 
 const TOKEN = 'run-hub-page-token-0123456789';
@@ -76,4 +77,27 @@ describe('the run’s page on the hub', () => {
     ]);
     expect(heard[heard.length - 1]?.type).toBe('run-end');
   });
+});
+
+describe('each worker’s cost on the hub', () => {
+  it('tells a cost that names a worker and differs from the last, once a second, and none after the run ended', async () => {
+    const { heard, closed, env } = await listen();
+    const link = RunHubLink.open(env, CONFIG, 3, '0.68.0');
+    const costs = [
+      { memory: 'pss' as const, workers: [] },
+      { memory: 'pss' as const, workers: [{ pid: 7, cpu: 0.5, memoryBytes: 1000 }] },
+      { memory: 'pss' as const, workers: [{ pid: 7, cpu: 0.5, memoryBytes: 1000 }] },
+      { memory: 'pss' as const, workers: [{ pid: 7, cpu: 1.25, memoryBytes: 2000 }] },
+    ];
+    let read = 0;
+    link!.followCost(() => costs[Math.min(read++, costs.length - 1)]!);
+    await new Promise((resolve) => setTimeout(resolve, 4300));
+    await link!.end('passed');
+    await closed;
+    expect(heard.filter((m) => m.type === 'run-cost')).toEqual([
+      { type: 'run-cost', memory: 'pss', workers: [{ pid: 7, cpu: 0.5, memoryBytes: 1000 }] },
+      { type: 'run-cost', memory: 'pss', workers: [{ pid: 7, cpu: 1.25, memoryBytes: 2000 }] },
+    ]);
+    expect(heard[heard.length - 1]?.type).toBe('run-end');
+  }, 10_000);
 });

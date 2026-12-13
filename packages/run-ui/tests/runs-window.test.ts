@@ -8,6 +8,7 @@ import {
   desktopAttemptMark,
   desktopAttemptTitle,
   desktopDuration,
+  desktopLaneCost,
   desktopPageFit,
   desktopPageWindowAsk,
   desktopShownRun,
@@ -60,6 +61,21 @@ describe('desktopShownRun', () => {
         null,
       ),
     ).toBe('y');
+  });
+});
+
+describe('desktopLaneCost', () => {
+  test('says the CPU as a share of one core, and the memory in megabytes, then gigabytes', () => {
+    const MB = 1024 * 1024;
+    expect(desktopLaneCost({ cpu: 0.456, memoryBytes: 312 * MB })).toBe('46% CPU · 312 MB');
+    expect(desktopLaneCost({ cpu: 1.5, memoryBytes: 1229 * MB })).toBe('150% CPU · 1.2 GB');
+    expect(desktopLaneCost({ cpu: 0.2, memoryBytes: null })).toBe('20% CPU');
+  });
+
+  test('writes the numbers and units as the language does', () => {
+    expect(desktopLaneCost({ cpu: 0.45, memoryBytes: 1229 * 1024 * 1024 }, frenchWords)).toBe(
+      '45\u00a0% CPU · 1,2\u00a0Go',
+    );
   });
 });
 

@@ -445,6 +445,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
         },
         presenceChanged: (session) => this.hub?.push(session),
         attempt: (ref, started, attempt) => this.hub?.attempt(ref, started, attempt),
+        cost: (ref, memory, lanes) => this.hub?.cost(ref, memory, lanes),
         // The window's stream and Piwi Picker's subscribed connections are the hub's peers alike.
         answersStops: () => !!this.hub?.answersStops(),
         notice: (root, severity, message) => this.notice(root, severity, message),

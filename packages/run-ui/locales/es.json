@@ -1415,6 +1415,55 @@
     "message": "Esperando la siguiente prueba",
     "description": "In a worker's tile of the Runs window, while the worker runs no test."
   },
+  "runui_tileCost": {
+    "message": "$cpu$ % CPU · $memory$",
+    "placeholders": {
+      "cpu": {
+        "content": "$1",
+        "example": "45"
+      },
+      "memory": {
+        "content": "$2",
+        "example": "312 MB"
+      }
+    }
+  },
+  "runui_tileCostCpu": {
+    "message": "$cpu$ % CPU",
+    "placeholders": {
+      "cpu": {
+        "content": "$1",
+        "example": "45"
+      }
+    }
+  },
+  "runui_tileCostTitle": {
+    "message": "$cost$, usados ahora por este worker y sus navegadores",
+    "placeholders": {
+      "cost": {
+        "content": "$1",
+        "example": "45% CPU · 312 MB"
+      }
+    }
+  },
+  "runui_megabytes": {
+    "message": "$amount$ MB",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "312"
+      }
+    }
+  },
+  "runui_gigabytes": {
+    "message": "$amount$ GB",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "1.2"
+      }
+    }
+  },
   "runui_tileNoFrame": {
     "message": "Esperando la página",
     "description": "In a worker's tile of the Runs window, before the first image of its page comes."

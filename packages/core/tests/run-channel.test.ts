@@ -818,6 +818,33 @@ describe('the run channel', () => {
       expect(parseRunMainToHub(line({ type: 'run-attach' }))).toBeNull();
     });
 
+    test('reads what each worker costs, and refuses a cost it cannot read', () => {
+      const cost = {
+        type: 'run-cost',
+        memory: 'pss',
+        workers: [
+          { pid: 41, cpu: 0.75, memoryBytes: 300_000_000 },
+          { pid: 42, cpu: 0, memoryBytes: null },
+        ],
+      } as const;
+      expect(parseRunMainToHub(line(cost))).toEqual(cost);
+      expect(parseRunMainToHub(line({ ...cost, memory: null, workers: [] }))).toEqual({
+        ...cost,
+        memory: null,
+        workers: [],
+      });
+      for (const broken of [
+        { ...cost, memory: 'vsz' },
+        { ...cost, workers: 'all' },
+        { ...cost, workers: [{ pid: -1, cpu: 1, memoryBytes: 1 }] },
+        { ...cost, workers: [{ pid: 1, cpu: -0.5, memoryBytes: 1 }] },
+        { ...cost, workers: [{ pid: 1, cpu: 1, memoryBytes: 1.5 }] },
+        { ...cost, workers: Array.from({ length: 257 }, (_, pid) => ({ pid, cpu: 0, memoryBytes: null })) },
+      ]) {
+        expect(parseRunMainToHub(line(broken)), JSON.stringify(broken).slice(0, 80)).toBeNull();
+      }
+    });
+
     test('reads its counts, none above what ended', () => {
       const progress = { type: 'run-progress', done: 4, failed: 1, flaky: 1, skipped: 1 };
       expect(parseRunMainToHub(line(progress))).toEqual(progress);

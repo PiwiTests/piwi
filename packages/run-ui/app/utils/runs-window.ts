@@ -1,10 +1,10 @@
 /**
  * The Runs window's pure half (`@piwitests/run-ui/runs-window`): which run it shows, how its timeline marks and names
  * an attempt, the labels of the timeline's axis, the settings the window keeps in the local storage of the app's
- * origin, which every window of the app reads, and the size a page window opens at.
+ * origin, which every window of the app reads, the size a page window opens at, and what a worker costs.
  */
 import type { LanePage } from '@piwitests/core/run-channel';
-import type { HubAttempt, HubSession, HubWorker } from '@piwitests/core/run-hub';
+import type { HubAttempt, HubLaneCost, HubSession, HubWorker } from '@piwitests/core/run-hub';
 import {
   DEFAULT_RUNS_WINDOW_SETTINGS,
   readRunsWindowSettings,
@@ -12,6 +12,26 @@ import {
 } from '@piwitests/run-model/grid';
 import { ENGLISH_RUN_UI_WORDS, type RunUiPlainKey, type RunUiWords } from './run-ui-words';
 import type { StatusPaletteKey } from './status-palette';
+
+/**
+ * What a lane's worker and its browsers cost, in the window's words: `45% CPU · 312 MB` (a share of one core, which
+ * passes 100 past one core), `1.2 GB` from a gigabyte, its CPU alone before its memory was read.
+ */
+export function desktopLaneCost(
+  cost: Pick<HubLaneCost, 'cpu' | 'memoryBytes'>,
+  words: RunUiWords = ENGLISH_RUN_UI_WORDS,
+): string {
+  const cpu = words.number(Math.round(cost.cpu * 100));
+  if (cost.memoryBytes === null) return words.t('runui_tileCostCpu', { cpu });
+  const megabytes = cost.memoryBytes / (1024 * 1024);
+  const memory =
+    megabytes >= 1024
+      ? words.t('runui_gigabytes', {
+          amount: new Intl.NumberFormat(words.language, { maximumFractionDigits: 1 }).format(megabytes / 1024),
+        })
+      : words.t('runui_megabytes', { amount: words.number(Math.round(megabytes)) });
+  return words.t('runui_tileCost', { cpu, memory });
+}
 
 /**
  * The run the window shows: the one the person chose while the hub has it, else the newest live run (`started`), else

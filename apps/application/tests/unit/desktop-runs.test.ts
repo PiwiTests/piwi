@@ -527,6 +527,7 @@ describe('the hub Piwi Picker reaches', () => {
           'pace',
           'attempts',
           'assist',
+          'cost',
         ],
       },
     ]);
@@ -660,6 +661,7 @@ describe('the hub Piwi Picker reaches', () => {
         'pace',
         'attempts',
         'assist',
+        'cost',
         'person',
       ],
     });

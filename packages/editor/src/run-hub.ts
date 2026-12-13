@@ -66,6 +66,8 @@ import {
   type HubAnswer,
   type HubAttempt,
   type HubCodeIntent,
+  type HubCostMessage,
+  type HubLaneCost,
   type HubWindowAction,
   type HubImageHead,
   type HubIntent,
@@ -513,6 +515,13 @@ export class RunHub {
   attempt(ref: string, started: number, attempt: HubAttempt): void {
     for (const connection of this.connections) {
       if (connection.subscribed) this.send(connection, { type: 'attempt', ref, started, attempt });
+    }
+  }
+
+  /** What each lane of a run costs the machine: every subscribed connection hears it. */
+  cost(ref: string, memory: HubCostMessage['memory'], lanes: HubLaneCost[]): void {
+    for (const connection of this.connections) {
+      if (connection.subscribed) this.send(connection, { type: 'cost', ref, memory, lanes });
     }
   }
 

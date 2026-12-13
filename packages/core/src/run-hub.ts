@@ -109,7 +109,8 @@ export const MAX_HUB_ATTEMPTS = 2000;
  * with `scope: 'window'`, its state the message `share-window`), and lets one connection assist a watched lane's running
  * test, its input reaching the page while the test runs (`assist`: the command `assist`, `input` without a stop, a
  * worker's `assistant`), and shows a test that waits for a person, which a connection lets go on (`person`: a
- * worker's `person`, the command `person-done`). A reader keeps those it knows; a hub that predates the list does none
+ * worker's `person`, the command `person-done`), and tells what each lane's worker and its browsers cost the machine,
+once a second while the run's process measures it (`cost`: the message `cost`). A reader keeps those it knows; a hub that predates the list does none
  * of them, a hub whose host cannot stop its runs leaves `stop` out, one whose host cannot start the trace viewer leaves
  * `trace` out, one whose host is no editor window leaves `share-window` out, and one whose host shows no wait for a
  * person lists no `person`.
@@ -127,7 +128,8 @@ export type HubFeature =
   | 'attempts'
   | 'assist'
   | 'share-window'
-  | 'person';
+  | 'person'
+  | 'cost';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
 export const HUB_FEATURES: readonly HubFeature[] = [
@@ -142,6 +144,7 @@ export const HUB_FEATURES: readonly HubFeature[] = [
   'pace',
   'attempts',
   'assist',
+  'cost',
 ];
 
 /**
@@ -917,6 +920,32 @@ export interface HubAttemptMessage {
   attempt: HubAttempt;
 }
 
+/**
+ * What a lane's worker process and the processes under it (its browsers) cost the machine, as its run's process last
+ * read it: the lane (Playwright's `parallelIndex`), the CPU they used in cores, and the memory they hold in bytes (null
+ * before it was read).
+ */
+export interface HubLaneCost {
+  lane: number;
+  cpu: number;
+  memoryBytes: number | null;
+}
+
+/**
+ * What each lane of a run (`ref`) costs, sent by a hub whose features list `cost` to each subscribed connection once a
+ * second while the run's process measures it, and how memory is measured (`pss` on Linux, `rss` elsewhere). A lane
+ * left out has no cost read for it.
+ */
+export interface HubCostMessage {
+  type: 'cost';
+  ref: string;
+  memory: 'pss' | 'rss' | null;
+  lanes: HubLaneCost[];
+}
+
+/** The most lanes a `cost` names. */
+export const MAX_HUB_COST_LANES = 256;
+
 /** What the hub sends. */
 export type HubMessage =
   | HubWelcome
@@ -931,6 +960,7 @@ export type HubMessage =
   | HubPeersMessage
   | HubShareWindowMessage
   | HubAttemptMessage
+  | HubCostMessage
   | { type: 'keepalive' };
 
 /** A live hub, as the Send to editor endpoint's `GET …/live` lists it. */
@@ -1682,6 +1712,21 @@ export function parseHubMessage(text: string): HubMessage | null {
         isInt(value.started, 0, Number.MAX_SAFE_INTEGER)
         ? { type: 'attempt', ref: value.ref, started: value.started, attempt }
         : null;
+    }
+    case 'cost': {
+      const { memory, lanes } = value;
+      if (typeof value.ref !== 'string' || !REF.test(value.ref)) return null;
+      if (memory !== 'pss' && memory !== 'rss' && memory !== null) return null;
+      if (!Array.isArray(lanes) || lanes.length > MAX_HUB_COST_LANES) return null;
+      const read: HubLaneCost[] = [];
+      for (const lane of lanes) {
+        if (!isObject(lane) || !isInt(lane.lane, 0)) return null;
+        const { cpu, memoryBytes } = lane;
+        if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0 || cpu > 4096) return null;
+        if (memoryBytes !== null && !isInt(memoryBytes, 0, Number.MAX_SAFE_INTEGER)) return null;
+        read.push({ lane: lane.lane, cpu, memoryBytes });
+      }
+      return { type: 'cost', ref: value.ref, memory, lanes: read };
     }
     case 'keepalive':
       return { type: 'keepalive' };

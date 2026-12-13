@@ -9492,7 +9492,7 @@ const SCENES = [
   {
     name: 'desktop-runs-window',
     description:
-      'Runs window (desktop app): a run of four workers as tiles, each page live, the run’s timeline under them, the linked folder’s Tests panel beside them with a test that runs on change; then one worker large on a click, the others beside it; then at the window’s smallest width',
+      'Runs window (desktop app): a run of four workers as tiles, each page live with its worker’s CPU and memory, the run’s timeline under them, the linked folder’s Tests panel beside them with a test that runs on change; then one worker large on a click, the others beside it; then at the window’s smallest width',
     tags: ['desktop', 'docs'],
     out: 'docs',
     colorScheme: 'light',
@@ -9587,6 +9587,17 @@ const SCENES = [
       }
       const running = [42, 38, 67, 59];
       for (const [lane, title] of tests.entries()) await attempt(lane, title.join(' › '), running[lane], null, null);
+      // What each worker and its browsers cost now, as the run's process measures it.
+      await page.evaluate((event) => window.__hub.send(event), {
+        type: 'cost',
+        ref: 'desktop-41',
+        memory: 'pss',
+        lanes: [0.62, 0.48, 0.91, 0.37].map((cpu, lane) => ({
+          lane,
+          cpu,
+          memoryBytes: [412, 356, 538, 301][lane] * 1024 * 1024,
+        })),
+      });
       const frame = (lane) =>
         page.evaluate((event) => window.__hub.send(event), {
           type: 'lane-frame',

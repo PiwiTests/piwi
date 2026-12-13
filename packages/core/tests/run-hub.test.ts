@@ -368,9 +368,26 @@ describe('the hub’s WebSocket', () => {
       },
       { type: 'session', session: { ...session, command: null, terminal: true } },
       { type: 'session', session: { ...session, command: null, terminal: true, runner: true } },
+      {
+        type: 'cost',
+        ref: 'ed-1',
+        memory: 'rss',
+        lanes: [
+          { lane: 0, cpu: 1.25, memoryBytes: 400_000_000 },
+          { lane: 1, cpu: 0, memoryBytes: null },
+        ],
+      },
       { type: 'keepalive' },
     ];
     for (const message of messages) expect(parseHubMessage(json(message))).toEqual(message);
+    for (const broken of [
+      { type: 'cost', ref: 'a ref', memory: null, lanes: [] },
+      { type: 'cost', ref: 'ed-1', memory: 'vsz', lanes: [] },
+      { type: 'cost', ref: 'ed-1', memory: null, lanes: [{ lane: -1, cpu: 0, memoryBytes: null }] },
+      { type: 'cost', ref: 'ed-1', memory: null, lanes: [{ lane: 0, cpu: Number.NaN, memoryBytes: null }] },
+    ]) {
+      expect(parseHubMessage(json(broken))).toBeNull();
+    }
     // A pausing worker's call it waits in; none read of a worker not pausing, nor one this version cannot read.
     const waiting = {
       title: "Click getByRole('button', { name: 'Pay' })",

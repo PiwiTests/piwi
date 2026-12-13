@@ -358,6 +358,7 @@ describe('the handshake', () => {
         'pace',
         'attempts',
         'assist',
+        'cost',
         'share-window',
       ],
     });
@@ -1060,7 +1061,19 @@ describe('stopping a whole run', () => {
     try {
       const { welcome, answer } = await stopOn(own, 'ed-1');
       expect(welcome).toMatchObject({
-        features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'pages', 'pace', 'attempts', 'assist'],
+        features: [
+          'peers',
+          'lanes',
+          'hold',
+          'presence',
+          'stop',
+          'layers',
+          'pages',
+          'pace',
+          'attempts',
+          'assist',
+          'cost',
+        ],
       });
       expect(answer).toEqual({ type: 'answer', id: 4, ok: true, message: 'Test Editor stops the run.' });
       expect(stopped).toEqual(['ed-1']);
@@ -1079,7 +1092,7 @@ describe('stopping a whole run', () => {
       socket.send(JSON.stringify({ type: 'hello', token: own.token }));
       const welcome = await waitFor(() => heard.find((m) => m.type === 'welcome'));
       expect(welcome).toMatchObject({
-        features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace', 'attempts', 'assist'],
+        features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace', 'attempts', 'assist', 'cost'],
       });
       socket.send(JSON.stringify({ type: 'share', id: 5, on: true, scope: 'window' }));
       expect(await waitFor(() => heard.find((m) => m.type === 'answer'))).toEqual({
@@ -1122,7 +1135,7 @@ describe('stopping a whole run', () => {
     try {
       const { welcome, answer } = await stopOn(own, 'ed-1');
       expect(welcome).toMatchObject({
-        features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace', 'attempts', 'assist'],
+        features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace', 'attempts', 'assist', 'cost'],
       });
       expect(answer).toEqual({
         type: 'answer',

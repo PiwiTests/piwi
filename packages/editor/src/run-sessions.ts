@@ -57,6 +57,7 @@ import {
   type RefLocatorAnswer,
   type RequestsAnswer,
   type RunActAction,
+  type RunCost,
   type RunEvent,
   type RunFeature,
   type RunHold,
@@ -125,6 +126,7 @@ import {
   type HubAction,
   type HubAnswerCode,
   type HubAttempt,
+  type HubLaneCost,
 } from '@piwitests/core/run-hub';
 import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { relativeTo } from './workspace.js';
@@ -606,6 +608,8 @@ export interface RunSessionsOptions {
    * timeline.
    */
   attempt?(ref: string, started: number, attempt: HubAttempt): void;
+  /** What each lane of a run costs the machine, once a second while its run's process measures it (`run-cost`). */
+  cost?(ref: string, memory: RunCost['memory'], lanes: HubLaneCost[]): void;
   paceMs?: number;
   burstMs?: number;
   lingerMs?: number;
@@ -636,6 +640,8 @@ interface Worker {
   socket: net.Socket;
   index: number;
   parallelIndex: number;
+  /** Its process, which the run's process names in `run-cost`. */
+  pid: number;
   /** The run's working directory, which the worker's places are relative to. */
   cwd: string;
   /**
@@ -1065,6 +1071,15 @@ export class RunSessions {
         session.page = page;
         return this.changed(session, true);
       }
+      if (message.type === 'run-cost') {
+        const laneOf = new Map([...session.workers.values()].map((w) => [w.pid, w.parallelIndex]));
+        const lanes = message.workers.flatMap((cost) => {
+          const lane = laneOf.get(cost.pid);
+          return lane === undefined ? [] : [{ lane, cpu: cost.cpu, memoryBytes: cost.memoryBytes }];
+        });
+        if (lanes.length) this.options.cost?.(session.ref, message.memory, lanes);
+        return;
+      }
       if (message.type === 'run-ask') {
         this.options.askedToWatch?.({
           ref: session.ref,
@@ -1133,6 +1148,7 @@ export class RunSessions {
       socket,
       index: attach.workerIndex,
       parallelIndex: attach.parallelIndex,
+      pid: attach.pid,
       cwd: attach.cwd,
       get test() {
         return lane()?.test ?? null;

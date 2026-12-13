@@ -1,5 +1,6 @@
 /**
- * How far a run is, as its own process says it on a connection of its own (`run-begin`, `run-progress`, `run-end`):
+ * How far a run is, as its own process says it on a connection of its own (`run-begin`, `run-progress`, `run-end`),
+ * and what each worker costs (`run-cost`):
  * the run sessions as fake sockets tell them, then the record channel of a service started in-process, which hands
  * that connection to them by its first line.
  */
@@ -44,6 +45,7 @@ const BEGIN: RunBeginLine = {
 
 function harness(terminal = false) {
   const sent: RunSession[] = [];
+  const costs: Array<{ ref: string; memory: string | null; lanes: unknown[] }> = [];
   const sessions = new RunSessions({
     notify: (session) => void sent.push(session),
     answersStops: () => true,
@@ -54,13 +56,14 @@ function harness(terminal = false) {
     paceMs: 5,
     burstMs: 0,
     lingerMs: 50,
+    cost: (ref, memory, lanes) => void costs.push({ ref, memory, lanes }),
   });
   const main = (begin: Partial<RunBeginLine> = {}) => {
     const socket = fakeSocket();
     const reader = sessions.attachMain(socket as unknown as net.Socket, { ...BEGIN, ...begin });
     return { socket, read: (message: RunMainToHub) => reader(JSON.stringify(message)) };
   };
-  const worker = (workerIndex: number) => {
+  const worker = (workerIndex: number, parallelIndex = 0, pid = 2) => {
     const socket = fakeSocket();
     const reader = sessions.attach(socket as unknown as net.Socket, {
       type: 'run-attach',
@@ -68,15 +71,15 @@ function harness(terminal = false) {
       ref: 'ed-1',
       cwd: '/work/shop',
       workerIndex,
-      parallelIndex: 0,
-      pid: 2,
+      parallelIndex,
+      pid,
       playwright: '1.64.1',
       reporter: '0.70.0',
       takes: [...RUN_TAKES],
     });
     return { socket, read: (message: RunToHub) => reader(JSON.stringify(message)) };
   };
-  return { sessions, sent, main, worker };
+  return { sessions, sent, costs, main, worker };
 }
 
 describe('a run’s own connection, in the run sessions', () => {
@@ -102,6 +105,24 @@ describe('a run’s own connection, in the run sessions', () => {
     expect(await waitFor(() => (last(sent)?.ended ? last(sent) : undefined))).toMatchObject({
       progress: { status: 'failed' },
     });
+  });
+
+  test('tells each lane’s cost by its worker’s process, and none for a process of no worker', async () => {
+    const { sent, costs, main, worker } = harness();
+    const run = main();
+    worker(0, 0, 41);
+    worker(1, 1, 42);
+    await waitFor(() => last(sent));
+    run.read({
+      type: 'run-cost',
+      memory: 'pss',
+      workers: [
+        { pid: 42, cpu: 0.75, memoryBytes: 300_000_000 },
+        { pid: 99, cpu: 2, memoryBytes: null },
+      ],
+    });
+    run.read({ type: 'run-cost', memory: 'pss', workers: [{ pid: 99, cpu: 2, memoryBytes: null }] });
+    expect(costs).toEqual([{ ref: 'ed-1', memory: 'pss', lanes: [{ lane: 1, cpu: 0.75, memoryBytes: 300_000_000 }] }]);
   });
 
   test('counts the tests ended at a stop as its process does, and keeps the count once the run ended', async () => {

@@ -18,7 +18,10 @@ a bisect or a run with `--repeat-each`, does not open it.
 Each worker is a tile, in the columns that show the tiles largest: its number, where it stands and its test, then its
 page, the whole page fitted in the tile. A tile asks for 5 frames a second, at the size it takes on your screen, so a
 small tile costs the run less than a large one; a tile scrolled out of sight gets no frames. The image dims while it
-is not the page as it is now: between two tests, or across a step.
+is not the page as it is now: between two tests, or across a step. While the run goes on, a tile's bar also says what
+its worker and the browsers it started use now: the CPU as a share of one core (`150% CPU` is a core and a half),
+each second on Linux and every few seconds on macOS and Windows, and the memory, every few seconds (PSS on Linux,
+resident memory elsewhere).
 
 <figure>
   <img src="/screenshots/desktop-runs-window.png" alt="The desktop app's Runs window during a run of four workers, its Tests panel on the left listing a linked folder's spec files, describes and tests with their last result, one test set to run on change: each worker a tile with its number, its test and its page live, a checkout cart on two and a sign-in form on two, and under them the run's timeline, one row of tests per worker, green for passed, red for failed, blue for running">
@@ -110,7 +113,8 @@ opens as each run begins. They apply at once, in every window of the app, and ar
 - **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
   a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older
-  than the app's says to update it there. An older reporter's view draws no select list, menu, cursor or tooltip.
+  than the app's says to update it there. An older reporter's view draws no select list, menu, cursor or tooltip,
+  and its tiles show no CPU or memory.
 
 ## Related
 

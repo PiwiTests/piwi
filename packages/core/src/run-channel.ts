@@ -1922,6 +1922,42 @@ export function isPageOfInstance(url: string, instances: Iterable<string | null 
 /** The longest title and error a `run-end`'s first failure carries, in characters: a longer one is cut. */
 export const MAX_RUN_FAILURE_TEXT = 500;
 
+/** The most workers a `run-cost` names. */
+export const MAX_RUN_COST_WORKERS = 256;
+
+/**
+ * What a worker process of the run and the processes under it (its browsers) cost the machine, as the run's process
+ * last read it: the CPU they used, in cores (1 for one core busy the whole second), and the memory they hold, in bytes,
+ * as the run measures it (`RunCost.memory`), null before it was read.
+ */
+export interface RunWorkerCost {
+  pid: number;
+  cpu: number;
+  memoryBytes: number | null;
+}
+
+/** Each worker's cost, and how the run's process measures memory: PSS on Linux, resident memory elsewhere. */
+export interface RunCost {
+  memory: 'pss' | 'rss' | null;
+  workers: RunWorkerCost[];
+}
+
+/** A `run-cost`'s cost, field by field; null when it is not one. */
+export function readRunCost(value: Record<string, unknown>): RunCost | null {
+  const { memory, workers } = value;
+  if (memory !== 'pss' && memory !== 'rss' && memory !== null) return null;
+  if (!Array.isArray(workers) || workers.length > MAX_RUN_COST_WORKERS) return null;
+  const read: RunWorkerCost[] = [];
+  for (const worker of workers) {
+    if (!isObject(worker) || !isInt(worker.pid, 0)) return null;
+    const { cpu, memoryBytes } = worker;
+    if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0 || cpu > 4096) return null;
+    if (memoryBytes !== null && !isInt(memoryBytes, 0)) return null;
+    read.push({ pid: worker.pid, cpu, memoryBytes });
+  }
+  return { memory, workers: read };
+}
+
 /**
  * What the run's own process (the reporter in Playwright's runner) sends the hub, on a connection of its own to the
  * socket its workers reach (`PIWI_RUN_CHANNEL`), from its `onBegin` to its `onEnd`. `run-begin` is its first line: the
@@ -1932,7 +1968,8 @@ export const MAX_RUN_FAILURE_TEXT = 500;
  * knows it (at its start from the global setup, else as its stream opens), and again when the stream opens another
  * run than the global setup's: the hub keeps the last.
  * `run-progress` follows each test that ended for good, at most four times a
- * second; `run-end` says how the run ended, its counts, and its first failure (the test's title and the first line of
+ * second; `run-cost` says what each worker process and its browsers cost the machine, once a second while the run's
+ * process measures it, by process id (`RunCost`): a hub that predates it leaves the line unread; `run-end` says how the run ended, its counts, and its first failure (the test's title and the first line of
  * its error, each through `hideSecretsInText`; null for none), before the connection closes. A hub that predates them
  * closes the connection at its first line, and the run goes on as without it.
  */
@@ -1954,6 +1991,7 @@ export type RunMainToHub =
   /** A teammate asks to watch the run (`LiveAsk`): the hub's tool asks the developer. */
   | ({ type: 'run-ask' } & LiveAsk)
   | ({ type: 'run-progress' } & RunCounts)
+  | ({ type: 'run-cost' } & RunCost)
   | ({
       type: 'run-end';
       status: RunEndStatus;
@@ -2026,6 +2064,10 @@ export function parseRunMainToHub(line: string): RunMainToHub | null {
     case 'run-progress': {
       const counts = readCounts(value);
       return counts ? { type: 'run-progress', ...counts } : null;
+    }
+    case 'run-cost': {
+      const cost = readRunCost(value);
+      return cost ? { type: 'run-cost', ...cost } : null;
     }
     case 'run-end': {
       const counts = readCounts(value);

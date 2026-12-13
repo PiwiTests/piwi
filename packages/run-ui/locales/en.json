@@ -1627,6 +1627,60 @@
     "message": "Waiting for the next test",
     "description": "In a worker's tile of the Runs window, while the worker runs no test."
   },
+  "runui_tileCost": {
+    "message": "$cpu$% CPU · $memory$",
+    "description": "In a worker's tile of the Runs window: what the worker and its browsers cost the machine now. $cpu$ is a percentage of one core (it can pass 100), $memory$ is runui_megabytes or runui_gigabytes.",
+    "placeholders": {
+      "cpu": {
+        "content": "$1",
+        "example": "45"
+      },
+      "memory": {
+        "content": "$2",
+        "example": "312 MB"
+      }
+    }
+  },
+  "runui_tileCostCpu": {
+    "message": "$cpu$% CPU",
+    "description": "In a worker's tile of the Runs window, before its memory was read: the CPU the worker and its browsers use, as a percentage of one core.",
+    "placeholders": {
+      "cpu": {
+        "content": "$1",
+        "example": "45"
+      }
+    }
+  },
+  "runui_tileCostTitle": {
+    "message": "$cost$, used by this worker and its browsers now",
+    "description": "Tooltip of a worker's tile cost in the Runs window. $cost$ is runui_tileCost or runui_tileCostCpu.",
+    "placeholders": {
+      "cost": {
+        "content": "$1",
+        "example": "45% CPU · 312 MB"
+      }
+    }
+  },
+  "runui_megabytes": {
+    "message": "$amount$ MB",
+    "description": "An amount of memory in megabytes, in runui_tileCost. Short unit symbol.",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "312"
+      }
+    }
+  },
+  "runui_gigabytes": {
+    "message": "$amount$ GB",
+    "description": "An amount of memory in gigabytes, in runui_tileCost. Short unit symbol.",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "1.2"
+      }
+    }
+  },
   "runui_tileNoFrame": {
     "message": "Waiting for the page",
     "description": "In a worker's tile of the Runs window, before the first image of its page comes."

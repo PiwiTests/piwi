@@ -50,10 +50,12 @@ import {
   readHubImageRecord,
   type HubAnswer,
   type HubCodeMessage,
+  type HubCostMessage,
   type HubFrameMessage,
   type HubFrameRefusal,
   type HubLaneFrameMessage,
   type HubLaneFrameRefusal,
+  type HubLaneCost,
   type HubProgress,
   type HubSession,
   type HubWorker,
@@ -141,6 +143,11 @@ interface HubState {
    * latest `MAX_ENDED_PROGRESS` runs, those that ended included; a stream that opens again keeps them.
    */
   attempts: Record<string, RunAttempts>;
+  /**
+   * What each lane of a live run costs the machine, by ref, then by lane (Playwright's `parallelIndex`), as the hub last
+   * told it (`cost`), and how memory is measured; gone as the run ends.
+   */
+  costs: Record<string, { memory: HubCostMessage['memory']; lanes: Record<number, HubLaneCost> }>;
   kept: DesktopKept[];
   /** Goes up each time the stream opens again: every view of the stream before ended with it. */
   epoch: number;
@@ -210,6 +217,7 @@ const state = reactive<HubState>({
   endedPages: {},
   outcomes: {},
   attempts: {},
+  costs: {},
   kept: [],
   epoch: 0,
   watchLive: {},
@@ -434,6 +442,13 @@ function heard(text: string): void {
     const attempts = markRaw(takeAttempt(state.attempts[message.ref], message.started, message.attempt));
     if (message.ref in state.attempts) state.attempts[message.ref] = attempts;
     else keepEnded(state.attempts, message.ref, attempts);
+  } else if (message.type === 'cost') {
+    if (state.sessions[message.ref]?.ended !== false) return;
+    // Kept whole and replaced each second: nothing in it is watched field by field.
+    state.costs[message.ref] = markRaw({
+      memory: message.memory,
+      lanes: Object.fromEntries(message.lanes.map((lane) => [lane.lane, lane])),
+    });
   } else if (message.type === 'frame' || message.type === 'lane-frame') {
     // A frame comes as a run record (`heardImage`); a line says why none comes.
     if (!('refused' in message)) return;
@@ -600,6 +615,7 @@ function keepEnded<T>(kept: Record<string, T>, ref: string, value: T): void {
 /** A run ended: what the window kept to watch it goes, its lanes' frames and refusals with them. */
 function forgetRun(ref: string): void {
   heardAt.delete(ref);
+  delete state.costs[ref];
   personAt.delete(ref);
   delete state.tabs[ref];
   delete state.watchLive[ref];
