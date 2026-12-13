@@ -1379,4 +1379,32 @@ describe('the other live hubs a hub names', () => {
       features: ['peers'],
     });
   });
+
+  test('reads a test that waits for a person, the Done that ends it, and a hub that shows it', () => {
+    const worker = { ...session.workers[0]!, state: 'running' as const, stop: null };
+    const person = { text: 'Type the code sent to the phone', since: '2026-12-13T10:00:00.000Z' };
+    const waiting = { ...session, workers: [{ ...worker, person }] };
+    expect(parseHubMessage(json({ type: 'session', session: waiting }))).toEqual({ type: 'session', session: waiting });
+    for (const bad of [{ ...person, text: '' }, { ...person, since: 'later' }, { text: person.text }]) {
+      const read = parseHubMessage(
+        json({ type: 'session', session: { ...session, workers: [{ ...worker, person: bad }] } }),
+      ) as { session: HubSession };
+      expect(read.session.workers[0]).not.toHaveProperty('person');
+    }
+    expect(parseHubCommand(json({ type: 'person-done', id: 6, ref: 'ed-1', lane: 1 }))).toEqual({
+      type: 'person-done',
+      id: 6,
+      ref: 'ed-1',
+      lane: 1,
+    });
+    expect(parseHubCommand(json({ type: 'person-done', id: 6, ref: 'ed-1' }))).toMatchObject({
+      type: 'invalid',
+      message: 'person-done needs the lane: a parallelIndex, from 0.',
+    });
+    expect(HUB_FEATURES).not.toContain('person');
+    const welcome = { type: 'welcome', pid: 1, version: '1', client: null, roots: [], keepaliveMs: 1 };
+    expect(parseHubMessage(json({ ...welcome, features: ['person', 'peers'] }))).toMatchObject({
+      features: ['peers', 'person'],
+    });
+  });
 });

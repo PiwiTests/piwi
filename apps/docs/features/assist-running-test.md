@@ -42,11 +42,32 @@ An attempt someone assisted carries a `piwi-assisted` annotation, on that attemp
 result is kept with its status, and never reads as flaky, on the run's page or in the flaky scores: a pass after a
 failed attempt someone helped says nothing of the test's own stability.
 
+## A test that waits for you
+
+A test can ask for a person, saying what they should do, through the `piwi` fixture of the
+[capture fixtures](/guide/capture-fixtures):
+
+```typescript
+test("signs in with a code", async ({ page, piwi }) => {
+  await page.getByRole("button", { name: "Send code" }).click();
+  await piwi.waitForPerson("Type the code sent to the phone", { until: page.getByText("Signed in") });
+});
+```
+
+The [Runs window](./desktop-runs-window) shows that worker large, with the text and **Done**, its tile reads
+`Waits for you`, and the desktop app tells the system when its window is not in front. Assist it there, then let the
+test go on. The wait ends once `until` shows, on **Done**, or at its `timeout` (10 minutes unless given, `0` for none),
+which fails the test. It is a step named by its text, and its time does not count against the test's timeout.
+
+Where nobody can answer, it fails the test at once with its text: in CI, and where no Runs window shows the wait (a
+run of an editor's test runner, an unattended run, the desktop app closed).
+
 ## Limits
 
 - **Local runs only.** A CI run's [live view](./live-view), and a run [shared live](./share-live) on the team
   instance, offer no **Assist**.
-- **The desktop app.** Piwi Picker's Runs window and the editors offer no **Assist**, and show no one assisting.
+- **The desktop app.** Piwi Picker's Runs window and the editors offer no **Assist**, show no one assisting, and
+  show no test that waits for you.
 - **Playwright's mouse and keyboard.** Your input plays as a test's own calls play, on the page's viewport.
 
 ## Related

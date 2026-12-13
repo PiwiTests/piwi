@@ -27,7 +27,9 @@ lane, pauses the test, turns Interact on at that stop, and **Give back and resum
 to step 5: the desktop app's host declines Record, which writes into an editor, and the editors host the window
 there. The desktop app's view draws what its frames never carry, from the input's answer to the person whose input
 it was (`ViewOverlay`): the page's cursor and tooltip, a `<select>`'s list, whose option `choose` picks, and the
-context menu, whose entries `menu` plays: step 3 is built. Still to come: steps 4 to 8. The still image is a JPEG at quality 90, not a
+context menu, whose entries `menu` plays: step 3 is built. Step 3b is built in the desktop app: `piwi.waitForPerson` tells the hub what the test needs (`person`), the Runs window shows its worker large with
+**Done** (`person-done`), its tile reads `Waits for you`, and the desktop app notifies; the editors and Piwi Picker show
+the wait in step 5. Still to come: steps 4 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept is removed (D12): spikes A and E run it from the commit before

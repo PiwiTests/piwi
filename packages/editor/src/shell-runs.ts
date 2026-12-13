@@ -228,6 +228,11 @@ export interface ShellRunsOptions {
    * trace and refuses `openTrace`.
    */
   traceDisplay?: () => boolean;
+  /**
+   * Whether the host's windows show a test that waits for a person and let one end the wait (`showsPerson` of the run
+   * sessions): the desktop app's. False by default.
+   */
+  showsPerson?: boolean;
 }
 
 /**
@@ -478,6 +483,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
         // what a window and Playwright need, the trace's path staying in the host.
         traceViewer: options.traceViewer ?? startTraceViewer,
         ...(options.traceDisplay ? { traceDisplay: options.traceDisplay } : {}),
+        showsPerson: !!options.showsPerson,
       },
       words.picked,
     );

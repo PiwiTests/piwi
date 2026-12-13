@@ -117,19 +117,21 @@ export interface HubRunInfo {
 /**
  * The features a hub lists in `welcome`: `stop` only where its host can stop a run (`stopRun`), `trace` only where its
  * run sessions start Playwright's trace viewer (`opensTraces`) and the connection is on this machine, not `forwarded`,
- * and `share-window` only where its host is an editor window that shares its runs until the person stops
- * (`sharesWindow`).
+ * `share-window` only where its host is an editor window that shares its runs until the person stops
+ * (`sharesWindow`), and `person` only where its run sessions show a test that waits for a person (`showsPerson`).
  */
 export function hubFeatures(
   options: Pick<RunHubOptions, 'stopRun' | 'sessions' | 'sharesWindow'>,
   forwarded = false,
 ): HubFeature[] {
-  const features = HUB_FEATURES.filter(
+  const features: HubFeature[] = HUB_FEATURES.filter(
     (feature) =>
       (feature !== 'stop' || !!options.stopRun) &&
       (feature !== 'trace' || (options.sessions.opensTraces && !forwarded)),
   );
-  return options.sharesWindow ? [...features, 'share-window'] : features;
+  if (options.sharesWindow) features.push('share-window');
+  if (options.sessions.showsPerson) features.push('person');
+  return features;
 }
 
 /** The commands a connection that observes (`observe`) may send: it reads the runs, and steers none of them. */
@@ -812,6 +814,10 @@ export class RunHub {
           const { ref, lane, on } = command;
           reply(await sessions.assist({ ref, lane }, connection.viewer, on));
           return this.resend(connection, ref);
+        }
+        case 'person-done': {
+          if (!sessions.showsPerson) return reply({ ok: false, message: 'This hub shows no wait for a person.' });
+          return reply(sessions.personDone({ ref: command.ref, lane: command.lane }));
         }
         case 'pick-at': {
           const { ref, worker, since, x, y } = command;

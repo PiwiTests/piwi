@@ -25,6 +25,7 @@
  */
 import type { EditorDiscovery, HubAddress } from './editor-discovery';
 import {
+  MAX_PERSON_TEXT,
   MAX_RUN_FAILURE_TEXT,
   MAX_STOP_ERROR,
   endedAtStopWithin,
@@ -107,10 +108,11 @@ export const MAX_HUB_ATTEMPTS = 2000;
  * session's `started`), and shares each run of its editor window live until the person stops (`share-window`: `share`
  * with `scope: 'window'`, its state the message `share-window`), and lets one connection assist a watched lane's running
  * test, its input reaching the page while the test runs (`assist`: the command `assist`, `input` without a stop, a
- * worker's `assistant`). A reader keeps
- * those it knows; a hub that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop`
- * out, one whose host cannot start the trace viewer leaves `trace` out, and one whose host is no editor window leaves
- * `share-window` out.
+ * worker's `assistant`), and shows a test that waits for a person, which a connection lets go on (`person`: a
+ * worker's `person`, the command `person-done`). A reader keeps those it knows; a hub that predates the list does none
+ * of them, a hub whose host cannot stop its runs leaves `stop` out, one whose host cannot start the trace viewer leaves
+ * `trace` out, one whose host is no editor window leaves `share-window` out, and one whose host shows no wait for a
+ * person lists no `person`.
  */
 export type HubFeature =
   | 'peers'
@@ -124,7 +126,8 @@ export type HubFeature =
   | 'pace'
   | 'attempts'
   | 'assist'
-  | 'share-window';
+  | 'share-window'
+  | 'person';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
 export const HUB_FEATURES: readonly HubFeature[] = [
@@ -141,8 +144,11 @@ export const HUB_FEATURES: readonly HubFeature[] = [
   'assist',
 ];
 
-/** The features a reader of this version knows: `HUB_FEATURES`, and `share-window`, an editor window's alone. */
-const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window'];
+/**
+ * The features a reader of this version knows: `HUB_FEATURES`, `share-window`, an editor window's alone, and `person`,
+ * a host's that shows a wait for a person.
+ */
+const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window', 'person'];
 
 /**
  * Whether a hub with the `stop` feature can stop a run: one still live that its host started, never one whose own
@@ -386,6 +392,17 @@ export interface HubWorker {
    * `assist`.
    */
   assistant?: HubPresence;
+  /**
+   * Its running test waits for a person (`waitForPerson`), at a hub whose features list `person`: what they are asked
+   * to do, and when the wait began by the hub's clock. The command `person-done` ends it. Absent otherwise.
+   */
+  person?: HubPerson;
+}
+
+/** A test's wait for a person: what they are asked to do, and when it began (ISO 8601). */
+export interface HubPerson {
+  text: string;
+  since: string;
 }
 
 /**
@@ -656,7 +673,13 @@ export type HubCommand =
    * to every viewer (the worker's `assistant`), and the attempt is marked as assisted. Refused for a worker whose
    * `intents` lack `assist`, while another connection assists it, and at a stop, whose own input plays there.
    */
-  | { type: 'assist'; id: number; ref: string; lane: number; on: boolean };
+  | { type: 'assist'; id: number; ref: string; lane: number; on: boolean }
+  /**
+   * End the wait for a person of the running test of the lane `lane` (Playwright's `parallelIndex`) of a run
+   * (**Done**), at a hub whose features list `person`: its `waitForPerson` returns and the test goes on. Refused while
+   * no test of that lane waits.
+   */
+  | { type: 'person-done'; id: number; ref: string; lane: number };
 
 /** What `parseHubCommand` reads: a command, or one answered as refused. */
 export type ParsedHubCommand =
@@ -1114,6 +1137,12 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
       ? { type: 'assist', id, ref: value.ref, lane: value.lane, on: value.on }
       : invalid('assist needs on: true to assist the test, false to give it back.');
   }
+  if (value.type === 'person-done') {
+    if (typeof value.ref !== 'string' || !REF.test(value.ref)) return invalid('The command needs the ref of a run.');
+    return isInt(value.lane, 0)
+      ? { type: 'person-done', id, ref: value.ref, lane: value.lane }
+      : invalid('person-done needs the lane: a parallelIndex, from 0.');
+  }
   if (value.type === 'openTrace') {
     if (typeof value.ref !== 'string' || !REF.test(value.ref)) return invalid('The command needs the ref of a run.');
     return isInt(value.lane, 0)
@@ -1434,7 +1463,17 @@ function readWorker(value: unknown): HubWorker | null {
     ...(value.assistant === undefined || !readPresence(value.assistant)
       ? {}
       : { assistant: readPresence(value.assistant)! }),
+    ...(readPerson(value.person) ? { person: readPerson(value.person)! } : {}),
   };
+}
+
+/** A worker's wait for a person, field by field; null when it is not one. */
+function readPerson(value: unknown): HubPerson | null {
+  if (!isObject(value)) return null;
+  const { text, since } = value;
+  if (typeof text !== 'string' || !text || text.length > MAX_PERSON_TEXT) return null;
+  if (typeof since !== 'string' || since.length > 64 || Number.isNaN(Date.parse(since))) return null;
+  return { text, since };
 }
 
 /** The call a pausing worker waits in, field by field; null when it is not one. */

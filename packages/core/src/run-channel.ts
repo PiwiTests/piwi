@@ -205,8 +205,9 @@ export type RunTake = RunIntent | RunQuery | RunViewTake | RunAgentTake | RunCon
  * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`); and, while its lane
  * view is on, list the pages of its lane and show the ones its viewers pin (`pages`: the messages `lane-pages` and
  * `pins`, a `lane-frame`'s `page` and `pinned`); send each page's frames at the pace and size its viewers ask
- * (`pace`: the message `pace`); and take a person's input on its running test's page while the service lets one assist
- * it (`assist`: the requests `assist` and `assist-input`), marking that attempt as assisted.
+ * (`pace`: the message `pace`); take a person's input on its running test's page while the service lets one assist
+ * it (`assist`: the requests `assist` and `assist-input`), marking that attempt as assisted; and say while its running
+ * test waits for a person (`person`: its `person` messages, the messages `person` and `person-done`).
  */
 export type RunFeature =
   | 'view-lane'
@@ -218,7 +219,8 @@ export type RunFeature =
   | 'bytes'
   | 'pages'
   | 'pace'
-  | 'assist';
+  | 'assist'
+  | 'person';
 
 /** Everything a worker does beyond `takes`: a worker of an older reporter lists fewer, or none. */
 export const RUN_FEATURES: readonly RunFeature[] = [
@@ -232,7 +234,11 @@ export const RUN_FEATURES: readonly RunFeature[] = [
   'pages',
   'pace',
   'assist',
+  'person',
 ];
+
+/** The longest text a `person` carries, in characters: a longer one is cut. */
+export const MAX_PERSON_TEXT = 300;
 
 /** The longest test id `assist` and `assist-input` name: Playwright's ids are far shorter. */
 const MAX_ASSIST_TEST_ID = 256;
@@ -678,6 +684,12 @@ export type RunToHub =
    * with (Playwright's `expectedStatus`: `failed` for a `test.fail()` test), which an older reporter does not send.
    */
   | { type: 'test-end'; testId: string; status: string; pausedMs: number; expectedStatus?: string }
+  /**
+   * The running test `testId` waits for a person (`waitForPerson`), to a service that said it shows such a wait
+   * (`person`): what the person is asked to do, at most `MAX_PERSON_TEXT` characters, through `hideSecretsInText`; and a
+   * null `text` once the wait ends, whoever ended it.
+   */
+  | { type: 'person'; testId: string; text: string | null }
   /** The answer to a `request`: an image of the stopped page, null when there is none. */
   | { type: 'answer'; request: number; what: 'image'; value: PausedImage | null }
   /** The answer to an intent's `request`: whether it started in the test's window, or why not. */
@@ -796,6 +808,16 @@ export type HubToRun =
    * `frame` and `lane-frame` that carries an image as a run record (`encodeRunRecord`).
    */
   | { type: 'bytes' }
+  /**
+   * The service shows a test that waits for a person and lets one help it, to a worker that lists `person` in
+   * `features`: from then on its tests' `waitForPerson` waits, said with `person`, where it fails at once otherwise.
+   */
+  | { type: 'person' }
+  /**
+   * The person says the wait of the test `testId` is over (**Done**), to a worker that lists `person`: its
+   * `waitForPerson` returns. A worker running another test, or no wait, leaves it as it is.
+   */
+  | { type: 'person-done'; testId: string }
   /**
    * The pages of the lane its viewers pin (`LanePage.page`, at most `MAX_LANE_PINS`), to a worker that lists `pages` in
    * `features`, while its lane view is on: each shown as its own, beside the page the lane shows, its frames going as
@@ -1308,6 +1330,13 @@ export function parseRunToHub(line: string): RunToHub | null {
       // An expected status it cannot read is left out: the status alone tells then.
       return { type: 'test-end', testId, status, pausedMs, ...(isStatus(expectedStatus) ? { expectedStatus } : {}) };
     }
+    case 'person': {
+      const { testId, text } = value;
+      if (typeof testId !== 'string' || !testId || testId.length > MAX_ASSIST_TEST_ID) return null;
+      if (text === null) return { type: 'person', testId, text: null };
+      if (typeof text !== 'string' || !text.trim()) return null;
+      return { type: 'person', testId, text: text.slice(0, MAX_PERSON_TEXT) };
+    }
     case 'answer': {
       const { request, what, value: answered } = value;
       if (!isInt(request, 1)) return null;
@@ -1641,6 +1670,14 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
     }
     case 'bytes':
       return { type: 'bytes' };
+    case 'person':
+      return { type: 'person' };
+    case 'person-done': {
+      const { testId } = value;
+      return typeof testId === 'string' && testId && testId.length <= MAX_ASSIST_TEST_ID
+        ? { type: 'person-done', testId }
+        : null;
+    }
     case 'pace': {
       const lane = readLanePace(value.lane);
       const { pins } = value;

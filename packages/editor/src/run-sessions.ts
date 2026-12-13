@@ -39,6 +39,7 @@ import {
   RUN_INTENT_NAMES,
   checkoutCommitOf,
   isLanePageId,
+  isUnattendedRef,
   parseRunMainToHub,
   parseRunToHub,
   type ActAnswer,
@@ -105,6 +106,7 @@ import type {
   RunSession,
   RunStop,
   RunWaiting,
+  RunPerson,
   RunTest,
   RunningCall,
   SetBreakpointsParams,
@@ -622,6 +624,12 @@ export interface RunSessionsOptions {
    * its trace (`RunWorker.traces`), the hub leaves `trace` out of its features, and `openTrace` is refused.
    */
   traceDisplay?(): boolean;
+  /**
+   * Whether this host shows a test that waits for a person and lets one end the wait (`RunWorker.person`,
+   * `personDone`): the desktop app's. A worker of an attended run here hears it (`person`), and its `waitForPerson`
+   * waits; elsewhere it fails at once. False by default.
+   */
+  showsPerson?: boolean;
 }
 
 interface Worker {
@@ -681,6 +689,8 @@ interface Worker {
   live: RunLiveState | null;
   /** Whether it was last asked to say where its running test is (`positions`). */
   positionsOn: boolean;
+  /** Its running test's wait for a person, as it last said it (`person`); null while it waits for none. */
+  person: RunPerson | null;
   /**
    * The live view of its stop while viewers watch it: the stop, its viewers, the worker's answer to starting it, and
    * whether it started. Null when nobody watches, and as the stop ends.
@@ -1155,6 +1165,7 @@ export class RunSessions {
       asksHolds: attach.holds ?? null,
       live: null,
       positionsOn: false,
+      person: null,
     };
     session.workers.set(worker.index, worker);
     // The pages of the lane's worker before it are not its pages: their pins let go.
@@ -1165,6 +1176,8 @@ export class RunSessions {
     socket.on('close', () => this.detach(own, worker));
     this.tellHolds(session, worker);
     if (worker.features.has('bytes')) this.send(worker, { type: 'bytes' });
+    if (this.showsPerson && worker.features.has('person') && this.attended(attach.ref))
+      this.send(worker, { type: 'person' });
     const breakpoints = this.breakpoints.get(attach.ref);
     if (breakpoints) this.sendBreakpoints(worker, attach.ref, breakpoints, session.root);
     if (this.followedRuns.has(attach.ref) && worker.takes.has('events'))
@@ -2419,6 +2432,29 @@ export class RunSessions {
     return answer ?? { ok: false, message: 'The test did not answer.' };
   }
 
+  /** Whether this host shows a test that waits for a person (`RunSessionsOptions.showsPerson`): the hub's `person`. */
+  get showsPerson(): boolean {
+    return !!this.options.showsPerson;
+  }
+
+  /** Whether a person attends the run of `ref`: neither an unattended run's ref nor a run its host holds no failure of. */
+  private attended(ref: string): boolean {
+    return !isUnattendedRef(ref) && this.options.holdsFailures?.(ref) !== false;
+  }
+
+  /**
+   * The hub's `person-done` (**Done**): the running test of the lane `lane` of the run `ref` stops waiting for a person,
+   * and goes on. Refused while no test of that lane waits.
+   */
+  personDone(params: { ref: string; lane: number }): RunControlResult {
+    const session = this.sessions.get(params.ref);
+    const running = session ? this.laneRunning(params.ref, params.lane) : null;
+    const worker = running ? session!.workers.get(running.worker) : undefined;
+    if (!session || !worker?.test || !worker.person) return { ok: false, message: 'No test waits for a person here.' };
+    this.send(worker, { type: 'person-done', testId: worker.test.id });
+    return { ok: true, message: '' };
+  }
+
   /** Nobody assists the worker's running test any more; `tell` tells its worker, which lets go of what the input holds. */
   private async endAssist(session: Session, worker: Worker, tell: boolean): Promise<void> {
     const test = worker.test;
@@ -2854,6 +2890,7 @@ export class RunSessions {
           cannotPause: message.cannotPause,
         };
         worker.assistant = null;
+        worker.person = null;
         this.hear(session, worker, { type: 'test-begin', test, endsPause: !!message.cannotPause });
         this.beginAttempt(session, worker, test);
         worker.view = null;
@@ -2933,6 +2970,7 @@ export class RunSessions {
         worker.view = null;
         worker.askedBy = null;
         worker.assistant = null;
+        worker.person = null;
         const ok = message.status === (expected ?? 'passed');
         if (worker.attempt?.test === message.testId)
           this.endAttempt(session, worker, message.status, ok, message.pausedMs);
@@ -2943,6 +2981,14 @@ export class RunSessions {
           { type: 'test-end', status: message.status, pausedMs: message.pausedMs, ok },
           session.root,
         );
+      }
+      case 'person': {
+        // Said by the worker's running test alone, at a host that told it a wait shows here.
+        if (!this.showsPerson || worker.test?.id !== message.testId) return;
+        const person = message.text === null ? null : { text: message.text, since: new Date().toISOString() };
+        if ((person === null) === (worker.person === null) && person?.text === worker.person?.text) return;
+        worker.person = person;
+        return this.changed(session, true);
       }
       case 'event':
         return this.options.heard?.(session.ref, worker.index, { type: 'event', event: message.event }, session.root);
@@ -3278,6 +3324,7 @@ export class RunSessions {
           ...(worker.features.has('trace') && session.root !== null && this.opensTraces ? { traces: true } : {}),
           ...watchersField(this.watchersOf(session, worker, null)),
           ...(worker.pages && worker.lane?.on ? pagesField(session, worker, worker.pages) : {}),
+          ...(worker.person ? { person: { ...worker.person } } : {}),
         })),
       ended: session.ended,
       ...(session.terminal ? { terminal: true } : {}),

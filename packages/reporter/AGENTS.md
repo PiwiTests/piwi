@@ -87,6 +87,9 @@ responsibilities.
      labels hidden as titles are; `tests/view-overlays.spec.ts`); and every call's and stop's title a worker sends
      goes through `shownTitle` (`lane-layers.ts`: `hideTypedText`, `hideSecretsInText`, then `hideKnownValues` with
      the values the attempt knows as it is sent) ([each message and its test](ARCHITECTURE.md#side-effects), under **The editor's run connection**);
+   - while `piwi.waitForPerson` waits, the `person` message on that run connection, its text through
+     `hideSecretsInText` and `hideKnownValues`, the test's timeout held; in CI, or where the hub shows no wait, it fails
+     the test at once (`internal/capture/wait-for-person.ts`, `tests/wait-for-person.spec.ts`);
    - with `PIWI_LIVE_VIEW` (set in `onBegin`; outside CI, `none:<why>` for a run without one), each worker's event
      stream to the instance (`internal/capture/live-view.ts`, framed as `@piwitests/core/live-view`): opened in the
      background in a CI run, and outside CI only while the run channel shares the run (**Share live**) or, for a run no

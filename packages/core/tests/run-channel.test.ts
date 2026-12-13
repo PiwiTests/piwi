@@ -13,6 +13,7 @@ import {
   MAX_KEPT_BODY,
   MAX_KEPT_RESPONSES,
   MAX_LIVE_WHY,
+  MAX_PERSON_TEXT,
   MAX_REGION_SNAPSHOT,
   MAX_ACT_VALUE,
   MAX_AGENT_SNAPSHOT,
@@ -993,6 +994,7 @@ describe('the run channel', () => {
         'pages',
         'pace',
         'assist',
+        'person',
       ]);
       expect(parseRunToHub(line({ ...attach, features: ['fly', 'view-lane'] }))).toMatchObject({
         features: ['view-lane'],
@@ -1525,5 +1527,37 @@ describe('a lane’s pages', () => {
     ]) {
       expect(parseHubToRun(JSON.stringify({ type: 'pace', ...pace }))).toBeNull();
     }
+  });
+});
+
+describe('a test that waits for a person', () => {
+  test('reads the wait and its end from a worker, its text cut short, and refuses one it cannot read', () => {
+    expect(parseRunToHub(line({ type: 'person', testId: 't1', text: 'Type the code' }))).toEqual({
+      type: 'person',
+      testId: 't1',
+      text: 'Type the code',
+    });
+    expect(parseRunToHub(line({ type: 'person', testId: 't1', text: null }))).toEqual({
+      type: 'person',
+      testId: 't1',
+      text: null,
+    });
+    const long = parseRunToHub(line({ type: 'person', testId: 't1', text: 'x'.repeat(MAX_PERSON_TEXT + 50) }));
+    expect(long).toMatchObject({ type: 'person', text: 'x'.repeat(MAX_PERSON_TEXT) });
+    for (const value of [
+      { testId: '', text: 'Type' },
+      { testId: 't1', text: '  ' },
+      { testId: 't1' },
+      { testId: 'x'.repeat(300), text: 'Type' },
+    ]) {
+      expect(parseRunToHub(line({ type: 'person', ...value }))).toBeNull();
+    }
+  });
+
+  test('reads that the service shows the wait, and the person’s Done for one test', () => {
+    expect(parseHubToRun(line({ type: 'person' }))).toEqual({ type: 'person' });
+    expect(parseHubToRun(line({ type: 'person-done', testId: 't1' }))).toEqual({ type: 'person-done', testId: 't1' });
+    expect(parseHubToRun(line({ type: 'person-done' }))).toBeNull();
+    expect(parseHubToRun(line({ type: 'person-done', testId: '' }))).toBeNull();
   });
 });

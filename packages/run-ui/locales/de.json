@@ -909,6 +909,28 @@
       }
     }
   },
+  "runui_personWaits": {
+    "message": "Wartet auf Sie: $text$",
+    "description": "Line under a watched worker's page while its running test waits for a person (piwi.waitForPerson): what the test asks them to do, in the words of its code. $text$ is that text.",
+    "placeholders": {
+      "text": {
+        "content": "$1",
+        "example": "Type the code sent to the phone"
+      }
+    }
+  },
+  "runui_personDone": {
+    "message": "Fertig",
+    "description": "Button beside runui_personWaits: tells the waiting test the person did what it asks, and the test goes on. A button: keep it short."
+  },
+  "runui_personDoneTitle": {
+    "message": "Sagen Sie dem Test, dass Sie getan haben, worum er bittet: Er läuft weiter. Er läuft auch weiter, sobald erscheint, worauf er wartet.",
+    "description": "Tooltip of the Done button (runui_personDone): what it does, and that the test also goes on by itself once what it waits for shows."
+  },
+  "runui_personTile": {
+    "message": "Wartet auf Sie",
+    "description": "Mark in a worker's tile of the Runs window while its running test waits for a person (runui_personWaits). Keep it short."
+  },
   "runui_lanePages": {
     "message": "Seiten des Tests"
   },

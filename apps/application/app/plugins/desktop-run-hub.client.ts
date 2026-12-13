@@ -155,4 +155,17 @@ export default defineNuxtPlugin(() => {
       // Notifications unavailable in this webview — the tray still shows the stop.
     }
   });
+
+  // A test that waits for a person calls them as a stop does, unless the window has the focus: the Runs window shows it.
+  hub.onPerson((session: HubSession, worker: HubWorker) => {
+    const person = worker.person;
+    if (!person || Date.parse(person.since) < loadedAt || !tellsSystem(session.ref)) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    if (!document.hidden && document.hasFocus()) return;
+    try {
+      new Notification('A test waits for you', { body: person.text });
+    } catch {
+      // Notifications unavailable in this webview — the Runs window still shows the wait.
+    }
+  });
 });

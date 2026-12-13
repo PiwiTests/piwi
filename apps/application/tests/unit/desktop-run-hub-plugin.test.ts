@@ -57,6 +57,7 @@ async function plugin(label: string | null = 'main', trays = 1) {
   const visibility = ref<'visible' | 'hidden'>('visible');
   let stopListener: ((session: HubSession, worker: HubWorker) => void) | null = null;
   let stopRunListener: ((ref: string) => void) | null = null;
+  let personListener: ((session: HubSession, worker: HubWorker) => void) | null = null;
   const stoppedRuns: TrayRun[] = [];
   const invoked: Array<[string, unknown]> = [];
   let emit: (message: Record<string, unknown>) => void = () => {};
@@ -106,6 +107,10 @@ async function plugin(label: string | null = 'main', trays = 1) {
       stopRunListener = listener;
       return () => {};
     },
+    onPerson: (listener: typeof personListener) => {
+      personListener = listener;
+      return () => {};
+    },
   };
   const useHub = vi.fn(() => hub);
   vi.stubGlobal('useDesktopRunHub', useHub);
@@ -139,6 +144,11 @@ async function plugin(label: string | null = 'main', trays = 1) {
     stop: (session: HubSession, worker: HubWorker) => {
       hearing = label ?? 'main';
       stopListener?.(session, worker);
+    },
+    /** A worker's running test began to wait for a person. */
+    person: (session: HubSession, worker: HubWorker) => {
+      hearing = label ?? 'main';
+      personListener?.(session, worker);
     },
     /** Another tool asked through the hub to stop the run `ref`: the runs this window stopped, the shell's calls. */
     stopRun: (ref: string) => stopRunListener?.(ref),
@@ -424,6 +434,24 @@ describe('the window’s hold on its runs’ hub', () => {
     await settle();
     main.stop(session('desktop-9'), stopped('failure'));
     expect(notes.map((note) => note.split(' | ')[0])).toEqual(['main: A test failed and waits']);
+  });
+
+  test('tells the system of a test that waits for a person, once and never for a wait from before it loaded', async () => {
+    const aux = await plugin('aux-1');
+    aux.runs.value = [running(1, 'tests', 'desktop-9')];
+    await settle();
+    const main = await plugin('main');
+    await settle();
+    const waiting = (since: string): HubWorker => ({
+      ...stopped('failure'),
+      state: 'running',
+      stop: null,
+      person: { text: 'Type the code sent to the phone', since },
+    });
+    const now = new Date(Date.now() + 1000).toISOString();
+    for (const window of [aux, main]) window.person(session('desktop-9'), waiting(now));
+    for (const window of [aux, main]) window.person(session('desktop-3'), waiting(new Date(0).toISOString()));
+    expect(notes).toEqual(['aux-1: A test waits for you | Type the code sent to the phone']);
   });
 
   test('after a reload, opens the tray on a stop from before it but does not tell the system again', async () => {

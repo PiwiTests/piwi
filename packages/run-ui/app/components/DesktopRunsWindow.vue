@@ -8,7 +8,8 @@
  * that show them largest (`gridColumns`), each at the tiles' frames a second. A click on one, or on its row of the
  * timeline, shows that worker large as the Local runs tray shows a worker (`DesktopRunWorker`, its lane at the large
  * frames a second), the others as small tiles beside it, until **All workers**; a stop of the run shown shows its worker
- * large while every worker shows as a tile. Under them, the run's timeline (`DesktopRunTimeline`). The window watches
+ * large while every worker shows as a tile, and a test that waits for a person (`HubWorker.person`) shows its worker
+ * large whatever shows. Under them, the run's timeline (`DesktopRunTimeline`). The window watches
  * every lane its run had since it showed it, and no other run's.
  */
 import type { HubSession } from '@piwitests/core/run-hub';
@@ -140,7 +141,16 @@ onMounted(() => {
   const off = hub.onStop((stopped, worker) => {
     if (stopped.ref === shownRef.value && focused.value === null) focused.value = worker.parallelIndex;
   });
-  onBeforeUnmount(off);
+  // A test that waits for a person comes forward, whichever worker shows large.
+  const offPerson = hub.onPerson((waiting, worker) => {
+    if (waiting.ref !== shownRef.value || !worker.person) return;
+    focused.value = worker.parallelIndex;
+    emit('announce', t('runui_personWaits', { text: worker.person.text }));
+  });
+  onBeforeUnmount(() => {
+    off();
+    offPerson();
+  });
 });
 
 /** The space the tiles share, and the columns that show them largest there. */

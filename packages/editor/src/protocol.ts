@@ -2540,6 +2540,17 @@ export interface RunWorker {
    * (`piwi/runControl` `give-up`: a client offers End the test); null otherwise.
    */
   waiting: RunWaiting | null;
+  /**
+   * Its running test waits for a person (`waitForPerson`), at a host that shows such a wait (the desktop app): what they
+   * are asked to do, and when the wait began (ISO 8601). Absent otherwise.
+   */
+  person?: RunPerson;
+}
+
+/** A test's wait for a person: what they are asked to do, and when it began (ISO 8601). */
+export interface RunPerson {
+  text: string;
+  since: string;
 }
 
 /**

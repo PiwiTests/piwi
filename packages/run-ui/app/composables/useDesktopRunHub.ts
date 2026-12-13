@@ -276,6 +276,9 @@ const stopListeners = new Set<(session: HubSession, worker: HubWorker) => void>(
  * again: the runs it hears again after `hello` bring no stop heard before.
  */
 const heardAt = new Map<string, Map<number, string>>();
+const personListeners = new Set<(session: HubSession, worker: HubWorker) => void>();
+/** The wait for a person each worker of each live run was last heard in (its `since`, by ref and worker). */
+const personAt = new Map<string, Map<number, string>>();
 let toastApi: ReturnType<typeof useToast> | null = null;
 /**
  * The words the stream's toasts and the commands' answers are said in: the host's, as `useRunUiWords` reads them, taken
@@ -556,6 +559,14 @@ function heardSession(session: HubSession): void {
     heard.set(worker.worker, since);
     for (const listener of stopListeners) listener(session, worker);
   }
+  const waits = personAt.get(session.ref) ?? new Map<number, string>();
+  personAt.set(session.ref, waits);
+  for (const worker of session.workers) {
+    const since = worker.person?.since;
+    if (!since || waits.get(worker.worker) === since) continue;
+    waits.set(worker.worker, since);
+    for (const listener of personListeners) listener(session, worker);
+  }
 }
 
 /**
@@ -589,6 +600,7 @@ function keepEnded<T>(kept: Record<string, T>, ref: string, value: T): void {
 /** A run ended: what the window kept to watch it goes, its lanes' frames and refusals with them. */
 function forgetRun(ref: string): void {
   heardAt.delete(ref);
+  personAt.delete(ref);
   delete state.tabs[ref];
   delete state.watchLive[ref];
   delete state.interacting[ref];
@@ -687,6 +699,7 @@ function close(): void {
   latestFrames.clear();
   latestLaneFrames.clear();
   heardAt.clear();
+  personAt.clear();
   for (const timer of laneTextTimers.values()) clearTimeout(timer);
   laneTextTimers.clear();
   Object.assign(state, {
@@ -1139,6 +1152,11 @@ export function useDesktopRunHub() {
     onStop(listener: (session: HubSession, worker: HubWorker) => void): () => void {
       stopListeners.add(listener);
       return () => stopListeners.delete(listener);
+    },
+    /** Hears each wait for a person as a worker's running test begins it (`HubWorker.person`); returns the unsubscribe. */
+    onPerson(listener: (session: HubSession, worker: HubWorker) => void): () => void {
+      personListeners.add(listener);
+      return () => personListeners.delete(listener);
     },
     /**
      * Hears the frames of a stop's live view, the latest one at once when one came; returns the unsubscribe, which

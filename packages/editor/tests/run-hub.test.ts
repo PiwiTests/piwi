@@ -1094,6 +1094,29 @@ describe('stopping a whole run', () => {
     }
   });
 
+  test('leaves a wait for a person out where the host shows none, refusing its Done with a sentence', async () => {
+    const own = (await ownHub(() => ({ command: null, label: null, project: null })))!;
+    const socket = new WebSocket(own.url, { origin: ORIGIN });
+    const heard: HubMessage[] = [];
+    socket.on('message', (data) => void heard.push(readWhole(data)));
+    try {
+      await new Promise((resolve) => socket.on('open', resolve));
+      socket.send(JSON.stringify({ type: 'hello', token: own.token }));
+      const welcome = await waitFor(() => heard.find((m) => m.type === 'welcome'));
+      expect((welcome as { features: string[] }).features).not.toContain('person');
+      socket.send(JSON.stringify({ type: 'person-done', id: 5, ref: 'ed-1', lane: 0 }));
+      expect(await waitFor(() => heard.find((m) => m.type === 'answer'))).toEqual({
+        type: 'answer',
+        id: 5,
+        ok: false,
+        message: 'This hub shows no wait for a person.',
+      });
+    } finally {
+      socket.close();
+      own.close();
+    }
+  });
+
   test('is neither offered nor done by a hub whose host cannot stop a run', async () => {
     const own = (await ownHub(() => ({ command: null, label: null, project: null })))!;
     try {
