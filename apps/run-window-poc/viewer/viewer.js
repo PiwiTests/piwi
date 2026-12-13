@@ -10,6 +10,7 @@ import {
   setControl,
   takeFrame,
 } from './screen.js';
+import { showRunState } from './icon.js';
 
 const ICON = {
   idle: '·',
@@ -282,6 +283,9 @@ function renderSummary() {
     ['failed', count('failed') + count('timedOut') + count('interrupted')],
   ].filter(([, n]) => n);
   $('#summary').textContent = parts.map(([name, n]) => `${n} ${name}`).join(' · ');
+  const has = (name) => parts.some(([part]) => part === name);
+  if (has('running') || has('queued')) showRunState('running');
+  else showRunState(['failed', 'flaky', 'passed'].find(has));
 }
 
 function tileOf(lane) {

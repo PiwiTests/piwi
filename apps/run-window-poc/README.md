@@ -93,6 +93,8 @@ While it runs:
   screen. Made smaller, the window shows the page smaller (the bar says how much); **Real size** sizes it back.
   **Control** works there as in a tile. When that page closes, the window shows the page the worker's tile shows.
 - A page of another shape than the tile (a phone's viewport) shows whole, with bands beside it.
+- The run window's icon, in the taskbar of Windows and Linux, has a dot for the run: blue while it goes, then green,
+  amber if a test was flaky, or red if one failed. A page window has an icon of its own.
 - Each tile's footer shows the frames a second it receives and their size, and what the worker costs the machine:
   CPU in percent of one core and memory, its Node process and its browser's together. Its tooltip splits them into
   the worker, the browser process, the pages, the GPU process and the browser's other services; the header adds up
@@ -134,6 +136,8 @@ Protocol, and each worker relays its Firefox's pages, through the worker's own P
   memory: PSS on Linux (`/proc/<pid>/smaps_rollup`), resident memory elsewhere (`ps`, `tasklist`). On Linux it adds
   the browser's zygotes, which Chromium leaves out of its list, and finds Firefox's processes under the worker's,
   typed by their command line (`tab` for a page).
+- Each window's icon is its page's (`viewer/icon.js`, served by `start.mjs`), which Chromium gives an app window: the
+  run window changes it for its dot.
 - The window draws each frame on a canvas and the attempts on the timeline. A page window (`viewer/page.html`) is a
   viewer of one page: start.mjs sends it that page's frames alone, and the tile and the window share the code that
   draws a page and sends your input to it (`viewer/screen.js`).
@@ -187,6 +191,8 @@ Protocol, and each worker relays its Firefox's pages, through the worker's own P
   records videos, a server or a second browser a test starts) are not counted, nor are Playwright's runner and the run
   window. Memory outside Linux is resident memory, which counts what several processes share once for each of them.
   Firefox's processes are found on Linux only: elsewhere a Firefox worker shows its Node process alone.
+- **Window icons are small**: Chromium gives an app window its page's icon at 16 pixels (32 on a 2× screen), which a
+  larger taskbar scales up. On macOS the Dock shows Chromium's own icon.
 - **The config copy**: Playwright reads a config from a file, so `--config` writes one beside yours for the length of
   each command. A run the window cannot end (killed with SIGKILL) leaves it there.
 

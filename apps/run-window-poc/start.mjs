@@ -24,6 +24,7 @@ import { parseArgs } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { relayLane, watchLane } from './lanes.mjs';
 import { laneUsage, memoryOf, MEMORY_MEASURE } from './usage.mjs';
+import { iconSvg } from './viewer/icon.js';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const { values: options } = parseArgs({
@@ -63,6 +64,7 @@ const FILES = {
   '/page': ['viewer/page.html', 'text/html'],
   '/page.js': ['viewer/page.js', 'text/javascript'],
   '/page.css': ['viewer/page.css', 'text/css'],
+  '/icon.js': ['viewer/icon.js', 'text/javascript'],
   '/sample/app.html': ['sample/app.html', 'text/html'],
 };
 
@@ -143,6 +145,9 @@ const server = http.createServer((req, res) => {
     usage.get(lane)?.report(pid, Number(url.searchParams.get('cpu')), Date.now());
     return void res.writeHead(204).end();
   }
+  // Each window's icon, from the source the run window draws its own from.
+  const icon = /^\/icon-(run|page)\.svg$/.exec(url.pathname);
+  if (icon) return void res.writeHead(200, { 'content-type': 'image/svg+xml' }).end(iconSvg(icon[1]));
   const file = FILES[url.pathname];
   if (!file) {
     res.writeHead(404).end();
