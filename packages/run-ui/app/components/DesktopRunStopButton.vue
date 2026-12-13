@@ -24,7 +24,7 @@ const PRESS_SHOWN_MS = 3_000;
 
 const { t } = useRunUiWords();
 const countdownId = useId();
-const forceButton = useTemplateRef<{ $el: HTMLElement }>('force');
+const forceButton = useTemplateRef<{ $el: HTMLElement }>('forceButton');
 
 /** The clock, which ticks in the browser while the run shows stopping; null before the button is mounted. */
 const nowMs = ref<number | null>(null);
@@ -104,7 +104,7 @@ function force() {
     >
     <UTooltip :text="t('runui_runForceStopHint')">
       <UButton
-        ref="force"
+        ref="forceButton"
         size="xs"
         color="neutral"
         variant="outline"
