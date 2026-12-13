@@ -188,7 +188,7 @@ export function laneSawPage(page: Page): void {
   }
   if (typeof page.on === 'function') {
     page.on('framenavigated', (frame) => {
-      if (frame === page.mainFrame()) tellPages();
+      if (typeof page.mainFrame !== 'function' || frame === page.mainFrame()) tellPages();
     });
   }
   tellPages();

@@ -700,7 +700,7 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         title: 'Assist a running test',
         summary:
           "Your clicks and keys on the page of a test running on your machine, from the desktop app's tray, while it goes on: one person at a time, shown to every viewer, the attempt left out of flaky scores.",
-        needs: ['fixtures'],
+        needs: ['desktop', 'fixtures'],
         where: "Assist on a watched worker's page in the desktop app's Local runs tray",
         doc: 'features/assist-running-test',
       },

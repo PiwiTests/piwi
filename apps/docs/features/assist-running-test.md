@@ -6,7 +6,7 @@ lang: en-US
 
 # Assist a running test
 
-<Needs fixtures />
+<Needs desktop fixtures />
 
 Some tests wait for a person while they run: a code sent to a phone, a captcha on a test server, a sign-in a test
 account cannot script. **Assist** sends your clicks, the wheel and your keys on a watched worker's page to that page as
