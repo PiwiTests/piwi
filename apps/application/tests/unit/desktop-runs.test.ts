@@ -660,6 +660,7 @@ describe('the hub Piwi Picker reaches', () => {
         'pace',
         'attempts',
         'assist',
+        'person',
       ],
     });
     // Its keepalive, and its closed set of commands.
