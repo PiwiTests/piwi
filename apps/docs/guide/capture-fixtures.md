@@ -123,6 +123,45 @@ Two rules:
 - The fixture names **`piwiCapture`** and **`piwiResources`** (the [resource ledger](/features/resource-leaks)) are reserved: a fixture of your own with either name replaces Piwi's.
 - If you **override `browser` or `page` yourself**, extend with `piwiFixtures` *after* your override so the capture wrapping still applies.
 
+### Attach to an existing Chromium browser
+
+A browser fixture can attach to Chromium over CDP before `piwiFixtures` wraps it. Use this when a
+browser is already running and you have its browser-level CDP URL. Playwright's `connectOptions`
+takes a Playwright server endpoint. For a CDP endpoint, call `connectOverCDP` in the fixture:
+
+```typescript
+import { test as base } from '@playwright/test';
+import { piwiFixtures } from '@piwitests/reporter';
+
+export const attached = base.extend({
+  browser: [async ({ playwright }, use) => {
+    const endpoint = process.env.PIWI_FIXTURE_CDP_URL;
+    const browser = endpoint
+      ? await playwright.chromium.connectOverCDP(endpoint)
+      : await playwright.chromium.launch({ channel: 'chrome' });
+    try {
+      await use(browser);
+    } finally {
+      await browser.close();
+    }
+  }, { scope: 'worker' }],
+});
+
+export const test = attached.extend(piwiFixtures);
+export { expect } from '@playwright/test';
+```
+
+Set `PIWI_FIXTURE_CDP_URL` in the test runner's environment to run against the existing browser.
+With no endpoint set, this example uses locally installed Chrome. Use a disposable test browser.
+A hosted endpoint can grant full control of its browser. Keep the entire URL private. For example,
+[Cloudbrowser's virtual browser guide](https://cloudbrowser.tv/virtual-browser#virtual-browser-automation)
+shows how to create its browser-level CDP URL.
+
+Import `test` from this fixture file in each spec, and keep the usual wrapped Playwright config.
+The test runner still sends results to Piwi. The attached browser uses its own network to open your
+application, so use an application address reachable from that browser. The fixture disconnects
+its client at worker teardown. The owner still manages the browser's lifetime.
+
 ## Cost & opt-outs
 
 Capture never fails or noticeably slows a test:
