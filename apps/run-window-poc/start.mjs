@@ -1,10 +1,12 @@
 // The run window: serves the viewer and the sample app, starts runs of a suite (the sample, or yours with --config),
-// and shows each worker's page from the run window's side, through the DevTools port its Chromium serves.
+// and shows each worker's page from the run window's side: through the DevTools port its Chromium serves, or for its
+// Firefox through the worker, which relays its pages.
 //
 //   node apps/run-window-poc/start.mjs [--config <playwright config>] [--headed] [--workers 3] [--fps 15] [--port 7600]
 //
 //   viewer   -> here    : run, stop, settings; input, show (a page in the tile), popout for a lane; watch (JSON)
-//   worker   -> here    : POST /lane, the DevTools port of the lane's Chromium
+//   worker   -> here    : POST /lane, the DevTools port of the lane's Chromium; for its Firefox, a socket that relays
+//                         its pages (worker-pages.mjs: pages and frames here, which pages to stream and input there)
 //   reporter -> viewers : each attempt's begin and end, the call each test is in (JSON)
 //   here     -> viewers : frames (binary: u32 header length, JSON header, image), pages, lists, menus, cursor (JSON)
 //
@@ -20,7 +22,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { WebSocketServer } from 'ws';
-import { watchLane } from './lanes.mjs';
+import { relayLane, watchLane } from './lanes.mjs';
 import { laneUsage, memoryOf, MEMORY_MEASURE } from './usage.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -183,6 +185,17 @@ sockets.on('connection', (socket, req) => {
     return;
   }
   if (url.searchParams.get('token') !== token) return socket.close(1008, 'token');
+  if (role === 'worker') {
+    // A worker whose browser the run window cannot reach relays its pages: its lane shows them from now on.
+    const lane = Number(url.searchParams.get('lane'));
+    socket.once('message', (raw) => {
+      const hello = JSON.parse(String(raw));
+      if (!state.run || hello.type !== 'hello' || !Number.isInteger(lane)) return socket.close();
+      lanes.get(lane)?.close();
+      lanes.set(lane, relayLane(lane, socket, host, hello));
+    });
+    return;
+  }
   if (role === 'reporter') {
     socket.on('message', (raw) => {
       const message = JSON.parse(String(raw));
@@ -254,7 +267,7 @@ function onViewerMessage(socket, message) {
     const quality = settings.quality;
     Object.assign(settings, readSettings({ ...settings, ...message.settings }));
     tell({ type: 'settings', settings });
-    if (settings.quality !== quality) for (const lane of lanes.values()) lane.restart();
+    for (const lane of lanes.values()) lane.applySettings(settings.quality !== quality);
   }
 }
 

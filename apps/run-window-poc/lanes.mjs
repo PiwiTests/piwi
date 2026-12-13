@@ -1,8 +1,21 @@
-// The run window's side of each worker's browser, through DevTools and from outside the run: it follows the page the
-// worker's test is on, streams it to the viewers, plays their input on it and moves a headed worker's window. Nothing
-// of it shows among the test's steps or in its trace. A worker's Chromium serves DevTools on the port run-config.mjs
-// chose for it and told the run window.
+// The run window's side of each worker's browser: it follows the page the worker's test is on, streams it to the
+// viewers, plays their input on it and moves a headed worker's window. Nothing of it shows among the test's steps or in
+// its trace. A worker's Chromium it reaches from outside the run, through DevTools on the port run-config.mjs chose for
+// it and told the run window; a worker's Firefox, through the worker, which relays its pages (worker-pages.mjs).
 import WebSocket from 'ws';
+import { firefoxProcesses } from './usage.mjs';
+import {
+  chooseOption,
+  describeList,
+  focusedSelect,
+  nextContextMenu,
+  opensList,
+  point,
+  pointerAt,
+  selectAt,
+  selectedText,
+  viewSize,
+} from './in-page.mjs';
 
 /** How long the page stays unchanged before the viewers get one lossless frame of it. */
 const STILL_AFTER_MS = 300;
@@ -54,6 +67,7 @@ export function watchLane(lane, port, host) {
   const describe = () => ({
     type: 'pages',
     lane,
+    browser: 'chromium',
     shown: shownId,
     pages: [...pages].map(([id, page]) => ({ id, ...page })),
   });
@@ -149,8 +163,9 @@ export function watchLane(lane, port, host) {
           reply({ type: 'worker-error', message: String(error?.message ?? error) }),
         );
     },
-    /** New frame settings: the quality takes a new screencast, the frame rate and still frames apply as they come. */
-    restart() {
+    /** New frame settings: a new quality takes a new screencast, the frame rate and still frames apply as they come. */
+    applySettings(newQuality) {
+      if (!newQuality) return;
       syncing = syncing.then(() => Promise.all([...streams.values()].map((stream) => stream.restart())));
     },
     close() {
@@ -163,6 +178,102 @@ export function watchLane(lane, port, host) {
       });
     },
   };
+}
+
+/**
+ * One lane whose browser the worker relays (worker-pages.mjs), from its socket's first message on: the worker follows
+ * the browser's pages and streams the ones asked for, and the lane's tile and page windows show them as watchLane's.
+ * `hello` is that message: the browser's name and the worker's process id.
+ */
+export function relayLane(lane, socket, host, hello) {
+  /** The browser's pages in the order they opened: each one's address and title, by id. */
+  const pages = new Map();
+  let shownId = null;
+  /** The last frame of each page streamed, for a viewer that starts showing it. */
+  const lastSent = new Map();
+  let frames = 0;
+  const reply = (message) => host.toViewers(JSON.stringify({ ...message, lane, test: host.testOf(lane) }));
+  const describe = () => ({
+    type: 'pages',
+    lane,
+    browser: hello.browser,
+    shown: shownId,
+    pages: [...pages].map(([id, page]) => ({ id, ...page })),
+  });
+  const tellPages = () => host.toViewers(JSON.stringify(describe()));
+  const tell = (message) => socket.readyState === WebSocket.OPEN && socket.send(JSON.stringify(message));
+  const toShowers = (target, frame) =>
+    host.toViewers(frame, { binary: true, page: { lane, target, shown: target === shownId } });
+  /** Asks the worker for the pages the viewers show, with the frame settings. */
+  const request = () => {
+    const targets = [...new Set([shownId, ...host.watched(lane)])].filter((id) => pages.has(id));
+    for (const id of lastSent.keys()) if (!targets.includes(id)) lastSent.delete(id);
+    const { quality, fps, still } = host.settings;
+    tell({ type: 'stream', targets, quality, fps, still });
+  };
+  /** Streams the pages the viewers show; then each viewer gets the last frame of the pages it shows. */
+  const sync = () => {
+    request();
+    for (const [target, frame] of lastSent) toShowers(target, frame);
+  };
+  const show = (id) => {
+    shownId = id;
+    tellPages();
+    sync();
+  };
+
+  socket.on('message', (data, binary) => {
+    if (binary) {
+      const { header, image } = decodeFrame(data);
+      if (!pages.has(header.target)) return;
+      const frame = encodeFrame({ ...header, lane, test: host.testOf(lane), seq: frames++, sentAt: Date.now() }, image);
+      lastSent.set(header.target, frame);
+      return toShowers(header.target, frame);
+    }
+    const message = JSON.parse(String(data));
+    if (message.type === 'page') {
+      const known = pages.has(message.id);
+      pages.set(message.id, { url: message.url, title: message.title });
+      if (known) tellPages();
+      else show(message.id);
+    } else if (message.type === 'page-close') {
+      if (!pages.delete(message.id)) return;
+      lastSent.delete(message.id);
+      if (shownId === message.id) show([...pages.keys()].at(-1) ?? null);
+      else {
+        tellPages();
+        sync();
+      }
+    } else reply(message);
+  });
+
+  return {
+    processes: () => firefoxProcesses(hello.pid),
+    pages: describe,
+    rewatch: sync,
+    handle(message) {
+      if (message.type === 'input') tell({ type: 'input', target: message.target ?? shownId, event: message.event });
+      else if (message.type === 'show' && pages.has(message.target)) show(message.target);
+      else if (message.type === 'popout')
+        reply({ type: 'worker-error', message: `Pop out moves a Chromium window: this worker runs ${hello.browser}.` });
+    },
+    /** New frame settings, all of them the worker's to apply. */
+    applySettings: request,
+    close: () => socket.close(),
+  };
+}
+
+/** A frame as the viewers get it: its header's length (u32, little-endian), its JSON header, its image. */
+export function encodeFrame(header, image) {
+  const json = Buffer.from(JSON.stringify(header));
+  const length = Buffer.alloc(4);
+  length.writeUInt32LE(json.length);
+  return Buffer.concat([length, json, image]);
+}
+
+function decodeFrame(data) {
+  const length = data.readUInt32LE(0);
+  return { header: JSON.parse(String(data.subarray(4, 4 + length))), image: data.subarray(4 + length) };
 }
 
 /** The browser's DevTools address once it serves the port; null if the lane closes first. */
@@ -266,25 +377,9 @@ function streamPage(browser, targetId, sessionId, lane, host, reply, isShown) {
     send('Runtime.evaluate', { expression: `(${viewSize})()`, returnByValue: true })
       .then(({ result }) => (viewport = result.value ?? viewport))
       .catch(() => viewport);
-  // `w` × `h`: what the image covers, in CSS pixels; `vw` × `vh`: the page's viewport in it, from its top left corner.
   const sendFrame = (data, w, h, type) => {
-    const header = Buffer.from(
-      JSON.stringify({
-        lane,
-        target: targetId,
-        test: host.testOf(lane),
-        seq: frames++,
-        sentAt: Date.now(),
-        w,
-        h,
-        vw: viewport?.w ?? w,
-        vh: viewport?.h ?? h,
-        type,
-      }),
-    );
-    const length = Buffer.alloc(4);
-    length.writeUInt32LE(header.length);
-    lastSent = Buffer.concat([length, header, data]);
+    const header = { lane, target: targetId, test: host.testOf(lane), seq: frames++, sentAt: Date.now(), w, h, type };
+    lastSent = encodeFrame({ ...header, vw: viewport?.w ?? w, vh: viewport?.h ?? h }, data);
     toShowers(lastSent);
   };
   // The lossless frame covers the view the screencast's frames cover, at its own pixel size: it takes their size, or
@@ -393,6 +488,7 @@ function controller(send, reply) {
     const described = await send('Runtime.callFunctionOn', {
       objectId: list,
       functionDeclaration: describeList.toString(),
+      arguments: [{ objectId: list }],
       returnByValue: true,
     });
     reply({ type: 'list-open', ...described.result.value });
@@ -419,7 +515,7 @@ function controller(send, reply) {
     const modifiers = event.modifiers ?? 0;
     if (event.kind === 'mouse') {
       if (event.action === 'down' && event.button === 'left' && !modifiers) {
-        if (await openList(`(${selectAt})(${Number(event.x)}, ${Number(event.y)})`)) return void (heldUp = true);
+        if (await openList(`(${selectAt})(${point(event)})`)) return void (heldUp = true);
       }
       if (event.action === 'down' && event.button === 'right') await watchMenu();
       if (event.action === 'up' && heldUp) return void (heldUp = false);
@@ -434,7 +530,7 @@ function controller(send, reply) {
       });
       if (event.action !== 'down' && !event.buttons) {
         const { result } = await send('Runtime.evaluate', {
-          expression: `(${pointerAt})(${Number(event.x)}, ${Number(event.y)})`,
+          expression: `(${pointerAt})(${point(event)})`,
           returnByValue: true,
         });
         const next = result.value;
@@ -461,7 +557,7 @@ function controller(send, reply) {
       await send('Runtime.callFunctionOn', {
         objectId: list,
         functionDeclaration: chooseOption.toString(),
-        arguments: [{ value: event.index }],
+        arguments: [{ objectId: list }, { value: event.index }],
       });
     } else if (event.kind === 'copy') {
       const { result } = await send('Runtime.evaluate', {
@@ -510,147 +606,10 @@ function controller(send, reply) {
   };
 }
 
-/** Whether a key opens a focused `<select>`'s list: Space, Alt+Up or Alt+Down, F4. */
-function opensList(event) {
-  const modifiers = event.modifiers ?? 0;
-  if (event.key === ' ') return modifiers === 0;
-  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') return modifiers === 1;
-  return event.key === 'F4';
-}
-
-// The functions below run in the page, through DevTools: each stands alone.
+// Runs in the browser's settings page, through DevTools.
 
 /** In the browser's settings page, once its settings API is there: turns translation off. */
 function turnOffTranslation() {
   const settings = globalThis.chrome?.settingsPrivate;
   return settings ? new Promise((resolve) => settings.setPref('translate.enabled', false, '', resolve)) : false;
-}
-
-/** The viewport's size in the pixels input takes: the layout viewport as the visual viewport scales it. */
-function viewSize() {
-  const scale = visualViewport?.scale ?? 1;
-  return { w: Math.round(innerWidth * scale), h: Math.round(innerHeight * scale) };
-}
-
-/** The `<select>` at a point that shows a list when pressed (through open shadow roots), else null. */
-function selectAt(x, y) {
-  let element = document.elementFromPoint(x, y);
-  while (element?.shadowRoot) {
-    const inner = element.shadowRoot.elementFromPoint(x, y);
-    if (!inner || inner === element) break;
-    element = inner;
-  }
-  const opens = element instanceof HTMLSelectElement && !element.multiple && element.size <= 1 && !element.disabled;
-  return opens ? element : null;
-}
-
-/** The focused `<select>` that shows a list (through open shadow roots), else null. */
-function focusedSelect() {
-  let element = document.activeElement;
-  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
-  const opens = element instanceof HTMLSelectElement && !element.multiple && element.size <= 1 && !element.disabled;
-  return opens ? element : null;
-}
-
-/** A `<select>`'s box, font size and options, for the run window to draw its list; focuses it, as a press does. */
-function describeList() {
-  this.focus();
-  const box = this.getBoundingClientRect();
-  return {
-    box: { x: box.x, y: box.y, width: box.width, height: box.height },
-    fontSize: parseFloat(getComputedStyle(this).fontSize) || 13,
-    selected: this.selectedIndex,
-    options: [...this.options].map((option) => {
-      const group = option.parentElement instanceof HTMLOptGroupElement ? option.parentElement : null;
-      return {
-        label: option.label,
-        group: group?.label ?? '',
-        disabled: option.disabled || !!group?.disabled,
-        hidden: option.hidden,
-      };
-    }),
-  };
-}
-
-/** Chooses a `<select>`'s option the person picked, with the events a choice fires. */
-function chooseOption(index) {
-  if (this.selectedIndex === index) return;
-  this.selectedIndex = index;
-  this.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
-  this.dispatchEvent(new Event('change', { bubbles: true }));
-}
-
-/**
- * The cursor and the tooltip the page shows at a point: the CSS `cursor` (for `auto`, a text cursor over text or a
- * text field) and the `title` of the element or its closest ancestor that has one, through open shadow roots.
- */
-function pointerAt(x, y) {
-  let element = document.elementFromPoint(x, y);
-  while (element?.shadowRoot) {
-    const inner = element.shadowRoot.elementFromPoint(x, y);
-    if (!inner || inner === element) break;
-    element = inner;
-  }
-  if (!element) return { cursor: 'default', title: '' };
-  let titled = element;
-  while (titled && !titled.title) titled = titled.parentElement ?? titled.getRootNode().host;
-  const title = titled?.title ?? '';
-  const style = getComputedStyle(element);
-  if (style.cursor !== 'auto') return { cursor: style.cursor, title };
-  if (element.isContentEditable || element instanceof HTMLTextAreaElement) return { cursor: 'text', title };
-  if (element instanceof HTMLInputElement) {
-    const typed = ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes(element.type);
-    return { cursor: typed ? 'text' : 'default', title };
-  }
-  if (style.userSelect === 'none') return { cursor: 'default', title };
-  // Over the glyphs of a text node, not only near one: the caret's range finds the closest text even off it.
-  const caret = document.caretRangeFromPoint(x, y);
-  const node = caret?.startContainer;
-  if (node?.nodeType !== Node.TEXT_NODE || !node.textContent.trim()) return { cursor: 'default', title };
-  const text = document.createRange();
-  text.selectNodeContents(node);
-  const over = [...text.getClientRects()].some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
-  return { cursor: over ? 'text' : 'default', title };
-}
-
-/**
- * The page's next `contextmenu` event, once its own listeners have run: whether one prevented it (a menu of the page's
- * own), and what the browser's menu offers there. Null if none comes within 10 seconds.
- */
-function nextContextMenu() {
-  return new Promise((resolve) => {
-    const done = (value) => {
-      removeEventListener('contextmenu', listen, true);
-      clearTimeout(timer);
-      resolve(value);
-    };
-    const timer = setTimeout(() => done(null), 10_000);
-    function listen(event) {
-      const target = event.composedPath()[0];
-      const field = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : null;
-      const fieldSelection = typeof field?.selectionStart === 'number' && field.selectionStart !== field.selectionEnd;
-      setTimeout(() =>
-        done({
-          prevented: event.defaultPrevented,
-          x: event.clientX,
-          y: event.clientY,
-          link: target.closest?.('a[href]')?.href ?? '',
-          selection: fieldSelection || (getSelection()?.toString() ?? '') !== '',
-          editable: !!target.isContentEditable || (!!field && !field.readOnly && !field.disabled),
-        }),
-      );
-    }
-    addEventListener('contextmenu', listen, true);
-  });
-}
-
-/** The page's selected text: in the focused field if it has a selection (never a password), else the document's. */
-function selectedText() {
-  let element = document.activeElement;
-  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
-  const start = element?.selectionStart;
-  if (typeof start === 'number' && start !== element.selectionEnd) {
-    return element.type === 'password' ? '' : element.value.slice(start, element.selectionEnd);
-  }
-  return getSelection()?.toString() ?? '';
 }

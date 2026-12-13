@@ -191,6 +191,14 @@ header {
   font-weight: 600;
   white-space: nowrap;
 }
+.tile .browser {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tile .browser:empty {
+  display: none;
+}
 .tile .test {
   flex: 1;
   overflow: hidden;

@@ -1,9 +1,11 @@
 // A Playwright config as the run window runs it, changed in each process that loads it: in a worker, its Chromium
-// serves DevTools on a free port the run window is told, so the run window can show and drive its pages. The tests,
-// their fixtures and the rest of the config stay as they are.
+// serves DevTools on a free port the run window is told, so the run window can show and drive its pages, and the pages
+// of a browser the run window cannot reach (Firefox) are relayed to it by the worker. The tests, their fixtures and the
+// rest of the config stay as they are.
 import http from 'node:http';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { followPages } from './worker-pages.mjs';
 
 const HOST = process.env.POC_HOST;
 const TOKEN = process.env.POC_TOKEN ?? '';
@@ -17,6 +19,7 @@ const REPORTER = fileURLToPath(new URL('./reporter.mjs', import.meta.url));
 export async function wrapConfig(loaded) {
   const config = await (loaded && typeof loaded === 'object' && 'default' in loaded ? loaded.default : loaded);
   const port = HOST && LANE !== undefined ? await register(Number(LANE)) : null;
+  if (port) followPages(`${HOST}/?role=worker&lane=${LANE}&token=${TOKEN}`);
   const change = (use) => ({ ...use, headless: !HEADED, launchOptions: launchOptions(use.launchOptions ?? {}, port) });
   const top = config.use ?? {};
   return {

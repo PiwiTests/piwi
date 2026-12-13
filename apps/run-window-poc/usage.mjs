@@ -1,6 +1,7 @@
 // What each worker costs the machine, sampled once a second: the CPU and memory of the worker's Node process and of
 // each process of its browser. Chromium counts the CPU seconds of its own processes (DevTools'
-// `SystemInfo.getProcessInfo`), the worker reports its own, and the system gives each process's memory.
+// `SystemInfo.getProcessInfo`), the system counts Firefox's (on Linux), the worker reports its own, and the system
+// gives each process's memory.
 import { execFile } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 
@@ -58,6 +59,38 @@ async function childrenOf(parent) {
   const names = await readdir('/proc').catch(() => []);
   const stats = await Promise.all(names.filter((name) => /^\d+$/.test(name)).map((name) => statOf(Number(name))));
   return stats.filter((stat) => stat?.ppid === parent).map((stat) => stat.pid);
+}
+
+/** Firefox's processes as Chromium types its own, by the last word of each one's command line. */
+const FIREFOX_TYPES = { tab: 'renderer', gpu: 'GPU' };
+
+/**
+ * The Firefox a worker launched and every process under it, each with its id, its type and the CPU seconds it has
+ * used, as Chromium lists its own; null where the system is not Linux, the one that tells them here.
+ */
+export async function firefoxProcesses(worker) {
+  if (process.platform !== 'linux' || !worker) return null;
+  const names = await readdir('/proc').catch(() => []);
+  const stats = await Promise.all(names.filter((name) => /^\d+$/.test(name)).map((name) => statOf(Number(name))));
+  // A process Firefox's fork server started writes its command line as one string, its words split by spaces.
+  const words = async (pid) =>
+    (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).split(/[\0 ]/).filter(Boolean);
+  const found = [];
+  const under = async (parent, top) => {
+    for (const stat of stats) {
+      if (stat?.ppid !== parent) continue;
+      const command = await words(stat.pid);
+      if (top && !command.includes('-juggler-pipe')) continue;
+      found.push({
+        id: stat.pid,
+        type: top ? 'browser' : (FIREFOX_TYPES[command.at(-1)] ?? 'other'),
+        cpuTime: stat.cpuTime,
+      });
+      await under(stat.pid, false);
+    }
+  };
+  await under(worker, true);
+  return found;
 }
 
 function run(command, args) {

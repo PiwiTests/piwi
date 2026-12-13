@@ -2,7 +2,7 @@
 
 One window for a Playwright run: the test list on the left, each worker's page live in a tile, and a timeline of every
 attempt under them. You can take control of a worker's page while its test runs, and in headed mode bring that worker's
-real browser window on screen.
+real browser window on screen. Chromium and Firefox workers show; Pop out is Chromium's.
 
 This is an experiment to try the idea, not a feature of Piwi: nothing here is wired to the dashboard, the reporter
 package or the desktop app.
@@ -13,6 +13,12 @@ You need the repository installed (`npm ci` at its root) and Playwright's Chromi
 
 ```bash
 npx playwright install chromium
+```
+
+A suite with Firefox projects needs Playwright's Firefox too:
+
+```bash
+npx playwright install firefox
 ```
 
 Then, from the repository root:
@@ -33,19 +39,19 @@ node apps/run-window-poc/start.mjs --config path/to/your/playwright.config.ts
 ```
 
 The window runs your project's own `@playwright/test` from the config's folder (the run window's own if the project
-has none), with your config's reporters and the window's. Your Chromium projects show in the tiles; the others run as
-usual, without a tile. For each Playwright command it writes a copy of your config beside it
+has none), with your config's reporters and the window's. Your Chromium and Firefox projects show in the tiles; WebKit
+projects and those with `connectOptions` (a remote Chromium) run as usual, without a tile. For each Playwright command it writes a copy of your config beside it
 (`.run-window-<port>-<id>.config.mjs`), which imports yours, and removes it when the command ends.
 
-**⚙ Settings** in the window's header changes, from the next run, the number of workers, whether their browsers
-are headed (real windows, placed off the screen, which **Pop out** brings back) and whether headless browsers show
-their scrollbars, and at once, on every tile, the frames a second, the image quality and the lossless frame of a still
+**⚙ Settings** in the window's header changes, from the next run, the number of workers, whether their Chromium browsers
+are headed (real windows, placed off the screen, which **Pop out** brings back) and whether headless Chromium shows
+its scrollbars (Firefox runs as its project says), and at once, on every tile, the frames a second, the image quality and the lossless frame of a still
 page. The command line gives the values it starts with:
 
 | Option            | Default | What it does                                                     |
 | ----------------- | ------- | ---------------------------------------------------------------- |
 | `--config <file>` | sample  | The Playwright config of the suite to run                        |
-| `--headed`        | off     | Headed browsers                                                  |
+| `--headed`        | off     | Headed Chromium browsers                                         |
 | `--workers <n>`   | `3`     | Playwright workers, one tile each                                |
 | `--fps <n>`       | `15`    | The most frames a second each tile streams                       |
 | `--quality <n>`   | `85`    | The JPEG quality of the frames while the page changes            |
@@ -76,7 +82,8 @@ While it runs:
   - A right-click (or the context menu key) opens the browser's menu in the tile: Back, Forward, Reload, Copy,
     Paste, Select all, and Copy link address over a link. A page that shows a menu of its own keeps it.
   - The wheel scrolls the page, and a `title` shows as a tooltip after a moment still.
-- **Pop out** (headed browsers only) moves the worker's real window next to the run window; **Send back** puts it off the
+- Each tile names its worker's browser, Chromium or Firefox.
+- **Pop out** (headed Chromium only) moves the worker's real window next to the run window; **Send back** puts it off the
   screen again. Every test that worker runs next opens there too.
 - Under the test's step, each tile lists the worker's pages: the one it shows on top, with its address, title and
   viewport size, then the others, newest first. A test that opens a popup or a second page shows the newest; a click on
@@ -88,14 +95,14 @@ While it runs:
 - A page of another shape than the tile (a phone's viewport) shows whole, with bands beside it.
 - Each tile's footer shows the frames a second it receives and their size, and what the worker costs the machine:
   CPU in percent of one core and memory, its Node process and its browser's together. Its tooltip splits them into
-  the worker, the browser process, the pages, the GPU process and Chromium's other services; the header adds up every
-  worker.
+  the worker, the browser process, the pages, the GPU process and the browser's other services; the header adds up
+  every worker.
 
 ## How it works
 
 The run itself is a plain `playwright test` of the suite (the sample's `poc.config.mjs` is a plain config too, and its
-tests import `@playwright/test`): the window watches each worker's browser from outside, through the Chrome DevTools
-Protocol.
+tests import `@playwright/test`): the window watches each worker's Chromium from outside, through the Chrome DevTools
+Protocol, and each worker relays its Firefox's pages, through the worker's own Playwright.
 
 - `start.mjs` serves the window (`viewer/`) and a WebSocket on 127.0.0.1, lists the tests with `playwright test
   --list`, and starts `playwright test` when you click Run. Only the window's own page can open its socket; the
@@ -104,7 +111,8 @@ Protocol.
 - `run-config.mjs` changes the config in each process that loads it: in a worker, it picks a free port, gives it to
   Chromium (`--remote-debugging-port`, beside the pipe Playwright drives the browser over) and tells `start.mjs`
   which lane (the worker's `TEST_PARALLEL_INDEX`) it serves. It also sets headless or headed, the window off the
-  screen and the scrollbars from the Settings, and adds `reporter.mjs`.
+  screen and the scrollbars from the Settings, and adds `reporter.mjs`. In every worker it starts `worker-pages.mjs`
+  too, which waits for a Firefox context.
 - `lanes.mjs` connects to that port once the browser serves it and follows the browser's pages, with their address
   and title (Chromium tells a new address, not a title the page sets afterwards: the titles are read each second). It
   streams the page the tile shows, and each page a page window watches, with Chromium's screencast
@@ -112,20 +120,32 @@ Protocol.
   waits out the frame interval, so a page paints no more frames than the tile shows. A page that is moving to another
   process for a navigation refuses the screencast a moment: it is asked again. It plays the window's input on the page (`Input.dispatchMouseEvent`, `Input.dispatchKeyEvent`) and moves a
   headed window (`Browser.setWindowBounds`). None of it shows among the test's steps or in its trace.
+- Firefox serves no DevTools port Playwright can share: its WebDriver BiDi port (`--remote-debugging-port`) works, but
+  a command that reaches a page breaks Playwright's own driving of it, and Playwright drives Firefox over a pipe only
+  it holds. So the worker relays its pages: `worker-pages.mjs` hooks the worker's Playwright (its client
+  instrumentation, as Playwright's test runner does), follows each Firefox context's pages and opens a socket to
+  `start.mjs`. It streams the pages the window asks for with Playwright's screencast (`page.screencast.start`, paced
+  as Chromium's) and a lossless frame with `page.screenshot`, and plays the window's input with the page's own mouse
+  and keyboard. Its calls are Playwright's internal ones, so none shows among the test's steps or in its trace.
+  `lanes.mjs` takes that socket in place of DevTools: the tile and page windows work the same.
 - `reporter.mjs` sends the run's events (test begin, step, end) to the window, and writes the list for `--list`.
-- `usage.mjs` measures each worker once a second: the browser lists its processes with their CPU time
+- `usage.mjs` measures each worker once a second: Chromium lists its processes with their CPU time
   (`SystemInfo.getProcessInfo`), the worker posts its own (`process.cpuUsage()`), and the system gives each process's
   memory: PSS on Linux (`/proc/<pid>/smaps_rollup`), resident memory elsewhere (`ps`, `tasklist`). On Linux it adds
-  the browser's zygotes, which Chromium leaves out of its list.
+  the browser's zygotes, which Chromium leaves out of its list, and finds Firefox's processes under the worker's,
+  typed by their command line (`tab` for a page).
 - The window draws each frame on a canvas and the attempts on the timeline. A page window (`viewer/page.html`) is a
   viewer of one page: start.mjs sends it that page's frames alone, and the tile and the window share the code that
   draws a page and sends your input to it (`viewer/screen.js`).
+- What the window runs in a page to read a list, a menu, the cursor or the selection is in `in-page.mjs`, the same
+  for both browsers.
 - A `<select>` list is drawn by the browser outside the page, where no frame shows it: a press on a `<select>` (or
   Space, Alt+Down, F4 on a focused one) opens the window's own list instead, from the options read in the page, and
   your choice sets the option and fires `input` and `change`, as Playwright's `selectOption` does.
-- The browser's context menu is drawn outside the page too: on a right-click `lanes.mjs` watches the page's
+- The browser's context menu is drawn outside the page too: on a right-click the lane watches the page's
   `contextmenu` event, and when no listener prevented it (no menu of the page's own), the window draws the menu.
-- The page's cursor and tooltip are not in the frames either: after each move `lanes.mjs` reads the CSS `cursor` at
+  Back and Forward come from Chromium's history; in Firefox, from the page's Navigation API.
+- The page's cursor and tooltip are not in the frames either: after each move the lane reads the CSS `cursor` at
   the point (for `auto`, a text cursor over text and text fields) and the closest `title`.
 - Headless Chromium hides scrollbars (Playwright passes `--hide-scrollbars`): the Scrollbars setting leaves that
   option out of the launch, so they show, taking their width from the page as in a headed browser.
@@ -135,10 +155,22 @@ Protocol.
 
 ## Limits
 
-- **Chromium only**: the tiles, input and pop out use the Chrome DevTools Protocol. A Firefox or WebKit project runs
-  without a tile, and so does a project with `connectOptions` (a remote browser).
+- **Chromium and Firefox**: a WebKit project runs without a tile, and so does a Chromium project with
+  `connectOptions` (a remote browser). Playwright's screencast exists for WebKit too, so `worker-pages.mjs` could
+  relay it: untested.
+- **Firefox through Playwright's internals**: `worker-pages.mjs` uses Playwright's client instrumentation, its
+  internal calls and its page ids (`_instrumentation`, `_wrapApiCall`, `_guid`), written against Playwright 1.66. Another
+  version may change them: Firefox then runs without a tile.
+- **Firefox shares the test's mouse and keyboard**: the window's input goes through the page's own `page.mouse` and
+  `page.keyboard`, so a key the person holds (Shift) is held for the test too, and the test's mouse starts from where
+  the person left it.
+- **One screencast a Firefox page**: Playwright gives a page one `page.screencast` at a time. A test that starts its
+  own on a page the window streams gets "Screencast is already started". Playwright's video recording is apart and
+  works, but the page's frames then come at the video's size (800×450 for a 1280×720 page) while it moves; the
+  lossless frame is full size.
+- **Firefox and the Settings**: Headed and Scrollbars change Chromium only, and a Firefox window does not pop out.
 - **One browser a worker**: the DevTools port goes in the worker's launch options. A test that launches another
-  browser itself gets the same options, and that second browser shows no tile.
+  Chromium itself gets the same options, and that second browser shows no tile.
 - **Other native popups are not in the stream**: date, time and color pickers and `<datalist>` suggestions are
   drawn outside the page. Keys still reach them, and in headed mode Pop out shows them. A `<select>` inside an
   `<iframe>` opens the browser's list, not the window's.
@@ -154,6 +186,7 @@ Protocol.
 - **What a worker costs is its Node process and its browser's**: the worker's other processes (the `ffmpeg` that
   records videos, a server or a second browser a test starts) are not counted, nor are Playwright's runner and the run
   window. Memory outside Linux is resident memory, which counts what several processes share once for each of them.
+  Firefox's processes are found on Linux only: elsewhere a Firefox worker shows its Node process alone.
 - **The config copy**: Playwright reads a config from a file, so `--config` writes one beside yours for the length of
   each command. A run the window cannot end (killed with SIGKILL) leaves it there.
 
@@ -174,6 +207,9 @@ matters: the CPU does, and these were the measures on a 1280×720 page (Chromium
 Chromium's screencast can send WebP too, half the size at the same quality, for 60% more browser CPU: worth it over
 a network, not here.
 
+Firefox's frames are JPEG at the same quality (40 KB at quality 30, 122 KB at 95 for this page). Firefox sends a frame
+each interval whether the page changed or not: the worker forwards a frame only when it differs from the one before.
+
 ## Cost
 
 Measured on 4 cores: 20 tests of the sample page on 4 workers, headless, 1280×720 JPEG at quality 60 with the
@@ -190,9 +226,10 @@ A JPEG frame of this page is about 40 KB and a lossless one 57 KB: about 510 KB/
 
 ## How it relates to Piwi's live view
 
-Both stream Chromium's screencast, paced the same way: Piwi's live view
+Both stream the browser's screencast, paced the same way: Piwi's live view
 (`packages/reporter/src/internal/capture/page-view.ts`) takes it through `page.screencast` and `FrameAcks` inside the
 worker, and sends the frames to the dashboard, where anyone on the instance can watch a run in progress. This proof of
-concept takes it from outside the run, so any suite shows with no fixture, keeps everything on your machine, and adds
+concept takes Chromium's from outside the run, and Firefox's through `page.screencast` inside the worker as the live
+view does, from a hook the config adds: any suite shows with no fixture. It keeps everything on your machine, and adds
 input while a test runs (the live view's Interact works only at a stop), the real window on demand, and the timeline
 beside the tiles.

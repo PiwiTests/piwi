@@ -27,6 +27,8 @@ const FAILED = new Set(['failed', 'timedOut', 'interrupted']);
 const POPPED = { width: 1300, height: 860 };
 /** A page window's bar above the page, in CSS pixels (viewer/page.css). */
 const PAGE_BAR = 34;
+/** The browsers a worker can run, as the tile names them. */
+const BROWSERS = { chromium: 'Chromium', firefox: 'Firefox', webkit: 'WebKit' };
 
 let settings = { headed: false, workers: 0, fps: 0, quality: 0, still: true, scrollbars: true };
 const tests = new Map();
@@ -97,7 +99,9 @@ function onMessage(message) {
       const tile = tileOf(message.lane);
       tile.pages = message.pages;
       tile.target = message.shown;
+      tile.browser = message.browser;
       renderPages(tile);
+      showBrowser(tile);
       break;
     }
     case 'list-open':
@@ -286,7 +290,7 @@ function tileOf(lane) {
   const el = document.createElement('div');
   el.className = 'tile idle';
   el.dataset.lane = lane;
-  el.innerHTML = `<div class="bar"><span class="name">Worker ${lane + 1}</span><span class="test"></span><span class="retry"></span>
+  el.innerHTML = `<div class="bar"><span class="name">Worker ${lane + 1}</span><span class="browser"></span><span class="test"></span><span class="retry"></span>
     <button class="ctl" title="Send your mouse and keys to this page (Shift+Esc to stop)">Control</button>
     <button class="pop"></button><button class="big"></button></div>
     <div class="step"> </div>
@@ -300,11 +304,6 @@ function tileOf(lane) {
   tile.onPaint = () => showSize(tile);
   const pop = $('.pop', el);
   pop.textContent = 'Pop out';
-  const headed = (run?.settings ?? settings).headed;
-  pop.disabled = !headed;
-  pop.title = headed
-    ? "Bring this worker's real window next to this one"
-    : 'Turn on Headed browsers in Settings and run again to pop a worker out';
   pop.addEventListener('click', () => {
     tile.popped = !tile.popped;
     pop.textContent = tile.popped ? 'Send back' : 'Pop out';
@@ -325,8 +324,21 @@ function tileOf(lane) {
   });
   lanes.set(lane, tile);
   renderPages(tile);
+  showBrowser(tile);
   layout();
   return tile;
+}
+
+/** The worker's browser, and whether its window can pop out: a headed Chromium's can. */
+function showBrowser(tile) {
+  $('.browser', tile.el).textContent = BROWSERS[tile.browser] ?? '';
+  const pop = $('.pop', tile.el);
+  const headed = (run?.settings ?? settings).headed;
+  const other = tile.browser && tile.browser !== 'chromium';
+  pop.disabled = !headed || other;
+  if (other) pop.title = `Pop out moves a Chromium window: this worker runs ${BROWSERS[tile.browser] ?? tile.browser}`;
+  else if (headed) pop.title = "Bring this worker's real window next to this one";
+  else pop.title = 'Turn on Headed browsers in Settings and run again to pop a worker out';
 }
 
 /** The worker's pages, the one the tile shows on top and the others newest first: a click on one shows it instead. */
