@@ -8,11 +8,12 @@ import { desktopAgentRunOf } from '#shared/desktop-agent-runs';
 import { desktopTestsBodyOf, desktopTestsRunTitle, type DesktopRunCase } from '#shared/desktop-tests';
 import { buildLocalRunPlan } from '../../app/utils/local-run-args';
 import { desktopAgentRunInput } from '../../app/utils/desktop-agent-run';
-import { DesktopTests, isSuiteChange } from '../../server/utils/desktop-tests';
+import { DesktopTests, casesReached, isSuiteChange, type ReachedTest } from '../../server/utils/desktop-tests';
 
 /**
  * The Runs window's Tests panel on the desktop app's server: a linked folder's tests, a run of some of them through the
- * main window, and watch mode, which runs the watched tests again once a file their spec imports changes.
+ * main window, and watch mode, which runs the watched tests again once a file their spec imports changes, or a file of
+ * the application their coverage reached.
  */
 
 let dir = '';
@@ -33,7 +34,8 @@ const CART: DesktopRunCase = { file: 'tests/cart.spec.ts', line: 3, titles: ['ad
 const LOGIN: DesktopRunCase = { file: 'tests/login.spec.ts', line: null, titles: null, project: null };
 
 /** A tests module over the temporary folder, with a window that answers each run and a watcher the test drives. */
-function harness() {
+function harness(reach: Record<string, ReachedTest[]> = {}) {
+  const asked: string[] = [];
   const started: Array<{ title: string; cases: DesktopRunCase[]; hold: boolean }> = [];
   const watcher = Object.assign(new EventEmitter(), { close: () => (closed.count += 1) }) as unknown as FSWatcher;
   const closed = { count: 0 };
@@ -53,10 +55,22 @@ function harness() {
       change = listener;
       return watcher;
     },
+    reach: async (_projectId, file) => {
+      asked.push(file);
+      return reach[file] ?? [];
+    },
     settleMs: 10,
   });
   const settled = () => new Promise((resolve) => setTimeout(resolve, 40));
-  return { tests, started, closed, change: (file: string | null) => change(file), settled, listedCount: () => listed };
+  return {
+    tests,
+    started,
+    asked,
+    closed,
+    change: (file: string | null) => change(file),
+    settled,
+    listedCount: () => listed,
+  };
 }
 
 describe('the tests of a linked folder', () => {
@@ -98,6 +112,38 @@ describe('watch mode', () => {
     h.change('tests/money.ts');
     await h.settled();
     expect(h.started).toEqual([{ title: 'On change: adds', cases: [CART], hold: false }]);
+  });
+
+  test('runs each watched test whose coverage reached a changed file of the application, alone', async () => {
+    const h = harness({
+      'src/total.ts': [
+        { file: 'e2e/tests/login.spec.ts', titles: ['login', 'signs in'] },
+        { file: 'tests/cart.spec.ts', titles: ['removes'] },
+        { file: 'tests/search.spec.ts', titles: ['finds'] },
+      ],
+    });
+    h.tests.watch(3, [CART, LOGIN]);
+    h.change('src/total.ts');
+    h.change('src/README.md');
+    await h.settled();
+    expect(h.asked).toEqual(['src/total.ts']);
+    expect(h.started.map((s) => s.cases)).toEqual([
+      [{ file: 'tests/login.spec.ts', line: null, titles: ['login', 'signs in'], project: null }],
+    ]);
+  });
+
+  test('narrows a watched describe to the reached tests inside it, in its project', () => {
+    const describe: DesktopRunCase = { file: 'tests/cart.spec.ts', line: 2, titles: ['cart'], project: 'firefox' };
+    expect(
+      casesReached(
+        [describe],
+        [
+          { file: 'tests/cart.spec.ts', titles: ['cart', 'adds'] },
+          { file: 'tests/cart.spec.ts', titles: ['carts', 'adds'] },
+          { file: 'tests/cart.spec.ts', titles: ['cart', 'adds'] },
+        ],
+      ),
+    ).toEqual([{ file: 'tests/cart.spec.ts', line: null, titles: ['cart', 'adds'], project: 'firefox' }]);
   });
 
   test('gathers the changes made while its run goes on into one run after it ends', async () => {

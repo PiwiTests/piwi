@@ -86,7 +86,8 @@ there, its failures held.
 
 **Run on change** runs a node again each time its spec file, or a file the spec imports, changes: a relative import,
 or a path alias of the `tsconfig.json` nearest the file, as Playwright reads it. A package from `node_modules` is not
-followed. The changes of a moment make one run, and a change while that run goes on waits for its end, the tests of
+followed. A changed file of the application, in the linked folder, runs each test under the node whose
+[code reach](./code-reach) ran it, by itself, when your runs record code reach. The changes of a moment make one run, and a change while that run goes on waits for its end, the tests of
 each change gathered into the next run. These runs hold no failures. **Stop all**, under the tree, ends it for the
 folder; it also ends when the app quits.
 
@@ -106,8 +107,8 @@ opens as each run begins. They apply at once, in every window of the app, and ar
 
 - **The desktop app alone.** Piwi Picker's [Runs window](./runs-window), the editors and the team instance show one
   worker at a time.
-- **Run on change follows imports.** A change to a file of the application the tests open, a fixture file the
-  spec does not import, or a package does not run them again.
+- **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
+  a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older
   than the app's says to update it there. An older reporter's view draws no select list, menu, cursor or tooltip.
 

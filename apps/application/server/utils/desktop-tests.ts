@@ -8,13 +8,17 @@
  *  - **Watch mode**: the tests a project watches run again once a file their spec reaches through its imports changes
  *    (`ImportGraph` of `@piwitests/editor/import-graph`), the changes of a moment gathered (`WATCH_SETTLE_MS`). While a
  *    run watch mode started still runs, the next waits for its end, the tests of every change gathered into one run.
+ *    A changed file of the application runs again the watched tests whose coverage reached it, from the project's
+ *    code reach (`getCodeReachForFile`), each test alone.
  *    The folder is watched while it has a watched test, its `node_modules`, `.git` and Playwright's outputs left out.
  */
 import { watch as watchFolder, type FSWatcher } from 'node:fs';
 import * as path from 'node:path';
+import { sameFilePath } from '@piwitests/core/locator-break';
 import { ImportGraph } from '@piwitests/editor/import-graph';
 import { listFolderTests } from '@piwitests/editor/json-listing';
 import {
+  MAX_RUN_CASES,
   desktopRunCaseKey,
   desktopTestsRunTitle,
   type DesktopRunCase,
@@ -27,6 +31,12 @@ import { desktopLinkedFolders } from './desktop-links';
 
 /** How long changes settle before watch mode runs the tests they reach, in milliseconds. */
 export const WATCH_SETTLE_MS = 400;
+
+/** The changed files of one moment watch mode asks the coverage map about, at most. */
+const MAX_REACH_FILES = 50;
+
+/** The files the coverage map can name: the application's code and style sheets. */
+const REACH_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less)$/i;
 
 /** The folders a change in is never a change of the suite. */
 const IGNORED_FOLDERS = new Set(['node_modules', '.git', 'test-results', 'playwright-report', 'blob-report', '.piwi']);
@@ -47,12 +57,43 @@ interface ProjectWatch {
   error: string | null;
 }
 
-/** What the tests module reaches outside: the linked folders, the window, the folder watcher. */
+/** A test whose coverage reached a file: its spec and its title path, describes first. */
+export interface ReachedTest {
+  file: string;
+  titles: string[];
+}
+
+/** The tests of the project's coverage map that reached `file`, a path relative to the linked folder. */
+async function coverageReach(projectId: number, file: string): Promise<ReachedTest[]> {
+  const [{ getDatabase }, { getCodeReachForFile }] = await Promise.all([import('../database'), import('./code-reach')]);
+  const { tests } = await getCodeReachForFile(await getDatabase(), projectId, file);
+  return tests.map((t) => ({ file: t.file, titles: [...t.suite, t.title] }));
+}
+
+/**
+ * The watched cases narrowed to the reached tests they hold: one case a test, its spec as the case names it, by its
+ * titles, in the case's project.
+ */
+export function casesReached(cases: readonly DesktopRunCase[], reached: readonly ReachedTest[]): DesktopRunCase[] {
+  const out = new Map<string, DesktopRunCase>();
+  for (const c of cases) {
+    for (const t of reached) {
+      if (!t.titles.length || !sameFilePath(c.file, t.file)) continue;
+      if (c.titles && !c.titles.every((title, i) => t.titles[i] === title)) continue;
+      const narrowed: DesktopRunCase = { file: c.file, line: null, titles: t.titles, project: c.project };
+      out.set(desktopRunCaseKey(narrowed), narrowed);
+    }
+  }
+  return [...out.values()];
+}
+
+/** What the tests module reaches outside: the linked folders, the window, the folder watcher, the coverage map. */
 export interface DesktopTestsOptions {
   folders?: () => Array<{ id: number; path: string }>;
   list?: typeof listFolderTests;
   start?: typeof askWindowToStart;
   watch?: (folder: string, listener: (file: string | null) => void) => FSWatcher;
+  reach?: (projectId: number, file: string) => Promise<ReachedTest[]>;
   settleMs?: number;
   log?: (message: string) => void;
 }
@@ -208,7 +249,7 @@ export class DesktopTests {
         if (file && !isSuiteChange(file)) return;
         if (file) watch.changed.add(path.resolve(watch.folder, file));
         if (watch.timer) clearTimeout(watch.timer);
-        watch.timer = setTimeout(() => this.settle(projectId, watch), this.options.settleMs ?? WATCH_SETTLE_MS);
+        watch.timer = setTimeout(() => void this.settle(projectId, watch), this.options.settleMs ?? WATCH_SETTLE_MS);
         watch.timer.unref?.();
       });
       watch.watcher.on?.('error', (error: Error) => this.watchFailed(projectId, watch, error));
@@ -231,8 +272,11 @@ export class DesktopTests {
     this.watches.delete(projectId);
   }
 
-  /** The changes settled: runs the watched tests whose spec reaches one, or queues them behind the run going on. */
-  private settle(projectId: number, watch: ProjectWatch) {
+  /**
+   * The changes settled: runs the watched tests whose spec reaches one, and those whose coverage reached one, or queues
+   * them behind the run going on.
+   */
+  private async settle(projectId: number, watch: ProjectWatch) {
     watch.timer = null;
     if (this.watches.get(projectId) !== watch) return;
     const changed = [...watch.changed];
@@ -240,13 +284,36 @@ export class DesktopTests {
     if (!changed.length) return;
     const specs = [...new Set(watch.cases.map((c) => path.resolve(watch.folder, c.file)))];
     const affected = new Set(watch.graph.affected(specs, changed));
-    const cases = watch.cases.filter((c) => affected.has(path.resolve(watch.folder, c.file)));
+    const whole = watch.cases.filter((c) => affected.has(path.resolve(watch.folder, c.file)));
+    const rest = watch.cases.filter((c) => !whole.includes(c));
+    const reached = rest.length ? casesReached(rest, await this.reachedBy(projectId, watch, changed)) : [];
+    if (this.watches.get(projectId) !== watch) return;
+    const cases = [...whole, ...reached].slice(0, MAX_RUN_CASES);
     if (!cases.length) return;
     if (watch.running) {
       for (const c of cases) watch.queued.set(desktopRunCaseKey(c), c);
       return;
     }
     void this.startWatched(projectId, watch, cases);
+  }
+
+  /** The tests the coverage map says reached the changed files of the application; none when it cannot say. */
+  private async reachedBy(projectId: number, watch: ProjectWatch, changed: readonly string[]): Promise<ReachedTest[]> {
+    const files = changed
+      .filter((file) => REACH_FILE.test(file))
+      .map((file) => path.relative(watch.folder, file).split(path.sep).join('/'))
+      .filter((file) => file && !file.startsWith('..'))
+      .slice(0, MAX_REACH_FILES);
+    const reach = this.options.reach ?? coverageReach;
+    const out: ReachedTest[] = [];
+    for (const file of files) {
+      try {
+        out.push(...(await reach(projectId, file)));
+      } catch (error) {
+        this.options.log?.(`The coverage map could not say which tests reached ${file}: ${String(error)}`);
+      }
+    }
+    return out;
   }
 
   private async startWatched(projectId: number, watch: ProjectWatch, cases: DesktopRunCase[]) {
