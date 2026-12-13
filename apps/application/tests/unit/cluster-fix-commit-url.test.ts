@@ -15,7 +15,7 @@ beforeAll(async () => {
   await db.insert(schema.projects).values([
     { id: 1, name: 'Alpha', repositoryUrl: 'https://github.com/acme/app' },
     { id: 2, name: 'Beta' },
-    { id: 3, name: 'Gamma', repositoryUrl: 'https://gitlab.corp.example:2222/team/app' },
+    { id: 3, name: 'Gamma', repositoryUrl: 'https://gitlab.corp.example:8443/team/app' },
   ]);
   await db.insert(schema.testRuns).values([
     // The run names another host: the link keeps to the project's pinned repository.
@@ -47,10 +47,10 @@ describe('the link to a resolved cluster’s fix commit', () => {
     );
   });
 
-  test('outlives the run that landed the fix, and opens on the pinned repository’s host without a port', async () => {
+  test('outlives the run that landed the fix, and opens on the pinned repository’s host and port', async () => {
     expect(
       await clusterFixCommitUrl(db, { projectId: 3, status: 'resolved', fixLandedRunId: 404, fixCommit: 'abc1234def' }),
-    ).toBe('https://gitlab.corp.example/team/app/-/commit/abc1234def');
+    ).toBe('https://gitlab.corp.example:8443/team/app/-/commit/abc1234def');
   });
 
   test('is left out for a commit that is not a plain revision', async () => {

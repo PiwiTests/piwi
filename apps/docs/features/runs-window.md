@@ -9,8 +9,7 @@ lang: en-US
 <Needs reporter fixtures extension />
 
 Piwi Picker's Runs window, a window of its own beside the test's browser, follows the runs VS Code, a JetBrains IDE
-or the [desktop app](#the-desktop-app-s-runs) starts (the desktop app has [its own](./desktop-runs-window), a tile
-a worker): it pauses, steps and resumes them, writes code from a stop through the editor and, for a headless or remote
+or the [desktop app](#the-desktop-app-s-runs) starts (the desktop app has [its own](./desktop-runs-window)): it pauses, steps and resumes them, writes code from a stop through the editor and, for a headless or remote
 test, shows its page live, takes your clicks and keys on it, and picks a locator on its image. The editor shows the
 same stops: [Pause and step from the editor](./editor-run-control).
 
@@ -21,7 +20,8 @@ With Piwi Picker [paired with VS Code or a JetBrains IDE](./editor-pairing), or 
 **Tests**, muted with **Not connected** while none of them answers. It opens the Runs window where you left it last. While a test waits at a stop for you (a breakpoint, a **Pause**, a failure held
 at its line, not a stop an agent drives), the tile says how many in the pause bar's violet, as do the toolbar's badge
 and the Runs window's title (`1 waiting · Runs · Piwi Picker`); while none waits, how many failed, in red, a run that failed while
-the Runs window was not in front counted until you bring it there. For each run
+the Runs window was not in front counted until you bring it there, one that failed in the minute before Piwi Picker
+reached the editor included. For each run
 the editor [started](./editor-runs): its folder and command, how many of its tests ended (`3 of 9 tests · 1 failed`),
 then each worker's test and whether it runs or where it stopped (the file and line, the call about to run, an image of
 the page). A run that ended says how: passed, failed with its first

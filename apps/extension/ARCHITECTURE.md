@@ -819,7 +819,9 @@ badge across the worker's restarts. A run that ends failed or timed out while no
 (`looking`, from `chrome.windows.onFocusChanged` and the window each Runs page names) stays `unseen`, its failed tests
 counted among the failed, whether or not its hub answers, until a Runs window takes the focus (`seen`): it stays in the
 window that long, past the ten minutes and the five runs an ended run is kept, then ten minutes more. It lives in the
-worker alone, so a restart of the worker forgets it.
+worker alone, so a restart of the worker forgets it; a run that ended in the minute before a connection came up is
+heard as it subscribes (see "A connection per hub"), and one seen ending already, which the secret area remembers
+(`heard`, the last twenty), is left out.
 
 ### Pairing with an editor
 
@@ -912,8 +914,12 @@ starts again once the hub answers.
 `HubConnection` (`background/hub-connection.ts`) is the worker's connection to one hub:
 
 - It uses the browser's WebSocket (`browserSocket`), which sends the extension's origin.
-- It sends `hello` with the hub's token, then `subscribe` once the hub welcomed it. Each `session` the hub pushes is
-  kept by its ref. The hub reads as connected to the windows only once the runs live at `subscribe` were heard
+- It sends `hello` with the hub's token, then `subscribe` with `recent` once the hub welcomed it. Each `session` the hub
+  pushes is kept by its ref. After the runs live then, the hub sends the runs that ended in the last minute
+  (`HUB_RECENT_MS`, none of a ref that runs again), so a run that ended as the worker restarted or as an editor was
+  paired shows as it would have live, `unseen` included; a hub that predates `recent` sends none. Such a run takes its
+  workers from the runs of the connection lost before, if it was one of them; when it was not and a run of its ref is
+  kept already, this side heard it end, and it is left out (`heardEnded`). The hub reads as connected to the windows only once the runs live at `subscribe` were heard
   (`heardRuns`): a window forgets a stop's Watch for a worker a connected hub no longer has, so a reconnection, the
   worker's restart included, must not show a connected hub without its runs. `RunHubs` keeps an ended run ten minutes
   with its last workers (`keepEnded`, five at most), so the window still names its tests; one whose ref runs again is

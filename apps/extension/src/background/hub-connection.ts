@@ -1,8 +1,8 @@
 /**
  * One connection to an editor service's hub (`@piwitests/core/run-hub`), from the background worker alone: the
- * WebSocket the editor's live endpoint named, `hello` with its token, `subscribe` once welcomed, then each run as the
- * hub pushes it, what each code written at a stop came to, the frames of the live views and lanes it watches, and the
- * layers of those lanes it asked for.
+ * WebSocket the editor's live endpoint named, `hello` with its token, `subscribe` once welcomed (with `recent`: the runs
+ * that ended in the last minute follow the live ones), then each run as the hub pushes it, what each code written at a
+ * stop came to, the frames of the live views and lanes it watches, and the layers of those lanes it asked for.
  * Every message is read with `parseHubMessage`, field by field; one it cannot read is left aside, as a newer hub's
  * would be. A command waits for the answer of its `id`, and is answered by the worker itself when the connection
  * closes or the hub stays silent. The hub sends `keepalive` every
@@ -70,7 +70,10 @@ export interface HubConnectionEvents {
   opened(): void;
   /** A run changed, the runs live at `subscribe` were heard, or the connection closed. */
   changed(): void;
-  /** A run ended, as the hub said last; `sessions` still holds it as it was before. */
+  /**
+   * A run ended, as the hub said last; `sessions` still holds it as it was before, unless it ended before the
+   * connection subscribed (`recent`).
+   */
   ended(session: HubSession): void;
   /** What an action that writes code at a stop came to, as the hub said. */
   code(code: HubCodeMessage): void;
@@ -197,7 +200,7 @@ export class HubConnection {
       this.listen();
       this.subscribeId = this.nextId;
       // A change once the runs live now were heard: before, a run not heard yet would read as gone.
-      void this.command({ type: 'subscribe' }).then(() => {
+      void this.command({ type: 'subscribe', recent: true }).then(() => {
         this.markReady();
         if (this.state !== 'open') return;
         this.heardRuns = true;
