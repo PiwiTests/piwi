@@ -84,6 +84,8 @@ export const MAX_HUB_WARNINGS = 16;
 export const MAX_HUB_PEERS = 64;
 /** The most tools a run's or a worker's presence names: the hub names the first ones. */
 export const MAX_HUB_PRESENCE = 16;
+/** The most attempts of a run the hub keeps for a connection that subscribes later (`attempt`): the latest ones. */
+export const MAX_HUB_ATTEMPTS = 2000;
 
 /**
  * What a hub does beyond what every hub does, as `welcome` and the desktop app's live answer list it: it names the
@@ -96,8 +98,10 @@ export const MAX_HUB_PRESENCE = 16;
  * trace so far in Playwright's trace viewer on its machine (`trace`: the command `openTrace`, for a worker whose
  * `traces` says its reporter answers where the trace grows), lists a watched lane's pages and shows the one a
  * connection pins (`pages`: a worker's `pages`, `watch`'s `page`, a `lane-frame`'s `page`), sends each connection's
- * frames of a lane at the pace and size it asks (`pace`: `watch`'s `pace`), and shares each run of its editor window live until the
- * person stops (`share-window`: `share` with `scope: 'window'`, its state the message `share-window`). A reader keeps
+ * frames of a lane at the pace and size it asks (`pace`: `watch`'s `pace`), tells each attempt of a run's tests as it
+ * begins and ends, the ones before to a connection that subscribes later (`attempts`: the message `attempt`, the
+ * session's `started`), and shares each run of its editor window live until the person stops (`share-window`: `share`
+ * with `scope: 'window'`, its state the message `share-window`). A reader keeps
  * those it knows; a hub that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop`
  * out, one whose host cannot start the trace viewer leaves `trace` out, and one whose host is no editor window leaves
  * `share-window` out.
@@ -112,6 +116,7 @@ export type HubFeature =
   | 'trace'
   | 'pages'
   | 'pace'
+  | 'attempts'
   | 'share-window';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
@@ -125,6 +130,7 @@ export const HUB_FEATURES: readonly HubFeature[] = [
   'trace',
   'pages',
   'pace',
+  'attempts',
 ];
 
 /** The features a reader of this version knows: `HUB_FEATURES`, and `share-window`, an editor window's alone. */
@@ -436,6 +442,11 @@ export interface HubSession {
    * absent before, for a run that reports to none, and from a service or a reporter that predates it.
    */
   page?: RunPage;
+  /**
+   * When the run began by the hub's clock, in ms since the epoch: the start of its timeline. Absent from a hub without
+   * `attempts`.
+   */
+  started?: number;
   /**
    * Whether a failure no pause bar shows waits at its line in this run (**Hold failures**), and who said so: absent
    * for a run nobody attends, whose failures always go on at once, and from a hub without the `hold` feature, whose
@@ -809,6 +820,43 @@ export interface HubShareWindowMessage {
   on: boolean;
 }
 
+/**
+ * An attempt of a test of a run, for the run's timeline: its number in the run, from 0, which the same attempt keeps as
+ * it ends; the lane it ran in (Playwright's `parallelIndex`); Playwright's id of the test and which attempt it is (0 for
+ * the first); its titles joined with ` › `, cut to `MAX_HUB_MESSAGE`; its Playwright project (empty for a config
+ * without projects); when it began and ended by the hub's clock, in ms since the epoch (`ended` null while it runs);
+ * Playwright's status once it ended (`passed`, `failed`, `timedOut`, `skipped`, `interrupted` for a worker that left
+ * first), and whether that is the status it was expected to end with (`ok`), both null while it runs; and how long it
+ * stood at stops (`pausedMs`).
+ */
+export interface HubAttempt {
+  n: number;
+  lane: number;
+  test: string;
+  retry: number;
+  title: string;
+  project: string;
+  began: number;
+  ended: number | null;
+  status: string | null;
+  ok: boolean | null;
+  pausedMs: number;
+}
+
+/**
+ * An attempt of a run (`ref`, which began at `started`, as its session says), sent by a hub whose features list
+ * `attempts` to each subscribed connection as it begins and as it ends, and after the runs `subscribe` answers with,
+ * each run's attempts so far (the latest `MAX_HUB_ATTEMPTS`). It may come before its run's `session`. A reader keeps a
+ * run's attempts by their number; one of another `started` is of a rerun under the same ref, whose attempts replace
+ * them.
+ */
+export interface HubAttemptMessage {
+  type: 'attempt';
+  ref: string;
+  started: number;
+  attempt: HubAttempt;
+}
+
 /** What the hub sends. */
 export type HubMessage =
   | HubWelcome
@@ -822,6 +870,7 @@ export type HubMessage =
   | HubLaneLayerMessage
   | HubPeersMessage
   | HubShareWindowMessage
+  | HubAttemptMessage
   | { type: 'keepalive' };
 
 /** A live hub, as the Send to editor endpoint's `GET …/live` lists it. */
@@ -1370,7 +1419,32 @@ function readSession(value: unknown): HubSession | null {
   if (hold) session.hold = hold;
   const presence = value.presence === undefined ? null : readPresenceList(value.presence);
   if (presence?.length) session.presence = presence;
+  if (isInt(value.started, 0, Number.MAX_SAFE_INTEGER)) session.started = value.started;
   return session;
+}
+
+/** An attempt of a run's test, field by field; null when it is not one. */
+function readAttempt(value: unknown): HubAttempt | null {
+  if (!isObject(value)) return null;
+  const { n, lane, test, retry, title, project, began, ended, status, ok, pausedMs } = value;
+  if (![n, lane, retry, pausedMs].every((v) => isInt(v, 0)) || !isInt(began, 0, Number.MAX_SAFE_INTEGER)) return null;
+  if (str(test, 256) === null || str(title, MAX_HUB_MESSAGE) === null || str(project, 200) === null) return null;
+  const done = ended !== null;
+  if (done ? !isInt(ended, began, Number.MAX_SAFE_INTEGER) : status !== null || ok !== null) return null;
+  if (done && (str(status, 64) === null || !status || typeof ok !== 'boolean')) return null;
+  return {
+    n: n as number,
+    lane: lane as number,
+    test: test as string,
+    retry: retry as number,
+    title: title as string,
+    project: project as string,
+    began: began as number,
+    ended: ended as number | null,
+    status: status as string | null,
+    ok: ok as boolean | null,
+    pausedMs: pausedMs as number,
+  };
 }
 
 const PROGRESS_STATUSES: readonly string[] = ['running', 'passed', 'failed', 'timedout', 'interrupted', 'other'];
@@ -1494,6 +1568,15 @@ export function parseHubMessage(text: string): HubMessage | null {
         : null;
     case 'share-window':
       return typeof value.on === 'boolean' ? { type: 'share-window', on: value.on } : null;
+    case 'attempt': {
+      const attempt = readAttempt(value.attempt);
+      return typeof value.ref === 'string' &&
+        REF.test(value.ref) &&
+        attempt &&
+        isInt(value.started, 0, Number.MAX_SAFE_INTEGER)
+        ? { type: 'attempt', ref: value.ref, started: value.started, attempt }
+        : null;
+    }
     case 'keepalive':
       return { type: 'keepalive' };
     default:

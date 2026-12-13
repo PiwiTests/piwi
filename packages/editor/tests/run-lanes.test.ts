@@ -1233,6 +1233,8 @@ describe('a lane watched on the hub', () => {
           .pop()?.session as HubSession | undefined,
       lanes: () => messages.filter((m): m is HubLaneFrameMessage => m.type === 'lane-frame' && 'data' in m),
       layers: () => messages.filter((m) => m.type === 'lane-layer'),
+      attempts: (ref: string) =>
+        messages.flatMap((m) => (m.type === 'attempt' && m.ref === ref ? [{ ...m.attempt, started: m.started }] : [])),
     };
   }
 
@@ -1606,6 +1608,60 @@ describe('a lane watched on the hub', () => {
       worker.socket.destroy();
       fast.socket.close();
       slow.socket.close();
+    }
+  });
+
+  test('tells each attempt of a run as it begins and ends, and a connection that comes later the ones before', async () => {
+    const a = await paired();
+    const { ref, channel } = await svc.command();
+    const before = Date.now();
+    const first = new FakeWorker(channel.path, dir).attach(channel.token, ref, 0);
+    const second = new FakeWorker(channel.path, dir).attach(channel.token, ref, 1);
+    try {
+      expect(a.welcome).toMatchObject({ features: expect.arrayContaining(['attempts']) });
+      first.begin('adds a mug');
+      second.begin('empties the cart');
+      await waitFor(() => (a.attempts(ref).length === 2 ? true : undefined));
+      const started = (await waitFor(() => a.session(ref)?.started))!;
+      const running = a.attempts(ref);
+      expect(running.every((attempt) => attempt.started === started)).toBe(true);
+      expect(started).toBeLessThanOrEqual(running[0]!.began);
+      expect(
+        running.map(({ n, lane, test, title, ended, status, ok }) => ({ n, lane, test, title, ended, status, ok })),
+      ).toEqual([
+        { n: 0, lane: 0, test: 'id-adds a mug', title: 'cart › adds a mug', ended: null, status: null, ok: null },
+        {
+          n: 1,
+          lane: 1,
+          test: 'id-empties the cart',
+          title: 'cart › empties the cart',
+          ended: null,
+          status: null,
+          ok: null,
+        },
+      ]);
+      expect(running[0]!.began).toBeGreaterThanOrEqual(before);
+      expect(started).toBeGreaterThanOrEqual(before);
+      first.send({ type: 'test-end', testId: 'id-adds a mug', status: 'failed', pausedMs: 300 });
+      await waitFor(() => (a.attempts(ref).length === 3 ? true : undefined));
+      expect(a.attempts(ref)[2]).toMatchObject({ n: 0, status: 'failed', ok: false, pausedMs: 300 });
+      // The second worker leaves before its test ended: its attempt ends as interrupted.
+      second.socket.destroy();
+      await waitFor(() => (a.attempts(ref).length === 4 ? true : undefined));
+      expect(a.attempts(ref)[3]).toMatchObject({ n: 1, lane: 1, status: 'interrupted', ok: false });
+      // A connection that subscribes later hears the run's attempts as they stand.
+      const b = await paired();
+      await waitFor(() => (b.attempts(ref).length === 2 ? true : undefined));
+      expect(b.attempts(ref).map(({ n, status }) => [n, status])).toEqual([
+        [0, 'failed'],
+        [1, 'interrupted'],
+      ]);
+      expect(b.attempts(ref)[0]!.ended).toBeGreaterThanOrEqual(b.attempts(ref)[0]!.began);
+      b.socket.close();
+    } finally {
+      first.socket.destroy();
+      second.socket.destroy();
+      a.socket.close();
     }
   });
 

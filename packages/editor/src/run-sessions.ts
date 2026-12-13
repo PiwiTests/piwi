@@ -114,7 +114,14 @@ import type {
   NoticeKey,
   OpenTraceParams,
 } from './protocol.js';
-import { MAX_HUB_PRESENCE, type HubAction, type HubAnswerCode } from '@piwitests/core/run-hub';
+import {
+  MAX_HUB_ATTEMPTS,
+  MAX_HUB_MESSAGE,
+  MAX_HUB_PRESENCE,
+  type HubAction,
+  type HubAnswerCode,
+  type HubAttempt,
+} from '@piwitests/core/run-hub';
 import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { relativeTo } from './workspace.js';
 import { breakpointLines, runToLine } from './recorder/page-candidates.js';
@@ -587,6 +594,11 @@ export interface RunSessionsOptions {
   wantsPositions?(): boolean;
   /** A worker said where its lane's running test is: the call, and its place in the run's code. */
   position?(at: { ref: string; lane: number; worker: number }, call: RunningCall): void;
+  /**
+   * An attempt of a test of the run `ref`, which began at `started`, began or ended (`HubAttempt.ended`), for the run's
+   * timeline.
+   */
+  attempt?(ref: string, started: number, attempt: HubAttempt): void;
   paceMs?: number;
   burstMs?: number;
   lingerMs?: number;
@@ -636,6 +648,8 @@ interface Worker {
   pinsSent: string | null;
   /** The pace its lane's viewers ask as it last heard it (`pace`), as JSON; null since its lane view began. */
   paceSent: string | null;
+  /** The attempt of the test it runs, for the run's timeline; null between two tests. */
+  attempt: HubAttempt | null;
   /** Its lane's open pages as it last said them (`lane-pages`), while its lane view is on; null otherwise. */
   pages: LanePage[] | null;
   /**
@@ -741,6 +755,11 @@ interface Session {
   progress: RunProgress | null;
   /** The run's page on the instance, as its own process named it (`run-page`); null before, or without one. */
   page: RunPage | null;
+  /** When the session opened, in ms since the epoch: the start of the run's timeline. */
+  started: number;
+  /** The run's attempts, the latest `MAX_HUB_ATTEMPTS`, and how many began: the next one's number. */
+  attempts: HubAttempt[];
+  attemptsBegun: number;
 }
 
 /**
@@ -948,6 +967,9 @@ export class RunSessions {
       progress: null,
       page: null,
       starting: false,
+      started: Date.now(),
+      attempts: [],
+      attemptsBegun: 0,
     };
     this.sessions.set(ref, session);
     // A terminal's run a person attends starts with the editor's breakpoints, as lines of its code: the files as they
@@ -1094,6 +1116,7 @@ export class RunSessions {
       layersSent: '',
       pinsSent: null,
       paceSent: null,
+      attempt: null,
       pages: null,
       textAsk: null,
       requests: new Map(),
@@ -1977,6 +2000,16 @@ export class RunSessions {
     return worker?.lane?.on ? worker.pages : null;
   }
 
+  /** The attempts of the run `ref` so far, the latest `MAX_HUB_ATTEMPTS`; none for a run the service does not hold. */
+  attemptsOf(ref: string): readonly HubAttempt[] {
+    return this.sessions.get(ref)?.attempts ?? [];
+  }
+
+  /** When the run `ref` began, in ms since the epoch: its session's opening; null for a run the service does not hold. */
+  startedOf(ref: string): number | null {
+    return this.sessions.get(ref)?.started ?? null;
+  }
+
   /** The page of a run's lane `viewer` pinned (`watchLane`'s `page`); undefined for none. */
   lanePinOf(viewer: Viewer, ref: string, lane: number): string | undefined {
     return this.sessions.get(ref)?.lanePins.get(lane)?.get(viewer);
@@ -2704,6 +2737,7 @@ export class RunSessions {
           cannotPause: message.cannotPause,
         };
         this.hear(session, worker, { type: 'test-begin', test, endsPause: !!message.cannotPause });
+        this.beginAttempt(session, worker, test);
         worker.view = null;
         this.options.heard?.(session.ref, worker.index, { type: 'test-begin', test }, session.root);
         return this.changed(session);
@@ -2780,16 +2814,14 @@ export class RunSessions {
         });
         worker.view = null;
         worker.askedBy = null;
+        const ok = message.status === (expected ?? 'passed');
+        if (worker.attempt?.test === message.testId)
+          this.endAttempt(session, worker, message.status, ok, message.pausedMs);
         this.changed(session);
         return this.options.heard?.(
           session.ref,
           worker.index,
-          {
-            type: 'test-end',
-            status: message.status,
-            pausedMs: message.pausedMs,
-            ok: message.status === (expected ?? 'passed'),
-          },
+          { type: 'test-end', status: message.status, pausedMs: message.pausedMs, ok },
           session.root,
         );
       }
@@ -2961,6 +2993,38 @@ export class RunSessions {
     return new Date(session.stoppedAt).toISOString();
   }
 
+  /** An attempt began in a worker's lane: the run keeps it, the latest `MAX_HUB_ATTEMPTS`, and the hub tells it. */
+  private beginAttempt(session: Session, worker: Worker, test: RunTest): void {
+    this.endAttempt(session, worker, 'interrupted', false, 0);
+    const title = test.title.join(' › ');
+    const attempt: HubAttempt = {
+      n: session.attemptsBegun++,
+      lane: worker.parallelIndex,
+      test: test.id,
+      retry: test.retry,
+      title: title.length > MAX_HUB_MESSAGE ? `${title.slice(0, MAX_HUB_MESSAGE - 1)}…` : title,
+      project: test.project,
+      began: Date.now(),
+      ended: null,
+      status: null,
+      ok: null,
+      pausedMs: 0,
+    };
+    worker.attempt = attempt;
+    session.attempts.push(attempt);
+    if (session.attempts.length > MAX_HUB_ATTEMPTS) session.attempts.shift();
+    this.options.attempt?.(session.ref, session.started, { ...attempt });
+  }
+
+  /** The attempt a worker runs ended, with Playwright's status, or as the worker left (`interrupted`). */
+  private endAttempt(session: Session, worker: Worker, status: string, ok: boolean, pausedMs: number): void {
+    const attempt = worker.attempt;
+    if (!attempt) return;
+    worker.attempt = null;
+    Object.assign(attempt, { ended: Math.max(Date.now(), attempt.began), status, ok, pausedMs });
+    this.options.attempt?.(session.ref, session.started, { ...attempt });
+  }
+
   /** What `worker` said of its lane: the lane as it stands after it (`@piwitests/core/live-lane`). */
   private hear(session: Session, worker: Worker, event: HubLaneEvent): void {
     const lanes = session.laneStates;
@@ -2987,6 +3051,7 @@ export class RunSessions {
     if (session.workers.get(worker.index) !== worker) return;
     this.hear(session, worker, { type: 'left', worker: worker.index });
     session.workers.delete(worker.index);
+    this.endAttempt(session, worker, 'interrupted', false, 0);
     this.closeWorker(worker);
     if (session.ended) return;
     if (![...session.workers.values()].some((other) => other.parallelIndex === worker.parallelIndex)) {
@@ -3022,7 +3087,10 @@ export class RunSessions {
         this.endedAtStop.delete(oldest);
       }
     }
-    for (const worker of workers) this.closeWorker(worker);
+    for (const worker of workers) {
+      this.endAttempt(session, worker, 'interrupted', false, 0);
+      this.closeWorker(worker);
+    }
     if (this.sessions.get(session.ref) === session) {
       this.sessions.delete(session.ref);
       // A rerun under the ref starts from its own start's Hold failures.

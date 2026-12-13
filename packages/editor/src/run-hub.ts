@@ -62,6 +62,7 @@ import {
   parseHubCommand,
   parseHubHello,
   type HubAnswer,
+  type HubAttempt,
   type HubCodeIntent,
   type HubWindowAction,
   type HubImageHead,
@@ -477,6 +478,16 @@ export class RunHub {
     pacer.offer(frame);
   }
 
+  /**
+   * An attempt of a run's test began or ended: every subscribed connection hears it, with when its run began
+   * (`started`), for the run's timeline.
+   */
+  attempt(ref: string, started: number, attempt: HubAttempt): void {
+    for (const connection of this.connections) {
+      if (connection.subscribed) this.send(connection, { type: 'attempt', ref, started, attempt });
+    }
+  }
+
   /** What an action that writes code came to: every subscribed connection hears its sentence, never its code. */
   code(outcome: StopOutcome): void {
     const warnings = outcome.warnings.slice(0, MAX_HUB_WARNINGS).map((w) => cut(w, MAX_HUB_MESSAGE)!);
@@ -680,6 +691,13 @@ export class RunHub {
           for (const session of live) {
             this.send(connection, { type: 'session', session: this.forViewer(this.view(session), connection) });
           }
+          for (const session of live) {
+            const started = sessions.startedOf(session.ref);
+            if (started === null) continue;
+            for (const attempt of sessions.attemptsOf(session.ref)) {
+              this.send(connection, { type: 'attempt', ref: session.ref, started, attempt });
+            }
+          }
           if (connection.ws) this.tellPeers([connection]);
           if (this.options.sharesWindow) {
             this.send(connection, { type: 'share-window', on: sessions.sharingWindow });
@@ -818,6 +836,7 @@ export class RunHub {
   /** A session as the Runs page reads it. */
   private view(session: RunSession): HubSession {
     const info = this.options.runInfo(session.ref, session.root);
+    const started = this.options.sessions.startedOf(session.ref);
     return {
       ref: session.ref,
       root: session.root,
@@ -854,6 +873,7 @@ export class RunHub {
       ...(session.progress ? { progress: session.progress } : {}),
       ...(session.page ? { page: session.page } : {}),
       ...(session.hold ? { hold: { ...session.hold } } : {}),
+      ...(started === null ? {} : { started }),
     };
   }
 

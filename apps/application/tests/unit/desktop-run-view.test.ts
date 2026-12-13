@@ -709,6 +709,43 @@ describe('the window’s stream of its runs', () => {
     runs.want(false);
   });
 
+  test('keeps each run’s attempts as the hub tells them, a rerun’s in place of the run’s before', async () => {
+    vi.stubGlobal('markRaw', markRaw);
+    const runs = await hub();
+    runs.want(true);
+    const source = FakeSource.last!;
+    source.send({ type: 'hello', viewer: VIEWER });
+    const started = 1_797_000_000_000;
+    const attempt = {
+      n: 0,
+      lane: 0,
+      test: 'abc',
+      retry: 0,
+      title: 'cart › adds a mug',
+      project: 'chromium',
+      began: started + 100,
+      ended: null,
+      status: null,
+      ok: null,
+      pausedMs: 0,
+    };
+    // An attempt may come before its run's session.
+    source.send({ type: 'attempt', ref: 'desktop-7', started, attempt });
+    source.send({ type: 'attempt', ref: 'desktop-7', started, attempt: { ...attempt, n: 1, lane: 1 } });
+    const ended = { ...attempt, ended: started + 900, status: 'passed', ok: true };
+    source.send({ type: 'attempt', ref: 'desktop-7', started, attempt: ended });
+    expect(runs.state.attempts['desktop-7']).toEqual({
+      started,
+      attempts: [ended, { ...attempt, n: 1, lane: 1 }],
+    });
+    // The run ended, its timeline stays; a rerun under the ref starts its own.
+    source.send({ type: 'session', session: sessionOf('desktop-7', [], { ended: true }) });
+    expect(runs.state.attempts['desktop-7']?.attempts).toHaveLength(2);
+    source.send({ type: 'attempt', ref: 'desktop-7', started: started + 60_000, attempt });
+    expect(runs.state.attempts['desktop-7']).toEqual({ started: started + 60_000, attempts: [attempt] });
+    runs.want(false);
+  });
+
   test('keeps Watch for each worker through a new stream, until it is turned off or its run ends', async () => {
     const runs = await hub();
     runs.want(true);

@@ -956,6 +956,53 @@ describe('a lane watched on the hub', () => {
     }
   });
 
+  test('reads an attempt of a run as it runs and once it ended, and the run’s start', () => {
+    expect(HUB_FEATURES).toContain('attempts');
+    const running = {
+      n: 3,
+      lane: 1,
+      test: 'abc',
+      retry: 1,
+      title: 'cart › adds a mug',
+      project: 'chromium',
+      began: 1_797_000_000_000,
+      ended: null,
+      status: null,
+      ok: null,
+      pausedMs: 0,
+    };
+    const ended = { ...running, ended: 1_797_000_004_500, status: 'failed', ok: false, pausedMs: 1200 };
+    for (const attempt of [running, ended, { ...ended, status: 'failed', ok: true }]) {
+      expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', started: 1_796_999_990_000, attempt }))).toEqual({
+        type: 'attempt',
+        ref: 'ed-1',
+        started: 1_796_999_990_000,
+        attempt,
+      });
+    }
+    for (const attempt of [
+      { ...running, status: 'passed' },
+      { ...ended, ended: running.began - 1 },
+      { ...ended, status: '' },
+      { ...ended, ok: null },
+      { ...running, title: 'x'.repeat(MAX_HUB_MESSAGE + 1) },
+      { ...running, n: -1 },
+      { ...running, began: 1.5 },
+    ]) {
+      expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', started: 1_796_999_990_000, attempt }))).toBeNull();
+    }
+    expect(parseHubMessage(json({ type: 'attempt', ref: '../x', started: 0, attempt: running }))).toBeNull();
+    expect(parseHubMessage(json({ type: 'attempt', ref: 'ed-1', attempt: running }))).toBeNull();
+    expect(parseHubMessage(json({ type: 'session', session: { ...session, started: running.began } }))).toEqual({
+      type: 'session',
+      session: { ...session, started: running.began },
+    });
+    expect(parseHubMessage(json({ type: 'session', session: { ...session, started: 'now' } }))).toEqual({
+      type: 'session',
+      session,
+    });
+  });
+
   test('reads a frame a hub sent as a run record among its lines, checked as the message would be', () => {
     const lane = {
       type: 'lane-frame',

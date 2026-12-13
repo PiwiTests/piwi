@@ -68,6 +68,7 @@ import {
 } from '@piwitests/editor/shell-run-events';
 import { errorMessage } from '@piwitests/run-ui/text';
 import { tabsAdvanced, tabsAfter, tabsChosen, type WorkerTabs } from '@piwitests/run-model/tabs';
+import { takeAttempt, type RunAttempts } from '@piwitests/run-model/timeline';
 import { RUN_ANSWER_KEYS } from '@piwitests/run-model/words';
 import { hasInjectionContext, inject } from 'vue';
 import {
@@ -130,6 +131,11 @@ interface HubState {
   endedPages: Record<string, RunPage>;
   /** What the latest code made at a worker's stop came to, by worker (`desktopWorkerKey`). */
   outcomes: Record<string, DesktopCodeOutcome>;
+  /**
+   * Each run's attempts, by ref, as the hub tells them (`attempt`, `@piwitests/run-model/timeline`): its timeline. The
+   * latest `MAX_ENDED_PROGRESS` runs, those that ended included; a stream that opens again keeps them.
+   */
+  attempts: Record<string, RunAttempts>;
   kept: DesktopKept[];
   /** Goes up each time the stream opens again: every view of the stream before ended with it. */
   epoch: number;
@@ -198,6 +204,7 @@ const state = reactive<HubState>({
   endedProgress: {},
   endedPages: {},
   outcomes: {},
+  attempts: {},
   kept: [],
   epoch: 0,
   watchLive: {},
@@ -407,6 +414,11 @@ function heard(text: string): void {
   else if (message.type === 'code') {
     const { type: _type, ...outcome } = message;
     state.outcomes[desktopWorkerKey(outcome.ref, outcome.worker)] = outcome;
+  } else if (message.type === 'attempt') {
+    // Kept whole and replaced as an attempt comes: nothing in it is watched field by field.
+    const attempts = markRaw(takeAttempt(state.attempts[message.ref], message.started, message.attempt));
+    if (message.ref in state.attempts) state.attempts[message.ref] = attempts;
+    else keepEnded(state.attempts, message.ref, attempts);
   } else if (message.type === 'frame' || message.type === 'lane-frame') {
     // A frame comes as a run record (`heardImage`); a line says why none comes.
     if (!('refused' in message)) return;

@@ -1189,7 +1189,8 @@ free port: `ws://127.0.0.1:<port>/piwi/hub` (`HUB_PATH`).
 **Hello.** The first message must be `{ type: 'hello', token }` with the hub's token within 5 s (`HUB_HELLO_MS`), else
 the connection closes (4001, 4002). The token is random per start, compared in constant time (`sameToken` in
 `recorder/handoff.ts`). The hub answers `welcome`: its pid, version, client, the workspace's first 64 folders,
-`keepaliveMs`, and what it does beyond every hub (`features`: `peers`, `lanes`, `hold`, `presence`, `layers`, `stop`
+`keepaliveMs`, and what it does beyond every hub (`features`: `peers`, `lanes`, `hold`, `presence`, `layers`, `pages`,
+`pace`, `attempts`, `stop`
 where its host can stop a run, `RunHubOptions.stopRun`, and `trace` where its run sessions start the trace viewer on
 a machine that shows its window, `RunSessions.opensTraces`, for a connection not through a forwarded port, and
 `share-window` where its host is an editor window, `RunHubOptions.sharesWindow`; `hubFeatures`). A reader keeps the
@@ -1261,6 +1262,17 @@ client hears, so both show the same. Each run goes as a `session` with:
   watches the stop's live view; Pick, Record, Assert and Assert a region where the bar shows or while it watches.
 
 What the hub sends fits what `parseHubMessage` reads.
+
+**Attempts.** Each `session` names when its run began (`started`, ms since the epoch: `RunSessions.startedOf`, its
+session's opening). A subscribed connection hears each attempt of a run's tests as it begins and as it ends
+(`RunHub.attempt`, from `RunSessions`' `attempt`): `{ type: 'attempt', ref, started, attempt }`, the attempt's number
+in the run, its lane, test, retry, titles joined and cut at `MAX_HUB_MESSAGE`, project, when it began and ended, its
+status and whether it was expected, and how long it stood at stops (`HubAttempt`). A worker that leaves first ends its
+attempt as `interrupted`. After the runs `subscribe` answers with, each run's attempts so far follow
+(`RunSessions.attemptsOf`): the run keeps its latest 2,000 (`MAX_HUB_ATTEMPTS`) while its session lasts. An attempt
+can come before its run's `session`, which the hub paces, so each carries its run's `started`: the window's timeline
+keeps a run's attempts by number, and one of another `started` is a rerun's, which replaces them
+(`@piwitests/run-model/timeline`).
 
 **Peers.** A subscribed WebSocket connection hears the other live hubs of the machine after its runs (`peers`), and
 again each time the list changes: the hub reads the editors' discovery folder (`RunHubOptions.peers`,

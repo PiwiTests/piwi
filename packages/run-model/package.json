@@ -17,6 +17,7 @@
     "./status": "./src/status.ts",
     "./stop": "./src/stop.ts",
     "./tabs": "./src/tabs.ts",
+    "./timeline": "./src/timeline.ts",
     "./view-input": "./src/view-input.ts",
     "./words": "./src/words.ts"
   },

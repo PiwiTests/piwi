@@ -2559,6 +2559,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
       lineChanged();
     },
     presenceChanged: (session) => runHub?.push(session),
+    attempt: (ref, started, attempt) => runHub?.attempt(ref, started, attempt),
     wantsPositions: () => runningLines?.wantsPositions() ?? false,
     position: (at, call) => runningLines?.fromPosition(at, call),
     // The client, or a Piwi Picker subscribed to the hub.
