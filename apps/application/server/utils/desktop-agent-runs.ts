@@ -9,6 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import type { ShellRunStart } from '@piwitests/editor/shell-runs';
 import type { DesktopAgentRun, DesktopAgentRunAnswer } from '#shared/desktop-agent-runs';
+import type { DesktopRunCase } from '#shared/desktop-tests';
 
 /** How long the window has to start a run once asked, in milliseconds. */
 export const AGENT_RUN_WAIT_MS = 30_000;
@@ -35,10 +36,11 @@ export function subscribeAgentRuns(listener: AgentRunListener): () => void {
 
 /**
  * Asks the windows to start `start` as a person's run: the ref the shell gave it once the window answers, or why not:
- * no window is open, the window refused it, or it did not answer within `waitMs`.
+ * no window is open, the window refused it, or it did not answer within `waitMs`. The Runs window's tests name their
+ * cases (`cases`), which the window runs in place of the spec.
  */
 export function askWindowToStart(
-  start: ShellRunStart,
+  start: ShellRunStart & { cases?: DesktopRunCase[] },
   waitMs = AGENT_RUN_WAIT_MS,
 ): Promise<{ ref: string } | { refused: string }> {
   if (!listeners.size) {

@@ -9,7 +9,8 @@
  * timeline, shows that worker large as the Local runs tray shows a worker (`DesktopRunWorker`, its lane at the large
  * frames a second), the others as small tiles beside it, until **All workers**; a stop of the run shown shows its worker
  * large while every worker shows as a tile, and a test that waits for a person (`HubWorker.person`) shows its worker
- * large whatever shows. Under them, the run's timeline (`DesktopRunTimeline`). The window watches
+ * large whatever shows. Under them, the run's timeline (`DesktopRunTimeline`). Beside them, what the host puts in the
+ * `aside` slot (the dashboard's Tests panel). The window watches
  * every lane its run had since it showed it, and no other run's.
  */
 import type { HubSession } from '@piwitests/core/run-hub';
@@ -228,69 +229,74 @@ async function stop(): Promise<void> {
       </UButton>
     </header>
 
-    <div class="flex min-h-0 flex-1 flex-col p-2">
-      <template v-if="session">
-        <p v-if="!workers.length" class="p-2 text-sm text-muted">{{ t('runui_sessionStartingWorker') }}</p>
-        <div v-else-if="focusedWorker" class="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
-          <div class="min-h-0 flex-1 overflow-y-auto rounded-md border border-default">
-            <DesktopRunWorker
-              :key="`${session.ref}:${focusedWorker.parallelIndex}`"
-              :session="session"
-              :worker="focusedWorker"
-              :lane-pace="focusedPace"
-              @announce="emit('announce', $event)"
-            />
-          </div>
-          <div
-            v-if="others.length"
-            class="flex shrink-0 gap-2 overflow-x-auto lg:w-72 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto"
-            role="list"
-            :aria-label="t('runui_runsWindowWorkersLabel')"
-          >
-            <DesktopRunTile
-              v-for="worker in others"
-              :key="`${session.ref}:${worker.parallelIndex}`"
-              role="listitem"
-              class="h-44 w-64 shrink-0 lg:w-full"
-              :session="session"
-              :worker="worker"
-              :fps="settings.tileFps"
-              @focus="focused = worker.parallelIndex"
-            />
-          </div>
+    <div class="flex min-h-0 flex-1 flex-col lg:flex-row">
+      <slot name="aside" />
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div class="flex min-h-0 flex-1 flex-col p-2">
+          <template v-if="session">
+            <p v-if="!workers.length" class="p-2 text-sm text-muted">{{ t('runui_sessionStartingWorker') }}</p>
+            <div v-else-if="focusedWorker" class="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row">
+              <div class="min-h-0 flex-1 overflow-y-auto rounded-md border border-default">
+                <DesktopRunWorker
+                  :key="`${session.ref}:${focusedWorker.parallelIndex}`"
+                  :session="session"
+                  :worker="focusedWorker"
+                  :lane-pace="focusedPace"
+                  @announce="emit('announce', $event)"
+                />
+              </div>
+              <div
+                v-if="others.length"
+                class="flex shrink-0 gap-2 overflow-x-auto lg:w-72 lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto"
+                role="list"
+                :aria-label="t('runui_runsWindowWorkersLabel')"
+              >
+                <DesktopRunTile
+                  v-for="worker in others"
+                  :key="`${session.ref}:${worker.parallelIndex}`"
+                  role="listitem"
+                  class="h-44 w-64 shrink-0 lg:w-full"
+                  :session="session"
+                  :worker="worker"
+                  :fps="settings.tileFps"
+                  @focus="focused = worker.parallelIndex"
+                />
+              </div>
+            </div>
+            <div
+              v-else
+              ref="grid"
+              class="grid min-h-0 flex-1 gap-2 overflow-y-auto"
+              role="list"
+              :aria-label="t('runui_runsWindowWorkersLabel')"
+              :style="gridStyle"
+            >
+              <DesktopRunTile
+                v-for="worker in workers"
+                :key="`${session.ref}:${worker.parallelIndex}`"
+                role="listitem"
+                :session="session"
+                :worker="worker"
+                :fps="settings.tileFps"
+                @focus="focused = worker.parallelIndex"
+              />
+            </div>
+          </template>
+          <p v-else-if="endedText" role="status" class="p-2 text-sm text-highlighted" data-testid="runs-window-ended">
+            {{ endedText }}
+          </p>
+          <p v-else-if="hub.state.listed" class="p-2 text-sm text-muted">{{ t('runui_runsWindowNone') }}</p>
+          <p v-else class="p-2 text-sm text-muted">{{ t('runui_runsWindowConnecting') }}</p>
         </div>
-        <div
-          v-else
-          ref="grid"
-          class="grid min-h-0 flex-1 gap-2 overflow-y-auto"
-          role="list"
-          :aria-label="t('runui_runsWindowWorkersLabel')"
-          :style="gridStyle"
-        >
-          <DesktopRunTile
-            v-for="worker in workers"
-            :key="`${session.ref}:${worker.parallelIndex}`"
-            role="listitem"
-            :session="session"
-            :worker="worker"
-            :fps="settings.tileFps"
-            @focus="focused = worker.parallelIndex"
+
+        <div v-if="shownRef" class="max-h-56 shrink-0 overflow-y-auto border-t border-default px-3 py-2">
+          <DesktopRunTimeline
+            :attempts="hub.state.attempts[shownRef] ?? null"
+            :focused="focused"
+            @focus="focused = $event"
           />
         </div>
-      </template>
-      <p v-else-if="endedText" role="status" class="p-2 text-sm text-highlighted" data-testid="runs-window-ended">
-        {{ endedText }}
-      </p>
-      <p v-else-if="hub.state.listed" class="p-2 text-sm text-muted">{{ t('runui_runsWindowNone') }}</p>
-      <p v-else class="p-2 text-sm text-muted">{{ t('runui_runsWindowConnecting') }}</p>
-    </div>
-
-    <div v-if="shownRef" class="max-h-56 shrink-0 overflow-y-auto border-t border-default px-3 py-2">
-      <DesktopRunTimeline
-        :attempts="hub.state.attempts[shownRef] ?? null"
-        :focused="focused"
-        @focus="focused = $event"
-      />
+      </div>
     </div>
 
     <DesktopRunsWindowSettings v-model:open="settingsOpen" :opens-on-run="opensOnRun" />

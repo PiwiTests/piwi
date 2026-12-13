@@ -2,7 +2,8 @@
 /**
  * Desktop shell only: the Runs window (`desktop_open_runs_window`, opened as each run of the Local runs tray begins
  * while its setting is on, and from the tray's **Runs window**), every worker of a run live with its timeline, as the
- * layer draws it (`DesktopRunsWindow`). `?ref=` names a run to show first. The window holds the runs' hub stream itself
+ * layer draws it (`DesktopRunsWindow`), beside the Tests panel of the linked folders (`DesktopTestsPanel`). `?ref=` names
+ * a run to show first. The window holds the runs' hub stream itself
  * (`useDesktopRunHub`) while it is open, present on the runs while it is not hidden; the hub plugin leaves it alone. A
  * window of its own: no layout.
  */
@@ -40,7 +41,11 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="h-dvh bg-default">
-    <DesktopRunsWindow :chosen="chosen" opens-on-run @announce="announce" />
+    <DesktopRunsWindow :chosen="chosen" opens-on-run @announce="announce">
+      <template #aside>
+        <DesktopTestsPanel @announce="announce" />
+      </template>
+    </DesktopRunsWindow>
     <p role="status" aria-live="polite" class="sr-only">{{ announcement }}</p>
   </main>
 </template>

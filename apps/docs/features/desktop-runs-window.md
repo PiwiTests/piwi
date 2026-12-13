@@ -21,7 +21,7 @@ small tile costs the run less than a large one; a tile scrolled out of sight get
 is not the page as it is now: between two tests, or across a step.
 
 <figure>
-  <img src="/screenshots/desktop-runs-window.png" alt="The desktop app's Runs window during a run of four workers: each worker a tile with its number, its test and its page live, a checkout cart on two and a sign-in form on two, and under them the run's timeline, one row of tests per worker, green for passed, red for failed, blue for running">
+  <img src="/screenshots/desktop-runs-window.png" alt="The desktop app's Runs window during a run of four workers, its Tests panel on the left listing a linked folder's spec files, describes and tests with their last result, one test set to run on change: each worker a tile with its number, its test and its page live, a checkout cart on two and a sign-in form on two, and under them the run's timeline, one row of tests per worker, green for passed, red for failed, blue for running">
   <figcaption>A run of four workers, each page live, the run's timeline under them.</figcaption>
 </figure>
 
@@ -31,7 +31,7 @@ tiles beside it, and **All workers** goes back to the grid. A test of the run th
 `page.pause()` or a failure held at its line, shows its worker large while every worker shows as a tile.
 
 <figure>
-  <img src="/screenshots/desktop-runs-window-focused.png" alt="The Runs window with worker 1 shown large: its test's title, its Running state, Pause and Watch, and its cart page live at a larger size, with workers 2, 3 and 4 as small tiles in a column beside it, All workers in the window's head, and the timeline under them">
+  <img src="/screenshots/desktop-runs-window-focused.png" alt="The Runs window with worker 1 shown large, the Tests panel on its left: its test's title, its Running state, Pause and Watch, and its cart page live at a larger size, with workers 2, 3 and 4 as small tiles in a column beside it, All workers in the window's head, and the timeline under them">
   <figcaption>Worker 1 large with its controls, the other workers as tiles beside it.</figcaption>
 </figure>
 
@@ -70,6 +70,26 @@ Under the tiles, a row a worker and a bar a test, from its start to its end, or 
 how it came out: passed, failed, flaky on a retry that passed, skipped, interrupted. Its tooltip names the test, its
 project, its retry, how it came out and how long it took. A click on a row shows that worker large.
 
+## Tests
+
+The **Tests** panel, at the window's left, lists the tests of a folder linked to a project, as the folder's own
+Playwright lists them: a spec file, then its describes, then its tests, and a test's projects when it runs in several.
+With several folders linked, **Project** picks one; **List the tests again** lists them anew. The search box takes the
+[test search](/reference/test-search) language (`file:`, `describe:`, `tag:`, `browser:` for a project), and the
+result filter keeps the tests that failed, passed or have not run in this window. A dot shows each test's last result
+here.
+
+**Run**, on a file, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you start
+there, its failures held.
+
+### Run on change
+
+**Run on change** runs a node again each time its spec file, or a file the spec imports, changes: a relative import,
+or a path alias of the `tsconfig.json` nearest the file, as Playwright reads it. A package from `node_modules` is not
+followed. The changes of a moment make one run, and a change while that run goes on waits for its end, the tests of
+each change gathered into the next run. These runs hold no failures. **Stop all**, under the tree, ends it for the
+folder; it also ends when the app quits.
+
 ## The run shown
 
 The window shows the newest run that goes on. While several go, **Run** picks the one shown. Once a run ended, the
@@ -86,6 +106,8 @@ opens as each run begins. They apply at once, in every window of the app, and ar
 
 - **The desktop app alone.** Piwi Picker's [Runs window](./runs-window), the editors and the team instance show one
   worker at a time.
+- **Run on change follows imports.** A change to a file of the application the tests open, a fixture file the
+  spec does not import, or a package does not run them again.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older
   than the app's says to update it there. An older reporter's view draws no select list, menu, cursor or tooltip.
 

@@ -1,0 +1,109 @@
+/**
+ * Desktop build: the tests of a project's linked folder as the Runs window lists them (`GET /api/desktop/tests`), the
+ * cases a run of some of them names (`POST /api/desktop/tests/run`) and the tests it watches (`PUT
+ * /api/desktop/tests/watch`), each run again once a file its spec imports changes. The listing is Playwright's own
+ * (`--list --reporter=json`, `listFolderTests` of `@piwitests/editor/json-listing`); a run starts in the main window as
+ * a person's run, as an agent's does (`agent-run` on the desktop event stream).
+ */
+import type { JsonListedTest } from '@piwitests/editor/json-listing';
+
+export type DesktopListedTest = JsonListedTest;
+
+/** What the window hears of a linked folder's tests. */
+export interface DesktopTestsAnswer {
+  projectId: number;
+  tests: DesktopListedTest[];
+  /** What Playwright could not load, a line each. */
+  errors: string[];
+  /** Why the listing failed (no config, Playwright missing, a timeout); null when it did not. */
+  error: string | null;
+  /** When the listing ran (ISO 8601); null before one did. */
+  listedAt: string | null;
+}
+
+/**
+ * A test, a `describe` block or a spec a run names: its spec relative to the linked folder, the line it starts on
+ * (from 1; the whole spec when null), the `describe` titles and title of a test (the run takes that test alone; null
+ * for a block or a spec), and the project it runs in alone (null for those a run without `--project` runs).
+ */
+export interface DesktopRunCase {
+  file: string;
+  line: number | null;
+  titles: string[] | null;
+  project: string | null;
+}
+
+/** What the window asks to run or to watch. */
+export interface DesktopTestsBody {
+  projectId: number;
+  cases: DesktopRunCase[];
+}
+
+/** The tests a project watches. */
+export interface DesktopTestsWatch {
+  projectId: number;
+  cases: DesktopRunCase[];
+  /** Why watching stopped (the folder went, the watcher failed); null while it watches or watches nothing. */
+  error: string | null;
+}
+
+/** The most cases one run or one watch names. */
+export const MAX_RUN_CASES = 500;
+
+/** The longest spec path, title and project name a case carries, in characters. */
+const MAX_TEXT = 4096;
+
+/** The most `describe` titles and title a case names its test by. */
+const MAX_TITLES = 64;
+
+const isText = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim() !== '' && value.length <= MAX_TEXT;
+
+/** A case as a body carries it, checked field by field; null when it is not one. */
+export function desktopRunCaseOf(value: unknown): DesktopRunCase | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { file, line, titles, project } = value as Record<string, unknown>;
+  if (!isText(file) || file.startsWith('-') || file.split(/[\\/]/).includes('..') || /^([a-z]:)?[\\/]/i.test(file)) {
+    return null;
+  }
+  if (line !== null && (!Number.isInteger(line) || (line as number) < 1)) return null;
+  if (
+    titles !== null &&
+    !(Array.isArray(titles) && titles.length > 0 && titles.length <= MAX_TITLES && titles.every(isText))
+  ) {
+    return null;
+  }
+  if (project !== null && !(typeof project === 'string' && project.length <= MAX_TEXT)) return null;
+  return {
+    file,
+    line: line as number | null,
+    titles: titles as string[] | null,
+    project: project as string | null,
+  };
+}
+
+/** A run or watch body, checked field by field; null when it is not one. `empty` lets a watch name no case. */
+export function desktopTestsBodyOf(value: unknown, { empty = false } = {}): DesktopTestsBody | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { projectId, cases } = value as Record<string, unknown>;
+  if (!Number.isInteger(projectId) || (projectId as number) < 1) return null;
+  if (!Array.isArray(cases) || cases.length > MAX_RUN_CASES || (!empty && cases.length === 0)) return null;
+  const read = cases.map(desktopRunCaseOf);
+  if (read.some((c) => c === null)) return null;
+  return { projectId: projectId as number, cases: read as DesktopRunCase[] };
+}
+
+/** The key of a case: two cases of one key name the same tests. */
+export function desktopRunCaseKey(c: DesktopRunCase): string {
+  return JSON.stringify([c.file, c.line, c.titles, c.project]);
+}
+
+/** A run's title in the Local runs tray, from what it runs. */
+export function desktopTestsRunTitle(cases: readonly DesktopRunCase[], watched: boolean): string {
+  const first = cases[0];
+  const what =
+    cases.length === 1 && first
+      ? (first.titles?.at(-1) ?? first.file.split('/').pop() ?? first.file)
+      : `${cases.length} tests`;
+  return watched ? `On change: ${what}` : `Runs window: ${what}`;
+}

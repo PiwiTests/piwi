@@ -190,7 +190,8 @@ export interface ListOutput {
 
 /**
  * Runs a config's own Playwright (resolved from the config's folder, run there with the project's Node) as
- * `playwright test --list --pass-with-no-tests` with `reporter` (the path of `piwi-use-reporter.cjs`), then `args`, and
+ * `playwright test --list --pass-with-no-tests` with `reporter` (the path of `piwi-use-reporter.cjs`, or the name of one
+ * of Playwright's own reporters), then `args`, and
  * gives what it printed, whatever its exit code. Rejects with a {@link ProjectOptionsError} when Playwright is not
  * installed, cannot start, or does not end within `timeoutMs` (`doing` says what it did not do in time: `read
  * playwright.config.ts`).
@@ -215,7 +216,7 @@ export function listWithReporter(
       new ProjectOptionsError('playwright-missing', `Playwright is not installed in ${cwd}: run npm install there.`),
     );
   }
-  if (!fs.existsSync(reporter)) {
+  if (path.isAbsolute(reporter) && !fs.existsSync(reporter)) {
     return Promise.reject(new ProjectOptionsError('failed', `The editor service's reporter is missing: ${reporter}.`));
   }
   const maxOutput = options.maxOutput ?? MAX_OUTPUT;

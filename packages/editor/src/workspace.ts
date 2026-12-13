@@ -12,7 +12,7 @@ import { isTranslationFile, parseTranslationFile } from '@piwitests/core/diff-an
 const run = promisify(execFile);
 
 /** The names Playwright reads a config from without `--config`. */
-const CONFIG_NAMES = [
+export const CONFIG_NAMES = [
   'playwright.config.ts',
   'playwright.config.js',
   'playwright.config.mjs',
