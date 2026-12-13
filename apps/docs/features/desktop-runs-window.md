@@ -20,10 +20,20 @@ page, the whole page fitted in the tile. A tile asks for 5 frames a second, at t
 small tile costs the run less than a large one; a tile scrolled out of sight gets no frames. The image dims while it
 is not the page as it is now: between two tests, or across a step.
 
+<figure>
+  <img src="/screenshots/desktop-runs-window.png" alt="The desktop app's Runs window during a run of four workers: each worker a tile with its number, its test and its page live, a checkout cart on two and a sign-in form on two, and under them the run's timeline, one row of tests per worker, green for passed, red for failed, blue for running">
+  <figcaption>A run of four workers, each page live, the run's timeline under them.</figcaption>
+</figure>
+
 A click on a tile shows that worker large, as the tray shows a worker ([Desktop app runs](./desktop-runs)): its
 controls, its page at 15 frames a second with its other pages to pin, and its layers. The other workers stay as small
 tiles beside it, and **All workers** goes back to the grid. A test of the run that stops, at a breakpoint, a
 `page.pause()` or a failure held at its line, shows its worker large while every worker shows as a tile.
+
+<figure>
+  <img src="/screenshots/desktop-runs-window-focused.png" alt="The Runs window with worker 1 shown large: its test's title, its Running state, Pause and Watch, and its cart page live at a larger size, with workers 2, 3 and 4 as small tiles in a column beside it, All workers in the window's head, and the timeline under them">
+  <figcaption>Worker 1 large with its controls, the other workers as tiles beside it.</figcaption>
+</figure>
 
 ## Page windows
 

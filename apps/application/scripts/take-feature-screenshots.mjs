@@ -9446,8 +9446,10 @@ const SCENES = [
     name: 'desktop-runs-window',
     description:
       'Runs window (desktop app): a run of four workers as tiles, each page live, the run’s timeline under them; then one worker large on a click, the others beside it; then at the window’s smallest width',
-    tags: ['desktop'],
-    outputs: ['desktop-runs-window.png', 'desktop-runs-window-focused.png', 'desktop-runs-window-narrow.png'],
+    tags: ['desktop', 'docs'],
+    out: 'docs',
+    colorScheme: 'light',
+    outputs: ['desktop-runs-window.png', 'desktop-runs-window-focused.png'],
     mode: 'desktop',
     route: '/desktop/runs',
     viewport: { width: 1280, height: 860 },
