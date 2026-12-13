@@ -267,3 +267,5 @@ concept takes Chromium's from outside the run, and Firefox's through `page.scree
 view does, from a hook the config adds: any suite shows with no fixture. It keeps everything on your machine, and adds
 input while a test runs (the live view's Interact works only at a stop), the real window on demand, and the timeline
 beside the tiles.
+
+What it would take to make it part of Piwi: [`proposals/runs-window.md`](../../proposals/runs-window.md).
