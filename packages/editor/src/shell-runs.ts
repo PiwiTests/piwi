@@ -43,6 +43,7 @@ import {
   canStopRun,
   parseHubCommand,
   type HubAnswer,
+  type HubImageHead,
   type HubMessage,
   type LiveHub,
 } from '@piwitests/core/run-hub';
@@ -176,6 +177,11 @@ export interface ShellAgentWords {
  */
 export interface DesktopRunSink<Event extends { type: string } = DesktopRunEvent> {
   send(event: Event): void;
+  /**
+   * A frame of a stop or a lane the window watches, as its message without the image and the JPEG's bytes, for a sink
+   * that writes bytes; a sink without it gets the frame through `send`, its JPEG in base64.
+   */
+  image?(head: HubImageHead, data: Uint8Array): void;
   buffered(): number;
   close(): void;
 }
@@ -799,6 +805,14 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
             this.relaying(viewer, message);
             sink.send(message);
           },
+          ...(sink.image
+            ? {
+                image: (head: HubImageHead, data: Uint8Array) => {
+                  if (sink.buffered() > MAX_HUB_BUFFERED) return close();
+                  sink.image?.(head, data);
+                },
+              }
+            : {}),
           buffered: () => sink.buffered(),
           close,
         },

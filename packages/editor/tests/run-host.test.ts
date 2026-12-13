@@ -10,7 +10,8 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
-import { parseHubMessage, type HubMessage, type HubSession } from '@piwitests/core/run-hub';
+import { RUN_TAKES } from '@piwitests/core/run-channel';
+import { parseHubMessage, type HubImageHead, type HubMessage, type HubSession } from '@piwitests/core/run-hub';
 import {
   RecordChannel,
   RunAgent,
@@ -171,6 +172,77 @@ describe('a host of its own', () => {
       expect(fs.existsSync(folder)).toBe(false);
     },
   );
+
+  test('sends a joined peer that takes bytes each frame of a lane as bytes, and why none comes as a message', async () => {
+    const heard: HubMessage[] = [];
+    const images: Array<{ head: HubImageHead; data: Uint8Array }> = [];
+    const peer = hub.join({
+      send: (message) => void heard.push(message),
+      image: (head, data) => void images.push({ head, data }),
+      buffered: () => 0,
+      close: () => {},
+    });
+    await peer.command({ type: 'subscribe', id: 1 });
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref: 'host-bytes',
+      cwd: dir,
+      workerIndex: 0,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.80.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane', 'bytes'],
+    });
+    worker.begin();
+    try {
+      expect(await worker.next('bytes')).toEqual({ type: 'bytes' });
+      await waitFor(() => sessionOf(heard, 'host-bytes')?.workers[0]);
+      const watching = peer.command({ type: 'watch', id: 2, ref: 'host-bytes', lane: 0, on: true });
+      const asked = (await worker.next('request')) as { request: number };
+      worker.send({
+        type: 'answer',
+        request: asked.request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+      expect(await watching).toMatchObject({ ok: true });
+      const data = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x0a, 0x00]);
+      worker.record({ type: 'lane-frame', test: 'id-adds a mug', stop: null, width: 1280, height: 720, data });
+      const [image] = await waitFor(() => (images.length ? images : undefined));
+      expect(image!.head).toEqual({
+        type: 'lane-frame',
+        ref: 'host-bytes',
+        lane: 0,
+        worker: 0,
+        test: 'id-adds a mug',
+        since: null,
+        width: 1280,
+        height: 720,
+      });
+      expect([...image!.data]).toEqual([...data]);
+      // An image a worker sent in a line goes as bytes too.
+      worker.send({ type: 'lane-frame', test: 'id-adds a mug', stop: null, width: 640, height: 400, data: '/9j/4A==' });
+      await waitFor(() => (images.length > 1 ? true : undefined));
+      expect([...images[1]!.data]).toEqual([...Buffer.from('/9j/4A==', 'base64')]);
+      worker.send({
+        type: 'lane-frame',
+        test: 'id-adds a mug',
+        stop: null,
+        refused: 'Each image of the page is too long.',
+      });
+      expect(await waitFor(() => heard.find((m) => m.type === 'lane-frame'))).toMatchObject({
+        refused: 'Each image of the page is too long.',
+      });
+      expect(heard.some((m) => m.type === 'lane-frame' && 'data' in m)).toBe(false);
+    } finally {
+      peer.leave();
+      worker.socket.destroy();
+    }
+  });
 
   test('lets a joined peer go as it closes', () => {
     const { closed } = join();

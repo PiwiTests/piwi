@@ -1421,7 +1421,7 @@ describe('a lane’s pages', () => {
   });
 
   test('reads the page a lane-frame shows, and whether a viewer pinned it, as a line and as a run record', () => {
-    const frame = { type: 'lane-frame', test: 'id-1', stop: null, width: 800, height: 600, data: '/9j/AA==' };
+    const frame = { type: 'lane-frame' as const, test: 'id-1', stop: null, width: 800, height: 600, data: '/9j/AA==' };
     expect(parseRunToHub(JSON.stringify({ ...frame, page: 'p2' }))).toEqual({ ...frame, page: 'p2' });
     expect(parseRunToHub(JSON.stringify({ ...frame, page: 'p2', pinned: true }))).toEqual({
       ...frame,

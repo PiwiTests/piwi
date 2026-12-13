@@ -46,6 +46,7 @@ import {
 import { endedAtStopOf } from '@piwitests/run-model/outcome';
 import {
   parseHubMessage,
+  readHubImageRecord,
   type HubAnswer,
   type HubCodeMessage,
   type HubFrameMessage,
@@ -77,6 +78,7 @@ import {
   desktopWorkerKey,
 } from '../utils/run-view';
 import type { RunViewInspect } from '../utils/run-view-host';
+import { openDesktopRunStream } from '../utils/run-stream';
 import { ENGLISH_RUN_UI_WORDS, RUN_UI_WORDS, type RunUiWords } from '../utils/run-ui-words';
 
 /** A code made at a stop, or a locator picked, in the order they came, each with the number it came as. */
@@ -90,9 +92,13 @@ export type DesktopRunAnswer = Pick<HubAnswer, 'ok' | 'message' | 'code' | 'imag
 /** What a code made at a stop came to, for the worker that stands at that stop. */
 export type DesktopCodeOutcome = Omit<HubCodeMessage, 'type'>;
 
-export type DesktopFrame = Omit<HubFrameMessage, 'type'> | Omit<HubFrameRefusal, 'type'>;
+/** A frame of a stop's live view, its JPEG as the stream's bytes (`data`), or why the view sends none now. */
+export type DesktopFrame = (Omit<HubFrameMessage, 'type' | 'data'> & { data: Blob }) | Omit<HubFrameRefusal, 'type'>;
 
-export type DesktopLaneFrame = Omit<HubLaneFrameMessage, 'type'> | Omit<HubLaneFrameRefusal, 'type'>;
+/** A frame of a lane, its JPEG as the stream's bytes (`data`), or why the lane sends none now. */
+export type DesktopLaneFrame =
+  | (Omit<HubLaneFrameMessage, 'type' | 'data'> & { data: Blob })
+  | Omit<HubLaneFrameRefusal, 'type'>;
 
 interface HubState {
   /** The stream is open and the server named it (`hello`). */
@@ -178,7 +184,7 @@ interface HubState {
 /** How many ended runs' progress the window keeps (`endedProgress`). */
 const MAX_ENDED_PROGRESS = 50;
 
-/** How long the window waits before it opens a stream the server refused (no hub, too many windows) again. */
+/** How long the window waits before it opens a stream that ended (no hub, too many windows, cut) again. */
 const REOPEN_MS = 5000;
 
 const state = reactive<HubState>({
@@ -207,7 +213,7 @@ const state = reactive<HubState>({
   inspectRefusals: {},
 });
 
-let source: EventSource | null = null;
+let source: { close(): void } | null = null;
 let viewer: string | null = null;
 let wanted = false;
 let reopenTimer: ReturnType<typeof setTimeout> | null = null;
@@ -235,7 +241,7 @@ const laneListeners = new Map<string, Set<DesktopLaneListener>>();
  * The latest frame of each lane the window watches, with the view it came in, in memory alone, until the lane is no
  * longer watched.
  */
-const latestLaneFrames = new Map<string, { frame: Extract<DesktopLaneFrame, { data: string }>; view: number }>();
+const latestLaneFrames = new Map<string, { frame: Extract<DesktopLaneFrame, { data: Blob }>; view: number }>();
 /** The lanes the server was told the window watches, on this stream, by `desktopLaneKey`. */
 let lanesTold = new Map<string, { ref: string; lane: number }>();
 /** A change of the lanes the window shows waits for the end of the tick: a listener that comes back changes none. */
@@ -400,23 +406,16 @@ function heard(text: string): void {
   else if (message.type === 'code') {
     const { type: _type, ...outcome } = message;
     state.outcomes[desktopWorkerKey(outcome.ref, outcome.worker)] = outcome;
-  } else if (message.type === 'frame') {
-    const { type: _type, ...frame } = message;
-    const key = desktopViewKey(frame.ref, frame.worker, frame.since);
-    const listeners = frameListeners.get(key);
-    if (!listeners?.size) return;
-    latestFrames.set(key, frame);
-    for (const listener of listeners) listener(frame);
-  } else if (message.type === 'lane-frame') {
-    const { type: _type, ...frame } = message;
-    if (!watchesLane(frame.ref, frame.lane)) return;
-    const key = desktopLaneKey(frame.ref, frame.lane);
-    // A frame of another page than the one pinned was on its way as the pin was told.
-    const pin = state.lanePins[key];
-    if (pin && 'data' in frame && frame.page && frame.page !== pin.page) return;
-    const view = state.laneViews[key] ?? 0;
-    if ('data' in frame) latestLaneFrames.set(key, { frame, view });
-    for (const listener of laneListeners.get(key) ?? []) listener(frame, view);
+  } else if (message.type === 'frame' || message.type === 'lane-frame') {
+    // A frame comes as a run record (`heardImage`); a line says why none comes.
+    if (!('refused' in message)) return;
+    if (message.type === 'lane-frame') {
+      const { type: _type, ...refusal } = message;
+      heardLaneFrame(refusal);
+    } else {
+      const { type: _type, ...refusal } = message;
+      heardFrame(refusal);
+    }
   } else if (message.type === 'lane-layer') {
     const { type: _type, ref, lane, ...layer } = message;
     if (!watchesLane(ref, lane)) return;
@@ -580,13 +579,46 @@ function forgetRun(ref: string): void {
   for (const key of inspectsTold.keys()) if (desktopLaneRun(key) === ref) inspectsTold.delete(key);
 }
 
+/** A frame of a stop or a lane the window watches, as a run record of the stream: its message, and its JPEG's bytes. */
+function heardImage(header: Record<string, unknown>, bytes: Uint8Array): void {
+  const head = readHubImageRecord(header, bytes);
+  if (!head) return;
+  const data = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' });
+  if (head.type === 'lane-frame') {
+    const { type: _type, ...frame } = head;
+    heardLaneFrame({ ...frame, data });
+  } else {
+    const { type: _type, ...frame } = head;
+    heardFrame({ ...frame, data });
+  }
+}
+
+function heardFrame(frame: DesktopFrame): void {
+  const key = desktopViewKey(frame.ref, frame.worker, frame.since);
+  const listeners = frameListeners.get(key);
+  if (!listeners?.size) return;
+  latestFrames.set(key, frame);
+  for (const listener of listeners) listener(frame);
+}
+
+function heardLaneFrame(frame: DesktopLaneFrame): void {
+  if (!watchesLane(frame.ref, frame.lane)) return;
+  const key = desktopLaneKey(frame.ref, frame.lane);
+  // A frame of another page than the one pinned was on its way as the pin was told.
+  const pin = state.lanePins[key];
+  if (pin && 'data' in frame && frame.page && frame.page !== pin.page) return;
+  const view = state.laneViews[key] ?? 0;
+  if ('data' in frame) latestLaneFrames.set(key, { frame, view });
+  for (const listener of laneListeners.get(key) ?? []) listener(frame, view);
+}
+
 function keep(item: Extract<DesktopRunEvent, { type: 'stop-code' | 'pick' }>): void {
   state.kept = [...state.kept, { ...item, serial: ++serial }].slice(-MAX_KEPT_STOP_CODES);
 }
 
 function open(): void {
-  // No EventSource on the server render: the stream is the window's.
-  if (source || typeof EventSource === 'undefined') return;
+  // No stream on the server render: the stream is the window's.
+  if (source || import.meta.server) return;
   if (!hearsVisibility && typeof document !== 'undefined') {
     hearsVisibility = true;
     document.addEventListener('visibilitychange', () => {
@@ -594,27 +626,27 @@ function open(): void {
       void tellInspectsSoon();
     });
   }
-  const opened = new EventSource('/api/desktop/runs/events');
-  source = opened;
-  opened.onmessage = (event) => heard(String(event.data));
-  opened.onerror = () => {
-    if (source !== opened) return;
-    // Every view and every run shown ended with that stream: the next one names itself again.
-    state.connected = false;
-    state.listed = false;
-    viewer = null;
-    state.viewer = null;
-    // A stream the server refused does not come back by itself: asked again a while later, while it is wanted.
-    if (opened.readyState === EventSource.CLOSED) {
+  const opened = openDesktopRunStream('/api/desktop/runs/events', {
+    line: heard,
+    record: heardImage,
+    ended: () => {
+      if (source !== opened) return;
       source = null;
+      // Every view and every run shown ended with that stream: the next one names itself again.
+      state.connected = false;
+      state.listed = false;
+      viewer = null;
+      state.viewer = null;
+      // Asked again a while later, while it is wanted.
       if (wanted && !reopenTimer) {
         reopenTimer = setTimeout(() => {
           reopenTimer = null;
           if (wanted) open();
         }, REOPEN_MS);
       }
-    }
-  };
+    },
+  });
+  source = opened;
 }
 
 function close(): void {

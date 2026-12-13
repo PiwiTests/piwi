@@ -43,7 +43,7 @@ import {
   type LaneLayerData,
   type LanePage,
 } from './run-channel';
-import { isViewFrameData, isViewPoint, isViewSize, readViewInput, type ViewInput } from './run-view';
+import { isViewFrameData, isViewPoint, isViewSize, MAX_VIEW_FRAME, readViewInput, type ViewInput } from './run-view';
 
 /** The WebSocket's path. */
 export const HUB_PATH = '/piwi/hub';
@@ -1091,47 +1091,80 @@ function readImage(value: unknown): HubImage | null | undefined {
 
 /** A frame of a live view, or why none comes, field by field; null when it is neither. */
 function readFrame(value: Record<string, unknown>): HubFrameMessage | HubFrameRefusal | null {
-  const { ref, worker, since, width, height, data, refused } = value;
-  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(worker, 0) || str(since, 64) === null || !since) return null;
+  const { ref, worker, since, data, refused } = value;
   if (refused !== undefined) {
+    if (typeof ref !== 'string' || !REF.test(ref) || !isInt(worker, 0) || str(since, 64) === null || !since)
+      return null;
     return typeof refused === 'string' && refused.trim() && refused.length <= MAX_HUB_MESSAGE
       ? { type: 'frame', ref, worker, since: since as string, refused }
       : null;
   }
-  if (!isViewSize(width, height) || !isViewFrameData(data)) return null;
-  return {
-    type: 'frame',
-    ref,
-    worker,
-    since: since as string,
-    width: width as number,
-    height: height as number,
-    data,
-  };
+  const head = readFrameHead(value);
+  return head && isViewFrameData(data) ? { ...head, data } : null;
+}
+
+/** A frame of a stop's live view without its image, field by field; null when it is not one. */
+function readFrameHead(value: Record<string, unknown>): Omit<HubFrameMessage, 'data'> | null {
+  const { ref, worker, since, width, height } = value;
+  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(worker, 0) || str(since, 64) === null || !since) return null;
+  if (!isViewSize(width, height)) return null;
+  return { type: 'frame', ref, worker, since: since as string, width: width as number, height: height as number };
 }
 
 /** A frame of a lane, or why none comes, field by field; null when it is neither. */
 function readLaneFrame(value: Record<string, unknown>): HubLaneFrameMessage | HubLaneFrameRefusal | null {
-  const { ref, lane, worker, test, since, width, height, data, refused } = value;
-  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(lane, 0) || !isInt(worker, 0)) return null;
-  if (since !== null && (str(since, 64) === null || !since)) return null;
-  if (test !== null && (str(test, 256) === null || !test)) return null;
-  const at = { ref, lane, worker, test: test as string | null, since: since as string | null };
+  const { refused, data } = value;
   if (refused !== undefined) {
-    return typeof refused === 'string' && refused.trim() && refused.length <= MAX_HUB_MESSAGE
+    const at = laneFrameAt(value);
+    return at && typeof refused === 'string' && refused.trim() && refused.length <= MAX_HUB_MESSAGE
       ? { type: 'lane-frame', ...at, refused }
       : null;
   }
-  if (at.test === null || !isViewSize(width, height) || !isViewFrameData(data)) return null;
+  const head = readLaneFrameHead(value);
+  return head && isViewFrameData(data) ? { ...head, data } : null;
+}
+
+/** Where a frame of a lane stands, field by field: its run, lane, worker, test and stop; null when it is not one. */
+function laneFrameAt(
+  value: Record<string, unknown>,
+): { ref: string; lane: number; worker: number; test: string | null; since: string | null } | null {
+  const { ref, lane, worker, test, since } = value;
+  if (typeof ref !== 'string' || !REF.test(ref) || !isInt(lane, 0) || !isInt(worker, 0)) return null;
+  if (since !== null && (str(since, 64) === null || !since)) return null;
+  if (test !== null && (str(test, 256) === null || !test)) return null;
+  return { ref, lane, worker, test: test as string | null, since: since as string | null };
+}
+
+/** A frame of a lane without its image, field by field; null when it is not one. */
+function readLaneFrameHead(value: Record<string, unknown>): Omit<HubLaneFrameMessage, 'data'> | null {
+  const at = laneFrameAt(value);
+  const { width, height } = value;
+  if (!at || at.test === null || !isViewSize(width, height)) return null;
   return {
     type: 'lane-frame',
     ...at,
     test: at.test,
     width: width as number,
     height: height as number,
-    data,
     ...(isLanePageId(value.page) ? { page: value.page } : {}),
   };
+}
+
+/**
+ * A frame of a stop or a lane without its image (`HubFrameMessage`, `HubLaneFrameMessage`): what a transport that
+ * takes images as bytes carries as a run record's header (`encodeRecord`), the JPEG as its data.
+ */
+export type HubImageHead = Omit<HubFrameMessage, 'data'> | Omit<HubLaneFrameMessage, 'data'>;
+
+/**
+ * A frame a hub sent as a run record, its header checked field by field as `parseHubMessage` checks the message as a
+ * line, its image from 1 byte to `MAX_VIEW_FRAME`; null when it is not one.
+ */
+export function readHubImageRecord(header: Record<string, unknown>, data: Uint8Array): HubImageHead | null {
+  if (data.length < 1 || data.length > MAX_VIEW_FRAME || header.refused !== undefined) return null;
+  if (header.type === 'frame') return readFrameHead(header);
+  if (header.type === 'lane-frame') return readLaneFrameHead(header);
+  return null;
 }
 
 /** A layer of a lane, field by field; null when it is not one. */

@@ -184,8 +184,8 @@ export function connectionView(state: ConnectionState) {
 }
 
 /**
- * The shell's bridge, answering in `language`, and the window's two streams (the host's events and the runs' hub),
- * which `window.__events.send` speaks on; `window.__events.emit` says a shell event (`piwi:local-run`). A run the
+ * The shell's bridge, answering in `language`, and the window's two streams (the host's events, an EventSource, and the
+ * runs' hub, a body the window fetches, each message a line), which `window.__events.send` speaks on; `window.__events.emit` says a shell event (`piwi:local-run`). A run the
  * person confirms starts as the shell's run 1, the next as run 2, and `window.__invoked` lists the commands called.
  */
 export async function playShell(page: Page, language: string, state: ConnectionState = 'online') {
@@ -195,9 +195,31 @@ export async function playShell(page: Page, language: string, state: ConnectionS
     let runs = 0;
     const streams: Array<{ kind: 'host' | 'hub'; closed: boolean; onmessage: ((e: { data: string }) => void) | null }> =
       [];
+    const realFetch = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes('/api/desktop/runs/events')) return realFetch(input, init);
+      const encoder = new TextEncoder();
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const stream = {
+        kind: 'hub' as const,
+        closed: false,
+        onmessage: (e: { data: string }) => controller.enqueue(encoder.encode(`${e.data}\n`)),
+      };
+      const body = new ReadableStream<Uint8Array>({
+        start: (c) => void (controller = c),
+        cancel: () => void (stream.closed = true),
+      });
+      init?.signal?.addEventListener('abort', () => {
+        stream.closed = true;
+        controller.error(new DOMException('The stream was closed.', 'AbortError'));
+      });
+      streams.push(stream);
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    };
     function Stream(url: string | URL) {
       const stream = {
-        kind: String(url).includes('/api/desktop/runs/events') ? ('hub' as const) : ('host' as const),
+        kind: 'host' as const,
         url: String(url),
         readyState: 1,
         closed: false,

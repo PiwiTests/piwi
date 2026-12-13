@@ -16,7 +16,7 @@ import type {
   RunControlResult,
   RunningCall,
 } from './protocol.js';
-import type { LaneViewFrame, RunSessions, Viewer } from './run-sessions.js';
+import { frameText, type LaneViewFrame, type RunSessions, type Viewer } from './run-sessions.js';
 import type { RunningLines } from './running-lines.js';
 
 /** The keys and buttons a viewer's input holds down on a page, released as it leaves it. */
@@ -114,7 +114,10 @@ export class ClientPageView {
     notify: (frame: PageFrame) => Promise<void>,
     editor: () => string | null = () => null,
   ) {
-    this.viewer = editorViewer(editor, { frame: (frame) => this.frame(frame) });
+    // The client reads an image as base64 in JSON.
+    this.viewer = editorViewer(editor, {
+      frame: (frame) => this.frame('refused' in frame ? frame : { ...frame, data: frameText(frame.data) }),
+    });
     // The stop may have ended since the frame came, before the paced session change says so.
     this.sender = new FrameSender(
       notify,
@@ -379,7 +382,16 @@ export class ClientLaneView {
     this.sender.send(
       'refused' in frame
         ? { ref, lane, worker, test: frame.test, since, refused: frame.refused }
-        : { ref, lane, worker, test: frame.test, since, data: frame.data, width: frame.width, height: frame.height },
+        : {
+            ref,
+            lane,
+            worker,
+            test: frame.test,
+            since,
+            data: frameText(frame.data),
+            width: frame.width,
+            height: frame.height,
+          },
     );
   }
 }

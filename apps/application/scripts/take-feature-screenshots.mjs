@@ -1395,29 +1395,54 @@ const REPRO_SCENE_STEPS = (() => {
  */
 /**
  * The bundled server's hub of the runs the desktop shell starts, played in the page for a desktop scene: its stream
- * (`/api/desktop/runs/events`) is an EventSource of the scene's, which `window.__hub.send` speaks on, every other
- * stream the browser's own; its commands (`/api/desktop/runs/commands`) are answered by `answer`. Installed before the
- * page loads.
+ * (`/api/desktop/runs/events`) is a body of the scene's, which `window.__hub.send` speaks on, each message a line and
+ * each frame a run record of its message and the bytes of its base64 `data`, as the server writes them; every other
+ * request is the browser's own. Its commands (`/api/desktop/runs/commands`) are answered by `answer`. Installed before
+ * the page loads.
  */
 async function playDesktopRunHub(page, answer) {
   await page.addInitScript(() => {
-    const Real = window.EventSource;
+    const realFetch = window.fetch.bind(window);
+    const encoder = new TextEncoder();
     const open = [];
-    function HubStream(url, init) {
-      if (!String(url).includes('/api/desktop/runs/events')) return new Real(url, init);
-      const stream = { readyState: 1, closed: false, onmessage: null, onerror: null };
-      stream.close = () => {
+    const record = (head, data) => {
+      const json = encoder.encode(JSON.stringify(head));
+      const bytes = new Uint8Array(9 + json.length + data.length);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(1, json.length);
+      bytes.set(json, 5);
+      view.setUint32(5 + json.length, data.length);
+      bytes.set(data, 9 + json.length);
+      return bytes;
+    };
+    window.fetch = (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes('/api/desktop/runs/events')) return realFetch(input, init);
+      let controller;
+      const stream = { closed: false };
+      const body = new ReadableStream({
+        start: (c) => void (controller = c),
+        cancel: () => void (stream.closed = true),
+      });
+      stream.push = (bytes) => controller.enqueue(bytes);
+      init?.signal?.addEventListener('abort', () => {
         stream.closed = true;
-        stream.readyState = 2;
-      };
+        controller.error(new DOMException('The stream was closed.', 'AbortError'));
+      });
       open.push(stream);
-      return stream;
-    }
-    Object.assign(HubStream, { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
-    window.EventSource = HubStream;
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    };
     window.__hub = {
       send: (event) => {
-        for (const stream of open) if (!stream.closed) stream.onmessage?.({ data: JSON.stringify(event) });
+        const { data, ...head } = event;
+        const image = (head.type === 'frame' || head.type === 'lane-frame') && typeof data === 'string';
+        const bytes = image
+          ? record(
+              head,
+              Uint8Array.from(atob(data), (c) => c.charCodeAt(0)),
+            )
+          : encoder.encode(`${JSON.stringify(event)}\n`);
+        for (const stream of open) if (!stream.closed) stream.push(bytes);
       },
       open: () => open.filter((stream) => !stream.closed).length,
     };

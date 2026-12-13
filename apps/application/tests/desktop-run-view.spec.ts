@@ -9,7 +9,7 @@ const RERUN_FAILED = /^Re-run \d+ failed tests?/;
 /**
  * The desktop window's live view of a run its shell started, in the Local runs tray, driven against the regular web
  * build: a faked Tauri bridge starts the run (as `desktop-local-run.spec.ts` does), and the bundled server's hub of
- * the runs is played by the spec, its stream (`/api/desktop/runs/events`, an EventSource the page gets from the spec)
+ * the runs is played by the spec, its stream (`/api/desktop/runs/events`, a body the page fetches from the spec)
  * and its commands (`/api/desktop/runs/commands`, routed). The server's own side is covered by
  * `tests/unit/desktop-runs.test.ts` and, with a real Playwright run, `tests/unit/desktop-runs-run.test.ts`.
  */
@@ -100,35 +100,54 @@ async function installBridge(page: Page) {
 }
 
 /**
- * The hub's stream as the page opens it: an EventSource of the spec's, which `window.__hub.send` speaks on; every
- * other stream is the browser's own. And the hub's commands, answered by `answer`.
+ * The hub's stream as the page fetches it: a body of the spec's, which `window.__hub.send` speaks on, each message a
+ * line and each frame a run record of its message and the bytes of its base64 `data`, as the server writes them; every
+ * other request is the browser's own. And the hub's commands, answered by `answer`.
  */
 async function playHub(page: Page, answer: (command: Command) => Record<string, unknown> = () => ({})) {
   await page.addInitScript(() => {
-    const Real = window.EventSource;
-    const open: Array<{ closed: boolean; onmessage: ((e: { data: string }) => void) | null }> = [];
-    function HubStream(this: unknown, url: string | URL, init?: EventSourceInit) {
-      if (!String(url).includes('/api/desktop/runs/events')) return new Real(url, init);
-      const stream = {
-        url: String(url),
-        readyState: 1,
-        closed: false,
-        onmessage: null as ((e: { data: string }) => void) | null,
-        onerror: null,
-        close() {
-          this.closed = true;
-          this.readyState = 2;
-        },
-      };
+    const realFetch = window.fetch.bind(window);
+    const encoder = new TextEncoder();
+    const open: Array<{ closed: boolean; push(bytes: Uint8Array): void }> = [];
+    /** A run record (`@piwitests/core/run-channel`): its mark, its header's length and JSON, its data's length and bytes. */
+    const record = (head: object, data: Uint8Array) => {
+      const json = encoder.encode(JSON.stringify(head));
+      const bytes = new Uint8Array(9 + json.length + data.length);
+      const view = new DataView(bytes.buffer);
+      view.setUint32(1, json.length);
+      bytes.set(json, 5);
+      view.setUint32(5 + json.length, data.length);
+      bytes.set(data, 9 + json.length);
+      return bytes;
+    };
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (!url.includes('/api/desktop/runs/events')) return realFetch(input, init);
+      let controller!: ReadableStreamDefaultController<Uint8Array>;
+      const body = new ReadableStream<Uint8Array>({
+        start: (c) => void (controller = c),
+        cancel: () => void (stream.closed = true),
+      });
+      const stream = { closed: false, push: (bytes: Uint8Array) => controller.enqueue(bytes) };
+      init?.signal?.addEventListener('abort', () => {
+        stream.closed = true;
+        controller.error(new DOMException('The stream was closed.', 'AbortError'));
+      });
       open.push(stream);
-      return stream;
-    }
-    Object.assign(HubStream, { CONNECTING: 0, OPEN: 1, CLOSED: 2 });
+      return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
+    };
     Object.assign(window, {
-      EventSource: HubStream,
       __hub: {
         send: (event: unknown) => {
-          for (const stream of open) if (!stream.closed) stream.onmessage?.({ data: JSON.stringify(event) });
+          const { data, ...head } = event as Record<string, unknown>;
+          const image = (head.type === 'frame' || head.type === 'lane-frame') && typeof data === 'string';
+          const bytes = image
+            ? record(
+                head,
+                Uint8Array.from(atob(data), (c) => c.charCodeAt(0)),
+              )
+            : encoder.encode(`${JSON.stringify(event)}\n`);
+          for (const stream of open) if (!stream.closed) stream.push(bytes);
         },
         open: () => open.filter((stream) => !stream.closed).length,
       },

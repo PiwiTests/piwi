@@ -14,7 +14,6 @@
  * (`foot`).
  */
 import type { HubAction, HubImage, HubStop } from '@piwitests/core/run-hub';
-import { isViewFrameData } from '@piwitests/core/run-view';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { stopError } from '@piwitests/run-model/stop';
 import type { DesktopFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
@@ -133,7 +132,6 @@ function heardFrame(since: string, frame: DesktopFrame): void {
     view.value.heavy = frame.refused;
     return;
   }
-  if (!isViewFrameData(frame.data)) return;
   liveImage.value?.draw(frame, () => {
     if (view.value?.since === since) view.value.heavy = '';
   });

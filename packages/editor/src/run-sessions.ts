@@ -172,18 +172,42 @@ export type ViewFrame = { ref: string; worker: number; since: string } & (
       /** The page's viewport, in CSS pixels. */
       width: number;
       height: number;
-      /** A JPEG, base64. */
-      data: string;
+      data: FrameData;
     }
   | { refused: string }
 );
+
+/**
+ * A frame's JPEG as the hub holds it: the bytes of a worker's run record, or the base64 of a worker's line. Each
+ * viewer takes it as it sends it on (`frameText`, `frameBytes`).
+ */
+export type FrameData = string | Uint8Array;
+
+/** The base64 of each frame's bytes made so far: once a frame, however many viewers take it as text. */
+const frameTexts = new WeakMap<Uint8Array, string>();
+
+/** A frame's JPEG in base64. */
+export function frameText(data: FrameData): string {
+  if (typeof data === 'string') return data;
+  let text = frameTexts.get(data);
+  if (text === undefined) {
+    text = Buffer.from(data.buffer, data.byteOffset, data.length).toString('base64');
+    frameTexts.set(data, text);
+  }
+  return text;
+}
+
+/** A frame's JPEG as bytes. */
+export function frameBytes(data: FrameData): Uint8Array {
+  return typeof data === 'string' ? Buffer.from(data, 'base64') : data;
+}
 
 /**
  * A frame of a lane a viewer watches (`watchLane`): the worker's page at the stop `since` names, null while the test it
  * shows (`test`, Playwright's id) runs; or why none comes.
  */
 export type LaneViewFrame = { ref: string; lane: number; worker: number; since: string | null } & (
-  | { test: string; width: number; height: number; data: string; page?: string; pinned?: true }
+  | { test: string; width: number; height: number; data: FrameData; page?: string; pinned?: true }
   | { test: string | null; refused: string }
 );
 
@@ -2558,7 +2582,7 @@ export class RunSessions {
 
   private read(session: Session, worker: Worker, line: string | RunFrameRecord): void {
     if (session.workers.get(worker.index) !== worker) return;
-    const message = typeof line === 'string' ? parseRunToHub(line) : withImageText(line);
+    const message = typeof line === 'string' ? parseRunToHub(line) : line;
     if (!message) return;
     switch (message.type) {
       case 'test-begin': {
@@ -3034,11 +3058,6 @@ export class RunSessions {
 function pinnedFor(pin: string | undefined, frame: object): boolean {
   const { page, pinned } = frame as { page?: string; pinned?: true };
   return pin === (pinned ? page : undefined);
-}
-
-function withImageText(record: RunFrameRecord): RunToHub {
-  const data = Buffer.from(record.data.buffer, record.data.byteOffset, record.data.length).toString('base64');
-  return { ...record, data };
 }
 
 function laneOfWorker(session: Session, index: number, parallelIndex: number): HubLane | null {

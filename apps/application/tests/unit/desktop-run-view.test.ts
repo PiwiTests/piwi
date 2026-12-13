@@ -537,23 +537,48 @@ describe('what the window gives to copy', () => {
 });
 
 /** The window's EventSource, played by the test. */
-class FakeSource {
-  static CLOSED = 2;
-  static last: FakeSource | null = null;
-  readyState = 1;
-  closed = false;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor(readonly url: string) {
-    FakeSource.last = this;
+/**
+ * The window's stream (`openDesktopRunStream`), as the server writes it: each message a line, each frame a run record
+ * of its message and its JPEG's bytes, whose base64 a test names.
+ */
+const { FakeSource } = vi.hoisted(() => {
+  class FakeSource {
+    static last: FakeSource | null = null;
+    closed = false;
+    constructor(
+      readonly url: string,
+      private readonly handlers: {
+        line(text: string): void;
+        record(header: Record<string, unknown>, data: Uint8Array): void;
+        ended(): void;
+      },
+    ) {
+      FakeSource.last = this;
+    }
+    close() {
+      this.closed = true;
+    }
+    send(message: Record<string, unknown>) {
+      const { data, ...head } = message;
+      if ((head.type === 'frame' || head.type === 'lane-frame') && typeof data === 'string') {
+        this.handlers.record(head, new Uint8Array(Buffer.from(data, 'base64')));
+      } else this.handlers.line(JSON.stringify(message));
+    }
+    end() {
+      this.handlers.ended();
+    }
   }
-  close() {
-    this.closed = true;
-    this.readyState = FakeSource.CLOSED;
-  }
-  send(message: unknown) {
-    this.onmessage?.({ data: JSON.stringify(message) });
-  }
+  return { FakeSource };
+});
+vi.mock('../../../../packages/run-ui/app/utils/run-stream', () => ({
+  openDesktopRunStream: (url: string, handlers: ConstructorParameters<typeof FakeSource>[1]) =>
+    new FakeSource(url, handlers),
+}));
+
+/** The base64 of a frame's bytes as the window heard them. */
+async function base64Of(frame: unknown): Promise<string> {
+  const data = (frame as { data: Blob }).data;
+  return Buffer.from(await data.arrayBuffer()).toString('base64');
 }
 
 describe('the window’s stream of its runs', () => {
@@ -566,7 +591,6 @@ describe('the window’s stream of its runs', () => {
     toasts.length = 0;
     FakeSource.last = null;
     vi.stubGlobal('reactive', reactive);
-    vi.stubGlobal('EventSource', FakeSource);
     vi.stubGlobal('useToast', () => ({ add: (toast: unknown) => toasts.push(toast) }));
     vi.stubGlobal('$fetch', async (url: string, init: { body: Record<string, unknown> }) => {
       expect(url).toBe('/api/desktop/runs/commands');
@@ -1017,8 +1041,9 @@ describe('the window’s stream of its runs', () => {
     source.send(frame);
     // Another lane's, not watched, goes to nobody.
     source.send({ ...frame, lane: 1, data: '/9j/AB==' });
-    const { type: _type, ...heard } = frame;
-    expect(seen).toEqual([heard]);
+    const { type: _type, data: _data, ...heard } = frame;
+    expect(seen).toEqual([{ ...heard, data: expect.any(Blob) }]);
+    expect(await base64Of(seen[0])).toBe('/9j/AA==');
     // Why none comes goes to the listener, and is not kept in place of the image.
     const refused = {
       type: 'lane-frame',
@@ -1035,7 +1060,8 @@ describe('the window’s stream of its runs', () => {
     // A listener that comes later, as the tray opens again, gets the latest image at once.
     const later: unknown[] = [];
     const offLater = runs.onLaneFrame('desktop-7', 0, (f) => later.push(f));
-    expect(later).toEqual([expect.objectContaining({ data: '/9j/AA==' })]);
+    expect(later).toHaveLength(1);
+    expect(await base64Of(later[0])).toBe('/9j/AA==');
     offLater();
     // The run ends: its lanes are watched no more, and their images go.
     source.send({ type: 'session', session: sessionOf('desktop-7', [], { ended: true }) });

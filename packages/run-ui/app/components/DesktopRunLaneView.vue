@@ -25,7 +25,6 @@
  * on it again, or the page closes.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
-import { isViewFrameData } from '@piwitests/core/run-view';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/stop';
 import type { DesktopLaneFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
@@ -168,7 +167,6 @@ function heard(frame: DesktopLaneFrame, view: number): void {
     liveImage.value?.drop();
     return;
   }
-  if (!isViewFrameData(frame.data)) return;
   const seen = refusals;
   liveImage.value?.draw(frame, () => {
     shown.value = { ...at, view };

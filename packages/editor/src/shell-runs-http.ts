@@ -4,6 +4,7 @@
  * desktop build serves the same routes through Nitro.
  */
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { encodeRecord } from '@piwitests/core/run-channel';
 import { cookiesOf, headersOf, presentsToken } from './host-guard';
 import { readJsonBody } from './run-target-http';
 import { pathnameOf } from './run-target-routes';
@@ -19,7 +20,7 @@ import {
   presentsPicksToken,
 } from './shell-runs-routes';
 
-/** Every how many milliseconds an open stream gets a comment, so a gone window is noticed. */
+/** Every how many milliseconds an open stream gets a blank line, so a gone window is noticed. */
 const HEARTBEAT_MS = 15_000;
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -30,7 +31,10 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 /**
  * `GET DESKTOP_RUN_EVENTS_PATH` once the access token was checked: the window's stream, written straight to the
  * response so what it has not read is the response's own backlog (`writableLength`): past 1 MB a frame waits for it, and
- * past 32 MB the stream is cut, as the hub does with a WebSocket. The dashboard's Nitro route serves it too.
+ * past 32 MB the stream is cut, as the hub does with a WebSocket. The dashboard's Nitro route serves it too. It is
+ * framed as a worker's run connection is (`@piwitests/core/run-channel`): each message a line of JSON, each frame a run
+ * record of its message without the image and the JPEG's bytes (`encodeRecord`), and a blank line every
+ * `HEARTBEAT_MS`.
  */
 export async function serveRunEvents(req: IncomingMessage, res: ServerResponse, runs: ShellRuns | null): Promise<void> {
   req.resume();
@@ -40,13 +44,13 @@ export async function serveRunEvents(req: IncomingMessage, res: ServerResponse, 
   const start = () => {
     if (res.headersSent) return;
     res.writeHead(200, {
-      'Content-Type': 'text/event-stream',
+      'Content-Type': 'application/octet-stream',
       'Cache-Control': 'no-cache, no-transform',
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no',
     });
     heartbeat = setInterval(() => {
-      if (!gone) res.write(': heartbeat\n\n');
+      if (!gone) res.write('\n');
     }, HEARTBEAT_MS);
     heartbeat.unref?.();
   };
@@ -64,7 +68,12 @@ export async function serveRunEvents(req: IncomingMessage, res: ServerResponse, 
     send: (payload) => {
       if (gone) return;
       start();
-      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+      res.write(`${JSON.stringify(payload)}\n`);
+    },
+    image: (head, data) => {
+      if (gone) return;
+      start();
+      res.write(encodeRecord(head, data));
     },
     buffered: () => res.writableLength,
     close: () => {

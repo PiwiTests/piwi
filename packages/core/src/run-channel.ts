@@ -1444,7 +1444,15 @@ export type RunFrameRecord =
  */
 export function encodeRunRecord(record: RunFrameRecord): Uint8Array {
   const { data, ...message } = record;
-  const json = new TextEncoder().encode(JSON.stringify(message));
+  return encodeRecord(message, data);
+}
+
+/**
+ * A run record of any message and its bytes, framed as `encodeRunRecord` frames a worker's: `RUN_RECORD_MARK`, the
+ * header's length, the message as UTF-8 JSON, the data's length, then the data. `runChannelReader` reads it among lines.
+ */
+export function encodeRecord(header: object, data: Uint8Array): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(header));
   const bytes = new Uint8Array(9 + json.length + data.length);
   const view = new DataView(bytes.buffer);
   bytes[0] = RUN_RECORD_MARK;

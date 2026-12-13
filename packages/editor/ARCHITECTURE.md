@@ -1343,8 +1343,10 @@ viewers alone, paced as a stop's frames are, and none once its stop ended or its
 (`RunSessions.laneFrameGoes`). A worker whose `run-attach` lists `bytes` in `features` hears `bytes` as it attaches,
 then sends each image (`frame`, `lane-frame`) as a run record, the JPEG's bytes behind a JSON header, among its lines
 (`encodeRunRecord`, read by `runChannelReader` in `RecordChannel.accept`); a record anywhere but a worker's run
-connection closes it. The service hands viewers the image in base64. The viewers waiting for a lane share one start; a start the worker answers too late, or
-refuses, is turned off again, and a worker that leaves before it answered leaves its viewers watching the next one. At a
+connection closes it. The service keeps the image as it came (`FrameData`) and hands it on as bytes to a transport that
+takes them (`HubTransport.image`: the desktop window's stream, `serveRunEvents`, writes it as a run record among its
+lines), else in base64 (`frameText`: the WebSocket, the editor's client). The viewers waiting for a lane share one
+start; a start the worker answers too late, or refuses, is turned off again, and a worker that leaves before it answered leaves its viewers watching the next one. At a
 stop of its running test, which the lane's frames show, a viewer of the lane is a viewer of that stop: input, the
 intents in the window and `pick-at` are its, with no `view` of its own. At most 64 lanes of a run are watched at once.
 

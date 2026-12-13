@@ -2,7 +2,8 @@
 /**
  * Desktop shell only: the one image element a live view of a worker's page draws into, in the Local runs tray, for a
  * stop's view (`DesktopRunStopPage`) and a lane's (`DesktopRunLaneView`). Each frame is decoded aside and shown once
- * whole, the latest alone waiting meanwhile, and is kept nowhere else (`draw`). While the stop it shows takes the
+ * whole, the latest alone waiting meanwhile, from an address of its bytes let go once another frame shows or the image
+ * goes, and is kept nowhere else (`draw`). While the stop it shows takes the
  * window's input (`input`, while Interact is on), the pointer, the wheel and the keys on it go to the page: Tab leaves
  * the image unless a click took the keyboard, and Escape turns Interact off (`leave`), but goes to the page while a pick
  * or a check runs there (`input.acting`) and Pick on the image does not wait. A Shift+click, or a click while
@@ -52,12 +53,14 @@ const MAC = import.meta.client && /Mac|iPhone|iPad/.test(navigator.platform);
 const img = ref<HTMLImageElement | null>(null);
 const viewport = ref<{ width: number; height: number } | null>(null);
 /** A frame waiting while the one before decodes: the latest alone. */
-let next: { frame: { width: number; height: number; data: string }; shown?: () => void } | null = null;
+let next: { frame: { width: number; height: number; data: Blob }; shown?: () => void } | null = null;
 let decoding = false;
 /** Goes up as the frames waiting are dropped: one decoding before is not shown. */
 let generation = 0;
+/** The address of the bytes of the frame the image shows; null while it shows none. */
+let shownSrc: string | null = null;
 
-function draw(frame: { width: number; height: number; data: string }, shown?: () => void): void {
+function draw(frame: { width: number; height: number; data: Blob }, shown?: () => void): void {
   next = { frame, shown };
   if (!decoding) void drawFrames();
 }
@@ -68,23 +71,39 @@ async function drawFrames(): Promise<void> {
   while (next && at === generation) {
     const { frame, shown } = next;
     next = null;
-    const src = `data:image/jpeg;base64,${frame.data}`;
+    const src = URL.createObjectURL(frame.data);
     // Decoded aside first: the image shows the frame before until this one is whole.
     const decoded = new Image();
     decoded.src = src;
     try {
       await decoded.decode();
     } catch {
+      URL.revokeObjectURL(src);
       continue;
     }
-    if (at !== generation) break;
+    if (at !== generation) {
+      URL.revokeObjectURL(src);
+      break;
+    }
     viewport.value = { width: frame.width, height: frame.height };
     await nextTick();
-    if (img.value) img.value.src = src;
+    if (!img.value) {
+      URL.revokeObjectURL(src);
+      continue;
+    }
+    img.value.src = src;
+    letGo();
+    shownSrc = src;
     shown?.();
   }
   decoding = false;
   if (next) void drawFrames();
+}
+
+/** The address of the frame shown goes: the image shows another, or none. */
+function letGo(): void {
+  if (shownSrc) URL.revokeObjectURL(shownSrc);
+  shownSrc = null;
 }
 
 /** The frame waiting, and one decoding, are not shown: the image keeps the one it shows. */
@@ -97,6 +116,7 @@ function clear(): void {
   drop();
   viewport.value = null;
   img.value?.removeAttribute('src');
+  letGo();
 }
 
 defineExpose({
@@ -271,6 +291,7 @@ function onPaste(event: ClipboardEvent): void {
 onBeforeUnmount(() => {
   drop();
   stopInput();
+  letGo();
 });
 </script>
 

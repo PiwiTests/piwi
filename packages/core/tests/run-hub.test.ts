@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { EditorDiscovery } from '../src/editor-discovery';
-import { MAX_STOP_ERROR } from '../src/run-channel';
+import { encodeRecord, MAX_STOP_ERROR, runChannelReader } from '../src/run-channel';
 import {
   canStopRun,
   HUB_FEATURES,
@@ -28,10 +28,11 @@ import {
   MAX_HUB_PRESENCE,
   parseHubMessage,
   parseLiveAnswer,
+  readHubImageRecord,
   type HubMessage,
   type HubSession,
 } from '../src/run-hub';
-import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
+import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64 } from '../src/run-view';
 
 const json = (value: unknown) => JSON.stringify(value);
 
@@ -941,6 +942,53 @@ describe('a lane watched on the hub', () => {
       );
       expect(read).toEqual({ type: 'session', session });
     }
+  });
+
+  test('reads a frame a hub sent as a run record among its lines, checked as the message would be', () => {
+    const lane = {
+      type: 'lane-frame',
+      ref: 'ed-1',
+      lane: 1,
+      worker: 4,
+      test: 'abc',
+      since: null,
+      width: 1280,
+      height: 720,
+    };
+    const stop = { type: 'frame', ref: 'ed-1', worker: 4, since: 's1', width: 800, height: 600 };
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0]);
+    const heard: Array<{ line?: string; head?: unknown; data?: number[] }> = [];
+    const read = runChannelReader(
+      (line) => heard.push({ line }),
+      (header, data) => heard.push({ head: readHubImageRecord(header, data), data: [...data] }),
+      () => heard.push({ line: 'overflow' }),
+    );
+    const parts = [
+      new TextEncoder().encode('{"type":"listed"}\n'),
+      encodeRecord({ ...lane, page: 'p2' }, jpeg),
+      new TextEncoder().encode('\n'),
+      encodeRecord(stop, jpeg),
+    ];
+    const all = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+    let at = 0;
+    for (const part of parts) {
+      all.set(part, at);
+      at += part.length;
+    }
+    // Read in pieces of any length, it reads the same.
+    for (let i = 0; i < all.length; i += 7) read(all.subarray(i, i + 7));
+    expect(heard).toEqual([
+      { line: '{"type":"listed"}' },
+      { head: { ...lane, page: 'p2' }, data: [...jpeg] },
+      { head: stop, data: [...jpeg] },
+    ]);
+    expect(readHubImageRecord({ ...lane, page: 'two' }, jpeg)).toEqual(lane);
+    expect(readHubImageRecord(lane, new Uint8Array(0))).toBeNull();
+    expect(readHubImageRecord(lane, new Uint8Array(MAX_VIEW_FRAME + 1))).toBeNull();
+    expect(readHubImageRecord({ ...lane, refused: 'Too long.' }, jpeg)).toBeNull();
+    expect(readHubImageRecord({ ...lane, ref: 'not a ref!' }, jpeg)).toBeNull();
+    expect(readHubImageRecord({ ...stop, since: null }, jpeg)).toBeNull();
+    expect(readHubImageRecord({ ...lane, type: 'session' }, jpeg)).toBeNull();
   });
 });
 

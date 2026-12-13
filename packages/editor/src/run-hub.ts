@@ -64,6 +64,7 @@ import {
   type HubAnswer,
   type HubCodeIntent,
   type HubWindowAction,
+  type HubImageHead,
   type HubIntent,
   type HubMessage,
   type HubSession,
@@ -75,6 +76,9 @@ import type { RunControlResult, RunSession } from './protocol.js';
 import { sameToken } from './recorder/handoff.js';
 import {
   answerCodeOf,
+  frameBytes,
+  frameText,
+  type FrameData,
   type LaneViewFrame,
   type LaneViewLayer,
   type RunSessions,
@@ -178,6 +182,11 @@ export interface RunHubOptions {
 export interface HubTransport {
   /** Send one message, as the hub sends a WebSocket's. */
   send(message: HubMessage): void;
+  /**
+   * Send a frame of a stop or a lane as its message without the image and the JPEG's bytes, for a transport that
+   * carries bytes; a transport without it gets the frame through `send`, its JPEG in base64.
+   */
+  image?(head: HubImageHead, data: Uint8Array): void;
   /** What it holds unsent, in bytes: a frame waits while it holds more than 1 MB. */
   buffered(): number;
   /** The hub lets the peer go: it closes, or holds more than `MAX_HUB_BUFFERED` unsent. */
@@ -407,9 +416,10 @@ export class RunHub {
   private frame(connection: Connection, frame: ViewFrame): void {
     this.pace(connection, `${frame.ref} ${frame.worker}`, frame, (latest) => {
       // A frame of a stop that ended, or that the connection stopped watching, waits no more.
-      if (this.options.sessions.viewing(connection.viewer, latest.ref, latest.worker, latest.since)) {
-        this.send(connection, { type: 'frame', ...latest });
-      }
+      if (!this.options.sessions.viewing(connection.viewer, latest.ref, latest.worker, latest.since)) return;
+      if ('refused' in latest) return this.send(connection, { type: 'frame', ...latest });
+      const { data, ...head } = latest;
+      this.sendImage(connection, { type: 'frame', ...head }, data);
     });
   }
 
@@ -420,10 +430,11 @@ export class RunHub {
   private laneFrame(connection: Connection, frame: LaneViewFrame): void {
     this.pace(connection, `${frame.ref} lane ${frame.lane}`, frame, (latest) => {
       // A frame of a stop that ended, of a worker that left, or of a lane no longer watched waits no more.
-      if (this.options.sessions.laneFrameGoes(connection.viewer, latest)) {
-        const { pinned: _pinned, ...frame } = latest as LaneViewFrame & { pinned?: true };
-        this.send(connection, { type: 'lane-frame', ...frame });
-      }
+      if (!this.options.sessions.laneFrameGoes(connection.viewer, latest)) return;
+      const { pinned: _pinned, ...frame } = latest as LaneViewFrame & { pinned?: true };
+      if ('refused' in frame) return this.send(connection, { type: 'lane-frame', ...frame });
+      const { data, ...head } = frame;
+      this.sendImage(connection, { type: 'lane-frame', ...head }, data);
     });
   }
 
@@ -863,6 +874,13 @@ export class RunHub {
   /** Send a message through the connection's transport, which drops one that left too much unsent. */
   private send(connection: Connection, message: HubMessage): void {
     connection.transport.send(message);
+  }
+
+  /** A frame, as bytes to a transport that carries them, else its JPEG in base64 within the message. */
+  private sendImage(connection: Connection, head: HubImageHead, data: FrameData): void {
+    const { transport } = connection;
+    if (transport.image) transport.image(head, frameBytes(data));
+    else transport.send({ ...head, data: frameText(data) });
   }
 
   /** Each WebSocket that said hello hears a keepalive; one that did not answer the last ping is dropped. */
