@@ -133,34 +133,38 @@ takes a Playwright server endpoint. For a CDP endpoint, call `connectOverCDP` in
 import { test as base } from '@playwright/test';
 import { piwiFixtures } from '@piwitests/reporter';
 
-export const attached = base.extend({
-  browser: [async ({ playwright }, use) => {
-    const endpoint = process.env.PIWI_FIXTURE_CDP_URL;
-    const browser = endpoint
-      ? await playwright.chromium.connectOverCDP(endpoint)
-      : await playwright.chromium.launch({ channel: 'chrome' });
-    try {
-      await use(browser);
-    } finally {
-      await browser.close();
-    }
-  }, { scope: 'worker' }],
-});
+const cdpUrl = process.env.BROWSER_CDP_URL;
+
+const attached = cdpUrl
+  ? base.extend({
+      browser: [async ({ playwright }, use) => {
+        const browser = await playwright.chromium.connectOverCDP(cdpUrl);
+        try {
+          await use(browser);
+        } finally {
+          await browser.close();
+        }
+      }, { scope: 'worker' }],
+    })
+  : base;
 
 export const test = attached.extend(piwiFixtures);
 export { expect } from '@playwright/test';
 ```
 
-Set `PIWI_FIXTURE_CDP_URL` in the test runner's environment to run against the existing browser.
-With no endpoint set, this example uses locally installed Chrome. Use a disposable test browser.
-A hosted endpoint can grant full control of its browser. Keep the entire URL private. For example,
-[Cloudbrowser's virtual browser guide](https://cloudbrowser.tv/virtual-browser#virtual-browser-automation)
-shows how to create its browser-level CDP URL.
+Set `BROWSER_CDP_URL` in the test runner's environment to run against the existing browser. With
+no address set, Playwright uses the project's browser settings. Use a disposable test browser.
+A hosted endpoint can grant full control of its browser. Keep the entire URL private. Playwright's
+[`connectOverCDP`](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)
+reference describes the connection and its limits.
 
 Import `test` from this fixture file in each spec, and keep the usual wrapped Playwright config.
 The test runner still sends results to Piwi. The attached browser uses its own network to open your
-application, so use an application address reachable from that browser. The fixture disconnects
-its client at worker teardown. The owner still manages the browser's lifetime.
+application, so use an application address reachable from that browser.
+[`checkBaseUrl`](/reference/reporter-options#checkbaseurl) checks from the test runner and cannot
+see the attached browser fixture. An address reachable only from the runner can pass that check
+and then fail in the browser. The fixture disconnects its client at worker teardown. The owner
+still manages the browser's lifetime.
 
 ## Cost & opt-outs
 
