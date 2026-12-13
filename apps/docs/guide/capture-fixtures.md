@@ -121,50 +121,7 @@ export const test = mergeTests(myTest, extendPiwiFixtures(base))
 Two rules:
 
 - The fixture names **`piwiCapture`** and **`piwiResources`** (the [resource ledger](/features/resource-leaks)) are reserved: a fixture of your own with either name replaces Piwi's.
-- If you **override `browser` or `page` yourself**, extend with `piwiFixtures` *after* your override so the capture wrapping still applies.
-
-### Attach to an existing Chromium browser
-
-A browser fixture can attach to Chromium over CDP before `piwiFixtures` wraps it. Use this when a
-browser is already running and you have its browser-level CDP URL. Playwright's `connectOptions`
-takes a Playwright server endpoint. For a CDP endpoint, call `connectOverCDP` in the fixture:
-
-```typescript
-import { test as base } from '@playwright/test';
-import { piwiFixtures } from '@piwitests/reporter';
-
-const cdpUrl = process.env.BROWSER_CDP_URL;
-
-const attached = cdpUrl
-  ? base.extend({
-      browser: [async ({ playwright }, use) => {
-        const browser = await playwright.chromium.connectOverCDP(cdpUrl);
-        try {
-          await use(browser);
-        } finally {
-          await browser.close();
-        }
-      }, { scope: 'worker' }],
-    })
-  : base;
-
-export const test = attached.extend(piwiFixtures);
-export { expect } from '@playwright/test';
-```
-
-Set `BROWSER_CDP_URL` in the test runner's environment to run against the existing browser. With
-no address set, Playwright uses the project's browser settings. Use a disposable test browser.
-A hosted endpoint can grant full control of its browser. Keep the entire URL private. Playwright's
-[`connectOverCDP`](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)
-reference describes the connection and its limits.
-
-Import `test` from this fixture file in each spec, and keep the usual wrapped Playwright config.
-The test runner still sends results to Piwi. The attached browser uses its own network to open your
-application, so use an application address reachable from that browser.
-[`checkBaseUrl`](/reference/reporter-options#checkbaseurl) checks from the test runner and cannot
-see the attached browser fixture. An address reachable only from the runner can pass that check
-and then fail in the browser. The fixture disconnects its client at worker teardown. The owner
-still manages the browser's lifetime.
+- If you **override `browser` or `page` yourself**, extend with `piwiFixtures` *after* your override so the capture wrapping still applies. See [Remote browsers](./remote-browsers#attach-to-a-running-chromium-over-cdp).
 
 ## Cost & opt-outs
 
