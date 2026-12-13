@@ -917,6 +917,18 @@ describe('a lane watched on the hub', () => {
     for (const page of ['page', 'p0', 2, null]) {
       expect(parseHubCommand(json({ ...watch, page }))).toMatchObject({ type: 'invalid', id: 3 });
     }
+    // The pace a connection shows the lane at, at a hub whose features list it.
+    expect(HUB_FEATURES).toContain('pace');
+    const pace = { fps: 5, width: 480, height: 300 };
+    expect(parseHubCommand(json({ ...watch, page: 'p2', pace }))).toEqual({ ...watch, page: 'p2', pace });
+    expect(parseHubCommand(json({ ...watch, layers: ['calls'], pace }))).toEqual({ ...watch, layers: ['calls'], pace });
+    for (const bad of [{ ...pace, fps: 16 }, { ...pace, width: 2000 }, { fps: 5 }, 5, null]) {
+      expect(parseHubCommand(json({ ...watch, pace: bad }))).toMatchObject({
+        type: 'invalid',
+        id: 3,
+        message: expect.stringContaining('watch names its pace'),
+      });
+    }
     const frame = {
       type: 'lane-frame',
       ref: 'ed-1',

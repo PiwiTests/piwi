@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
+  DEFAULT_LANE_PACE,
+  FOCUSED_LANE_PACE,
   FrameAcks,
   LatestPacer,
+  MAX_LANE_FPS,
   MAX_HELD_FRAMES,
   MAX_VIEW_COORD,
   MAX_VIEW_EVENTS,
@@ -17,6 +20,8 @@ import {
   isViewKeyCombo,
   isViewPoint,
   isViewSize,
+  fastestLanePace,
+  readLanePace,
   readViewInput,
   viewSize,
   type ViewInput,
@@ -245,6 +250,26 @@ describe('a frame', () => {
 
 describe('the pace of the view', () => {
   afterEach(() => vi.useRealTimers());
+
+  test('a lane’s viewers ask a pace within the bounds, the fastest and the largest of them going', () => {
+    expect(readLanePace(FOCUSED_LANE_PACE)).toEqual({
+      fps: MAX_LANE_FPS,
+      width: MAX_VIEW_WIDTH,
+      height: MAX_VIEW_HEIGHT,
+    });
+    expect(readLanePace(DEFAULT_LANE_PACE)).toEqual(DEFAULT_LANE_PACE);
+    expect(readLanePace({ fps: 1, width: 64, height: 64, extra: true })).toEqual({ fps: 1, width: 64, height: 64 });
+    for (const pace of [{ fps: 1, width: 63, height: 64 }, { fps: '5', width: 640, height: 400 }, [], 'fast']) {
+      expect(readLanePace(pace)).toBeNull();
+    }
+    expect(fastestLanePace([])).toEqual(DEFAULT_LANE_PACE);
+    expect(
+      fastestLanePace([
+        { fps: 5, width: 640, height: 300 },
+        { fps: 15, width: 320, height: 400 },
+      ]),
+    ).toEqual({ fps: 15, width: 640, height: 400 });
+  });
 
   test('counts at most so many units in each second', () => {
     let now = 0;

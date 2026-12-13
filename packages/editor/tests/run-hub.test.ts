@@ -346,7 +346,7 @@ describe('the handshake', () => {
       client: 'Test Editor',
       roots: [dir],
       keepaliveMs: KEEPALIVE_MS,
-      features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'trace', 'pages', 'share-window'],
+      features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'trace', 'pages', 'pace', 'share-window'],
     });
     client.socket.close();
   });
@@ -1043,7 +1043,9 @@ describe('stopping a whole run', () => {
     }))!;
     try {
       const { welcome, answer } = await stopOn(own, 'ed-1');
-      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'pages'] });
+      expect(welcome).toMatchObject({
+        features: ['peers', 'lanes', 'hold', 'presence', 'stop', 'layers', 'pages', 'pace'],
+      });
       expect(answer).toEqual({ type: 'answer', id: 4, ok: true, message: 'Test Editor stops the run.' });
       expect(stopped).toEqual(['ed-1']);
     } finally {
@@ -1060,7 +1062,7 @@ describe('stopping a whole run', () => {
       await new Promise((resolve) => socket.on('open', resolve));
       socket.send(JSON.stringify({ type: 'hello', token: own.token }));
       const welcome = await waitFor(() => heard.find((m) => m.type === 'welcome'));
-      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages'] });
+      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace'] });
       socket.send(JSON.stringify({ type: 'share', id: 5, on: true, scope: 'window' }));
       expect(await waitFor(() => heard.find((m) => m.type === 'answer'))).toEqual({
         type: 'answer',
@@ -1078,7 +1080,7 @@ describe('stopping a whole run', () => {
     const own = (await ownHub(() => ({ command: null, label: null, project: null })))!;
     try {
       const { welcome, answer } = await stopOn(own, 'ed-1');
-      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages'] });
+      expect(welcome).toMatchObject({ features: ['peers', 'lanes', 'hold', 'presence', 'layers', 'pages', 'pace'] });
       expect(answer).toEqual({
         type: 'answer',
         id: 4,

@@ -1367,6 +1367,15 @@ stop's: input and the actions at the stop are not its (`watching`). The service 
 the worker's `lane-pages` no longer lists, and of a lane's pins as another worker takes the slot or its last worker
 leaves (`letGoOfPins`), each telling the worker the pins left (`sendPins`).
 
+A `watch` also names its pace (`pace`, at a hub whose `welcome` lists `pace`; `LaneParams.pace`, kept per viewer in
+`Session.lanePaces`): the most frames it takes a second, 1 to `MAX_LANE_FPS` (15), and the largest frame it draws in
+device pixels, 64 to 1280 by 800 (`readLanePace`). A viewer that names none goes at a stop's own view's pace
+(`DEFAULT_LANE_PACE`: 10 a second, 1280 by 800); the editor's worker panel and the desktop window ask a lane shown alone
+(`FOCUSED_LANE_PACE`). A worker whose `run-attach` lists `pace` in `features` hears, as its lane view begins and when
+it changed (`sendPace`, `Worker.paceSent`), the fastest pace and the largest size of the viewers that pin none, and of
+each pinned page those of its viewers (`fastestLanePace`); while every viewer pins a page, the lane's own page goes at a
+tile's pace and the filmstrip's thumbnail size (`LEAST_LANE_PACE`), which its filmstrip is taken from.
+
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a
 later `watch` changes them (`LaneParams.layers`, kept per viewer in `Session.laneLayers`). The lane's worker, when its

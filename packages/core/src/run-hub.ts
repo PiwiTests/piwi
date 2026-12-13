@@ -43,7 +43,20 @@ import {
   type LaneLayerData,
   type LanePage,
 } from './run-channel';
-import { isViewFrameData, isViewPoint, isViewSize, MAX_VIEW_FRAME, readViewInput, type ViewInput } from './run-view';
+import {
+  isViewFrameData,
+  isViewPoint,
+  isViewSize,
+  MAX_LANE_FPS,
+  MAX_VIEW_FRAME,
+  MAX_VIEW_HEIGHT,
+  MAX_VIEW_WIDTH,
+  MIN_LANE_SIDE,
+  readLanePace,
+  readViewInput,
+  type LanePace,
+  type ViewInput,
+} from './run-view';
 
 /** The WebSocket's path. */
 export const HUB_PATH = '/piwi/hub';
@@ -82,7 +95,8 @@ export const MAX_HUB_PRESENCE = 16;
  * layers beside its frames (`layers`: `watch`'s `layers`, its messages `lane-layer`), and opens a lane's running test's
  * trace so far in Playwright's trace viewer on its machine (`trace`: the command `openTrace`, for a worker whose
  * `traces` says its reporter answers where the trace grows), lists a watched lane's pages and shows the one a
- * connection pins (`pages`: a worker's `pages`, `watch`'s `page`, a `lane-frame`'s `page`), and shares each run of its editor window live until the
+ * connection pins (`pages`: a worker's `pages`, `watch`'s `page`, a `lane-frame`'s `page`), sends each connection's
+ * frames of a lane at the pace and size it asks (`pace`: `watch`'s `pace`), and shares each run of its editor window live until the
  * person stops (`share-window`: `share` with `scope: 'window'`, its state the message `share-window`). A reader keeps
  * those it knows; a hub that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop`
  * out, one whose host cannot start the trace viewer leaves `trace` out, and one whose host is no editor window leaves
@@ -97,6 +111,7 @@ export type HubFeature =
   | 'layers'
   | 'trace'
   | 'pages'
+  | 'pace'
   | 'share-window';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
@@ -109,6 +124,7 @@ export const HUB_FEATURES: readonly HubFeature[] = [
   'layers',
   'trace',
   'pages',
+  'pace',
 ];
 
 /** The features a reader of this version knows: `HUB_FEATURES`, and `share-window`, an editor window's alone. */
@@ -573,9 +589,21 @@ export type HubCommand =
    * (`HubLaneLayerMessage`, `@piwitests/core/live-layers`), none without it; a later `watch` on changes them, and one
    * that lists `text` asks for the page's text now. `page`, at a hub whose features list `pages`, pins one of the lane's
    * pages (`HubWorker.pages`): the connection's frames of the lane show it in place of the page the lane shows, and
-   * take no input; a later `watch` on without it shows the lane's page again.
+   * take no input; a later `watch` on without it shows the lane's page again. `pace`, at a hub whose features list
+   * `pace`, is how fast and how large this connection shows the lane's frames (`LanePace`), as the worker of a reporter
+   * that takes it sends them: a later `watch` on changes it, and one without it asks a stop's own view's pace
+   * (`DEFAULT_LANE_PACE`).
    */
-  | { type: 'watch'; id: number; ref: string; lane: number; on: boolean; layers?: LaneLayer[]; page?: string }
+  | {
+      type: 'watch';
+      id: number;
+      ref: string;
+      lane: number;
+      on: boolean;
+      layers?: LaneLayer[];
+      page?: string;
+      pace?: LanePace;
+    }
   /**
    * Open the running test's trace so far of the lane `lane` (Playwright's `parallelIndex`) of the run in Playwright's
    * trace viewer, on the hub's machine (**Open the trace so far**), at a hub whose features list `trace`: the hub asks
@@ -970,11 +998,19 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
       return invalid('watch names the page it pins as the worker lists it: p1, p2…');
     }
     const page = value.page === undefined ? {} : { page: value.page as string };
+    const pace = value.pace === undefined ? null : readLanePace(value.pace);
+    if (value.pace !== undefined && !pace) {
+      return invalid(
+        `watch names its pace as frames a second, 1 to ${MAX_LANE_FPS}, and the largest frame it draws, ` +
+          `${MIN_LANE_SIDE} to ${MAX_VIEW_WIDTH} by ${MAX_VIEW_HEIGHT} pixels: { fps, width, height }.`,
+      );
+    }
+    const paced = pace ? { pace } : {};
     if (value.layers === undefined)
-      return { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, ...page };
+      return { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, ...page, ...paced };
     const layers = readLaneLayers(value.layers);
     return layers
-      ? { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, layers, ...page }
+      ? { type: 'watch', id, ref: value.ref, lane: value.lane, on: value.on, layers, ...page, ...paced }
       : invalid('watch names its layers in a list: calls, events, text, filmstrip.');
   }
   if (value.type === 'openTrace') {

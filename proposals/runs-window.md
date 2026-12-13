@@ -11,7 +11,10 @@ hub (`bytes`), every page of a lane is listed and a viewer pins one (`pages`), a
 image of a page that stood still. The desktop tray's lane view and both editors' worker panels list the pages and pin
 one, and the desktop window gets its frames as bytes: step 1 is built. Bytes to the editors' pages moved to step 5,
 whose page reads the hub in each editor; until then their one lane comes as base64 in the language server's
-notifications, about 1.6% of a core at 15 frames a second. Still to come: steps 2 to 8. The still image is a JPEG at quality 90, not a
+notifications, about 1.6% of a core at 15 frames a second. In step 2, each viewer of a lane names its pace and size
+(`pace`): the worker sends each page at the fastest pace and the largest size its viewers ask, and the editors' worker
+panels and the desktop window ask 15 frames a second; tiles ask theirs with the Runs window. Still to come: the rest of
+step 2, then steps 3 to 8. The still image is a JPEG at quality 90, not a
 PNG, until masking leaves the test's thread (spike C): the mask decodes and encodes JPEG there. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept still runs on its own (`npm run poc`, `poc:firefox`,

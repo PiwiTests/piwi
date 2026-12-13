@@ -966,7 +966,17 @@ describe('the run channel', () => {
         features: ['view-lane'],
       } satisfies RunToHub;
       expect(parseRunToHub(line(attach))).toEqual(attach);
-      expect(RUN_FEATURES).toEqual(['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes', 'pages']);
+      expect(RUN_FEATURES).toEqual([
+        'view-lane',
+        'give-up',
+        'front',
+        'layers',
+        'trace',
+        'positions',
+        'bytes',
+        'pages',
+        'pace',
+      ]);
       expect(parseRunToHub(line({ ...attach, features: ['fly', 'view-lane'] }))).toMatchObject({
         features: ['view-lane'],
       });
@@ -1447,6 +1457,33 @@ describe('a lane’s pages', () => {
     const many = Array.from({ length: MAX_LANE_PINS + 1 }, (_, i) => `p${i + 1}`);
     for (const pages of [many, ['page'], 'p1', [2]]) {
       expect(parseHubToRun(JSON.stringify({ type: 'pins', pages }))).toBeNull();
+    }
+  });
+
+  test('reads a pace: the lane’s, and each pinned page’s, within the bounds a viewer may ask', () => {
+    const lane = { fps: 5, width: 640, height: 400 };
+    const pinned = { page: 'p2', fps: 15, width: 1280, height: 800 };
+    expect(RUN_FEATURES).toContain('pace');
+    expect(parseHubToRun(JSON.stringify({ type: 'pace', lane, pins: [pinned] }))).toEqual({
+      type: 'pace',
+      lane,
+      pins: [pinned],
+    });
+    expect(parseHubToRun(JSON.stringify({ type: 'pace', lane, pins: [] }))).toEqual({ type: 'pace', lane, pins: [] });
+    const many = Array.from({ length: MAX_LANE_PINS + 1 }, (_, i) => ({ ...pinned, page: `p${i + 1}` }));
+    for (const pace of [
+      { lane: { ...lane, fps: 0 }, pins: [] },
+      { lane: { ...lane, fps: 16 }, pins: [] },
+      { lane: { ...lane, width: 63 }, pins: [] },
+      { lane: { ...lane, height: 801 }, pins: [] },
+      { lane: { ...lane, fps: 2.5 }, pins: [] },
+      { lane, pins: many },
+      { lane, pins: [pinned, pinned] },
+      { lane, pins: [{ ...pinned, page: 'page' }] },
+      { lane },
+      { pins: [] },
+    ]) {
+      expect(parseHubToRun(JSON.stringify({ type: 'pace', ...pace }))).toBeNull();
     }
   });
 });

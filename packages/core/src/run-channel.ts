@@ -54,7 +54,9 @@ import {
   isViewKeyCombo,
   isViewPoint,
   isViewSize,
+  readLanePace,
   readViewInput,
+  type LanePace,
   type ViewInput,
 } from './run-view';
 
@@ -200,9 +202,19 @@ export type RunTake = RunIntent | RunQuery | RunViewTake | RunAgentTake | RunCon
  * as asked (`positions`: the message `positions`, its `position` messages); send each image of a page as a run
  * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`); and, while its lane
  * view is on, list the pages of its lane and show the ones its viewers pin (`pages`: the messages `lane-pages` and
- * `pins`, a `lane-frame`'s `page` and `pinned`).
+ * `pins`, a `lane-frame`'s `page` and `pinned`); and send each page's frames at the pace and size its viewers ask
+ * (`pace`: the message `pace`).
  */
-export type RunFeature = 'view-lane' | 'give-up' | 'front' | 'layers' | 'trace' | 'positions' | 'bytes' | 'pages';
+export type RunFeature =
+  | 'view-lane'
+  | 'give-up'
+  | 'front'
+  | 'layers'
+  | 'trace'
+  | 'positions'
+  | 'bytes'
+  | 'pages'
+  | 'pace';
 
 /** Everything a worker does beyond `takes`: a worker of an older reporter lists fewer, or none. */
 export const RUN_FEATURES: readonly RunFeature[] = [
@@ -214,6 +226,7 @@ export const RUN_FEATURES: readonly RunFeature[] = [
   'positions',
   'bytes',
   'pages',
+  'pace',
 ];
 
 /** The most pages a `lane-pages` lists, the page shown always among them. */
@@ -224,6 +237,9 @@ export const MAX_LANE_PINS = 4;
 
 /** The longest address of a page a `lane-pages` carries, its credentials hidden. */
 export const MAX_LANE_PAGE_URL = 2048;
+
+/** The pace and size of a page of the lane its viewers pin (`pace`'s `pins`). */
+export type LanePinPace = LanePace & { page: string };
 
 /** A page of a lane, as `lane-pages` lists it and a `lane-frame` names it (`page`): `p` and a number of the worker's. */
 export function isLanePageId(value: unknown): value is string {
@@ -769,6 +785,13 @@ export type HubToRun =
    * for `lane-pages`, sent at once and as they change while the lane view is on.
    */
   | { type: 'pins'; pages: string[] }
+  /**
+   * How the lane's viewers show its frames, to a worker that lists `pace` in `features`, while its lane view is on: the
+   * fastest pace and the largest size the viewers of the page the lane shows ask (`lane`), and of each page they pin
+   * (`pins`), whose frames go at that pace at most, fitting that size. Until one comes, and for a pinned page it leaves
+   * out, frames go as a stop's own view sends them (`DEFAULT_LANE_PACE`).
+   */
+  | { type: 'pace'; lane: LanePace; pins: LanePinPace[] }
   /** The run's breakpoints from now on, in place of `PIWI_PAUSE_AT` and of the ones sent before. */
   | { type: 'breakpoints'; places: Place[] }
   /** Stop before the next call of the running test, or of the next test. */
@@ -1581,6 +1604,19 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
     }
     case 'bytes':
       return { type: 'bytes' };
+    case 'pace': {
+      const lane = readLanePace(value.lane);
+      const { pins } = value;
+      if (!lane || !Array.isArray(pins) || pins.length > MAX_LANE_PINS) return null;
+      const read: LanePinPace[] = [];
+      for (const pin of pins) {
+        const pace = readLanePace(pin);
+        const page = (pin as { page?: unknown } | null)?.page;
+        if (!pace || !isLanePageId(page) || read.some((known) => known.page === page)) return null;
+        read.push({ ...pace, page });
+      }
+      return { type: 'pace', lane, pins: read };
+    }
     case 'attached': {
       const holds = readHolds(value.holds);
       if (!holds) return null;

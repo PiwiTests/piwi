@@ -779,9 +779,9 @@ export class RunHub {
           // The answer is a sentence: the trace's path stays with the hub.
           return reply(await sessions.openTrace({ ref: command.ref, lane: command.lane }));
         case 'watch': {
-          const { ref, lane, on, layers, page } = command;
+          const { ref, lane, on, layers, page, pace } = command;
           const answer = await sessions.watchLane(
-            { ref, lane, on, ...(layers ? { layers } : {}), ...(page ? { page } : {}) },
+            { ref, lane, on, ...(layers ? { layers } : {}), ...(page ? { page } : {}), ...(pace ? { pace } : {}) },
             connection.viewer,
           );
           reply(answer);

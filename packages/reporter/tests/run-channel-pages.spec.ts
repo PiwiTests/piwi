@@ -12,8 +12,9 @@ import { startServer, type FakeServer, withoutCi } from './_helpers.js';
 /**
  * The pages of a worker's lane, in a real Playwright run through the built package: a fake editor service on the socket
  * the run names asks the worker's lane, then for its pages (`pins`, none yet), hears them listed as a test opens a
- * second page and navigates it, pins that page, and hears its frames apart from the lane's, each naming its page. A
- * test whose page stands still then sends a sharper image of it, once the page painted nothing new for a moment.
+ * second page and navigates it, pins that page at a pace of its own and the lane at another, and hears the pinned page's
+ * frames apart from the lane's, each naming its page and no larger than its pace's size. A test whose page stands
+ * still then sends a sharper image of it, once the page painted nothing new for a moment.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -24,6 +25,9 @@ const TOKEN = 'run-pages-token-0123456789';
 const requireHere = createRequire(import.meta.url);
 const VIEWPORT = { width: 1000, height: 640 };
 const SECOND = { width: 500, height: 400 };
+/** The pace the service asks of the lane view and of the page pinned, once a page to pin is listed. */
+const LANE_PACE = { fps: 5, width: 400, height: 256 };
+const PIN_PACE = { fps: 15, width: 250, height: 200 };
 /** How long the test looks at its pages, before and after the second one navigates. */
 const LOOK_MS = 1500;
 
@@ -74,7 +78,10 @@ let requests = 0;
 
 const send = (message: HubToRun) => socket!.write(`${JSON.stringify(message)}\n`);
 
-/** The editor's side: the lane view on and its pages asked from the attach, the first page it does not show pinned. */
+/**
+ * The editor's side: the lane view on and its pages asked from the attach, the first page it does not show pinned, the
+ * pace told first so the pinned page's frames all go at its own.
+ */
 function onMessage(message: RunToHub): void {
   if (message.type === 'run-attach') {
     send({ type: 'request', request: ++requests, what: 'view-lane', on: true });
@@ -85,6 +92,7 @@ function onMessage(message: RunToHub): void {
   const other = message.pages.find((page) => !page.shown);
   if (!other) return;
   pinned = other.page;
+  send({ type: 'pace', lane: LANE_PACE, pins: [{ page: pinned, ...PIN_PACE }] });
   send({ type: 'pins', pages: [pinned] });
 }
 
@@ -108,6 +116,19 @@ function firstQuantum(base64: string): number | null {
     if (data[at] !== 0xff) return null;
     const marker = data[at + 1]!;
     if (marker === 0xdb) return data[at + 5]!;
+    at += 2 + data.readUInt16BE(at + 2);
+  }
+  return null;
+}
+
+/** A JPEG's size in pixels, from its frame header. */
+function jpegSize(base64: string): { width: number; height: number } | null {
+  const data = Buffer.from(base64, 'base64');
+  for (let at = 2; at + 9 < data.length;) {
+    if (data[at] !== 0xff) return null;
+    const marker = data[at + 1]!;
+    if (marker === 0xc0 || marker === 0xc2)
+      return { height: data.readUInt16BE(at + 5), width: data.readUInt16BE(at + 7) };
     at += 2 + data.readUInt16BE(at + 2);
   }
   return null;
@@ -233,6 +254,17 @@ describe('the pages of a worker’s lane', () => {
     for (const frame of ofLane.filter((m) => m.test === testId('two pages'))) {
       expect(frame).toMatchObject({ page: shown, ...VIEWPORT });
     }
+  });
+
+  it('sends each view’s frames, a sharper image included, at the size its pace names', () => {
+    const frames = laneFrames();
+    const ofLane = frames.filter((m) => !m.pinned);
+    for (const frame of frames.filter((m) => m.pinned)) {
+      expect(jpegSize(frame.data)).toEqual({ width: 250, height: 200 });
+    }
+    const after = ofLane.filter((m) => m.test === testId('still page'));
+    expect(after.length).toBeGreaterThan(0);
+    for (const frame of after) expect(jpegSize(frame.data)).toEqual({ width: 400, height: 256 });
   });
 
   it('sends a sharper image of a page that stood still, and none of a page that keeps painting', () => {

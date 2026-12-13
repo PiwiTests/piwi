@@ -32,6 +32,7 @@ import {
   type RunEvent,
   type RunHold,
   type RunActing,
+  type LanePinPace,
   type RunIntent,
   type RunTake,
   type RunToHub,
@@ -41,6 +42,7 @@ import {
   type UnknownMessage,
 } from '@piwitests/core/run-channel';
 import {
+  DEFAULT_LANE_PACE,
   MAX_VIEW_EVENT_RATE,
   MAX_VIEW_FPS,
   MAX_VIEW_FRAME,
@@ -50,6 +52,7 @@ import {
   RateWindow,
   STILL_QUALITY,
   VIEW_QUALITY,
+  type LanePace,
   type ViewButton,
   type ViewInput,
 } from '@piwitests/core/run-view';
@@ -268,11 +271,17 @@ interface View {
 }
 
 let view: View | null = null;
-/** The lane view, while the editor's viewers watch the worker's lane (`view-lane`). */
+/** The lane view, while the editor's viewers watch the worker's lane (`view-lane`), and its sink. */
 let laneView: LaneSubscription | null = null;
+let laneSink: LaneSink | null = null;
 /** The pages of the lane the editor's viewers pin (`pins`), each shown while the lane view is on, by its id. */
 let pinsAsked: readonly string[] = [];
-const pinViews = new Map<string, LaneSubscription>();
+const pinViews = new Map<string, { view: LaneSubscription; sink: LaneSink }>();
+/**
+ * The pace and the size the editor's viewers ask of the lane view and of each page pinned (`pace`), while the lane view
+ * is on; null until the editor tells one, each view then going at a stop's own view's (`DEFAULT_LANE_PACE`).
+ */
+let paceAsked: { lane: LanePace; pins: readonly LanePinPace[] } | null = null;
 /** What the editor was told of the lane's pages last (`lane-pages`), once it asked for them (`pins`). */
 let pagesTold: string | null = null;
 let unhearPages: (() => void) | null = null;
@@ -811,30 +820,34 @@ function startLaneView(): IntentAnswer {
   if (laneView) {
     // A viewer that came later: the latest frame, call log, filmstrip, text and pages go again.
     laneView.resend();
-    for (const pinned of pinViews.values()) pinned.resend();
+    for (const pinned of pinViews.values()) pinned.view.resend();
     applyLayers(layersAsked);
     tellPages(true);
     return { ok: true, message: 'The live view is on.' };
   }
   laneGeneration++;
-  laneView = subscribeLane({
-    ...VIEW_FRAMES,
-    busy: framesBackedUp,
-    send: (frame) => {
-      // A frame of the lane names its test: a stop held outside one shows on its own view alone.
-      if (frame.test === null) return;
-      tellFrame({
-        type: 'lane-frame',
-        test: frame.test,
-        stop: frame.stop,
-        width: frame.width,
-        height: frame.height,
-        data: frame.data,
-        page: frame.page,
-      });
+  laneSink = paced(
+    {
+      ...VIEW_FRAMES,
+      busy: framesBackedUp,
+      send: (frame) => {
+        // A frame of the lane names its test: a stop held outside one shows on its own view alone.
+        if (frame.test === null) return;
+        tellFrame({
+          type: 'lane-frame',
+          test: frame.test,
+          stop: frame.stop,
+          width: frame.width,
+          height: frame.height,
+          data: frame.data,
+          page: frame.page,
+        });
+      },
+      refuse: (why, at) => tellHub({ type: 'lane-frame', test: at.test, stop: at.stop, refused: why ?? TOO_HEAVY }),
     },
-    refuse: (why, at) => tellHub({ type: 'lane-frame', test: at.test, stop: at.stop, refused: why ?? TOO_HEAVY }),
-  });
+    paceOf(null),
+  );
+  laneView = subscribeLane(laneSink);
   // The test's filmstrip is taken while the lane view is on, whether a viewer asks for it now or later.
   laneFilmstrip();
   applyLayers(layersAsked);
@@ -853,14 +866,48 @@ function applyPins(pages: readonly string[]): void {
   for (const [id, pinned] of pinViews) {
     if (laneView && pages.includes(id)) continue;
     pinViews.delete(id);
-    void within(pinned.close(), VIEW_END_MS);
+    void within(pinned.view.close(), VIEW_END_MS);
   }
   if (!laneView) return;
   for (const id of pages) {
     const page = pinViews.has(id) ? null : lanePageById(id);
-    if (page) pinViews.set(id, subscribeLane(pinSink(page)));
+    if (!page) continue;
+    const sink = paced(pinSink(page), paceOf(id));
+    pinViews.set(id, { view: subscribeLane(sink), sink });
   }
   tellPages(false);
+}
+
+/**
+ * Have the lane view and each pinned page go at the pace and the size the editor's viewers ask from now on, a view
+ * whose pace stays as it was going on as it was.
+ */
+function applyPace(lane: LanePace, pins: readonly LanePinPace[]): void {
+  paceAsked = { lane, pins };
+  if (laneView && laneSink) repace(laneView, laneSink, paceOf(null));
+  for (const [id, pinned] of pinViews) repace(pinned.view, pinned.sink, paceOf(id));
+}
+
+/** Have a view go at a pace from now on, when it goes at another. */
+function repace(view: LaneSubscription, sink: LaneSink, pace: LanePace): void {
+  if (sink.fps === pace.fps && sink.maxWidth === pace.width && sink.maxHeight === pace.height) return;
+  paced(sink, pace);
+  view.asked();
+}
+
+/** The pace the editor's viewers ask of the lane view (`page` null), or of a page pinned. */
+function paceOf(page: string | null): LanePace {
+  if (!paceAsked) return DEFAULT_LANE_PACE;
+  if (page === null) return paceAsked.lane;
+  return paceAsked.pins.find((pin) => pin.page === page) ?? DEFAULT_LANE_PACE;
+}
+
+/** A view's sink at a pace: as many frames a second, and none larger than its size. */
+function paced(sink: LaneSink, pace: LanePace): LaneSink {
+  sink.fps = pace.fps;
+  sink.maxWidth = pace.width;
+  sink.maxHeight = pace.height;
+  return sink;
 }
 
 /** A sink of a page a viewer pinned: its frames go as `lane-frame` with `pinned`, to the viewers that pinned it. */
@@ -913,12 +960,14 @@ function tellPages(again: boolean): void {
 async function stopLaneView(): Promise<IntentAnswer> {
   const shown = laneView;
   laneView = null;
+  laneSink = null;
   laneGeneration++;
   applyLayers(new Set());
-  // The pins end with the lane view.
+  // The pins and the pace end with the lane view.
   pinsAsked = [];
+  paceAsked = null;
   pagesTold = null;
-  for (const pinned of pinViews.values()) void within(pinned.close(), VIEW_END_MS);
+  for (const pinned of pinViews.values()) void within(pinned.view.close(), VIEW_END_MS);
   pinViews.clear();
   endDriven();
   if (shown) await within(shown.close(), VIEW_END_MS);
@@ -1419,6 +1468,9 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
       return;
     case 'pins':
       applyPins(message.pages);
+      return;
+    case 'pace':
+      applyPace(message.lane, message.pins);
       return;
     case 'layers': {
       // A layer asked again sends nothing more: a viewer that came later asks `view-lane` again.

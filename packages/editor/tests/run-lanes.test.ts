@@ -1479,6 +1479,120 @@ describe('a lane watched on the hub', () => {
     }
   });
 
+  test('tells the worker the pace its viewers ask: the fastest and largest of the lane’s, and each pinned page’s', async () => {
+    const [a, b, c] = [await paired(), await paired(), await paired()];
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 7,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.80.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane', 'pages', 'pace'],
+    });
+    worker.begin();
+    const tile = { fps: 5, width: 320, height: 200 };
+    const focused = { fps: 15, width: 1280, height: 800 };
+    try {
+      expect(a.welcome).toMatchObject({ features: expect.arrayContaining(['pace']) });
+      await waitFor(() => a.session(ref)?.workers[0]?.intents);
+      a.send({ type: 'watch', id: 2, ref, lane: 0, on: true, pace: tile });
+      const asked = await worker.next('request');
+      worker.send({
+        type: 'answer',
+        request: (asked as { request: number }).request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+      expect(await a.answer(2)).toMatchObject({ ok: true });
+      expect(await worker.next('pace')).toEqual({ type: 'pace', lane: tile, pins: [] });
+      // A viewer that names no pace counts as a stop's own view: 10 frames a second, at most 1280 by 800.
+      b.send({ type: 'watch', id: 3, ref, lane: 0, on: true });
+      await b.answer(3);
+      expect(await worker.next('pace', 1)).toEqual({
+        type: 'pace',
+        lane: { fps: 10, width: 1280, height: 800 },
+        pins: [],
+      });
+      // The same pace asked again tells the worker nothing.
+      a.send({ type: 'watch', id: 4, ref, lane: 0, on: true, pace: tile });
+      await a.answer(4);
+      // Both pin pages: the lane goes at a tile's pace, for its filmstrip, and each page at its viewers' pace.
+      b.send({ type: 'watch', id: 5, ref, lane: 0, on: true, page: 'p2', pace: tile });
+      await b.answer(5);
+      a.send({ type: 'watch', id: 6, ref, lane: 0, on: true, page: 'p1', pace: focused });
+      await a.answer(6);
+      c.send({ type: 'watch', id: 7, ref, lane: 0, on: true, page: 'p2', pace: { fps: 8, width: 160, height: 600 } });
+      await c.answer(7);
+      expect(await worker.next('pace', 4)).toEqual({
+        type: 'pace',
+        lane: { fps: 5, width: 320, height: 200 },
+        pins: [
+          { page: 'p1', ...focused },
+          { page: 'p2', fps: 8, width: 320, height: 600 },
+        ],
+      });
+      expect(worker.heard.filter((m) => m.type === 'pace')).toHaveLength(5);
+      // A pace no viewer may ask is refused, and changes nothing.
+      c.send({ type: 'watch', id: 8, ref, lane: 0, on: true, pace: { fps: 60, width: 320, height: 200 } });
+      expect(await c.answer(8)).toMatchObject({ ok: false, message: expect.stringContaining('15') });
+      // The last viewer of p2 goes: its pin goes with it.
+      b.socket.close();
+      c.socket.close();
+      expect(await worker.next('pace', 6)).toEqual({
+        type: 'pace',
+        lane: { fps: 5, width: 320, height: 200 },
+        pins: [{ page: 'p1', ...focused }],
+      });
+    } finally {
+      worker.socket.destroy();
+      for (const viewer of [a, b, c]) viewer.socket.close();
+    }
+  });
+
+  test('tells no pace to a worker whose reporter does not take one', async () => {
+    const a = await paired();
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 8,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.80.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane', 'pages'],
+    });
+    worker.begin();
+    try {
+      await waitFor(() => a.session(ref)?.workers[0]?.intents);
+      a.send({ type: 'watch', id: 2, ref, lane: 0, on: true, pace: { fps: 5, width: 320, height: 200 } });
+      const asked = await worker.next('request');
+      worker.send({
+        type: 'answer',
+        request: (asked as { request: number }).request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+      expect(await a.answer(2)).toMatchObject({ ok: true });
+      await worker.next('pins');
+      expect(worker.heard.filter((m) => m.type === 'pace')).toEqual([]);
+    } finally {
+      worker.socket.destroy();
+      a.socket.close();
+    }
+  });
+
   test('refuses a pin for a worker whose reporter does not list its pages', async () => {
     const a = await paired();
     const { ref, channel } = await svc.command();

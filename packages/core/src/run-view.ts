@@ -21,6 +21,52 @@ export const MAX_VIEW_FRAME = 384 * 1024;
 export const MAX_VIEW_FRAME_BASE64 = 4 * Math.ceil(MAX_VIEW_FRAME / 3);
 /** The most frames a view sends a second: a faster page has its latest frame sent at that pace, the others dropped. */
 export const MAX_VIEW_FPS = 10;
+/** The most frames a lane's viewer asks a second (`LanePace`): a focused lane, or a page in a window of its own. */
+export const MAX_LANE_FPS = 15;
+/** The frames a second a lane shown among others asks, as a tile. */
+export const TILE_LANE_FPS = 5;
+/** The smallest frame a lane's viewer asks, in pixels each way (`LanePace`). */
+export const MIN_LANE_SIDE = 64;
+
+/**
+ * How a viewer shows a lane's frames: the most it takes a second (1 to `MAX_LANE_FPS`), and the largest frame it draws,
+ * in device pixels (`MIN_LANE_SIDE` to `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`): the CSS pixels it draws at times the
+ * screen's pixel ratio. The worker sends the frames of a page at the fastest pace and the largest size its viewers ask.
+ */
+export interface LanePace {
+  fps: number;
+  width: number;
+  height: number;
+}
+
+/** The pace of a viewer that asks none: a stop's own view's (`MAX_VIEW_FPS`, `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`). */
+export const DEFAULT_LANE_PACE: LanePace = { fps: MAX_VIEW_FPS, width: MAX_VIEW_WIDTH, height: MAX_VIEW_HEIGHT };
+/** The pace of a lane a viewer shows alone, at the largest size: `MAX_LANE_FPS`, `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`. */
+export const FOCUSED_LANE_PACE: LanePace = { fps: MAX_LANE_FPS, width: MAX_VIEW_WIDTH, height: MAX_VIEW_HEIGHT };
+
+/** A pace a viewer may ask (`LanePace`), checked field by field; null for anything else. */
+export function readLanePace(value: unknown): LanePace | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { fps, width, height } = value as Record<string, unknown>;
+  const within = (n: unknown, min: number, max: number): n is number =>
+    typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
+  return within(fps, 1, MAX_LANE_FPS) &&
+    within(width, MIN_LANE_SIDE, MAX_VIEW_WIDTH) &&
+    within(height, MIN_LANE_SIDE, MAX_VIEW_HEIGHT)
+    ? { fps, width, height }
+    : null;
+}
+
+/** What the viewers of one page ask together: the fastest pace and the largest size; `DEFAULT_LANE_PACE` for none. */
+export function fastestLanePace(paces: readonly LanePace[]): LanePace {
+  if (!paces.length) return DEFAULT_LANE_PACE;
+  return {
+    fps: Math.max(...paces.map((pace) => pace.fps)),
+    width: Math.max(...paces.map((pace) => pace.width)),
+    height: Math.max(...paces.map((pace) => pace.height)),
+  };
+}
+
 /** The most input events one message carries. */
 export const MAX_VIEW_EVENTS = 50;
 /** The most input events played in a second, for each stop: a message past it is refused whole. */

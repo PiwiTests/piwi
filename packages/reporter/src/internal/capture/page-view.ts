@@ -595,8 +595,8 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
   };
   /**
    * A sharper image of the page goes `STILL_MS` from now, `STILL_GAP_MS` after the last one at the earliest, unless the
-   * page gave the view a frame meanwhile, while the view holds the screencast and asks for one (`still`). One that came
-   * larger than the view's size, or longer than `still` allows, goes nowhere.
+   * page gave the view a frame meanwhile, while the view holds the screencast and asks for one (`still`). One larger than
+   * the view's size is scaled down to it here, at the sharper quality; one longer than `still` allows goes nowhere.
    */
   const sharpLater = (): void => {
     const still = options.still;
@@ -611,10 +611,14 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
         sharpAt = at;
         sharpShot = takeImage(still.quality)
           .then((shot) => {
-            if (!shot || closed || given !== before || shot.fit || shot.data.length > still.maxBytes) return;
+            if (!shot || closed || given !== before) return;
+            const fit = shot.fit;
+            const scaled = fit ? thumbnailOf(shot.data, { ...fit, ...still }) : shot;
+            if (!scaled || scaled.data.length > still.maxBytes) return;
+            if (fit && (scaled.width > fit.width || scaled.height > fit.height)) return;
             // The screencast paints the page again as the image is taken: that image stands for it.
             imaged = true;
-            pacer.offer({ data: shot.data, width: shot.width, height: shot.height, at, still: true });
+            pacer.offer({ data: scaled.data, width: shot.width, height: shot.height, at, still: true });
           })
           .finally(() => {
             sharpShot = null;

@@ -58,6 +58,7 @@ import {
   type HubWorker,
 } from '@piwitests/core/run-hub';
 import type { RunPage } from '@piwitests/core/run-channel';
+import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
 import type { StopCode } from '@piwitests/editor/run-host';
 import {
   isDesktopRunViewer,
@@ -714,12 +715,16 @@ function forgetLane(ref: string, lane: number): void {
 }
 
 /**
- * What a lane's watch asks of the hub: every layer, the page's text once the person asked for it, and the page the
- * person pinned.
+ * What a lane's watch asks of the hub: every layer, the page's text once the person asked for it, the page the person
+ * pinned, and the pace of a lane shown alone.
  */
-function watchOf(key: string): { layers: ReturnType<typeof laneLayersAsked>; page?: string } {
+function watchOf(key: string): { layers: ReturnType<typeof laneLayersAsked>; page?: string; pace: LanePace } {
   const pin = state.lanePins[key];
-  return { layers: laneLayersAsked(!!state.laneTexts[key]), ...(pin ? { page: pin.page } : {}) };
+  return {
+    layers: laneLayersAsked(!!state.laneTexts[key]),
+    ...(pin ? { page: pin.page } : {}),
+    pace: FOCUSED_LANE_PACE,
+  };
 }
 
 /**

@@ -408,10 +408,17 @@ What the package does to a user's run, process by process.
   lane's open pages (`lanePages`, ids by `lanePageId`), sent as they open, close, navigate or
   the lane shows another. The lane feed opens one view per page a sink asks for, so a page
   pinned and shown is filmed once.
+- `pace`, to a worker whose `run-attach` lists it in `features`, while its lane view is on:
+  the most frames a second and the largest size the lane view's viewers ask, and each pinned
+  page's (`applyPace`). Each sink takes them (`paced`) and is asked again (`asked()`), the
+  lane feed opening a page's view again when what its sinks ask together changed. Until it
+  hears one, and for a pinned page it names none for, a sink goes at a stop's own view's pace
+  (`DEFAULT_LANE_PACE`).
 - The editor's sinks take a sharper image of a page that stood still (`stillQuality`,
   `STILL_QUALITY` 90): once a frame the page painted went and none came for 300 ms, the page
-  view takes one screenshot, a second apart at most, through `screen` as any frame
-  (`PageFrame.still`). A sink that does not ask for one (the team instance's) gets none.
+  view takes one screenshot, a second apart at most, scaled down to the view's size at that
+  quality when larger, through `screen` as any frame (`PageFrame.still`). A sink that does
+  not ask for one (the team instance's) gets none.
 - `input` plays a viewer's mouse, wheel, key and text events (`@piwitests/core/run-view`:
   Playwright's key names alone, nothing evaluated) with `page.mouse` and `page.keyboard`
   through internal calls: trusted input that reaches whatever is at the point, Piwi's

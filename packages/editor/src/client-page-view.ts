@@ -1,4 +1,5 @@
 import {
+  FOCUSED_LANE_PACE,
   MAX_VIEW_EVENT_RATE,
   RateWindow,
   readViewInput,
@@ -265,7 +266,13 @@ export class ClientLaneView {
     this.current = { ref: params.ref, lane: params.lane, layers };
     const watched = this.current;
     const answer = await this.sessions.watchLane(
-      { ref: params.ref, lane: params.lane, on: true, layers: layersAsked(layers, this.marksLines()) },
+      {
+        ref: params.ref,
+        lane: params.lane,
+        on: true,
+        layers: layersAsked(layers, this.marksLines()),
+        pace: FOCUSED_LANE_PACE,
+      },
       this.viewer,
     );
     if (this.current !== watched) return { ok: false, message: 'The worker view changed.' };
@@ -313,7 +320,7 @@ export class ClientLaneView {
     };
   }
 
-  /** What a watch of its lane asks of the run sessions: its layers, and the page it pins, kept. */
+  /** What a watch of its lane asks of the run sessions: its layers, its pace, and the page it pins, kept. */
   private laneParams(own: WatchedLane): LaneParams {
     return {
       ref: own.ref,
@@ -321,6 +328,7 @@ export class ClientLaneView {
       on: true,
       layers: layersAsked(own.layers, this.marksLines()),
       page: this.sessions.lanePinOf(this.viewer, own.ref, own.lane),
+      pace: FOCUSED_LANE_PACE,
     };
   }
 
