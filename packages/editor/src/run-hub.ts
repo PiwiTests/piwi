@@ -414,7 +414,7 @@ export class RunHub {
    * stop it shows.
    */
   private frame(connection: Connection, frame: ViewFrame): void {
-    this.pace(connection, `${frame.ref} ${frame.worker}`, frame, (latest) => {
+    this.pace(connection, `${frame.ref} ${frame.worker}`, frame, MAX_VIEW_FPS, (latest) => {
       // A frame of a stop that ended, or that the connection stopped watching, waits no more.
       if (!this.options.sessions.viewing(connection.viewer, latest.ref, latest.worker, latest.since)) return;
       if ('refused' in latest) return this.send(connection, { type: 'frame', ...latest });
@@ -424,11 +424,12 @@ export class RunHub {
   }
 
   /**
-   * A frame of a lane a connection watches: paced as a stop's frames are, and sent only while it watches the lane and
-   * its worker stands where the frame shows.
+   * A frame of a lane a connection watches: paced as a stop's frames are, at the pace the connection asked of the lane
+   * (`laneFpsOf`), and sent only while it watches the lane and its worker stands where the frame shows.
    */
   private laneFrame(connection: Connection, frame: LaneViewFrame): void {
-    this.pace(connection, `${frame.ref} lane ${frame.lane}`, frame, (latest) => {
+    const fps = this.options.sessions.laneFpsOf(connection.viewer, frame.ref, frame.lane);
+    this.pace(connection, `${frame.ref} lane ${frame.lane}`, frame, fps, (latest) => {
       // A frame of a stop that ended, of a worker that left, or of a lane no longer watched waits no more.
       if (!this.options.sessions.laneFrameGoes(connection.viewer, latest)) return;
       const { pinned: _pinned, ...frame } = latest as LaneViewFrame & { pinned?: true };
@@ -448,18 +449,25 @@ export class RunHub {
   }
 
   /**
-   * Send `frame` at most `MAX_VIEW_FPS` a second for its `key`, the latest one once the connection's socket left less
-   * than `MAX_VIEW_BUFFERED` unread; `MAX_VIEW_PACERS` keys at most, the oldest let go.
+   * Send `frame` at most `fps` a second for its `key`, the latest one once the connection's socket left less than
+   * `MAX_VIEW_BUFFERED` unread; `MAX_VIEW_PACERS` keys at most, the oldest let go. A key whose pace changed starts
+   * afresh at the new one.
    */
-  private pace<T>(connection: Connection, key: string, frame: T, send: (latest: T) => void): void {
-    let pacer = connection.frames.get(key) as LatestPacer<T> | undefined;
+  private pace<T>(connection: Connection, key: string, frame: T, fps: number, send: (latest: T) => void): void {
+    const paced = `${key} ${fps}`;
+    let pacer = connection.frames.get(paced) as LatestPacer<T> | undefined;
     if (!pacer) {
+      for (const [other, old] of connection.frames) {
+        if (!other.startsWith(`${key} `)) continue;
+        old.close();
+        connection.frames.delete(other);
+      }
       pacer = new LatestPacer<T>({
-        intervalMs: 1000 / MAX_VIEW_FPS,
+        intervalMs: 1000 / fps,
         busy: () => connection.transport.buffered() > MAX_VIEW_BUFFERED,
         send,
       });
-      connection.frames.set(key, pacer as LatestPacer<ViewFrame> | LatestPacer<LaneViewFrame>);
+      connection.frames.set(paced, pacer as LatestPacer<ViewFrame> | LatestPacer<LaneViewFrame>);
       for (const [oldest, old] of connection.frames) {
         if (connection.frames.size <= MAX_VIEW_PACERS) break;
         old.close();

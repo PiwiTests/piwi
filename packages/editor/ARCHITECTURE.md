@@ -1374,7 +1374,8 @@ device pixels, 64 to 1280 by 800 (`readLanePace`). A viewer that names none goes
 (`FOCUSED_LANE_PACE`). A worker whose `run-attach` lists `pace` in `features` hears, as its lane view begins and when
 it changed (`sendPace`, `Worker.paceSent`), the fastest pace and the largest size of the viewers that pin none, and of
 each pinned page those of its viewers (`fastestLanePace`); while every viewer pins a page, the lane's own page goes at a
-tile's pace and the filmstrip's thumbnail size (`LEAST_LANE_PACE`), which its filmstrip is taken from.
+tile's pace and the filmstrip's thumbnail size (`LEAST_LANE_PACE`), which its filmstrip is taken from. The hub paces
+each connection's lane frames at the pace it asked (`laneFpsOf`), a stop's frames at `MAX_VIEW_FPS`.
 
 A `watch` also names the layers its connection takes of the lane beside the frames (`layers`, at a hub whose `welcome`
 lists `layers`; `@piwitests/core/live-layers`: `calls`, `events`, `text`, `filmstrip`), none when it names none, and a

@@ -1556,6 +1556,59 @@ describe('a lane watched on the hub', () => {
     }
   });
 
+  test('sends each connection a lane’s frames at the pace it asked', async () => {
+    const [fast, slow] = [await paired(), await paired()];
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 9,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.80.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane', 'pages', 'pace'],
+    });
+    worker.begin();
+    try {
+      await waitFor(() => fast.session(ref)?.workers[0]?.intents);
+      fast.send({ type: 'watch', id: 2, ref, lane: 0, on: true, pace: { fps: 15, width: 1280, height: 800 } });
+      const asked = await worker.next('request');
+      worker.send({
+        type: 'answer',
+        request: (asked as { request: number }).request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+      await fast.answer(2);
+      slow.send({ type: 'watch', id: 3, ref, lane: 0, on: true, pace: { fps: 1, width: 320, height: 200 } });
+      await slow.answer(3);
+      // 75 frames over a second and a half: 15 a second is more than a stop's own view's 10.
+      for (let n = 0; n < 75; n++) {
+        worker.send({
+          type: 'lane-frame',
+          test: 'id-adds a mug',
+          stop: null,
+          width: 1280,
+          height: 720,
+          data: '/9j/4A==',
+        });
+        await new Promise((r) => setTimeout(r, 20));
+      }
+      await new Promise((r) => setTimeout(r, 100));
+      expect(fast.lanes().length).toBeGreaterThan(19);
+      expect(slow.lanes().length).toBeLessThan(4);
+    } finally {
+      worker.socket.destroy();
+      fast.socket.close();
+      slow.socket.close();
+    }
+  });
+
   test('tells no pace to a worker whose reporter does not take one', async () => {
     const a = await paired();
     const { ref, channel } = await svc.command();

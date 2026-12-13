@@ -78,6 +78,7 @@ import {
   type LaneLayer,
 } from '@piwitests/core/live-layers';
 import {
+  DEFAULT_LANE_PACE,
   TILE_LANE_FPS,
   fastestLanePace,
   isViewPoint,
@@ -1979,6 +1980,11 @@ export class RunSessions {
   /** The page of a run's lane `viewer` pinned (`watchLane`'s `page`); undefined for none. */
   lanePinOf(viewer: Viewer, ref: string, lane: number): string | undefined {
     return this.sessions.get(ref)?.lanePins.get(lane)?.get(viewer);
+  }
+
+  /** The most frames a second `viewer` asked of a lane of the run `ref`: a stop's own view's when it asked none. */
+  laneFpsOf(viewer: Viewer, ref: string, lane: number): number {
+    return (this.sessions.get(ref)?.lanePaces.get(lane)?.get(viewer) ?? DEFAULT_LANE_PACE).fps;
   }
 
   /** A viewer stops watching a lane: the last one to go has its worker stop the lane view. */
