@@ -11,6 +11,18 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import './server-env.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
+
+// `piwi-server runs [args]`: the Runs window on this folder's Playwright suite (`runs.cjs`), as the reporter's
+// `piwi runs` asks for it after npx fetched this package.
+if (process.argv[2] === 'runs') {
+  const { runs } = await import(pathToFileURL(resolve(here, 'runs.cjs')).href)
+  try {
+    process.exit(await runs({ cwd: process.cwd(), args: process.argv.slice(3) }))
+  } catch (error) {
+    console.error(`[piwi runs] ${error.message}`)
+    process.exit(1)
+  }
+}
 const entry = resolve(here, '../.output/server/index.mjs')
 
 if (!existsSync(entry)) {

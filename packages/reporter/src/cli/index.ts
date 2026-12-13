@@ -23,6 +23,7 @@ import { runPreflight } from './preflight.js';
 import { runProbe } from './probe.js';
 import { runQualityReport } from './quality-report.js';
 import { runRerun } from './rerun.js';
+import { runRuns } from './runs.js';
 import { runShards } from './shards.js';
 import { findTemplatesDir, runSkills } from './skills.js';
 
@@ -50,6 +51,7 @@ Commands:
   preflight List the test locators your uncommitted change breaks, and fix them
   bug       Write a bug report's failing test into the project and run it once
   mcp       Serve the run tools of this machine's editors and desktop app to an agent, over stdio
+  runs      Run the suite once in the Runs window: every worker live (fetches @piwitests/server)
 
 Run \`npx @piwitests/reporter <command> --help\` for a command's options.
 (The published package is @piwitests/reporter; its command is piwi. Invoke it
@@ -94,6 +96,8 @@ async function main(): Promise<number> {
       return runBug(rest);
     case 'mcp':
       return runMcp(rest);
+    case 'runs':
+      return runRuns(rest);
     case undefined:
     case '-h':
     case '--help':

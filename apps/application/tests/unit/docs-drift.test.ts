@@ -524,6 +524,7 @@ describe('hand-written reference pages match the code', () => {
     coverage: '`coverage`',
     bug: '`bug`',
     mcp: '`mcp`',
+    runs: '`runs`',
   };
 
   test.each(Object.entries(CLI_COMMANDS))('every flag of %s --help is in the Piwi CLI reference', (source, heading) => {

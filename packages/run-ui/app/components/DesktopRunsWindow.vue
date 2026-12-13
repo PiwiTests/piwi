@@ -13,7 +13,7 @@
  * `aside` slot (the dashboard's Tests panel). The window watches
  * every lane its run had since it showed it, and no other run's.
  */
-import type { HubSession } from '@piwitests/core/run-hub';
+import { canStopRun, type HubSession } from '@piwitests/core/run-hub';
 import { FOCUSED_LANE_PACE } from '@piwitests/core/run-view';
 import { gridColumns } from '@piwitests/run-model/grid';
 import { progressWords } from '@piwitests/run-model/outcome';
@@ -213,7 +213,7 @@ async function stop(): Promise<void> {
         {{ t('runui_runsWindowAllWorkers') }}
       </UButton>
       <UButton
-        v-if="session && !session.ended"
+        v-if="session && canStopRun(session)"
         size="sm"
         color="neutral"
         variant="outline"

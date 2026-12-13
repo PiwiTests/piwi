@@ -106,10 +106,19 @@ the tray's **Stop** does. The window shows the runs of the app's own server: tho
 **Settings** set the frames a second of a tile and of the worker shown large, from 1 to 15, and whether the window
 opens as each run begins. They apply at once, in every window of the app, and are kept for the next runs.
 
+## Without the desktop app
+
+`npx @piwitests/reporter runs` opens the same window on a suite, in a project that installs nothing of Piwi
+(`npx piwi runs` once the reporter is a dependency). It starts a server of its own on this machine, runs
+`playwright test` once with its workers attached to it, and shows the run in an app window of the project's
+Playwright Chromium: its tiles, its timeline and each worker's cost. The run is the terminal's, so Ctrl+C there
+stops it. The window has no Tests panel, the server's data goes as the command ends, and the specs get the capture
+fixtures for the length of the command. The [CLI reference](/reference/cli#runs) lists its flags.
+
 ## Limits
 
-- **The desktop app alone.** Piwi Picker's [Runs window](./runs-window), the editors and the team instance show one
-  worker at a time.
+- **The desktop app, or `npx piwi runs`.** Piwi Picker's [Runs window](./runs-window), the editors and the team
+  instance show one worker at a time.
 - **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
   a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older

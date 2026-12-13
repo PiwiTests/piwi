@@ -6,6 +6,10 @@
   "bin": {
     "piwi-server": "bin/piwi-server.mjs"
   },
+  "exports": {
+    "./runs": "./bin/runs.cjs",
+    "./package.json": "./package.json"
+  },
   "files": [
     ".output/",
     "bin/",
