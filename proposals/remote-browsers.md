@@ -91,6 +91,12 @@ checked by the spikes:
    WebSocket proxy with no added delay, the capture benchmark ran as fast as with a local browser; each millisecond of
    round trip added about 22 ms to a test of 20 operations, and more with Piwi's capture fixtures
    ([Part 3](#part-3-the-captures-cost-on-a-grid)).
+10. **A browser attached over CDP keeps Playwright's server in the worker.** `connectOptions` takes only a Playwright
+    server's address, so a suite that attaches to a running Chromium over the DevTools protocol does it in a `browser`
+    fixture of its own with `connectOverCDP`, and nothing in the config says the browser is remote. `connectOverCDP`
+    runs Playwright's server in the worker, where `connect` leaves it on the grid: the context's in-process server
+    instrumentation, which the live view's call log, its page images and code reach listen on, is there as with a
+    local browser, and absent through `connect` (`context._connection.toImpl`, checked with Playwright 1.66.0).
 
 ## What exists
 
@@ -149,8 +155,9 @@ speak Playwright's protocol leave authentication off by default ([Part 6](#part-
 The resource ledger already wraps `connect` and `connectOverCDP` in each worker. When a worker's browser comes from
 one of them, the ledger keeps, for that worker:
 
-- **Where**: the endpoint's scheme, host and path, without credentials or query string, so a token in a URL never
-  leaves the worker.
+- **Where**: the endpoint's scheme and host, with the path of a Playwright server's address (`connect`), without
+  credentials or query string, so a token in a URL never leaves the worker. A CDP address (`connectOverCDP`) keeps no
+  path: it names its browser there (`/devtools/browser/<id>`), and whoever reaches that address controls the browser.
 - **What**: the browser's version (`browser.version()`) and the engine.
 - **How long the connection took**: the grid's queue and the browser's start, which the worker's first test pays.
 - **How it ended**: closed by the fixture at the worker's end, or lost before that (`disconnected`), with the test that
@@ -164,7 +171,8 @@ own report (Part 4) carries its reason.
 The entry goes with the run's resource report (`internal/collect/resource-wire.ts`): no per-test wire field changes.
 The CPU, memory and disk panel says the browsers ran on a grid and where, rather than dropping them from its lines
 without a word. `checkBaseUrl` checks from the runner's network; with a remote browser, its message says so when the
-`exposeNetwork` rule does not cover the base URL's host.
+`exposeNetwork` rule does not cover the base URL's host. A browser a fixture attaches over CDP is known only in the
+worker, after the check: the docs say so.
 
 ## Part 2: What the dashboard shows
 
@@ -347,7 +355,7 @@ Its commands work on Windows too, as the root guide requires.
 | A grid gets a credential it can reuse. | An API key carries its owner's access ([`api-keys/index.post.ts`](../apps/application/server/api/users/%5Bid%5D/api-keys/index.post.ts): "The key carries its owner's access"). | Grids receive browser tokens, one run each, or grid keys, which open browsers and nothing else (4.3). |
 | The grid reaches into the runner. | With `exposeNetwork`, the grid opens connections through the client to any address the rule allows; `<loopback>` allows every port on the CI machine's loopback ([spike F](#f-the-exposenetwork-rule-against-a-server-that-misbehaves)). | The rule Piwi writes covers the `baseURL` and `webServer` ports alone (D8). |
 | A grid replaces Piwi's capture data. | A grid's `x-playwright-attachment` headers become attachments of any name, before the fixtures write theirs, and the reporter reads the first of each name. | The reporter reads its own attachments only with the content type the fixtures write (`application/json`, and `text/plain; charset=utf-8` for the ARIA snapshot), and the session's name only as `text/plain` (D3). |
-| A token in a recorded endpoint. | Grids that take a token in the query string (Browserless, the commercial clouds' capabilities) put it in the address. | The reporter records the endpoint without its query string or credentials (Part 1). |
+| A token in a recorded endpoint. | Grids that take a token in the query string (Browserless, the commercial clouds' capabilities) put it in the address. A CDP address names its browser in its path, and whoever reaches it controls the browser. | The reporter records the endpoint without its query string or credentials, and a CDP address without its path (Part 1). |
 | A grid reports false facts. | A report can make a run an incident (D7). | Only an administrator creates a grid's credential; each report names its grid on every page that uses it; an incident from a grid can be cleared like any other (`setRunIncident`). |
 | A team exposes `run-server`. | Selenium Grids exposed without authentication were taken over in campaigns reported by [Wiz](https://www.wiz.io/blog/seleniumgreed-cryptomining-exploit-attack-flow-remediation-steps) (2024-07-25), [Cado Security](https://thehackernews.com/2024/09/exposed-selenium-grid-servers-targeted.html) (2024-09) and [LeakIX](https://blog.leakix.net/2026/02/seleniumgreed-rce/) (2026-02-21). A `run-server` up to 1.59.1 applies a client's `args`, and Chromium's [`--renderer-cmd-prefix` and `--gpu-launcher`](https://chromium.googlesource.com/chromium/src/+/main/content/public/common/content_switches.cc) start a program of the caller's choice. | The docs' warning (D9, Part 5). |
 
