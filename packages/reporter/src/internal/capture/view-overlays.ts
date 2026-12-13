@@ -5,7 +5,8 @@
  * browser's context menu, at a page's `contextmenu` event no listener of the page prevented, whose entries `menu`
  * plays; and the cursor and tooltip where the pointer stopped. A `<select>` whose `autocomplete` names a secret (`SECRET_AUTOCOMPLETE`)
  * opens no list, and every label and tooltip goes with the credentials in it hidden, and the values the attempt knows.
- * Every read and play goes through the caller's `internalCall`.
+ * Every read and play goes through the caller's `internalCall`, and every read is best-effort: one that fails shows
+ * nothing, and the event plays as it would without it.
  */
 import type { ElementHandle, JSHandle, Page } from '@playwright/test';
 import { SECRET_AUTOCOMPLETE, cutText, hideKnownValues, hideSecretsInText } from '@piwitests/core/mask';
@@ -243,7 +244,7 @@ export async function playWithOverlays(
   const secret = SECRET_SELECT;
   if (event.type === 'mouse' && (event.action === 'down' || event.action === 'click') && event.button === 'left') {
     const at = { x: event.x, y: event.y, secret };
-    const list = await openList(page, state, () => page.evaluateHandle(selectAt, at));
+    const list = await openList(page, state, () => page.evaluateHandle(selectAt, at)).catch(() => null);
     if (list) {
       state.skipUp = event.action === 'down';
       return list;
@@ -254,19 +255,23 @@ export async function playWithOverlays(
     return null;
   }
   if (event.type === 'key' && event.action === 'press' && OPENS_LIST.has(event.key)) {
-    const list = await openList(page, state, () => page.evaluateHandle(focusedSelect, { secret }));
+    const list = await openList(page, state, () => page.evaluateHandle(focusedSelect, { secret })).catch(() => null);
     if (list) return list;
   }
-  const watching = mayOpenMenu(event) ? await page.evaluateHandle(nextContextMenu, MENU_WAIT_MS * 2) : null;
+  const watching = mayOpenMenu(event)
+    ? await page.evaluateHandle(nextContextMenu, MENU_WAIT_MS * 2).catch(() => null)
+    : null;
   try {
     await play();
     if (!watching) return null;
     const menu = await within(
-      watching.evaluate((watched) => watched.next),
+      watching.evaluate((watched) => watched.next).catch(() => null),
       MENU_WAIT_MS,
     );
     if (!menu || menu.prevented) return null;
-    const [back, forward] = await page.evaluate(historyMoves);
+    const moves = await page.evaluate(historyMoves).catch(() => null);
+    if (!moves) return null;
+    const [back, forward] = moves;
     return { kind: 'menu', x: Math.max(0, menu.x), y: Math.max(0, menu.y), back, forward };
   } finally {
     void watching?.dispose().catch(() => {});

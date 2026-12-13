@@ -14,7 +14,7 @@ import {
   type HandoffToTest,
 } from '@piwitests/core/ide-recorder';
 import { parseRunToHub, type HubToRun, type RunToHub } from '@piwitests/core/run-channel';
-import { MAX_VIEW_FPS, MAX_VIEW_FRAME, type ViewInput } from '@piwitests/core/run-view';
+import { MAX_VIEW_FPS, MAX_VIEW_FRAME, type ViewInput, type ViewOverlay } from '@piwitests/core/run-view';
 import { PICK_AT_NEEDS } from '../src/internal/capture/pick-at.js';
 import { jpegBand, jsonRes, playwrightAtLeast, startServer, type FakeServer, withoutCi } from './_helpers.js';
 
@@ -300,7 +300,7 @@ interface Connection {
 }
 
 type Stopped = Extract<RunToHub, { type: 'stopped' }>;
-type Answered = { ok: boolean; message: string; locator?: string | null };
+type Answered = { ok: boolean; message: string; locator?: string | null; overlay?: ViewOverlay };
 
 let server: FakeServer;
 let hub: net.Server;
@@ -314,6 +314,8 @@ const handoffs: unknown[] = [];
 let where: Where | null = null;
 /** What each test's stop was answered, by test, in order. */
 const said: Record<string, Answered[]> = {};
+/** What each test's input showed that its frames do not carry, apart from its answers (`view-overlays.spec.ts`). */
+const overlays: Record<string, ViewOverlay[]> = {};
 /** Each test's stop, the image the editor asked of it, and what it measured of its frames. */
 const stops: Record<string, Stopped> = {};
 const images: Record<string, { width?: number; height?: number; data: string } | null> = {};
@@ -411,7 +413,11 @@ async function onStopped(connection: Connection, stop: Stopped): Promise<void> {
   where = null;
   const answers = (said[test] ??= []);
   const view = (on: boolean) => ask(connection, { what: 'view', stop: stop.stop, on });
-  const play = (events: ViewInput[]) => ask(connection, { what: 'input', stop: stop.stop, events });
+  const play = async (events: ViewInput[]) => {
+    const { overlay, ...answer } = await ask(connection, { what: 'input', stop: stop.stop, events });
+    if (overlay) (overlays[test] ??= []).push(overlay);
+    return answer;
+  };
   /** Watch the stop `ms` at least, and until `least` frames came, `FRAMES_WAIT_MS` at most. */
   const watch = async (ms: number, least: number) => {
     const before = frames(connection, stop.stop).length;
@@ -839,6 +845,8 @@ describe('the live view of a stopped page', () => {
       PICKED_AT,
       OFF,
     ]);
+    // Where the clicks left the pointer, the page's cursor and tooltip.
+    expect(overlays['clicked through the view']).toContainEqual(expect.objectContaining({ kind: 'pointer' }));
   });
 
   it('sends the frame it sent last again as the view is asked again, for a viewer that comes to a still page', () => {
