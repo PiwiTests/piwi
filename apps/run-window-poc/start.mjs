@@ -2,7 +2,8 @@
 // and shows each worker's page from the run window's side: through the DevTools port its Chromium serves, or for its
 // Firefox through the worker, which relays its pages.
 //
-//   node apps/run-window-poc/start.mjs [--config <playwright config>] [--headed] [--workers 3] [--fps 15] [--port 7600]
+//   node apps/run-window-poc/start.mjs [--config <playwright config> | --example firefox|multipage|all] [--headed]
+//     [--workers 3] [--fps 15] [--port 7600]
 //
 //   viewer   -> here    : run, stop, settings; input, show (a page in the tile), popout for a lane; watch (JSON)
 //   worker   -> here    : POST /lane, the DevTools port of the lane's Chromium; for its Firefox, a socket that relays
@@ -14,7 +15,7 @@
 // watches one page of a lane: it gets that page's frames alone.
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -30,6 +31,7 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const { values: options } = parseArgs({
   options: {
     config: { type: 'string' },
+    example: { type: 'string' },
     headed: { type: 'boolean', default: false },
     workers: { type: 'string', default: '3' },
     fps: { type: 'string', default: '15' },
@@ -52,7 +54,17 @@ const origin = `http://127.0.0.1:${port}`;
 // Workers and the reporter name it; a page of another origin cannot read it, nor open the viewer's socket.
 const token = randomBytes(16).toString('hex');
 /** The suite's config, and its own Playwright: the one its config and tests import. */
-const config = options.config ? resolve(options.config) : join(here, 'poc.config.mjs');
+/** The example suites, by name: `--example firefox` runs examples/firefox.config.mjs. */
+const examples = readdirSync(join(here, 'examples')).flatMap((file) => /^(.+)\.config\.mjs$/.exec(file)?.[1] ?? []);
+if (options.example && !examples.includes(options.example)) {
+  console.error(`No example named ${options.example}: try ${examples.join(', ')}.`);
+  process.exit(1);
+}
+const config = options.config
+  ? resolve(options.config)
+  : join(here, options.example ? `examples/${options.example}.config.mjs` : 'poc.config.mjs');
+/** The suite as the window names it. */
+const suite = options.config ? basename(config) : options.example ? `${options.example} example` : 'sample suite';
 const playwrightCli = suitePlaywright();
 
 const FILES = {
@@ -65,7 +77,6 @@ const FILES = {
   '/page.js': ['viewer/page.js', 'text/javascript'],
   '/page.css': ['viewer/page.css', 'text/css'],
   '/icon.js': ['viewer/icon.js', 'text/javascript'],
-  '/sample/app.html': ['sample/app.html', 'text/html'],
 };
 
 const viewers = new Set();
@@ -148,7 +159,9 @@ const server = http.createServer((req, res) => {
   // Each window's icon, from the source the run window draws its own from.
   const icon = /^\/icon-(run|page)\.svg$/.exec(url.pathname);
   if (icon) return void res.writeHead(200, { 'content-type': 'image/svg+xml' }).end(iconSvg(icon[1]));
-  const file = FILES[url.pathname];
+  // The sample app's pages, each `sample/<name>.html`.
+  const page = /^\/sample\/[\w-]+\.html$/.test(url.pathname) && url.pathname.slice(1);
+  const file = FILES[url.pathname] ?? (page && existsSync(join(here, page)) ? [page, 'text/html'] : null);
   if (!file) {
     res.writeHead(404).end();
     return;
@@ -171,7 +184,7 @@ sockets.on('connection', (socket, req) => {
     socket.send(
       JSON.stringify({
         type: 'hello',
-        suite: options.config ? basename(config) : 'sample suite',
+        suite,
         memoryMeasure: MEMORY_MEASURE,
         settings,
         tests: state.tests,
@@ -427,7 +440,7 @@ server.on('error', (error) => {
 });
 server.listen(port, '127.0.0.1', async () => {
   console.log(
-    `Run window on ${origin}/ for ${options.config ? config : 'the sample suite'}  (${settings.headed ? 'headed' : 'headless'}, ${settings.workers} workers, ${settings.fps} fps, quality ${settings.quality}: change them in the window's Settings)`,
+    `Run window on ${origin}/ for ${options.config ? config : `the ${suite}`}  (${settings.headed ? 'headed' : 'headless'}, ${settings.workers} workers, ${settings.fps} fps, quality ${settings.quality}: change them in the window's Settings)`,
   );
   await listTests();
   if (!options['no-window']) window = await openWindow();

@@ -30,7 +30,8 @@ const config: KnipConfig = {
         'apps/showcase/stage/*.js',
         'apps/run-window-poc/*.{mjs,mts}',
         'apps/run-window-poc/viewer/*.js',
-        'apps/run-window-poc/sample/tests/*.mjs',
+        'apps/run-window-poc/examples/*.mjs',
+        'apps/run-window-poc/sample/**/*.spec.mjs',
       ],
       // Not workspaces: built on their own toolchains (Tauri, VitePress) or resolved from the npm registry.
       ignore: ['apps/desktop/**', 'apps/docs/**', 'examples/sample-app/**'],

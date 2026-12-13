@@ -30,6 +30,24 @@ node apps/run-window-poc/start.mjs
 A window opens with the sample suite listed. Click **Run all**. Closing the window, or Ctrl+C in the terminal, stops
 everything.
 
+### Examples
+
+`--example` runs one of the suites in `examples/` instead, on the same shop page. `firefox` and `all` need Playwright's
+Firefox (`npx playwright install firefox`).
+
+```bash
+node apps/run-window-poc/start.mjs --example all
+```
+
+| Example     | Tests | What it runs                                                                                  |
+| ----------- | ----: | --------------------------------------------------------------------------------------------- |
+| `firefox`   |     9 | The sample suite on Firefox                                                                   |
+| `multipage` |     4 | Tests that open a popup, a new tab or a second page, on Chromium: each tile lists their pages |
+| `all`       |    26 | The sample suite and the multipage tests on Chromium and on Firefox: six of them wait for you |
+
+Each is a plain Playwright config built on the sample's (`poc.config.mjs`). From `apps/run-window-poc/`,
+`npm run poc:firefox`, `npm run poc:multipage` and `npm run poc:all` run them too.
+
 ### Your own suite
 
 `--config` runs your suite in the window instead, with no change to its tests or its config:
@@ -48,15 +66,16 @@ are headed (real windows, placed off the screen, which **Pop out** brings back) 
 its scrollbars (Firefox runs as its project says), and at once, on every tile, the frames a second, the image quality and the lossless frame of a still
 page. The command line gives the values it starts with:
 
-| Option            | Default | What it does                                                     |
-| ----------------- | ------- | ---------------------------------------------------------------- |
-| `--config <file>` | sample  | The Playwright config of the suite to run                        |
-| `--headed`        | off     | Headed Chromium browsers                                         |
-| `--workers <n>`   | `3`     | Playwright workers, one tile each                                |
-| `--fps <n>`       | `15`    | The most frames a second each tile streams                       |
-| `--quality <n>`   | `85`    | The JPEG quality of the frames while the page changes            |
-| `--port <n>`      | `7600`  | The local port of the window's server (127.0.0.1 only)           |
-| `--no-window`     | off     | Opens no window: open the address it prints in a browser instead |
+| Option             | Default | What it does                                                     |
+| ------------------ | ------- | ---------------------------------------------------------------- |
+| `--config <file>`  | sample  | The Playwright config of the suite to run                        |
+| `--example <name>` | none    | An example suite instead: `firefox`, `multipage` or `all`        |
+| `--headed`         | off     | Headed Chromium browsers                                         |
+| `--workers <n>`    | `3`     | Playwright workers, one tile each                                |
+| `--fps <n>`        | `15`    | The most frames a second each tile streams                       |
+| `--quality <n>`    | `85`    | The JPEG quality of the frames while the page changes            |
+| `--port <n>`       | `7600`  | The local port of the window's server (127.0.0.1 only)           |
+| `--no-window`      | off     | Opens no window: open the address it prints in a browser instead |
 
 ## What to try
 
@@ -66,6 +85,15 @@ The sample suite (`sample/tests/`) runs against a small shop page (`sample/app.h
   WELCOME code_, which fails its first attempt and passes its retry (flaky).
 - **you**: two tests wait up to a minute for you. When one starts, click **Control** on its tile, then click **Add
   item** three times in the tile, or choose Japan as the country.
+
+The multipage tests (`sample/multipage/`, in the `multipage` and `all` examples) each have more than one page:
+
+- **prints the receipt in a popup**, **opens the size chart in a new tab** and **compares two carts in two pages**:
+  the tile shows the newest page while the others wait in its list, and shows the shop again once the popup or tab
+  closes.
+- **waits for you to confirm in the popup**: the shop opens a popup and waits up to a minute. Click **Control**, then
+  **Confirm order** in the popup the tile shows; the popup closes and the shop shows _Order confirmed_. To watch the
+  shop meanwhile, open it in its own window with **⧉**.
 
 While it runs:
 

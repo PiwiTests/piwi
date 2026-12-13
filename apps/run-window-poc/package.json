@@ -8,6 +8,9 @@
   "scripts": {
     "poc": "node start.mjs",
     "poc:headed": "node start.mjs --headed",
+    "poc:firefox": "node start.mjs --example firefox",
+    "poc:multipage": "node start.mjs --example multipage",
+    "poc:all": "node start.mjs --example all",
     "poc:lint": "oxlint --config oxlint.config.mts .",
     "poc:format": "oxfmt --config oxfmt.config.mts --write .",
     "poc:format:check": "oxfmt --config oxfmt.config.mts --check ."
