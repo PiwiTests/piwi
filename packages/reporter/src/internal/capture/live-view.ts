@@ -890,14 +890,16 @@ function setViewers(own: Link, count: number): void {
 }
 
 /**
- * A viewer came, or the instance asks again: the view starts, or sends its latest frame again and, to a full view, its
- * call log; between two tests, or in a hook outside them, the viewers hear why no image shows.
+ * A viewer came, or the instance asks again: the view starts, or sends its latest frame again, each pinned page's
+ * too, and, to a full view, its call log; between two tests, or in a hook outside them, the viewers hear why no image
+ * shows.
  */
 function resendView(own: Link): void {
   if (own !== link || !active(own) || own.viewers === 0) return;
   if (!running) return void post(own, { type: 'frame', ...own.id, refused: NO_TEST });
   if (!view) return startView();
   view.frames.resend();
+  for (const pinned of pinViews.values()) pinned.frames.resend();
   if (own.log && shownInFull(own)) postLog(own, own.log);
   if (layerAsked(own, 'filmstrip')) queueStrip(own);
 }

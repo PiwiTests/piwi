@@ -225,7 +225,7 @@ describe('watching a worker', () => {
     const at = (body: unknown) => ({ ...event(10), body });
     expect(await change(at({ watch: id, width: 900, height: 600 }))).toEqual({
       success: true,
-      watch: { focus: null, tiles: true, width: 900, height: 600, layers: [], inspect: false, hidden: [] },
+      watch: { focus: null, tiles: true, width: 900, height: 600, layers: [], inspect: false, hidden: [], page: null },
     });
     let refused = null as { statusCode?: number; data?: Record<string, unknown> } | null;
     try {
@@ -242,6 +242,7 @@ describe('watching a worker', () => {
       layers: [],
       inspect: false,
       hidden: [],
+      page: null,
     });
   });
 
@@ -256,6 +257,19 @@ describe('watching a worker', () => {
     });
     expect(await refusal(change, at({ watch: id, layers: 'text' }))).toBe(400);
     expect(await refusal(change, at({ watch: id, text: false }))).toBe(400);
+  });
+
+  test('takes the page of the lane a full view picks, or null, and refuses one named wrongly', async () => {
+    const sink = heldStream();
+    expect(liveViewRelay.openWatch(10, 1, { focus: null, tiles: true }, () => sink, 3)).toBeNull();
+    const id = (sink.sent[0] as { watch: string }).watch;
+    const at = (body: unknown) => ({ ...event(10), body });
+    // A watch that shows no worker in full keeps the lane's page.
+    expect(await change(at({ watch: id, page: 'p2' }))).toMatchObject({ success: true, watch: { page: null } });
+    expect(await change(at({ watch: id, page: null }))).toMatchObject({ success: true, watch: { page: null } });
+    for (const page of ['p0', '2', '../p2', 3]) {
+      expect(await refusal(change, at({ watch: id, page })), String(page)).toBe(400);
+    }
   });
 
   test('takes the tiles a page hides, and refuses a list that names no worker or too many', async () => {

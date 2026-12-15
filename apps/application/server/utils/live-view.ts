@@ -20,6 +20,7 @@ import {
   type LiveViewEnd,
   type LiveViewerMessage,
   type LiveWorkerId,
+  type LiveWorkerFrame,
   type LiveWorkerPost,
   type WorkerToInstance,
 } from '@piwitests/core/live-view';
@@ -34,7 +35,7 @@ import {
   MAX_PAGE_EVENTS_PER_SECOND,
   type LaneLayer,
 } from '@piwitests/core/live-layers';
-import { LatestPacer, RateWindow } from '@piwitests/core/run-view';
+import { LatestPacer, MAX_LANE_PINS, RateWindow } from '@piwitests/core/run-view';
 import {
   CONTROL_CANNOT_PAUSE,
   CONTROL_NOT_PAUSED,
@@ -124,6 +125,10 @@ export const MAX_LIVE_WORKERS_PER_RUN = 64;
 export const MAX_LIVE_VIEWERS_PER_RUN = 16;
 /** The most frames a second relayed of one worker: twice what a worker sends, for the jitter of the way. */
 export const MAX_RELAYED_FPS = LIVE_FRAME_FPS * 2;
+/** The most frames a second relayed of the pages a worker's full views pin, together (`MAX_LANE_PINS` pages). */
+export const MAX_RELAYED_PINNED_FPS = MAX_RELAYED_FPS * MAX_LANE_PINS;
+/** The most lists of its lane's pages a worker posts a second: one as each page opens, closes or is shown. */
+export const MAX_RELAYED_PAGE_LISTS = 20;
 /** The most bytes of images the workers of one run post in a second, together: a frame past it is refused. */
 export const MAX_LIVE_BYTES_PER_RUN = 4 * 1024 * 1024;
 /** The most call logs a worker's view relays a second: twice what a worker posts, for posts the network brings together. */
@@ -229,6 +234,11 @@ export interface LiveWatchAsk {
   inspect?: boolean;
   /** Whether its person may control the project's runs now, as the route read it again for this change. */
   controller?: boolean;
+  /**
+   * The page of the focused worker's lane its full view shows (`LanePage.page`, a tab), null for the page the lane
+   * shows; a new focus starts on the lane's.
+   */
+  page?: string | null;
 }
 
 /** A page's watch of the run: one stream, whatever it shows. */
@@ -272,6 +282,8 @@ interface Viewer {
   layers: ReadonlySet<LaneLayer>;
   /** Whether its full view has Inspect open. */
   inspect: boolean;
+  /** The page of the lane its full view shows, pinned (`LanePage.page`); null for the page the lane shows. */
+  page: string | null;
   /** The notices of snapshots its backed up stream holds back, oldest first. */
   notices: LiveViewerMessage[];
   /** Each other worker's tile, at its pace, by `liveWorkerKey`: the latest alone waits. */
@@ -315,6 +327,11 @@ interface WorkerLink {
   viewers: Set<Viewer>;
   paused: LiveStop | null;
   rate: RateWindow;
+  /** Its frames of pinned pages relayed in the last second, and its lists of its lane's pages. */
+  pinRate: RateWindow;
+  pagesRate: RateWindow;
+  /** The latest list of its lane's pages, which a watch that comes to show it in full hears; null before any. */
+  pages: Extract<LiveViewerMessage, { type: 'pages' }> | null;
   /** Its frames relayed in the last second while no watch showed it in full. */
   tileRate: RateWindow;
   /** The call logs it posted in the last second. */
@@ -371,7 +388,7 @@ export interface LiveViewCounts {
 }
 
 /** The messages of a focused worker a watch keeps the latest of while its stream is backed up. */
-type PendingKind = 'image' | 'call-log' | 'text';
+type PendingKind = 'image' | 'call-log' | 'text' | 'pages';
 
 /** Why a relay refused. */
 export type LiveViewRefusal = { status: 403 | 404 | 409 | 410 | 413 | 429 | 503; message: string };
@@ -388,6 +405,7 @@ export interface LiveWatchShown {
   height: number;
   layers: LaneLayer[];
   inspect: boolean;
+  page: string | null;
 }
 
 /**
@@ -612,6 +630,9 @@ export class LiveViewRelay {
       viewers: new Set(),
       paused: before?.paused ?? null,
       rate: new RateWindow(MAX_RELAYED_FPS, this.now),
+      pinRate: new RateWindow(MAX_RELAYED_PINNED_FPS, this.now),
+      pagesRate: new RateWindow(MAX_RELAYED_PAGE_LISTS, this.now),
+      pages: null,
       tileRate: new RateWindow(MAX_RELAYED_TILE_FPS, this.now),
       logRate: new RateWindow(MAX_RELAYED_CALL_LOGS, this.now),
       eventRate: new RateWindow(MAX_RELAYED_PAGE_EVENTS, this.now),
@@ -655,6 +676,7 @@ export class LiveViewRelay {
     if (!run || !link) return { status: 409, message: 'This worker holds no stream of the run: open it first.' };
     switch (message.type) {
       case 'frame': {
+        if (!('refused' in message) && message.page !== undefined) return this.relayPinned(run, link, message);
         if (!link.rate.take(1)) return { status: 429, message: `${MAX_RELAYED_FPS} frames a second at most.` };
         if ('refused' in message) {
           this.deliver(run, link, { type: 'refused', ...idOf(link.id), message: message.refused }, 'image');
@@ -688,6 +710,24 @@ export class LiveViewRelay {
           ...(message.at === undefined ? {} : { at: message.at }),
         };
         this.deliver(run, link, frame, 'image');
+        return null;
+      }
+      case 'pages': {
+        if (!link.pagesRate.take(1)) {
+          return { status: 429, message: `${MAX_RELAYED_PAGE_LISTS} lists of pages a second at most.` };
+        }
+        link.pages = { type: 'pages', ...idOf(link.id), pages: message.pages, test: message.test };
+        // A watch whose pinned page closed shows the lane's page again.
+        const open = new Set(message.pages.map((page) => page.page));
+        let unpinned = false;
+        for (const viewer of link.viewers) {
+          if (viewer.page !== null && !open.has(viewer.page)) {
+            viewer.page = null;
+            unpinned = true;
+          }
+          this.offer(viewer, 'pages', link.pages);
+        }
+        if (unpinned) this.tell(link);
         return null;
       }
       case 'call-log':
@@ -929,6 +969,7 @@ export class LiveViewRelay {
       size: ask.size ?? DEFAULT_SIZE,
       layers: watchLayers(ask.layers),
       inspect: ask.inspect === true,
+      page: null,
       notices: [],
       tilePacers: new Map(),
       changes: new RateWindow(MAX_WATCH_CHANGES_PER_SECOND, this.now),
@@ -985,6 +1026,13 @@ export class LiveViewRelay {
       } else if (ask.focus) {
         refused = { status: 404, message: 'This worker is not in the live view of the run.' };
       }
+    }
+    if (ask.page !== undefined && ask.page !== viewer.page && viewer.link) {
+      viewer.page = ask.page;
+      // The image of the page it showed goes nowhere; the worker sends the latest of the one it shows now.
+      viewer.pending.delete('image');
+      told.add(viewer.link);
+      viewer.link.attached = true;
     }
     if (ask.size) {
       viewer.size = ask.size;
@@ -1055,6 +1103,7 @@ export class LiveViewRelay {
         height,
         layers,
         inspect: viewer.inspect,
+        page: viewer.page,
       },
     };
   }
@@ -1369,11 +1418,14 @@ export class LiveViewRelay {
    * open it hears of the snapshots the run keeps of the worker's pages.
    */
   private attach(run: RunLive, viewer: Viewer, link: WorkerLink): void {
+    // A page pinned of another worker names none of this one's: the full view shows the lane's page.
+    if (!viewer.link || liveWorkerKey(viewer.link.id) !== liveWorkerKey(link.id)) viewer.page = null;
     viewer.link = link;
     link.viewers.add(viewer);
     link.attached = true;
     viewer.tilePacers.get(liveWorkerKey(link.id))?.close();
     viewer.tilePacers.delete(liveWorkerKey(link.id));
+    if (link.pages) this.offer(viewer, 'pages', link.pages);
     this.tellKept(run, viewer, link);
   }
 
@@ -1388,6 +1440,7 @@ export class LiveViewRelay {
     viewer.link = null;
     viewer.lane = null;
     viewer.focus = null;
+    viewer.page = null;
     this.dropWaiting(viewer);
     viewer.dropped = null;
     for (const { viewers } of run.waiting.values()) viewers.delete(viewer);
@@ -1451,6 +1504,9 @@ export class LiveViewRelay {
     const seen = view.fps ? view : { ...DEFAULT_SIZE, fps: LIVE_FRAME_FPS };
     // The trace view's lines go with Inspect's pages: an instance that takes them says so with every Inspect.
     const trace = inspect;
+    // The pages its full views picked beside the lane's: the worker lists its pages and streams these.
+    const picked = new Set([...link.viewers].flatMap((viewer) => (viewer.page === null ? [] : [viewer.page])));
+    const pins = [...picked].sort().slice(0, MAX_LANE_PINS);
     const asked = {
       ...seen,
       full,
@@ -1458,8 +1514,9 @@ export class LiveViewRelay {
       inspect,
       trace,
       ...(controller ? { controller: true as const } : {}),
+      pins,
     };
-    const key = `${asked.width}x${asked.height}@${asked.fps}${full ? ' full' : ''} ${listed.join(',')}${inspect ? ' inspect' : ''}${controller ? ' controller' : ''}`;
+    const key = `${asked.width}x${asked.height}@${asked.fps}${full ? ' full' : ''} ${listed.join(',')}${inspect ? ' inspect' : ''}${controller ? ' controller' : ''} pins:${pins.join(',')}`;
     const resend = link.attached && full && link.told !== null && count <= link.told.count;
     link.attached = false;
     if (link.told?.view !== key) link.sink.send({ type: 'view', ...asked } satisfies InstanceToWorker);
@@ -1520,11 +1577,43 @@ export class LiveViewRelay {
   }
 
   /**
+   * A frame of a page the worker's full views pinned (`page`): to the watches that show that page alone, never to a
+   * tile; nobody's when none shows it any more, which is not charged to the run.
+   */
+  private relayPinned(run: RunLive, link: WorkerLink, message: LiveWorkerFrame): LiveViewRefusal | null {
+    if (!link.pinRate.take(1)) {
+      return { status: 429, message: `${MAX_RELAYED_PINNED_FPS} frames of pinned pages a second at most.` };
+    }
+    const counts = this.countsOf(run.id);
+    const viewers = [...link.viewers].filter((viewer) => viewer.page === message.page);
+    if (viewers.length && !run.bytes.take(message.image.length)) {
+      const most = MAX_LIVE_BYTES_PER_RUN / (1024 * 1024);
+      return { status: 429, message: `The workers of a run send ${most} MB of images a second at most.` };
+    }
+    counts.frames++;
+    counts.bytes += message.image.length;
+    const frame: LiveViewerMessage = {
+      type: 'frame',
+      ...idOf(link.id),
+      image: message.image,
+      call: message.call,
+      test: message.test,
+      ...(message.at === undefined ? {} : { at: message.at }),
+      page: message.page,
+    };
+    for (const viewer of viewers) this.offer(viewer, 'image', frame);
+    return null;
+  }
+
+  /**
    * Send a message of a worker to the watches that show it: in full, at once (`offer`); as a tile, an image within
    * `MAX_LIVE_TILE_FRAME` bytes, else why none shows, at a tile's pace.
    */
   private deliver(run: RunLive, link: WorkerLink, message: LiveViewerMessage, kind: 'image' | 'call-log'): void {
-    for (const viewer of link.viewers) this.offer(viewer, kind, message);
+    for (const viewer of link.viewers) {
+      // A watch that shows a pinned page takes that page's frames alone (`relayPinned`).
+      if (message.type !== 'frame' || viewer.page === null) this.offer(viewer, kind, message);
+    }
     if (kind !== 'image') return;
     const fits = message.type !== 'frame' || message.image.length <= MAX_LIVE_TILE_FRAME;
     this.offerTiles(run, link, fits ? message : this.tooLarge(link));
