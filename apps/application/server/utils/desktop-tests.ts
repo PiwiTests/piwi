@@ -6,12 +6,12 @@
  *    (`askWindowToStart`): the window holds the Local runs tray and the shell. A run asked from the panel holds its
  *    failures, one watch mode starts does not.
  *  - **Watch mode**: the tests a project watches run again once a file their spec reaches through its imports changes
- *    (`ImportGraph` of `@piwitests/editor/import-graph`), the changes of a moment gathered (`WATCH_SETTLE_MS`). While a
- *    run watch mode started still runs, the next waits for its end, the tests of every change gathered into one run.
+ *    (`ImportGraph` of `@piwitests/editor/import-graph`), the changes of a moment gathered (`WATCH_SETTLE_MS`).
  *    A changed file of the application runs again the watched tests whose coverage reached it, from the project's
- *    code reach (`getCodeReachForFile`), each test alone. The tests a change runs go in turn, by the project's results
- *    (`watchOrder`): those holding a test that failed last first, then those holding a test flaky in its history, each
- *    run `MAX_REPEAT_EACH` times, then the rest.
+ *    code reach (`getCodeReachForFile`), each test alone. The tests a change runs go in turns, by the project's results
+ *    (`watchOrder`): those holding a test whose last result failed, then those holding a test flaky among its latest
+ *    executions, each run `MAX_REPEAT_EACH` times, then the rest, each turn a run of its own, one run at a time. A
+ *    change while a run goes on joins the queued turn its results give its tests.
  *    The folder is watched while it has a watched test, its `node_modules`, `.git` and Playwright's outputs left out
  *    (on Linux, where a recursive watch watches every folder below, a watch of each other folder, `watchTree`).
  */
@@ -77,6 +77,8 @@ interface ProjectWatch {
   running: string | null;
   /** When that run was asked for (ms since the epoch). */
   runningSince: number;
+  /** Lets the next turn go once that run has run `WATCH_RUN_STALE_MS` with no end said. */
+  staleTimer: ReturnType<typeof setTimeout> | null;
   /** The cases to run once it ends, in turn by their results (`WATCH_TURNS`). */
   queued: Record<WatchTurn, Map<string, DesktopRunCase>>;
   error: string | null;
@@ -86,10 +88,13 @@ interface ProjectWatch {
 export const WATCH_TURNS = ['failed', 'flaky', 'rest'] as const;
 export type WatchTurn = (typeof WATCH_TURNS)[number];
 
-/** A test the project's results name failed last or flaky in its history: its spec and its title path. */
+/** A test the project's results name failed last, or flaky among its latest executions: its spec and its title path. */
 export interface TestHistory extends ReachedTest {
   status: 'failed' | 'flaky';
 }
+
+/** The last results of a test that put it in the first turn. */
+const LAST_FAILED = new Set(['failed', 'timedOut', 'timedout']);
 
 /** The tests of `files`, specs of the linked folder, that the project's results name failed last or flaky. */
 async function projectHistory(projectId: number, files: readonly string[]): Promise<TestHistory[]> {
@@ -98,23 +103,28 @@ async function projectHistory(projectId: number, files: readonly string[]): Prom
 }
 
 /**
- * The tests of `files` that the project's results in `db` name failed last or flaky, each named by the spec as `files`
- * names it: a spec the results store under a folder above the linked one is the same spec (`getProjectTestCases`).
+ * The tests of `files` that the project's results in `db` name failed last, or else flaky (`getProjectTestCases`'s
+ * status), each named by the spec as `files` names it. A spec the results store under a folder above the linked one is
+ * the same spec, unless they store it under several: then only the spec of the same path is.
  */
 export async function testHistory(db: DrizzleDB, projectId: number, files: readonly string[]): Promise<TestHistory[]> {
   const { getProjectTestCases } = await import('#shared/handlers/projects');
   const out: TestHistory[] = [];
   for (const file of files) {
-    const { items } = await getProjectTestCases(db, projectId, {
-      file,
-      statuses: ['failed', 'flaky'],
-      limit: 1000,
-      sort: 'file',
-      dir: 'asc',
-    });
-    for (const item of items as Array<{ suitePath: string; title: string; status: string }>) {
-      if (item.status !== 'failed' && item.status !== 'flaky') continue;
-      out.push({ file, titles: [...splitSuitePath(item.suitePath), item.title], status: item.status });
+    const { items } = await getProjectTestCases(db, projectId, { file, limit: 1000, sort: 'file', dir: 'asc' });
+    const rows = items as Array<{
+      filePath: string;
+      suitePath: string;
+      title: string;
+      status: string;
+      lastStatus: string | null;
+    }>;
+    const stored = new Set(rows.map((row) => row.filePath));
+    for (const row of rows) {
+      if (stored.size > 1 && row.filePath !== file) continue;
+      const failed = row.lastStatus !== null && LAST_FAILED.has(row.lastStatus);
+      if (!failed && row.status !== 'flaky') continue;
+      out.push({ file, titles: [...splitSuitePath(row.suitePath), row.title], status: failed ? 'failed' : 'flaky' });
     }
   }
   return out;
@@ -405,6 +415,7 @@ export class DesktopTests {
         timer: null,
         running: null,
         runningSince: 0,
+        staleTimer: null,
         queued: { failed: new Map(), flaky: new Map(), rest: new Map() },
         error: null,
       };
@@ -436,6 +447,8 @@ export class DesktopTests {
   /** The run watch mode waited for ended: the next turn of the tests gathered meanwhile runs. */
   private runEnded(projectId: number, watch: ProjectWatch) {
     watch.running = null;
+    if (watch.staleTimer) clearTimeout(watch.staleTimer);
+    watch.staleTimer = null;
     this.runNext(projectId, watch);
   }
 
@@ -474,12 +487,13 @@ export class DesktopTests {
   private stopWatching(projectId: number, watch: ProjectWatch) {
     watch.watcher?.close();
     if (watch.timer) clearTimeout(watch.timer);
+    if (watch.staleTimer) clearTimeout(watch.staleTimer);
     this.watches.delete(projectId);
   }
 
   /**
-   * The changes settled: runs the watched tests whose spec reaches one, and those whose coverage reached one, or queues
-   * them behind the run going on.
+   * The changes settled: queues the watched tests whose spec reaches one, and those whose coverage reached one, each in
+   * its turn, and starts the first turn while no run goes on.
    */
   private async settle(projectId: number, watch: ProjectWatch) {
     watch.timer = null;
@@ -511,10 +525,9 @@ export class DesktopTests {
       for (const c of turns[turn]) {
         const key = desktopRunCaseKey(c);
         for (const other of WATCH_TURNS) watch.queued[other].delete(key);
-        watch.queued[turn].set(key, c);
+        if (watch.queued[turn].size < MAX_RUN_CASES) watch.queued[turn].set(key, c);
       }
     }
-    if (watch.running && Date.now() - watch.runningSince > WATCH_RUN_STALE_MS) watch.running = null;
     this.runNext(projectId, watch);
   }
 
@@ -554,13 +567,20 @@ export class DesktopTests {
     const answer = await this.run(projectId, cases, { watched: true, repeatEach });
     if (this.watches.get(projectId) !== watch) return;
     if ('ref' in answer) {
-      watch.running = answer.ref;
-      if (this.endedRefs.has(plainRef(answer.ref))) this.runEnded(projectId, watch);
+      const ref = answer.ref;
+      watch.running = ref;
+      if (this.endedRefs.has(plainRef(ref))) return this.runEnded(projectId, watch);
+      const left = Math.max(0, watch.runningSince + WATCH_RUN_STALE_MS - Date.now());
+      watch.staleTimer = setTimeout(() => {
+        watch.staleTimer = null;
+        if (this.watches.get(projectId) === watch && watch.running === ref) this.runEnded(projectId, watch);
+      }, left);
+      watch.staleTimer.unref?.();
       return;
     }
+    // The other turns wait for the next change, which asks the window again.
     watch.running = null;
     this.options.log?.(`Watch mode did not start a run: ${answer.refused}`);
-    this.runNext(projectId, watch);
   }
 }
 

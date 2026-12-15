@@ -29,11 +29,12 @@ or a path alias of the `tsconfig.json` nearest the file, as Playwright reads it.
 followed. A changed file of the application, in the linked folder, runs each test under the node whose
 [code reach](./code-reach) ran it, by itself, when your runs record code reach.
 
-- **The changes of a moment make one run.** A change while that run goes on waits for its end, the tests of each
-  change gathered into the next run.
-- **The last failures go first.** The tests a change runs go in turn, by the project's results: those whose last result
-  failed, then those [flaky](./flaky-tests) in their history, three times without retries, as **Verify ×3** does, then
-  the rest, each turn a run of its own. A node holding one such test goes in that test's turn, whole.
+- **The last failures go first.** The tests a change runs go in turns, by the project's results: those whose last
+  result failed, then those [flaky](./flaky-tests) among their last ten results, three times without retries, as
+  **Verify ×3** does, then the rest. Each turn is a run of its own, one run at a time; a node holding one such test
+  goes in that test's turn, whole.
+- **Changes gather.** The changes of a moment are read together, and a change while a run goes on joins the turn
+  waiting for its tests. A turn whose run no window starts waits for the next change.
 - **These runs hold no failures.** **Stop all**, under the tree, ends Run on change for the folder; it also ends when
   the app quits.
 
@@ -42,8 +43,9 @@ followed. A changed file of the application, in the linked folder, runs each tes
 - **The desktop app alone.** The editors and `npx piwi runs` open the Runs window without the Tests panel.
 - **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
   a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
-- **The order reads this app's results.** A test whose results live only on your team instance has none here, and
-  runs in the last turn.
+- **The order reads this app's results, by test.** A test whose results live only on your team instance runs in the
+  last turn, and a test that failed in one project puts its node in the first turn in every project. A flaky test
+  whose three runs pass leaves the flaky turn once its flaky result is past its last ten.
 
 ## Related
 

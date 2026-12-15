@@ -287,17 +287,49 @@ describe('watch mode', () => {
     expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
   });
 
-  test('stops waiting for a run whose end nobody said, past a while', async () => {
+  test('lets the next turn go once its run has gone a while with no end said', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      h.tests.watch(3, [CART, LOGIN]);
+      h.change('tests/money.ts');
+      await vi.advanceTimersByTimeAsync(50);
+      h.change('tests/login.spec.ts');
+      await vi.advanceTimersByTimeAsync(50);
+      expect(h.started.map((s) => s.cases)).toEqual([[CART]]);
+      await vi.advanceTimersByTimeAsync(WATCH_RUN_STALE_MS);
+      expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('keeps the other turns queued when the window refuses a run, for the next change', async () => {
     const h = harness();
-    h.tests.watch(3, [CART, LOGIN]);
-    h.change('tests/money.ts');
+    const refused: string[] = [];
+    const tests = new DesktopTests({
+      folders: () => [{ id: 3, path: dir }],
+      start: async (start) => {
+        refused.push(start.title);
+        return refused.length === 1 ? { refused: 'No window of the desktop app is open.' } : { ref: 'desktop-9' };
+      },
+      watch: (_folder, listener) => {
+        change = listener;
+        return h.watcher;
+      },
+      reach: async () => [],
+      history: async () => [{ file: 'tests/login.spec.ts', titles: ['signs in'], status: 'failed' }],
+      settleMs: 10,
+    });
+    let change: (file: string | null) => void = () => {};
+    tests.watch(3, [CART, LOGIN]);
+    change('tests/money.ts');
+    change('tests/login.spec.ts');
     await h.settled();
-    const now = Date.now();
-    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + WATCH_RUN_STALE_MS + 1);
-    h.change('tests/login.spec.ts');
+    expect(refused).toEqual(['On change: login.spec.ts']);
+    change('tests/money.ts');
     await h.settled();
-    spy.mockRestore();
-    expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
+    expect(refused).toEqual(['On change: login.spec.ts', 'On change: adds']);
   });
 
   test('watches each folder but the packages and the outputs on Linux, a new one as it appears', async () => {

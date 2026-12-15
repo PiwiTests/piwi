@@ -47,6 +47,15 @@ const TESTS = [
       ['passed', 0],
     ],
   },
+  {
+    id: 4,
+    suitePath: '',
+    title: 'refunds',
+    runs: [
+      ['passed', 1],
+      ['failed', 0],
+    ],
+  },
 ] as const;
 
 beforeAll(async () => {
@@ -89,8 +98,23 @@ describe('the results Run on change orders its tests by', () => {
       expect.arrayContaining([
         { file: 'tests/cart.spec.ts', titles: ['Cart', 'adds'], status: 'failed' },
         { file: 'tests/cart.spec.ts', titles: ['pays'], status: 'flaky' },
+        // Flaky lately, failed last: the first turn.
+        { file: 'tests/cart.spec.ts', titles: ['refunds'], status: 'failed' },
       ]),
     );
-    expect(history).toHaveLength(2);
+    expect(history).toHaveLength(3);
+  });
+
+  test('reads a spec stored under several folders by its own path alone', async () => {
+    await db.insert(schema.testCases).values({ id: 9, projectId: 1, filePath: 'tests/cart.spec.ts', title: 'adds' });
+    await db
+      .insert(schema.testRunsCases)
+      .values(
+        withStoredVerdicts([
+          { testRunId: 2, testCaseId: 9, status: 'passed', retries: 0, duration: 1_000, createdAt: new Date(NOW) },
+        ]),
+      );
+    expect(await testHistory(db as never, 1, ['tests/cart.spec.ts'])).toEqual([]);
+    expect(await testHistory(db as never, 1, ['e2e/tests/cart.spec.ts'])).toHaveLength(3);
   });
 });
