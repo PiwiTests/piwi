@@ -15,7 +15,7 @@ import { gateEvaluations, projects } from '../database/schema';
 import { recordOutcome } from './outcomes';
 import { createFeedbackProvider } from './scm';
 import { normalizeGitUrl } from './scm/git-url';
-import { getPrFeedbackSettings } from './scm/pr-feedback-settings';
+import { feedbackNameScope, getPrFeedbackSettings } from './scm/pr-feedback-settings';
 import { readPrFeedbackPost, recordPrFeedbackPost, runPrNumber } from './scm/pr-feedback-posts';
 import { buildGateStatus, runHeadCommit, runSuite, withSuite } from '#shared/pr-feedback';
 import type { GateOutcomeDetails } from '#shared/handback-outcomes';
@@ -165,7 +165,8 @@ export async function postGateCommitStatus(
     const provider = await createFeedbackProvider(repositoryUrl, db, input.projectId);
     if (!provider) return false;
 
-    const context = withSuite(`${settings.statusContext}/gate`, runSuite(input.runMetadata));
+    const nameScope = await feedbackNameScope(db, input.projectId, runSuite(input.runMetadata));
+    const context = withSuite(`${settings.statusContext}/gate`, nameScope);
     const posted = await provider.postCommitStatus(commit, {
       ...buildGateStatus({ verdict: input.result.verdict, violations: input.result.violations }, input.runUrl, context),
       ref: meta?.scm?.branch?.trim() || null,

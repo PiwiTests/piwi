@@ -28,7 +28,7 @@ import {
   testRuns,
   testRunsCases,
 } from '../../database/schema';
-import { getPrFeedbackSettings } from './pr-feedback-settings';
+import { feedbackNameScope, getPrFeedbackSettings } from './pr-feedback-settings';
 import { pendingStatuses, postClosingStatus, storedRunStatus, type StatusTarget } from './pending-status';
 import { createFeedbackProvider } from './index';
 import { checkRunPublisher } from './github-app';
@@ -605,7 +605,8 @@ async function postFinishedRunFeedback(
   // A commit status is a state rather than a message, so it is set whatever the comment rule says.
   let statusPosted = false;
   const statuses: string[] = [];
-  const statusContext = withSuite(settings.statusContext, suite);
+  const nameScope = await feedbackNameScope(db, run.projectId, suite);
+  const statusContext = withSuite(settings.statusContext, nameScope);
   if (settings.status && commit) {
     statusPosted = await provider.postCommitStatus(commit, {
       ...buildCommitStatus(summary, statusContext),
@@ -614,7 +615,7 @@ async function postFinishedRunFeedback(
     if (statusPosted) statuses.push(statusContext);
     // A second, informational status for change coverage — warn-only.
     if (effectiveChangeCoverage && hasChangeCoverage(effectiveChangeCoverage)) {
-      const coverageContext = withSuite(`${settings.statusContext}/change-coverage`, suite);
+      const coverageContext = withSuite(`${settings.statusContext}/change-coverage`, nameScope);
       const coveragePosted = await provider
         .postCommitStatus(commit, {
           ...buildChangeCoverageStatus(
@@ -633,7 +634,7 @@ async function postFinishedRunFeedback(
   let checkRunId: string | null = null;
   const checks = checkRunPublisher(provider);
   if (settings.checkRun && checks && commit) {
-    const checkName = withSuite(settings.checkName, suite);
+    const checkName = withSuite(settings.checkName, nameScope);
     // A check run completed before (a refresh) keeps the annotations it has: the host adds each batch to them.
     const annotations = previousPost?.checkRunId
       ? []

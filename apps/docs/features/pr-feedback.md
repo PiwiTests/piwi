@@ -9,8 +9,7 @@ lang: en-US
 <Needs reporter scm />
 
 The run URL a CI job prints is a link somebody has to click. Piwi can instead post the result onto the pull request
-itself, which is where the person who broke the test already is. To re-run a fixed cluster's tests from the dashboard,
-see [Re-run in CI](./ci-rerun).
+itself, which is where the person who broke the test already is.
 
 ## What gets posted
 
@@ -70,8 +69,7 @@ spent on waits and failed attempts. When there is a diff to work with, the comme
 [Uncovered changes](./uncovered-changes): the changed files no test reached and, with
 [combined coverage](./combined-coverage), the changed lines no suite ran, then **Locators this change breaks**: the locators whose label, test id, placeholder or
 translation the diff removes or renames, matched against the base branch's locator index as
-[Locator preflight](./preflight) does. It lists only breaks none of whose tests ran in this run (a failing one is
-already listed with its failure, a passing one was updated), so it names what the run did not exercise: tests outside
+[Locator preflight](./preflight) does. It lists only breaks none of whose tests ran in this run, so it names what the run did not exercise: tests outside
 the selection, on another shard set, or in a nightly suite. Each comes with its call site and, for a rename, the
 rewritten locator.
 
@@ -84,9 +82,11 @@ The comment also names the run's suite, commit, CI attempt, environment and tags
 
 ## Several suites on one pull request
 
-Each project gets its own comment, and a run that names its suite with the reporter's `suite` option (or
-`PIWI_SUITE`) gets its own status, check run and comment (`piwi/tests / smoke`, `Piwi / smoke`), so a smoke suite and
-a full one stop replacing each other's result. A run without a suite keeps the plain names.
+Each project gets its own comment, and projects that pin one repository (a monorepo) get their own status and check
+run too, named after the project (`piwi/tests / web`, `Piwi / web`): pinning a second project renames the first one's,
+so update a branch rule that requires it. A run that names its suite with the reporter's `suite` option (or
+`PIWI_SUITE`) gets its own status, check run and comment (`piwi/tests / smoke`), so a smoke suite and a full one stop
+replacing each other's result.
 
 ```ts
 reporters: [['@piwitests/reporter', { suite: 'smoke' }]]
@@ -121,7 +121,7 @@ Turn it on in **Settings → Pull requests** (off by default). It needs:
   branch, and the comment's marker is a link reference definition, which Markdown does not render.
 - Piwi only ever edits a comment it wrote itself (identified by a hidden marker naming its project and suite), so a
   human comment is never overwritten. On GitHub it looks through the pull request's first 1,000 comments.
-- The settings are the instance's: every project posts with the same rules and names.
+- The settings are the instance's: every project posts with the same rules.
 - Everything here is best-effort: the run is already stored by the time it runs, and a missing token or an unreachable
   host is logged rather than failing your pipeline.
 - A comment reports; it does not block. To fail the build on a policy, use the [CI merge gate](./merge-gate).
