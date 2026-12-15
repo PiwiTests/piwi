@@ -108,10 +108,12 @@ export function desktopRunCaseKey(c: DesktopRunCase): string {
 /** A run's title in the Local runs tray, from what it runs and how many times it runs each (`repeatEach`). */
 export function desktopTestsRunTitle(cases: readonly DesktopRunCase[], watched: boolean, repeatEach = 1): string {
   const first = cases[0];
+  const nodes = new Set(cases.map((c) => desktopRunCaseKey({ ...c, project: null }))).size;
+  const projects = cases.length > nodes ? ` in ${cases.length} projects` : '';
   const what =
-    cases.length === 1 && first
-      ? (first.titles?.at(-1) ?? first.file.split('/').pop() ?? first.file)
-      : `${cases.length} tests`;
+    nodes === 1 && first
+      ? `${first.titles?.at(-1) ?? first.file.split('/').pop() ?? first.file}${projects}`
+      : `${nodes} tests`;
   const times = repeatEach > 1 ? ` ×${repeatEach}` : '';
   return watched ? `On change: ${what}${times}` : `Runs window: ${what}${times}`;
 }
@@ -129,18 +131,28 @@ export interface StoredTestTurn {
 /** What a team instance answers a connected app of a project's tests that failed last or are flaky. */
 export interface TeamTestHistory {
   tests: StoredTestTurn[];
-  /** The instance holds more such tests than it sent. */
+  /**
+   * The spec paths the instance stores that share a file name with one of `tests`, each test's own path included: a
+   * spec stored under several folders is matched by its path alone (`storedTurnsOfFile`).
+   */
+  files: string[];
+  /** The instance holds more such tests, or such specs, than it sent. */
   truncated: boolean;
 }
 
 /** The most tests a team instance sends, and a connected app reads, of one project's history. */
 export const MAX_TEAM_HISTORY_TESTS = 2000;
+/** The most spec paths a team instance sends, and a connected app reads, beside them. */
+export const MAX_TEAM_HISTORY_FILES = 2000;
+
+/** The file name of a spec path. */
+export const specFileName = (filePath: string): string => filePath.slice(filePath.lastIndexOf('/') + 1);
 
 /** A team instance's answer, checked field by field; null when it is not one. */
 export function teamTestHistoryOf(value: unknown): TeamTestHistory | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { tests, truncated } = value as Record<string, unknown>;
-  if (!Array.isArray(tests)) return null;
+  const { tests, files, truncated } = value as Record<string, unknown>;
+  if (!Array.isArray(tests) || !Array.isArray(files)) return null;
   const read: StoredTestTurn[] = [];
   for (const entry of tests.slice(0, MAX_TEAM_HISTORY_TESTS)) {
     const { filePath, titles, status } = (entry ?? {}) as Record<string, unknown>;
@@ -149,15 +161,30 @@ export function teamTestHistoryOf(value: unknown): TeamTestHistory | null {
     if (!titles.every((t) => typeof t === 'string' && t.length <= MAX_TEXT)) continue;
     read.push({ filePath, titles: titles as string[], status });
   }
-  return { tests: read, truncated: truncated === true || tests.length > MAX_TEAM_HISTORY_TESTS };
+  const paths = new Set(files.slice(0, MAX_TEAM_HISTORY_FILES).filter(isText));
+  for (const test of read) paths.add(test.filePath);
+  return {
+    tests: read,
+    files: [...paths],
+    truncated: truncated === true || tests.length > MAX_TEAM_HISTORY_TESTS || files.length > MAX_TEAM_HISTORY_FILES,
+  };
 }
+
+/** Whether the stored spec path `stored` names the spec `file` of the linked folder: the same path, or one above it. */
+const namesSpec = (stored: string, file: string) => stored === file || stored.endsWith(`/${file}`);
 
 /**
  * The stored tests of the spec `file`, a path relative to the linked folder: those stored under that path or under a
- * folder above it, or, when the results store it under several such paths, under that path alone.
+ * folder above it, or, when the results store it under several such paths, under that path alone. `paths` lists the
+ * spec paths the results store, when `rows` holds only some of their tests.
  */
-export function storedTurnsOfFile<T extends { filePath: string }>(file: string, rows: readonly T[]): T[] {
-  const candidates = rows.filter((row) => row.filePath === file || row.filePath.endsWith(`/${file}`));
-  const paths = new Set(candidates.map((row) => row.filePath));
-  return paths.size > 1 ? candidates.filter((row) => row.filePath === file) : candidates;
+export function storedTurnsOfFile<T extends { filePath: string }>(
+  file: string,
+  rows: readonly T[],
+  paths: readonly string[] = [],
+): T[] {
+  const candidates = rows.filter((row) => namesSpec(row.filePath, file));
+  const named = new Set(candidates.map((row) => row.filePath));
+  for (const stored of paths) if (namesSpec(stored, file)) named.add(stored);
+  return named.size > 1 ? candidates.filter((row) => row.filePath === file) : candidates;
 }

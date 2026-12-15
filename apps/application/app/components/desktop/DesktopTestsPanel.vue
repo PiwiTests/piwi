@@ -26,6 +26,7 @@ import {
   desktopTestsSearchValues,
   desktopTestsTree,
   isWatchedNode,
+  toggledWatch,
   type DesktopTestNode,
   type DesktopTestsShown,
 } from '~/utils/desktop-tests-tree';
@@ -105,12 +106,14 @@ async function loadTests(refresh = false) {
   }
 }
 
-/** What the team instance's results say of the project's tests; nothing when it cannot say. */
-async function loadTeam() {
+/** What the team instance's results say of the project's tests, asked again on `refresh`; nothing when it cannot say. */
+async function loadTeam(refresh = false) {
   const id = projectId.value;
   if (id === null) return;
   try {
-    const history = await $fetch<TeamHistory>('/api/desktop/tests/team', { query: { projectId: id } });
+    const history = await $fetch<TeamHistory>('/api/desktop/tests/team', {
+      query: { projectId: id, ...(refresh ? { refresh: '1' } : {}) },
+    });
     if (projectId.value === id) teamHistory.value = history;
   } catch {
     if (projectId.value === id) teamHistory.value = null;
@@ -153,7 +156,9 @@ onMounted(async () => {
 const results = computed(() => desktopLastResults(hub.state.attempts));
 const matches = computed(() => compileTestSearch(parseTestSearch(query.value, DESKTOP_TESTS_SEARCH_FIELDS)));
 const filtering = computed(() => query.value.trim() !== '' || shown.value !== 'all');
-const teamOf = computed(() => desktopTeamResults(teamTests.value ?? []));
+const teamOf = computed(() =>
+  desktopTeamResults(teamHistory.value?.status === 'ok' ? teamHistory.value.history : { tests: [], files: [] }),
+);
 const tree = computed(() =>
   desktopTestsTree(answer.value?.tests ?? [], {
     matches: matches.value,
@@ -203,17 +208,11 @@ async function setWatched(cases: DesktopRunCase[], busy?: DesktopWatchBusy) {
 }
 
 function toggleWatch(node: DesktopTestNode) {
-  const cases = watched.value?.cases ?? [];
-  const keys = new Set(node.cases.map(desktopRunCaseKey));
-  const on = isWatchedNode(node, watchedKeys.value);
-  void setWatched(
-    on
-      ? cases.filter((c) => !keys.has(desktopRunCaseKey(c)))
-      : [...cases, ...node.cases.filter((c) => !watchedKeys.value.has(desktopRunCaseKey(c)))],
-  );
+  const { on, cases } = toggledWatch(node, watched.value?.cases ?? []);
+  void setWatched(cases);
   emit(
     'announce',
-    on ? `${node.label} no longer runs on change.` : `${node.label} runs again when a file it imports changes.`,
+    on ? `${node.label} runs again when a file it imports changes.` : `${node.label} no longer runs on change.`,
   );
 }
 
@@ -234,7 +233,7 @@ const TEAM_WORDS = { failed: 'Failed last on the team instance', flaky: 'Flaky o
 /** List the tests again, and ask the team instance again. */
 function refresh() {
   void loadTests(true);
-  void loadTeam();
+  void loadTeam(true);
 }
 </script>
 

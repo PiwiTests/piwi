@@ -707,7 +707,7 @@ function comparisonRefusal(error: unknown): { problem: TeamComparisonProblem; me
   if (error.status === 401) return { problem: 'not-connected', message: error.message };
   if (error.status === 403 || error.status === 400) return { problem: 'refused', message: error.message };
   if (error.status === 404 || error.status === 405) {
-    return { problem: 'not-supported', message: 'The team instance cannot compare yet: update it.' };
+    return { problem: 'not-supported', message: 'The team instance cannot answer this yet: update it.' };
   }
   return { problem: 'unreachable', message: error.message };
 }

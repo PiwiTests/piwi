@@ -3,8 +3,17 @@
  * among their latest executions, read from `getProjectTestCases` (its latest run's status, and its status). The
  * desktop app reads them in its own results, and a team instance answers them to a connected app.
  */
-import { MAX_TEAM_HISTORY_TESTS, type StoredTestTurn, type TeamTestHistory } from '#shared/desktop-tests';
+import { and, eq, exists, sql } from 'drizzle-orm';
+import {
+  MAX_TEAM_HISTORY_FILES,
+  MAX_TEAM_HISTORY_TESTS,
+  specFileName,
+  type StoredTestTurn,
+  type TeamTestHistory,
+} from '#shared/desktop-tests';
 import type { DrizzleDB } from '#shared/handlers/db';
+import { notLabExecutionInProject } from '#shared/handlers/probes';
+import { testCases, testRunsCases } from '../database/schema';
 import { splitSuitePath } from '#shared/utils/suites';
 
 /** The last results of a test that put it in the first turn. */
@@ -69,5 +78,40 @@ export async function teamTestHistory(db: DrizzleDB, projectId: number): Promise
     }
     if (truncated || items.length < PAGE || offset + PAGE >= total) break;
   }
-  return { tests, truncated };
+  const names = new Set(tests.map((t) => specFileName(t.filePath)));
+  const files = new Set(tests.map((t) => t.filePath));
+  if (names.size) {
+    for (const { filePath } of await storedSpecPaths(db, projectId)) {
+      if (files.has(filePath) || !names.has(specFileName(filePath))) continue;
+      if (files.size === MAX_TEAM_HISTORY_FILES) {
+        truncated = true;
+        break;
+      }
+      files.add(filePath);
+    }
+  }
+  return { tests, files: [...files], truncated };
+}
+
+/** The spec paths of a project's tests that ran outside lab runs. */
+function storedSpecPaths(db: DrizzleDB, projectId: number): Promise<Array<{ filePath: string }>> {
+  return db
+    .selectDistinct({ filePath: testCases.filePath })
+    .from(testCases)
+    .where(
+      and(
+        eq(testCases.projectId, projectId),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(testRunsCases)
+            .where(
+              and(
+                eq(testRunsCases.testCaseId, testCases.id),
+                notLabExecutionInProject(projectId, testRunsCases.testRunId),
+              ),
+            ),
+        ),
+      ),
+    );
 }

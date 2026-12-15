@@ -32,7 +32,7 @@ import {
   type DesktopTestsAnswer,
   type DesktopTestsWatch,
   type DesktopWatchBusy,
-  type StoredTestTurn,
+  type TeamTestHistory,
 } from '#shared/desktop-tests';
 import { MAX_REPEAT_EACH } from '#shared/desktop-agent-runs';
 import { UNATTENDED_RUN_SUFFIX } from '#shared/desktop-runs';
@@ -55,6 +55,16 @@ const REACH_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less)$/i;
  * that says a run ended can close or reload before it does.
  */
 export const WATCH_RUN_STALE_MS = 30 * 60_000;
+
+/**
+ * How long a stop watch mode asked waits before it asks again, in milliseconds, and how many times it asks: the hub
+ * refuses to stop a run whose reporter has not yet said it began, which takes Playwright's loading of the config.
+ */
+export const WATCH_STOP_RETRY_MS = 1000;
+const WATCH_STOP_TRIES = 60;
+
+/** How long the order of watch mode's turns waits for the team instance's results, in milliseconds. */
+const TEAM_HISTORY_WAIT_MS = 3000;
 
 /** The refs of the runs that ended lately, which a run watch mode is still starting can be. */
 const ENDED_KEPT = 50;
@@ -83,7 +93,8 @@ interface ProjectWatch {
   runningTurn: { turn: WatchTurn; cases: DesktopRunCase[] } | null;
   /** A change asked to stop the run while the window started it: it stops once its ref is known. */
   stopAsked: boolean;
-  busy: DesktopWatchBusy;
+  /** Asks the hub again to stop the run, which it refused. */
+  stopTimer: ReturnType<typeof setTimeout> | null;
   /** When that run was asked for (ms since the epoch). */
   runningSince: number;
   /** Lets the next turn go once that run has run `WATCH_RUN_STALE_MS` with no end said. */
@@ -102,14 +113,26 @@ export interface TestHistory extends ReachedTest {
   status: 'failed' | 'flaky';
 }
 
-/** The tests of `files`, specs of the linked folder, that the project's results name failed last or flaky. */
+/**
+ * The tests of `files`, specs of the linked folder, that the project's results name failed last or flaky, with the
+ * team instance's when it answers within `TEAM_HISTORY_WAIT_MS` (its answer is kept for the next change).
+ */
 async function projectHistory(projectId: number, files: readonly string[]): Promise<TestHistory[]> {
   const { getDatabase } = await import('../database');
+  const { desktopTeamHistory } = await import('./desktop-team-history');
+  let waited: ReturnType<typeof setTimeout> | undefined;
+  const team = Promise.race([
+    desktopTeamHistory(projectId).catch(() => null),
+    new Promise<null>((resolve) => {
+      waited = setTimeout(() => resolve(null), TEAM_HISTORY_WAIT_MS);
+      waited.unref?.();
+    }),
+  ]);
   const db = await getDatabase();
   const local = await testHistory(db, projectId, files);
-  const { desktopTeamHistory } = await import('./desktop-team-history');
-  const team = await desktopTeamHistory(projectId).catch(() => null);
-  return team?.status === 'ok' ? [...local, ...teamHistoryOfFiles(files, team.history.tests)] : local;
+  const answered = await team;
+  clearTimeout(waited);
+  return answered?.status === 'ok' ? [...local, ...teamHistoryOfFiles(files, answered.history)] : local;
 }
 
 /**
@@ -128,9 +151,12 @@ export async function testHistory(db: DrizzleDB, projectId: number, files: reado
 }
 
 /** The team instance's tests that failed last or are flaky, of the specs `files`, named as `files` names them. */
-export function teamHistoryOfFiles(files: readonly string[], tests: readonly StoredTestTurn[]): TestHistory[] {
+export function teamHistoryOfFiles(
+  files: readonly string[],
+  history: Pick<TeamTestHistory, 'tests' | 'files'>,
+): TestHistory[] {
   return files.flatMap((file) =>
-    storedTurnsOfFile(file, tests).map((t) => ({ file, titles: t.titles, status: t.status })),
+    storedTurnsOfFile(file, history.tests, history.files).map((t) => ({ file, titles: t.titles, status: t.status })),
   );
 }
 
@@ -214,6 +240,7 @@ export interface DesktopTestsOptions {
   history?: (projectId: number, files: readonly string[]) => Promise<TestHistory[]>;
   stop?: (ref: string) => Promise<{ ok: boolean; message: string }>;
   settleMs?: number;
+  stopRetryMs?: number;
   log?: (message: string) => void;
 }
 
@@ -306,6 +333,8 @@ export class DesktopTests {
   private readonly listings = new Map<number, { folder: string; answer: DesktopTestsAnswer }>();
   private readonly listing = new Map<number, Promise<DesktopTestsAnswer>>();
   private readonly watches = new Map<number, ProjectWatch>();
+  /** What a change during a run does, per project, kept while the project watches nothing. */
+  private readonly busyOf = new Map<number, DesktopWatchBusy>();
   private readonly endedRefs = new Set<string>();
 
   constructor(private readonly options: DesktopTestsOptions = {}) {}
@@ -393,7 +422,7 @@ export class DesktopTests {
     return {
       projectId,
       cases: watch ? [...watch.cases] : [],
-      busy: watch?.busy ?? 'queue',
+      busy: this.busyOf.get(projectId) ?? 'queue',
       error: watch?.error ?? null,
     };
   }
@@ -405,6 +434,7 @@ export class DesktopTests {
   watch(projectId: number, cases: DesktopRunCase[], busy?: DesktopWatchBusy): DesktopTestsWatch | null {
     const folder = this.folderOf(projectId);
     if (!folder) return null;
+    if (busy) this.busyOf.set(projectId, busy);
     const unique = [...new Map(cases.map((c) => [desktopRunCaseKey(c), c])).values()];
     let watch = this.watches.get(projectId);
     if (!unique.length) {
@@ -426,7 +456,7 @@ export class DesktopTests {
         running: null,
         runningTurn: null,
         stopAsked: false,
-        busy: 'queue',
+        stopTimer: null,
         runningSince: 0,
         staleTimer: null,
         queued: { failed: new Map(), flaky: new Map(), rest: new Map() },
@@ -439,7 +469,6 @@ export class DesktopTests {
       this.startWatcher(projectId, watch);
     }
     watch.cases = unique;
-    if (busy) watch.busy = busy;
     return this.watched(projectId);
   }
 
@@ -465,6 +494,8 @@ export class DesktopTests {
     watch.stopAsked = false;
     if (watch.staleTimer) clearTimeout(watch.staleTimer);
     watch.staleTimer = null;
+    if (watch.stopTimer) clearTimeout(watch.stopTimer);
+    watch.stopTimer = null;
     this.runNext(projectId, watch);
   }
 
@@ -504,6 +535,7 @@ export class DesktopTests {
     watch.watcher?.close();
     if (watch.timer) clearTimeout(watch.timer);
     if (watch.staleTimer) clearTimeout(watch.staleTimer);
+    if (watch.stopTimer) clearTimeout(watch.stopTimer);
     this.watches.delete(projectId);
   }
 
@@ -544,13 +576,14 @@ export class DesktopTests {
         if (watch.queued[turn].size < MAX_RUN_CASES) watch.queued[turn].set(key, c);
       }
     }
-    if (watch.running && watch.busy === 'stop') this.stopRunning(projectId, watch);
+    if (watch.running && this.busyOf.get(projectId) === 'stop') this.stopRunning(projectId, watch);
     else this.runNext(projectId, watch);
   }
 
   /**
-   * Stops the run watch mode started, for the changes that wait: its tests go back to their turn, ahead of the others
-   * of that turn, and the next turn goes once the run's end is said. A run the window still starts stops once it has.
+   * Stops the run watch mode started, for the changes that wait: its tests still watched go back to their turn, ahead
+   * of the others of that turn, and the next turn goes once the run's end is said. A run the window still starts stops
+   * once it has.
    */
   private stopRunning(projectId: number, watch: ProjectWatch) {
     const running = watch.running;
@@ -558,7 +591,8 @@ export class DesktopTests {
     if (watch.runningTurn) {
       const { turn, cases } = watch.runningTurn;
       const queued = watch.queued[turn];
-      const back = new Map(cases.map((c) => [desktopRunCaseKey(c), c] as const));
+      const watched = new Set(watch.cases.map(desktopRunCaseKey));
+      const back = new Map(cases.map((c) => [desktopRunCaseKey(c), c] as const).filter(([key]) => watched.has(key)));
       for (const [key, c] of queued) if (!back.has(key) && back.size < MAX_RUN_CASES) back.set(key, c);
       for (const other of WATCH_TURNS)
         if (other !== turn) for (const key of back.keys()) watch.queued[other].delete(key);
@@ -569,8 +603,24 @@ export class DesktopTests {
       watch.stopAsked = true;
       return;
     }
-    void this.stopRef(running).then((said) => {
-      if (!said.ok) this.options.log?.(`Watch mode could not stop ${running}: ${said.message}`);
+    if (watch.stopTimer) clearTimeout(watch.stopTimer);
+    watch.stopTimer = null;
+    this.askToStop(projectId, watch, running, 1);
+  }
+
+  /** Asks the hub to stop the run `ref`, again while it refuses and the run goes on, `WATCH_STOP_TRIES` times at most. */
+  private askToStop(projectId: number, watch: ProjectWatch, ref: string, tries: number) {
+    void this.stopRef(ref).then((said) => {
+      if (said.ok || this.watches.get(projectId) !== watch || watch.running !== ref) return;
+      if (tries >= WATCH_STOP_TRIES) {
+        this.options.log?.(`Watch mode could not stop ${ref}: ${said.message}`);
+        return;
+      }
+      watch.stopTimer = setTimeout(() => {
+        watch.stopTimer = null;
+        this.askToStop(projectId, watch, ref, tries + 1);
+      }, this.options.stopRetryMs ?? WATCH_STOP_RETRY_MS);
+      watch.stopTimer.unref?.();
     });
   }
 

@@ -48,7 +48,11 @@ const projectList = (await import('../../server/api/run-targets/projects/index.g
 ) => Promise<{ projects: { id: number; name: string }[] }>;
 const history = (await import('../../server/api/run-targets/projects/[id]/test-history.get')).default as unknown as (
   event: FakeEvent,
-) => Promise<{ tests: Array<{ filePath: string; titles: string[]; status: string }>; truncated: boolean }>;
+) => Promise<{
+  tests: Array<{ filePath: string; titles: string[]; status: string }>;
+  files: string[];
+  truncated: boolean;
+}>;
 const self = (await import('../../server/api/run-targets/self.put')).default as unknown as (
   event: FakeEvent,
 ) => Promise<{ compares: boolean | null }>;
@@ -520,9 +524,20 @@ describe('the route', () => {
     const t1 = await run({ startTime: new Date(T0) });
     await execution(t1, { status: 'failed' });
     await execution(t1, { testCaseId: cart, status: 'passed' });
+    const [other, requested] = await db
+      .insert(schema.testCases)
+      .values([
+        { projectId: shop, filePath: 'e2e/tests/checkout.spec.ts', title: 'pays' },
+        { projectId: shop, filePath: 'private/tests/checkout.spec.ts', title: 'pays' },
+      ])
+      .returning();
+    await execution(t1, { testCaseId: other!.id, status: 'passed' });
+    const t2 = await run({ startTime: new Date(T0 + DAY), origin: 'request', requesterId: userId });
+    await execution(t2, { testCaseId: requested!.id, status: 'passed' });
     const plaintext = await key(['run:receive', 'project:read']);
     expect(await history(event(plaintext, shop))).toEqual({
       tests: [{ filePath: 'tests/checkout.spec.ts', titles: ['pays with a saved card'], status: 'failed' }],
+      files: ['tests/checkout.spec.ts', 'e2e/tests/checkout.spec.ts'],
       truncated: false,
     });
     await expect(history(event(await key(['run:receive']), shop))).rejects.toMatchObject({

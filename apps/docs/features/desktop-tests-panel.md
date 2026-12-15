@@ -19,7 +19,8 @@ again** lists them anew. The search box takes the [test search](/reference/test-
 `describe:`, `tag:`, `browser:` for a project), and the result filter keeps the tests that failed, passed or have not
 run in this window. A dot shows each test's last result here. With the app connected to a team instance and the
 folder linked to a team project, as [Compare with team instance](./compare-with-team#setting-it-up) sets up, the
-filter also keeps the tests whose last result failed there, or that are flaky there, and a ring marks each.
+filter also keeps the tests whose last result failed there, or else that are flaky there, and a ring marks each, on
+every project of the test. **List the tests again** asks the team instance again too.
 
 **Run**, on a file, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you start
 there, its failures held. It runs in the projects the panel shows of it: when the search or the result filter leaves
@@ -39,8 +40,9 @@ followed. A changed file of the application, in the linked folder, runs each tes
 - **Changes gather.** The changes of a moment are read together, and a change while a run goes on joins the turn
   waiting for its tests. A turn whose run no window starts waits for the next change.
 - **During a run**, under the tree, says what such a change does: **Queue changes during a run** waits for the run's
-  end; **Stop the run on a change** stops it, as its **Stop** does, and its tests go again first in their turn, with
-  the change's.
+  end; **Stop the run on a change** stops it, as its **Stop** does, once Playwright has loaded the config, and its
+  tests still watched go again first in their turn, with the change's. The setting stays with the project after
+  **Stop all**.
 - **These runs hold no failures.** **Stop all**, under the tree, ends Run on change for the folder; it also ends when
   the app quits.
 
@@ -50,9 +52,9 @@ followed. A changed file of the application, in the linked folder, runs each tes
 - **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
   a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
 - **The order reads the results by test.** A test that failed in one project puts its node in the first turn in every
-  project. The team instance answers its first 2,000 such tests, kept two minutes, and a spec it stores under several
-  folders is matched by its path alone. A flaky test
-  whose three runs pass leaves the flaky turn once its flaky result is past its last ten.
+  project. The team instance answers its first 2,000 such tests; its answer, or its refusal, is kept two minutes, and
+  a turn waits three seconds at most for it. A spec it stores under several folders is matched by its path alone. A
+  flaky test whose three runs pass leaves the flaky turn once its flaky result is past its last ten.
 
 ## Related
 

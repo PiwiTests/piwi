@@ -1462,6 +1462,7 @@ async function routeDesktopTests(page) {
             { filePath: 'e2e/tests/cart.spec.ts', titles: ['removes an item'], status: 'failed' },
             { filePath: 'e2e/tests/checkout.spec.ts', titles: ['checkout', 'applies a coupon'], status: 'flaky' },
           ],
+          files: ['e2e/tests/cart.spec.ts', 'e2e/tests/checkout.spec.ts'],
           truncated: false,
         },
       }),

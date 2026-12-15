@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { DesktopListedTest } from '#shared/desktop-tests';
+import { desktopRunCaseKey, type DesktopListedTest, type DesktopRunCase } from '#shared/desktop-tests';
 import { compileTestSearch, parseTestSearch } from '#shared/test-search';
 import {
   DESKTOP_TESTS_SEARCH_FIELDS,
@@ -9,6 +9,7 @@ import {
   desktopTestRows,
   desktopTestsTree,
   isWatchedNode,
+  toggledWatch,
 } from '../../app/utils/desktop-tests-tree';
 
 /** The Runs window's Tests panel: a linked folder's tests as a tree, searched and shown by their last result here. */
@@ -132,12 +133,36 @@ describe('the tests tree', () => {
     expect(failed[0]!.children.map((n) => n.cases.map((c) => c.project))).toEqual([['chromium'], ['firefox']]);
   });
 
+  test('runs a node in the projects shown when the filters hide every test of another of its projects', () => {
+    const smoke: DesktopListedTest = { ...ADDS, projects: ['chromium'] };
+    const mobile: DesktopListedTest = { ...PAYS, suites: [], projects: ['mobile'] };
+    const tree = desktopTestsTree([smoke, mobile], { matches: search('tag:smoke') });
+    expect(tree[0]!.cases.map((c) => c.project)).toEqual(['chromium']);
+    expect(desktopTestsTree([smoke, mobile])[0]!.cases.map((c) => c.project)).toEqual([null]);
+  });
+
+  test('tells a node watched in every project or in the projects shown, and turns its watch over without twins', () => {
+    const all = desktopTestsTree([ADDS, PAYS])[0]!;
+    const chromium = desktopTestsTree([ADDS, PAYS], { matches: search('browser:chromium') })[0]!;
+    const keys = (cases: readonly DesktopRunCase[]) => new Set(cases.map(desktopRunCaseKey));
+    const watchedAll = toggledWatch(all, []);
+    expect(watchedAll).toMatchObject({ on: true, cases: all.cases });
+    expect(isWatchedNode(chromium, keys(watchedAll.cases))).toBe(true);
+    expect(toggledWatch(chromium, watchedAll.cases)).toEqual({ on: false, cases: [] });
+    const watchedChromium = toggledWatch(chromium, []).cases;
+    expect(isWatchedNode(all, keys(watchedChromium))).toBe(false);
+    expect(toggledWatch(all, watchedChromium)).toEqual({ on: true, cases: all.cases });
+    const firefox = desktopTestsTree([ADDS, PAYS], { matches: search('browser:firefox') })[0]!;
+    expect(toggledWatch(firefox, watchedChromium).cases.map((c) => c.project)).toEqual(['chromium', 'firefox']);
+  });
+
   test('marks each test by what the team instance says of it, the worst up the tree, and filters by it', () => {
-    const team = desktopTeamResults([
-      { filePath: 'e2e/tests/cart.spec.ts', titles: ['checkout', 'pays'], status: 'flaky' },
-      { filePath: 'e2e/tests/cart.spec.ts', titles: ['adds'], status: 'failed' },
-      { filePath: 'e2e/tests/a-login.spec.ts', titles: ['signs out'], status: 'failed' },
-    ]);
+    const tests = [
+      { filePath: 'e2e/tests/cart.spec.ts', titles: ['checkout', 'pays'], status: 'flaky' as const },
+      { filePath: 'e2e/tests/cart.spec.ts', titles: ['adds'], status: 'failed' as const },
+      { filePath: 'e2e/tests/a-login.spec.ts', titles: ['signs out'], status: 'failed' as const },
+    ];
+    const team = desktopTeamResults({ tests, files: tests.map((t) => t.filePath) });
     const tree = desktopTestsTree([ADDS, PAYS, SIGNS], { team });
     expect(tree.map((n) => [n.label, n.team])).toEqual([
       ['tests/a-login.spec.ts', null],
@@ -150,6 +175,8 @@ describe('the tests tree', () => {
     expect(flaky[0]!.children.map((n) => n.label)).toEqual(['checkout']);
     expect(desktopTestsTree([ADDS, PAYS, SIGNS], { team, shown: 'teamFailed' })[0]!.tests).toBe(1);
     expect(desktopTestsTree([ADDS, PAYS, SIGNS]).every((n) => n.team === null)).toBe(true);
+    const twice = desktopTeamResults({ tests, files: ['e2e/tests/cart.spec.ts', 'old/tests/cart.spec.ts'] });
+    expect(desktopTestsTree([ADDS, PAYS], { team: twice })[0]!.team).toBeNull();
   });
 
   test('tells two tests of one title apart by the spec their attempt names', () => {

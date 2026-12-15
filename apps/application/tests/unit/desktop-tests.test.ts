@@ -45,8 +45,9 @@ const LOGIN: DesktopRunCase = { file: 'tests/login.spec.ts', line: null, titles:
 /** A tests module over the temporary folder, with a window that answers each run and a watcher the test drives. */
 function harness(
   reach: Record<string, ReachedTest[]> = {},
-  { answerLater = false, history = [] as TestHistory[] } = {},
+  { answerLater = false, history = [] as TestHistory[], refusedStops = 0 } = {},
 ) {
+  let refuse = refusedStops;
   const asked: string[] = [];
   const stopped: string[] = [];
   const started: Array<{ title: string; cases: DesktopRunCase[]; hold: boolean; repeatEach?: number }> = [];
@@ -85,9 +86,14 @@ function harness(
     history: async (_projectId, files) => history.filter((t) => files.includes(t.file)),
     stop: async (ref) => {
       stopped.push(ref);
+      if (refuse > 0) {
+        refuse -= 1;
+        return { ok: false, message: 'The run has ended.' };
+      }
       return { ok: true, message: 'Stopping.' };
     },
     settleMs: 10,
+    stopRetryMs: 5,
   });
   const settled = () => new Promise((resolve) => setTimeout(resolve, 40));
   return {
@@ -139,6 +145,15 @@ describe('the tests of a linked folder', () => {
     expect(started).toEqual([{ title: 'Runs window: adds', cases: [CART], hold: true }]);
     expect(desktopTestsRunTitle([CART, LOGIN], true)).toBe('On change: 2 tests');
     expect(desktopTestsRunTitle([LOGIN], false)).toBe('Runs window: login.spec.ts');
+    expect(
+      desktopTestsRunTitle(
+        [
+          { ...LOGIN, project: 'chromium' },
+          { ...LOGIN, project: 'firefox' },
+        ],
+        false,
+      ),
+    ).toBe('Runs window: login.spec.ts in 2 projects');
   });
 });
 
@@ -291,6 +306,52 @@ describe('watch mode', () => {
     h.answer();
     await h.settled();
     expect(h.stopped).toEqual(['desktop-1']);
+  });
+
+  test('asks again to stop a run the hub refused to stop, while it goes on', async () => {
+    const h = harness({}, { refusedStops: 2 });
+    h.tests.watch(3, [CART, LOGIN], 'stop');
+    h.change('tests/money.ts');
+    await h.settled();
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    expect(h.stopped).toEqual(['desktop-1', 'desktop-1', 'desktop-1']);
+  });
+
+  test('asks no more once the run it could not stop ended', async () => {
+    const h = harness({}, { refusedStops: 100 });
+    h.tests.watch(3, [CART, LOGIN], 'stop');
+    h.change('tests/money.ts');
+    await h.settled();
+    h.change('tests/login.spec.ts');
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    h.tests.ended('desktop-1');
+    const asked = h.stopped.length;
+    await h.settled();
+    expect(h.stopped.length).toBeLessThanOrEqual(asked + 1);
+    expect(h.started.map((s) => s.cases)).toEqual([[CART], [CART, LOGIN]]);
+  });
+
+  test('keeps what a change during a run does while the project watches nothing', () => {
+    const h = harness();
+    h.tests.watch(3, [CART], 'stop');
+    expect(h.tests.watch(3, [], 'stop')?.busy).toBe('stop');
+    expect(h.tests.watched(3).busy).toBe('stop');
+    expect(h.tests.watch(3, [LOGIN])?.busy).toBe('stop');
+  });
+
+  test('sends back to their turn only the tests of a stopped run still watched', async () => {
+    const h = harness();
+    h.tests.watch(3, [CART, LOGIN], 'stop');
+    h.change('tests/money.ts');
+    await h.settled();
+    h.tests.watch(3, [LOGIN]);
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    expect(h.stopped).toEqual(['desktop-1']);
+    h.tests.ended('desktop-1');
+    await h.settled();
+    expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
   });
 
   test('stops watching the folder once it watches nothing', async () => {
