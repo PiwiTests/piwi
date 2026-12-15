@@ -387,8 +387,14 @@ function refused(): void {
 
 function onMessage(message: LiveViewerMessage): void {
   if (message.type === 'pages') return hearPages(message);
-  // A frame of another page than the one picked was on its way as the pick changed.
-  if (message.type === 'frame' && (message.page ?? null) !== pickedPage.value) return;
+  // A frame of another page than the one shown: on its way as the pick changed, or the lane's, which the watch takes as
+  // its tile while another page is picked. The page the lane shows comes as the lane's frames, picked or not.
+  if (
+    message.type === 'frame' &&
+    !(message.page === undefined ? showsLanePage.value : message.page === pickedPage.value)
+  ) {
+    return;
+  }
   if (message.type === 'frame') {
     // The worker went on to its next test: a view of its lane goes on with it, a view of one test ends.
     if (message.test !== null && message.test !== watchedTest.value && !nextTest(message.test)) {

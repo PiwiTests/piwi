@@ -1037,6 +1037,9 @@ export class LiveViewRelay {
       viewer.page = page;
       // The image of the page it showed goes nowhere; the worker sends the latest of the one it shows now.
       viewer.pending.delete('image');
+      // Its tile of the worker, which takes the lane's frames while another page shows in full, waits no more.
+      viewer.tilePacers.get(liveWorkerKey(viewer.link.id))?.close();
+      viewer.tilePacers.delete(liveWorkerKey(viewer.link.id));
       told.add(viewer.link);
       viewer.link.attached = true;
     }
@@ -1630,7 +1633,7 @@ export class LiveViewRelay {
   private deliver(run: RunLive, link: WorkerLink, message: LiveViewerMessage, kind: 'image' | 'call-log'): void {
     // A watch that shows a pinned page takes that page's frames alone (`relayPinned`), the lane's when it picked the
     // page the lane shows, which the worker streams once.
-    const shown = link.pages?.pages.find((page) => page.shown)?.page ?? null;
+    const shown = shownPage(link);
     for (const viewer of link.viewers) {
       if (message.type !== 'frame' || viewer.page === null || viewer.page === shown) this.offer(viewer, kind, message);
     }
@@ -1644,11 +1647,14 @@ export class LiveViewRelay {
     return { type: 'refused', ...idOf(link.id), message: TILE_TOO_LARGE };
   }
 
-  /** Offer `tile` to every watch that shows `link` as a tile, each at a tile's pace, the latest alone waiting. */
+  /**
+   * Offer `tile` to every watch that takes the lane's frames of `link` as a tile (`takesTile`), each at a tile's pace,
+   * the latest alone waiting.
+   */
   private offerTiles(run: RunLive, link: WorkerLink, tile: LiveViewerMessage): void {
     const key = liveWorkerKey(link.id);
     for (const viewer of run.viewers.values()) {
-      if (!showsTile(viewer, link)) continue;
+      if (!takesTile(viewer, link)) continue;
       let pacer = viewer.tilePacers.get(key);
       if (!pacer) {
         const paced: LatestPacer<LiveViewerMessage> = new LatestPacer<LiveViewerMessage>({
@@ -1960,6 +1966,26 @@ export function liveViewKeyOf(event: H3Event): string | null {
 /** Whether `viewer` shows `link` as a tile now: it shows tiles, not this worker in full, and has not hidden its tile. */
 function showsTile(viewer: Viewer, link: WorkerLink): boolean {
   return viewer.tiles && !link.viewers.has(viewer) && !viewer.hidden.has(liveWorkerKey(link.id));
+}
+
+/** The page the lane of `link` shows, as its worker last listed its pages; null when it listed none. */
+function shownPage(link: WorkerLink): string | null {
+  return link.pages?.pages.find((page) => page.shown)?.page ?? null;
+}
+
+/**
+ * The watch takes the lane's frames of `link` as its tile: it shows the worker as a tile, or in full on another page
+ * than the lane's (a tab picked), which takes none of the lane's frames, while its Watch all is on.
+ */
+function takesTile(viewer: Viewer, link: WorkerLink): boolean {
+  if (showsTile(viewer, link)) return true;
+  return (
+    viewer.tiles &&
+    link.viewers.has(viewer) &&
+    viewer.page !== null &&
+    viewer.page !== shownPage(link) &&
+    !viewer.hidden.has(liveWorkerKey(link.id))
+  );
 }
 
 export const liveViewRelay = new LiveViewRelay();

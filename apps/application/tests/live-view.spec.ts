@@ -1056,6 +1056,65 @@ test.describe('Live view of a run', () => {
     }
   });
 
+  test('a lane’s tabs show the page picked, the shown page’s from the lane’s frames, and its tile goes on meanwhile', async ({
+    page,
+    request,
+  }) => {
+    test.setTimeout(120_000);
+    const clip = (width: number) =>
+      page.screenshot({ type: 'jpeg', quality: 40, clip: { x: 0, y: 0, width, height: 100 } });
+    const run = await playWorkers(request, [{ title: 'pays on a slow page', lane: true, row: true }], await clip(200));
+    const issuer = await clip(120);
+    const id = { shard: null, worker: 0, slot: 0 };
+    const pages = [
+      { page: 'p1', url: 'https://shop.example.test/checkout', width: 1280, height: 800, shown: true },
+      { page: 'p2', url: 'https://bank.example.test/verify', width: 480, height: 640, shown: false },
+    ];
+    const post = (data: unknown, type?: string) =>
+      request
+        .post(`/api/test-runs/${run.runId}/live-view`, {
+          headers: { Authorization: `Bearer ${run.key}`, ...(type ? { 'Content-Type': type } : {}) },
+          data,
+        })
+        .catch(() => undefined);
+    const header = { type: 'frame', ...id, call: null, test: 'pays on a slow page', at: Date.now(), page: 'p2' };
+    const sending = setInterval(() => {
+      void post({ type: 'pages', ...id, pages, test: 'pays on a slow page' });
+      void post(Buffer.from(encodeLiveMessage(header, issuer)), LIVE_FRAME_TYPE);
+    }, 400);
+    const bytes = (image: ReturnType<typeof page.getByTestId>) =>
+      image.evaluate(async (element: HTMLImageElement) => {
+        const response = await fetch(element.src).catch(() => null);
+        return response ? (await response.arrayBuffer()).byteLength : 0;
+      });
+    try {
+      await expect.poll(async () => (await liveWorkers(request, run.runId)).workers.length).toBe(1);
+      await page.goto(`/test-runs/${run.runId}`);
+      await page.getByTestId('watch-all-toggle').click({ timeout: 30_000 });
+      const tile = page.getByTestId('watch-all-image');
+      await expect.poll(() => bytes(tile), { timeout: 30_000 }).toBe(run.shots[0]!.length);
+      await page.getByRole('button', { name: /^Show worker 1 in full/ }).click();
+      const panel = page.getByTestId('lane-panel');
+      const frame = panel.getByTestId('live-frame');
+      const tabs = panel.getByTestId('desktop-lane-pages');
+
+      // The issuer's page picked: the full view shows its frames, and the tile still follows the lane's page.
+      await tabs.getByRole('button', { name: /bank\.example\.test/ }).click({ timeout: 30_000 });
+      await expect.poll(() => bytes(frame), { timeout: 30_000 }).toBe(issuer.length);
+      run.shots[0] = await clip(160);
+      await expect.poll(() => bytes(tile), { timeout: 30_000 }).toBe(run.shots[0]!.length);
+      expect(await bytes(frame)).toBe(issuer.length);
+
+      // The page the test shows picked: its frames are the lane's.
+      await tabs.getByRole('button', { name: /shop\.example\.test/ }).click();
+      await expect(tabs.getByRole('button', { name: /shop\.example\.test/, pressed: true })).toBeVisible();
+      await expect.poll(() => bytes(frame), { timeout: 30_000 }).toBe(run.shots[0]!.length);
+    } finally {
+      clearInterval(sending);
+      await run.end();
+    }
+  });
+
   test('Watch all shows a worker that says no lane in full from its tile, on the test it runs', async ({
     page,
     request,

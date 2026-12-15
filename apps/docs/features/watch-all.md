@@ -19,7 +19,7 @@ CI run or a run [shared from a developer's machine](./share-live).
 - **The worker**, by its lane (`Worker 2`, as the rows and the Timeline name it), the test it runs and its step, over
   its page.
 - **The page**, as the worker's test sees it: one image a second, 320 pixels wide, the latest alone, and the full
-  view's images for the worker shown in full. A still page shows as the tile opens, then sends none until it changes.
+  view's images for the worker shown in full, or one a second while it shows another of the test's pages. A still page shows as the tile opens, then sends none until it changes.
 - **What its test needs attention for**: where it stands [stopped](./watch-a-run#where-a-test-stopped)
   (`Stopped at a breakpoint`), or **Stuck?** once the dashboard marks it ([Stuck tests](./stuck-tests)).
 

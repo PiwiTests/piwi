@@ -1202,6 +1202,62 @@ describe('a lane’s pages as tabs', () => {
     ]);
   });
 
+  test('a watch with Watch all on takes the lane’s frames as its tile while it shows another page in full', () => {
+    vi.useFakeTimers();
+    try {
+      const { live } = relay();
+      const entry = live.authorize(7, live.mintKey(7, 1))!;
+      const id = { shard: null, worker: 0, slot: 0 };
+      live.connectWorker(entry, id, () => new FakeSink());
+      const sink = new FakeSink();
+      watch(live, 7, id, sink, 2, { tiles: true });
+      live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2'), test: null });
+      const watchId = (sink.sent[0] as { watch: string }).watch;
+      expect(live.changeWatch(7, watchId, 2, { page: 'p2' }).shown).toMatchObject({ page: 'p2' });
+      const frames = () =>
+        got(sink).filter((m) => (m as { type: string }).type === 'frame') as Array<{
+          image: Uint8Array;
+          page?: string;
+        }>;
+      for (const n of [1, 2, 3]) {
+        live.receive(7, { ...frame(0, image(n)), slot: 0 });
+        live.receive(7, { ...frame(0, image(10 + n)), slot: 0, page: 'p2' });
+      }
+      // The picked page in full, each frame; the lane's as a tile, its first at once and the latest a second later.
+      expect(
+        frames()
+          .filter((m) => m.page === 'p2')
+          .map((m) => m.image),
+      ).toEqual([image(11), image(12), image(13)]);
+      expect(
+        frames()
+          .filter((m) => m.page === undefined)
+          .map((m) => m.image),
+      ).toEqual([image(1)]);
+      vi.advanceTimersByTime(1000);
+      expect(
+        frames()
+          .filter((m) => m.page === undefined)
+          .map((m) => m.image),
+      ).toEqual([image(1), image(3)]);
+
+      // Back on the lane's page, its frames come in full, and no tile of it waits.
+      live.receive(7, { ...frame(0, image(4)), slot: 0 });
+      live.changeWatch(7, watchId, 2, { page: null });
+      vi.advanceTimersByTime(1000);
+      const lane = () =>
+        frames()
+          .filter((m) => m.page === undefined)
+          .map((m) => m.image);
+      expect(lane()).toEqual([image(1), image(3)]);
+      live.receive(7, { ...frame(0, image(5)), slot: 0 });
+      live.receive(7, { ...frame(0, image(6)), slot: 0 });
+      expect(lane()).toEqual([image(1), image(3), image(5), image(6)]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('takes a worker’s lists of pages and pinned frames within their own rates', () => {
     const { live } = relay();
     const entry = live.authorize(7, live.mintKey(7, 1))!;
