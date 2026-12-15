@@ -513,6 +513,7 @@ describe('hand-written reference pages match the code', () => {
     gate: '`gate`',
     'quality-report': '`report`',
     select: '{#select-run}',
+    declare: '{#run-declare}',
     plan: '`plan`',
     rerun: '`rerun`',
     shards: '`shards`',
