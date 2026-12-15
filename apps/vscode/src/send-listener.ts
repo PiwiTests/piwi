@@ -473,3 +473,22 @@ export async function liveHubsHere(
   await remote.forward(forwarded);
   return [{ ...hub, url: `ws://127.0.0.1:${forwarded}${HUB_PATH}` }];
 }
+
+/**
+ * The Runs window's address (`piwi/runsWindow`: `http://127.0.0.1:<port>/runs/…#token=…`) where the browser's machine
+ * reaches it. In a local window, as it is. In a remote window, at the loopback port of the browser's machine VS Code
+ * forwards to the hub, on `127.0.0.1`, once the service takes that port in `Host`; null when the forward is not a
+ * loopback `http:` address, where no `Host` the hub takes would reach it.
+ */
+export async function runsWindowHere(
+  url: string,
+  remoteName: string | undefined,
+  remote: Pick<RemoteHub, 'external' | 'forward'>,
+): Promise<string | null> {
+  if (!remoteName) return url;
+  const page = new URL(url);
+  const forwarded = loopbackPort(await remote.external(`http://127.0.0.1:${page.port}/`));
+  if (forwarded === null) return null;
+  await remote.forward(forwarded);
+  return `http://127.0.0.1:${forwarded}${page.pathname}${page.search}${page.hash}`;
+}

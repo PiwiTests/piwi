@@ -1764,6 +1764,20 @@ data class HubParams(val forwarded: List<Int>? = null)
 data class HubResult(val url: String? = null, val forwarded: List<Int>? = null)
 
 /**
+ * `piwi/runsWindow`: the address of the Runs window the service's hub serves, the hub's token in its fragment, showing
+ * the run `ref` first; null while the hub does not listen or the build has no Runs window.
+ */
+data class RunsWindowParams(val ref: String? = null)
+
+data class RunsWindowResult(val url: String? = null)
+
+/**
+ * `piwi/openRunsWindow`, to a client that hosts the Runs window (`runsWindow` in its initialization options): a test of
+ * the run `ref` waits for a person, who is asked `text`; the window opens at `url`, or comes forward.
+ */
+data class OpenRunsWindowParams(val ref: String? = null, val text: String? = null, val url: String? = null)
+
+/**
  * `piwi/stopAction`: start an action at the stop `since` names (`RunStop.since`), of the run's one stopped worker or
  * `worker`: `pick`, `record`, `assert` and `assert-region` in the test's window (where the pause bar shows), `mock`
  * with `request`, a response `piwi/stopRequests` lists, and `front` (Show the browser), which brings the test's window
@@ -2013,6 +2027,9 @@ interface PiwiLanguageServer : LanguageServer {
 
     @JsonRequest("piwi/hub")
     fun hub(params: HubParams): CompletableFuture<HubResult?>
+
+    @JsonRequest("piwi/runsWindow")
+    fun runsWindow(params: RunsWindowParams): CompletableFuture<RunsWindowResult?>
 
     @JsonRequest("piwi/stopAction")
     fun stopAction(params: StopActionParams): CompletableFuture<RunControlResult?>

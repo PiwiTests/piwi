@@ -1,6 +1,6 @@
 // Bundle the extension into dist/extension.cjs and ship the editor service beside it, so nothing is installed in the
 // user's project: the language server, and the recorder's launcher and files it finds next to itself.
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
@@ -30,13 +30,15 @@ await build({
 });
 
 // The service, and the files of the recorder it finds next to itself: the launcher, the reporter that reads the
-// Playwright config, the recorder's bundle for pages of the browser it opens, and that bundle's messages.
+// Playwright config, the recorder's bundle for pages of the browser it opens, that bundle's messages, and the Runs
+// window's page, which the service's hub serves.
 const SERVICE = [
   'piwi-language-server.cjs',
   'piwi-recorder-launcher.cjs',
   'piwi-use-reporter.cjs',
   'record-ide.js',
   'record-ide-messages.json',
+  'runs-window/index.html',
 ];
 const from = dirname(createRequire(import.meta.url).resolve('@piwitests/editor/server'));
 const missing = SERVICE.filter((name) => !existsSync(join(from, name)));
@@ -46,7 +48,9 @@ if (missing.length) {
   );
 }
 mkdirSync('dist', { recursive: true });
-for (const name of SERVICE) copyFileSync(join(from, name), join('dist', name));
+for (const name of SERVICE.filter((name) => !name.includes('/'))) copyFileSync(join(from, name), join('dist', name));
+rmSync('dist/runs-window', { recursive: true, force: true });
+cpSync(join(from, 'runs-window'), 'dist/runs-window', { recursive: true });
 
 // The walkthrough's images: the docs screenshots the onboarding script names for VS Code.
 const onboarding = JSON.parse(readFileSync('../../packages/editor/src/onboarding.json', 'utf8'));

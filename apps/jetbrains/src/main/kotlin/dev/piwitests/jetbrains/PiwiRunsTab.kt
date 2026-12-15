@@ -145,6 +145,7 @@ class PiwiRunsTab(private val project: Project) : Disposable {
             "run", "run-elsewhere" -> {
                 if (row.kind == "run") registeredWith("Piwi.StopRun") { it.add(PiwiRunSessions.RUN, row.ref) }?.let(::add)
                 if (row.hold != null) registeredWith("Piwi.HoldFailures") { it.add(PiwiRunSessions.RUN, row.ref) }?.let(::add)
+                registeredWith("Piwi.OpenRunsWindow") { it.add(PiwiRunSessions.RUN, row.ref) }?.let(::add)
             }
         }
     }

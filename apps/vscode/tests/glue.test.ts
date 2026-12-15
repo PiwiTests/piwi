@@ -116,6 +116,7 @@ import {
   breakpointsMode,
   runTakesBreakpoints,
   testCoverageOf,
+  runsWindowHtml,
 } from '../src/glue';
 
 const connected: StatusResult = {
@@ -2921,5 +2922,15 @@ describe('the environment item', () => {
     const kept = withEnvironment({ '/a': { ...qa, id: 4, name: 'Staging' } }, '/b', qa);
     expect(kept).toEqual({ '/a': { ...qa, id: 4, name: 'Staging' }, '/b': qa });
     expect(withEnvironment(kept, '/a', null)).toEqual({ '/b': qa });
+  });
+});
+
+describe('the Runs window panel', () => {
+  test('frames the hub’s page alone, with no script of its own', () => {
+    const html = runsWindowHtml('http://127.0.0.1:4100/runs/?ref=a&b=1#token=t"k');
+    expect(html).toContain('frame-src http://127.0.0.1:4100;');
+    expect(html).toContain('src="http://127.0.0.1:4100/runs/?ref=a&amp;b=1#token=t&quot;k"');
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('script-src');
   });
 });

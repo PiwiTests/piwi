@@ -21,6 +21,7 @@ extension does with it. It is reference material: open the section for the area 
   - [How a run starts](#how-a-run-starts)
   - [Breakpoints](#breakpoints)
   - [Run control](#run-control)
+  - [The Runs window](#the-runs-window)
   - [Code from a stop](#code-from-a-stop)
   - [CI runs of the branch](#ci-runs-of-the-branch)
 - [Status bar](#status-bar)
@@ -649,6 +650,21 @@ leads its tooltip (`progressItem`), and its menu offers Watch a worker's test an
 `src/run-control.ts` is the pure half, tested without an editor (`tests/run-control.test.ts`). The API `activate`
 returns gives the sessions (`runSessions`), the lines drawn as the execution point (`executionPoints`), what the
 paused page shows (`pausedPage`) and what the cursor's line says (`caretCount`).
+
+### The Runs window
+
+**Piwi: Open the Runs window** (`piwi.openRunsWindow`, in the command palette and inline on a live run's row of the
+**Runs** view) opens one editor panel, `Piwi: Runs window` (`src/runs-window.ts`), which frames the page the service's
+hub serves ([The Runs window's page](../../packages/editor/ARCHITECTURE.md#the-runs-windows-page)): every worker of
+the window's runs live, with its timeline, its controls, Assist and Take over. The panel asks `piwi/runsWindow` for the
+page's address, the run's ref when opened from its row, and keeps its page while hidden (`retainContextWhenHidden`).
+Its document runs no script of its own: it frames the hub's origin alone (`runsWindowHtml`, `frame-src`). A remote
+window maps the hub's port through `asExternalUri` first, and has the hub take the port it forwards to (`piwi/hub`'s
+`forwarded`, `runsWindowHere` in `src/send-listener.ts`), as for the hub's listing.
+
+The extension says `runsWindow` in its initialization options, so a stop no pause bar shows is offered to the person
+there, and a worker that waits for the person (`waitForPerson`) opens the panel on its run, with the reporter's
+sentence in a notification (`piwi/openRunsWindow`, once per wait).
 
 ### Code from a stop
 

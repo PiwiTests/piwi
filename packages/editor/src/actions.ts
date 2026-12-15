@@ -132,6 +132,7 @@ export const EDITOR_ACTIONS: readonly EditorAction[] = [
   { title: 'End the test', vscode: 'piwi.endTest', jetbrains: ['Piwi.EndTest'] },
   { title: 'Show the paused page', vscode: 'piwi.showPausedPage', jetbrains: ['Piwi.ShowPausedPage'] },
   { title: "Watch a worker's test", vscode: 'piwi.watchWorker', jetbrains: ['Piwi.WatchWorker'] },
+  { title: 'Open the Runs window', vscode: 'piwi.openRunsWindow', jetbrains: ['Piwi.OpenRunsWindow'] },
   { title: "Pause and watch a worker's test", vscode: 'piwi.pauseAndWatch', jetbrains: ['Piwi.PauseAndWatch'] },
   { title: 'Open the trace so far', vscode: 'piwi.openTraceSoFar', jetbrains: ['Piwi.OpenTraceSoFar'] },
   { title: 'Pick a locator at the stop', vscode: 'piwi.pickAtStop', jetbrains: ['Piwi.PickAtStop'] },

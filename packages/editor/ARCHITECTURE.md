@@ -36,6 +36,7 @@ run control, coverage, the recorder, the build, and the reads and the connection
   - [Controls, breakpoints and the paused page](#controls-breakpoints-and-the-paused-page)
   - [Stops no pause bar shows](#stops-no-pause-bar-shows)
   - [The hub](#the-hub)
+  - [The Runs window's page](#the-runs-windows-page)
   - [The live view](#the-live-view)
   - [Share live](#share-live)
   - [Code from a stop](#code-from-a-stop)
@@ -157,6 +158,8 @@ own requests and notifications (`piwi/…`) for what each editor draws natively.
 - `src/running-lines.ts`: the running line of each lane, from the watched lane's call log and the workers' positions.
 - `src/own-run-tests.ts`: the tests of the runs the service follows, as their test lines show them.
 - `src/run-hub.ts`: the hub's WebSocket, for Piwi Picker.
+- `src/hub-windows.ts`, `src/runs-window-http.ts`: the Runs windows a hub streams to (the desktop shell's, the
+  editor's), and the editor's hub serving the Runs window's page with their routes.
 - `src/trace-viewer.ts`: **Open the trace so far**: the checks a trace file a worker names passes, and Playwright's trace
   viewer started on it from the project's own Playwright.
 - `src/stop-actions.ts`, `src/stop-code.ts`, `src/run-lines.ts`: the code from a stop, rendered, and placed where the
@@ -181,7 +184,7 @@ own requests and notifications (`piwi/…`) for what each editor draws natively.
   of the token it answers the shell's health challenge with, over the request shape every host builds.
 - `src/recorder/`: recording from the editor: the project's options, the launcher, the sessions, page candidates,
   imports and the record channel, whose socket also takes the workers' run connections.
-- `build.mjs`: writes the five files of `dist/`.
+- `build.mjs`: writes the five files of `dist/` and the Runs window's page.
 - `tests/`: the Vitest suites; `tests/lsp.test.ts` drives the server as a client does, against a stub instance.
 
 ## Protocol
@@ -190,8 +193,8 @@ own requests and notifications (`piwi/…`) for what each editor draws natively.
 
 The protocol of `src/protocol.ts` has two clients, and each bundles its own copy of the service:
 
-- The VS Code extension: `apps/vscode/build.mjs` copies the five files of `dist/` into the extension's `dist/`. The
-  extension imports the protocol's types from `@piwitests/editor/protocol`.
+- The VS Code extension: `apps/vscode/build.mjs` copies the five files of `dist/` and `runs-window/` into the
+  extension's `dist/`. The extension imports the protocol's types from `@piwitests/editor/protocol`.
 - The JetBrains plugin: `apps/jetbrains/build.gradle.kts` packs the same files into the plugin's `server/`.
   `Protocol.kt` mirrors the protocol for lsp4j.
 
@@ -233,7 +236,7 @@ the custom messages of `src/protocol.ts`:
   - CI runs: `piwi/ciWatch`, `piwi/ciLetGo`, `piwi/ciControl`;
   - run control: `piwi/runControl`, `piwi/pausedPage`, `piwi/pageView`, `piwi/laneView`, `piwi/lanePin`,
     `piwi/pageInput`, `piwi/driveStop`, `piwi/pickAt`, `piwi/stopAction`, `piwi/stopRequests`, `piwi/locatorAtCaret`, `piwi/hub`, `piwi/stopBind`,
-    `piwi/shareRun`, `piwi/answerAsk`, `piwi/agents`;
+    `piwi/shareRun`, `piwi/answerAsk`, `piwi/agents`, `piwi/runsWindow`;
   - failures: `piwi/failures`, `piwi/agentContext`, `piwi/trace`, `piwi/screenshot`, `piwi/applyPick`;
   - connection: `piwi/status`, `piwi/refresh`, `piwi/desktop`, `piwi/mcp`;
   - desktop jobs: `piwi/desktopJob`, `piwi/shareDesktopJob`;
@@ -247,7 +250,7 @@ the custom messages of `src/protocol.ts`:
   whether it ended with the status it was expected to end with, `ok`, a worker that left mid-test ending it
   `interrupted`, which the JetBrains plugin draws as a test tree), `piwi/ciSessionChanged`, `piwi/ciFrame`, `piwi/ciLayer`,
   `piwi/stopCode`, `piwi/pageFrame`, `piwi/laneFrame`, `piwi/laneLayer`, `piwi/runningLine`, `piwi/shareWindowChanged`,
-  `piwi/askToWatch`. A `piwi/notice` an editor client may hide carries a `key` (`NOTICE_KEYS`): one that comes unasked,
+  `piwi/askToWatch`, `piwi/openRunsWindow`. A `piwi/notice` an editor client may hide carries a `key` (`NOTICE_KEYS`): one that comes unasked,
   may come again and hides nothing the developer must hear, so never an agent's action or a run that was lost. The
   desktop app and Piwi Runner hear no key. `NOTICE_KEYS` also holds the VS Code extension's own `picker-inserted`, its
   confirmation of what Piwi Picker inserted, which the service never sends.
@@ -262,8 +265,8 @@ answers the stops of the runs it starts ([Stops no pause bar shows](#stops-no-pa
 writes the code from a stop ([Code from a stop](#code-from-a-stop)), `stopsRuns` when it stops a run it started as
 another tool asks (`piwi/stopRun`), as both clients do, `startsRuns` when it runs a command the service built for an
 agent (`piwi/startRun`), `runningLine` when it marks the line of the call each lane's running test is in
-(`piwi/runningLine`, [Controls, breakpoints and the paused page](#controls-breakpoints-and-the-paused-page)), and
-`agents` for the agents' MCP server ([Agents](#agents)). The service sends a client two
+(`piwi/runningLine`, [Controls, breakpoints and the paused page](#controls-breakpoints-and-the-paused-page)),
+`runsWindow` when it opens the Runs window's page ([The Runs window's page](#the-runs-windows-page)), and `agents` for the agents' MCP server ([Agents](#agents)). The service sends a client two
 requests: `piwi/stopRun`, for which VS Code ends the run's task, the JetBrains plugin its process, and the answer
 (`RunControlResult`) refuses a run the client did not start; and `piwi/startRun`, whose answer says whether the client
 started the run.
@@ -1173,7 +1176,8 @@ free port: `ws://127.0.0.1:<port>/piwi/hub` (`HUB_PATH`).
 
 **The handshake.**
 
-- Any other path is a 404, and a plain HTTP request a 426.
+- Any other path is a 404, and a plain HTTP request a 426, but for the Runs window's page and its routes, which the
+  editor's hub serves on the same port ([The Runs window's page](#the-runs-windows-page)).
 - A handshake whose `Host` is not `127.0.0.1` or `localhost` at its port, or at one the client forwards to it from the
   browser's machine (`piwi/hub` with `forwarded`, a remote window's; 8 at most, `forwardedPorts`), is refused with a
   403 before any WebSocket opens (`hubHostPort`: a page reached under another name, DNS rebinding). So is one whose
@@ -1304,6 +1308,25 @@ app's server), which is refused every command but `subscribe`, `pausedPage` and 
 run's Hold failures says whether its failures wait
 ([Stops no pause bar shows](#stops-no-pause-bar-shows)). Watching a stop's live view and following the runs are apart:
 `follow` says a Runs window is open, `view` names one stop.
+
+### The Runs window's page
+
+The editor's hub serves the page `apps/runs-window` builds
+(`dist/runs-window/`, [Build output](#build-output)) at `/runs/`, and the window's stream and commands at
+`/api/desktop/runs/events` and `/api/desktop/runs/commands`, as the desktop shell's host does (`src/runs-window-http.ts`,
+`RunHubOptions.serve`). A request passes `hubHostPort` first, as a handshake does (403 else). The page's files need
+nothing more: a path outside the folder or holding a NUL is a 404, one without an extension is the page. The stream and
+the commands need the page's own origin (no `Origin`, or `http://<Host>`: 403 else) and the hub's token as
+`Authorization: Bearer`, compared in constant time (401 else). The page reads the token from the address's fragment
+(`#token=`, which no request carries), keeps it in the tab's `sessionStorage` and drops it from the address. Each
+window is a peer of the hub (`HubWindows`, `src/hub-windows.ts`, which `ShellRuns` builds on too): it hears `hello`,
+every run as the hub last sent it, then the hub's events, and its commands are a WebSocket connection's
+(`parseHubCommand`), `show` and `answer-ask` aside. `piwi/runsWindow` answers the page's address with the token
+(`runsWindowUrl`, `{ url: null }` in a build without the page or before the hub opens), and a client that said
+`InitializationOptions.runsWindow` shows the stops no pause bar shows in it (`showsPerson`, from when the hub is open
+and the page built) and hears `piwi/openRunsWindow` once per worker that waits for a person (`waitForPerson`), with
+the run's ref, the reporter's sentence and the address. A remote window maps the port as for the hub (`piwi/hub`'s
+`forwarded`) before it frames the page.
 
 ### Presence and one driver
 
@@ -2214,8 +2237,8 @@ The session (`attach` in `sessions.ts`):
 
 ## Build output
 
-`npm run editor:build` writes five files to `dist/`. Both clients ship them side by side: VS Code in its `dist/`, the
-JetBrains plugin in its `server/`. The service finds the other files next to its own bundle, or in `PIWI_EDITOR_DIST`
+`npm run editor:build` writes five files and the Runs window's page (`runs-window/`) to `dist/`. Both clients ship
+them side by side: VS Code in its `dist/`, the JetBrains plugin in its `server/`. The service finds the other files next to its own bundle, or in `PIWI_EDITOR_DIST`
 (the `distDir` option of `startServer` in tests).
 
 | File                         | What                                                                                                                             |
@@ -2225,12 +2248,14 @@ JetBrains plugin in its `server/`. The service finds the other files next to its
 | `piwi-use-reporter.cjs`      | The Playwright reporter that prints a config's resolved options, and its tests for the listing (`src/recorder/use-reporter.ts`). |
 | `record-ide.js`              | The recorder's IDE bundle: the browser extension's recorder, built a second time for a browser the launcher opens.               |
 | `record-ide-messages.json`   | The extension's catalogs for the IDE bundle, by language.                                                                        |
+| `runs-window/`               | The Runs window's page, `apps/runs-window` generated by Nuxt (`nuxt generate`), which the hub serves at `/runs/`.                |
 
 The first three are bundled by esbuild, as CommonJS for Node 20 and later. `build.mjs` writes the service's version
 into the bundle (`SERVICE_VERSION` in `src/server.ts`, `0.0.0-dev` unbundled), which the discovery file and the hub's
 `welcome` name. The last two come from `buildIdeBundle`,
 which `build.mjs` imports from `apps/extension/scripts/build.mjs`: the build needs the extension's sources, and a change
-to the recorder there changes what the editor clients ship. The service also bundles the extension's `mockCode`
+to the recorder there changes what the editor clients ship. `runs-window/` is generated from `apps/runs-window`, a
+Nuxt layer on `packages/run-ui`, so a change to run-ui's Runs window changes the editors' too. The service also bundles the extension's `mockCode`
 (`src/stop-code.ts` imports it from `apps/extension/src/shared/mock-code.ts`), so a change to it changes the mocks
 written at a stop.
 

@@ -160,6 +160,9 @@ Read [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventi
   (`sameToken`) within `HUB_HELLO_MS`. A connection that subscribes to observe (`observe`) answers no stop, and steers none (`OBSERVER_COMMANDS`). Checked by
   `tests/run-hub.test.ts` ("the handshake", "takes a loopback Host at a port the client forwards …", "takes a process
   of this machine that sends no Origin …"). ([ARCHITECTURE.md](ARCHITECTURE.md#the-hub))
+- **The editor's hub serves `dist/runs-window/` alone, behind its `Host` check, and the page's stream and commands
+  only to its own origin with the hub's token as a bearer.** `tests/runs-window.test.ts`.
+  ([ARCHITECTURE.md](ARCHITECTURE.md#the-runs-windows-page))
 - **A hub command is one of a closed set, checked field by field (`parseHubCommand`), and nothing it asks evaluates
   code, reaches an instance or names a file.** Checked by `tests/run-hub.test.ts` ("the commands").
   ([ARCHITECTURE.md](ARCHITECTURE.md#the-hub))
@@ -242,9 +245,7 @@ Read [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventi
   `tests/agent-server.test.ts`. ([ARCHITECTURE.md](ARCHITECTURE.md#agents))
 - **An agent's tools are a closed set, each taking a closed set of arguments, and act only at a stop of a run of this
   window; nothing evaluates code, and code is written only by the client (`piwi/stopCode`).** `src/run-agent.ts`
-  checks each argument (`Args`); a long poll waits `MAX_FOLLOW_WAIT_S` at most. Checked by `tests/run-agent.test.ts`.
-  Another host serves the same tools in its own words (`agentTools`, `AgentWords`), the editor's left as they are
-  (`EDITOR_AGENT_WORDS`); the desktop app's server writes no file and gives the code back in the page content. An
+  checks each argument (`Args`); a long poll waits `MAX_FOLLOW_WAIT_S` at most. Checked by `tests/run-agent.test.ts`. An
   agent's `run_start` runs only a command the service built as a person's run (`runCommandFor`), and only through the
   client (`piwi/startRun`), three at once at most; checked by `tests/run-hub.test.ts`.
   ([ARCHITECTURE.md](ARCHITECTURE.md#agents))
@@ -289,7 +290,7 @@ Read [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventi
 From `packages/editor/` (or with `-w packages/editor` from the repository root):
 
 ```bash
-npm run editor:build        # the five files the clients ship, which some tests use
+npm run editor:build        # the files the clients ship, which some tests use
 npm run editor:typecheck
 npm run editor:lint         # :fix to fix
 npm run editor:format       # :check to verify only
@@ -320,7 +321,7 @@ npm run editor:test         # the Vitest suites of tests/
 - [Contexts and the instance client](ARCHITECTURE.md#contexts-and-the-instance-client) and
   [Desktop jobs](ARCHITECTURE.md#desktop-jobs): before changing how the service reads an instance or the desktop app.
 - [Recorder](ARCHITECTURE.md#recorder): recording from the editor and from a paused test.
-- [Build output](ARCHITECTURE.md#build-output): the five files of `dist/` and where each client ships them.
+- [Build output](ARCHITECTURE.md#build-output): the files of `dist/` and where each client ships them.
 - [Commands](ARCHITECTURE.md#commands), [Reads and caching](ARCHITECTURE.md#reads-and-caching) and
   [Connection](ARCHITECTURE.md#connection): the detail behind the rules above.
 - [Tests](ARCHITECTURE.md#tests): what the suites drive, and which ones need the build.

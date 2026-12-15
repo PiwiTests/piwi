@@ -34,6 +34,12 @@ the stopped line or the test, and its buttons (VS Code) or its right-click (JetB
 watch** on a test that can pause, **Resume**, **Step** except at a failure, and, for a run the editor started, **Stop
 the run**. A run that can hold its failures says when it does (`Hold failures on`) and turns it over from its row.
 
+## Every worker at once
+
+**Open the Runs window**, on a run's row of the **Runs** view or tab, shows every worker as a tile in an editor tab,
+as the [desktop app's](./desktop-runs-window) does (a JetBrains IDE without JCEF uses your browser). A test calling
+`waitForPerson` opens it.
+
 ## A CI run of your branch
 
 A CI run of your branch shows beside your runs, read-only, and **Watch** opens its lanes from the team instance:

@@ -722,6 +722,12 @@
         "icon": "$(eye)"
       },
       {
+        "command": "piwi.openRunsWindow",
+        "title": "Open the Runs window",
+        "category": "Piwi",
+        "icon": "$(layout)"
+      },
+      {
         "command": "piwi.pauseAndWatch",
         "title": "Pause and watch a worker's test",
         "icon": "$(piwi-pause-watch)",
@@ -1432,6 +1438,11 @@
           "command": "piwi.stopRun",
           "when": "view == piwi.liveRuns && viewItem =~ /^run( hold)?$/",
           "group": "inline@1"
+        },
+        {
+          "command": "piwi.openRunsWindow",
+          "when": "view == piwi.liveRuns && viewItem =~ /^run(-elsewhere)?( hold)?$/",
+          "group": "inline@3"
         },
         {
           "command": "piwi.holdFailures",

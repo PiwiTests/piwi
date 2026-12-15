@@ -320,8 +320,8 @@ class PiwiStatusBarWidget(private val project: Project) : CustomStatusBarWidget 
          */
         val RUN_ACTIONS = arrayOf(
             "Piwi.PauseRun", "Piwi.ResumeRun", "Piwi.StepRun", "Piwi.RunToCaret", "Piwi.FinishRun", "Piwi.EndTest",
-            "Piwi.ShowPausedPage", "Piwi.WatchWorker", "Piwi.PauseAndWatch", "Piwi.OpenTraceSoFar", "Piwi.PickAtStop",
-            "Piwi.RecordAtStop", "Piwi.AssertAtStop", "Piwi.AssertRegionAtStop", "Piwi.MockAtStop", "Piwi.ShowBrowser",
+            "Piwi.ShowPausedPage", "Piwi.WatchWorker", "Piwi.OpenRunsWindow", "Piwi.PauseAndWatch", "Piwi.OpenTraceSoFar",
+            "Piwi.PickAtStop", "Piwi.RecordAtStop", "Piwi.AssertAtStop", "Piwi.AssertRegionAtStop", "Piwi.MockAtStop", "Piwi.ShowBrowser",
             "Piwi.ShareWithPlaywright", "Piwi.ShareRunLive", "Piwi.StopSharingRun", "Piwi.ShareWindowLive",
             "Piwi.StopSharingWindowLive", "Piwi.HoldFailures", "Piwi.StopRun",
         )

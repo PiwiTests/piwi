@@ -3223,6 +3223,9 @@ object Glue {
         if (title.length <= STATUS_CALL_MAX) title else title.take(STATUS_CALL_MAX - 1).trimEnd() + "…"
 
     /** What the developer reads as a teammate asks to watch a run that is not shared live (`piwi/askToWatch`). */
+    /** What a notification says of a test that waits for a person (`piwi/openRunsWindow`). */
+    fun waitsForPersonText(text: String): String = "A test waits for you: $text"
+
     fun askToWatchText(by: String, run: Int?): String = "$by asks to watch ${run?.let { "run #$it" } ?: "this run"} live."
 
     private fun views(count: Int): String = if (count == 1) "1 view" else "$count views"

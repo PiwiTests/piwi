@@ -84,6 +84,7 @@ import {
   desktopWorkerKey,
 } from '../utils/run-view';
 import type { RunViewInspect } from '../utils/run-view-host';
+import { runHubHeaders } from '../utils/run-hub-access';
 import { openDesktopRunStream } from '../utils/run-stream';
 import { ENGLISH_RUN_UI_WORDS, RUN_UI_WORDS, type RunUiWords } from '../utils/run-ui-words';
 
@@ -956,7 +957,10 @@ async function send(body: Record<string, unknown>): Promise<{ answer: DesktopRun
   }
   try {
     const answer = await $fetch<HubAnswer>('/api/desktop/runs/commands', {
+      // The hub's route, at its root whatever path the page is served under, as the stream's.
+      baseURL: '/',
       method: 'POST',
+      headers: runHubHeaders(),
       body: { ...body, id: nextId++, viewer },
     });
     return { answer: answerInWords(answer, body), reached: true };

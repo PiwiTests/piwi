@@ -631,9 +631,9 @@ export interface RunSessionsOptions {
   /**
    * Whether this host shows a test that waits for a person and lets one end the wait (`RunWorker.person`,
    * `personDone`): the desktop app's. A worker of an attended run here hears it (`person`), and its `waitForPerson`
-   * waits; elsewhere it fails at once. False by default.
+   * waits; elsewhere it fails at once. False by default; a function is asked as each worker attaches.
    */
-  showsPerson?: boolean;
+  showsPerson?: boolean | (() => boolean);
 }
 
 interface Worker {
@@ -2450,7 +2450,8 @@ export class RunSessions {
 
   /** Whether this host shows a test that waits for a person (`RunSessionsOptions.showsPerson`): the hub's `person`. */
   get showsPerson(): boolean {
-    return !!this.options.showsPerson;
+    const shows = this.options.showsPerson;
+    return typeof shows === 'function' ? shows() : !!shows;
   }
 
   /** Whether a person attends the run of `ref`: neither an unattended run's ref nor a run its host holds no failure of. */

@@ -5,6 +5,7 @@
  * stream ends, fails, is refused or holds what no run connection may; never after `close`.
  */
 import { runChannelReader } from '@piwitests/core/run-channel';
+import { runHubHeaders } from './run-hub-access';
 
 export interface DesktopRunStreamHandlers {
   line(text: string): void;
@@ -23,7 +24,7 @@ export function openDesktopRunStream(url: string, handlers: DesktopRunStreamHand
   };
   void (async () => {
     try {
-      const response = await fetch(url, { signal: abort.signal, cache: 'no-store' });
+      const response = await fetch(url, { signal: abort.signal, cache: 'no-store', headers: runHubHeaders() });
       const body = response.ok ? response.body : null;
       if (!body) {
         void response.body?.cancel();

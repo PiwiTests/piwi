@@ -165,6 +165,12 @@ export interface RunHubOptions {
   /** The loopback ports the client forwards to the hub (`piwi/hub`), read at each handshake. */
   forwarded?(): readonly number[];
   /**
+   * Answers a plain HTTP request on the hub's port (the Runs window's page and routes, `./runs-window-http.ts`), one
+   * whose `Host` names this machine as a WebSocket's must; `forwarded`, it came through a port the client forwards.
+   * False when it names nothing the host serves. Without it, every such request gets a 426.
+   */
+  serve?(req: http.IncomingMessage, res: http.ServerResponse, forwarded: boolean): boolean | Promise<boolean>;
+  /**
    * The live hubs of the machine, as the editors' discovery folder names them (this one among them or not): what
    * `peers` names, without their tokens. None when absent.
    */
@@ -331,9 +337,14 @@ export class RunHub {
   /** Listens on a free port of `127.0.0.1`; null when the machine refuses one. */
   static async open(options: RunHubOptions): Promise<RunHub | null> {
     // Headers that take longer than 5 s, checked each second, or hold more than 8 KiB close the connection.
-    const server = http.createServer({ maxHeaderSize: 8192, connectionsCheckingInterval: 1000 }, (_req, res) => {
-      res.writeHead(426, { Connection: 'close', 'Content-Length': '0' });
-      res.end();
+    let opened: RunHub | null = null;
+    const server = http.createServer({ maxHeaderSize: 8192, connectionsCheckingInterval: 1000 }, (req, res) => {
+      void (opened?.request(req, res) ?? Promise.resolve(false)).then((answered) => {
+        if (answered || res.headersSent) return;
+        req.resume();
+        res.writeHead(426, { Connection: 'close', 'Content-Length': '0' });
+        res.end();
+      });
     });
     server.headersTimeout = 5000;
     server.requestTimeout = 10_000;
@@ -358,6 +369,7 @@ export class RunHub {
     server.unref();
     const port = (server.address() as AddressInfo).port;
     const hub = new RunHub(server, sockets, port, options.token ?? randomBytes(24).toString('base64url'), options);
+    opened = hub;
     server.on('upgrade', (req, socket, head) => hub.upgrade(req, socket, head));
     return hub;
   }
@@ -561,10 +573,11 @@ export class RunHub {
   /**
    * A peer of the host's own transport, which needs no handshake nor `hello`: the host checked who it is. It hears
    * nothing until it subscribes, commands the hub as a WebSocket connection does, and counts toward none of the
-   * WebSocket's limits.
+   * WebSocket's limits. `forwarded`: it reached the host through a port the client forwards, as a connection whose
+   * handshake named one.
    */
-  join(transport: HubTransport, who?: Viewer['who']): HubPeer {
-    const connection = this.connection(transport, null, who);
+  join(transport: HubTransport, who?: Viewer['who'], forwarded = false): HubPeer {
+    const connection = this.connection(transport, null, who, forwarded);
     this.connections.add(connection);
     return {
       viewer: connection.viewer,
@@ -613,6 +626,32 @@ export class RunHub {
     for (const pacer of connection.frames.values()) pacer.close();
     connection.frames.clear();
     if (connection.subscribed && !connection.observes) this.options.surfacesChanged();
+  }
+
+  /**
+   * A plain HTTP request: the host's (`serve`) when its `Host` names this machine at the hub's port or one the client
+   * forwards, a 403 when it names another; false, having written nothing, for the 426 every other request gets.
+   */
+  private async request(req: http.IncomingMessage, res: http.ServerResponse): Promise<boolean> {
+    const serve = this.options.serve;
+    if (!serve) return false;
+    const forwarded = this.options.forwarded?.() ?? [];
+    const port = hubHostPort(req.headers.host, this.port, forwarded);
+    if (port === null) {
+      req.resume();
+      res.writeHead(403, { Connection: 'close', 'Content-Length': '0' });
+      res.end();
+      return true;
+    }
+    try {
+      return await serve(req, res, forwarded.includes(port));
+    } catch {
+      if (!res.headersSent) {
+        res.writeHead(500, { Connection: 'close', 'Content-Length': '0' });
+        res.end();
+      } else res.destroy();
+      return true;
+    }
   }
 
   private upgrade(req: http.IncomingMessage, socket: Duplex, head: Buffer): void {

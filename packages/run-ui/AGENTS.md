@@ -1,7 +1,8 @@
 # Run UI layer: agent guide
 
 Rules for working inside `packages/run-ui/` (`@piwitests/run-ui`, a Nuxt layer). The dashboard (`apps/application`)
-extends it with its server render, and Piwi Runner's window (`apps/runner`) extends it with `ssr: false`. Read
+extends it with its server render, and Piwi Runner's window (`apps/runner`) and the editors' Runs window page
+(`apps/runs-window`) extend it with `ssr: false`. Read
 [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventions.
 [`ARCHITECTURE.md`](ARCHITECTURE.md) lists what the layer holds.
 

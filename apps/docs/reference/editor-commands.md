@@ -114,6 +114,7 @@ an issue** and, on a flaky test in VS Code, **Look into this flake…**:
 | **Piwi: Go to the stopped line**, **Piwi: Show the paused page** | Open the line a test is stopped at, or an image of its page |
 | **Piwi: Turn hold failures on or off for the run** | Whether a failed test the pause bar does not show waits at its line, in this run |
 | **Piwi: Watch a worker's test**, **Piwi: Pause and watch a worker's test**, **Piwi: Open the trace so far** | [Watch a local test](/features/watch-running-test) |
+| **Piwi: Open the Runs window** | Every worker of the window's runs live, in an editor tab: [Every worker at once](/features/watch-running-test#every-worker-at-once) |
 | **Piwi: Show the stopped test's browser** | Bring a headed run's browser window to the front |
 | **Piwi: Share the stopped test's browser with Playwright tools** | [Share with Playwright tools](/features/editor-run-control#share-with-playwright-tools) |
 | **Piwi: Open the page of a run of this window** | The page of a run this window started or follows, on the instance or the desktop app |

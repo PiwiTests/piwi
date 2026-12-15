@@ -248,6 +248,8 @@ import {
   type ShareDesktopJobParams,
   type ShareDesktopJobResult,
 } from './protocol.js';
+import { HubWindows } from './hub-windows.js';
+import { runsWindowRoot, runsWindowUrl, serveRunsWindow } from './runs-window-http.js';
 import {
   AGENT_CONTEXT_REQUEST,
   APPLY_PICK_REQUEST,
@@ -319,6 +321,8 @@ import {
   PAGE_FRAME_NOTIFICATION,
   PICK_AT_REQUEST,
   HUB_REQUEST,
+  RUNS_WINDOW_REQUEST,
+  OPEN_RUNS_WINDOW_NOTIFICATION,
   AGENTS_REQUEST,
   AGENTS_CHANGED_NOTIFICATION,
   STOP_BIND_REQUEST,
@@ -395,6 +399,9 @@ import {
   type PickAtResult,
   type HubParams,
   type HubResult,
+  type OpenRunsWindowParams,
+  type RunsWindowParams,
+  type RunsWindowResult,
   type AgentsParams,
   type AgentsResult,
   type StopBindParams,
@@ -2358,6 +2365,8 @@ export function startServer(connection: Connection, options: ServerOptions = {})
   });
 
   const distDir = options.distDir ?? (env.PIWI_EDITOR_DIST || bundleDir());
+  /** The folder of the Runs window's page beside the bundle; null in a build without it. */
+  const runsWindowPage = runsWindowRoot(distDir);
   const projectOptions =
     options.readProjectOptions ??
     ((configFile: string) => readProjectOptions(configFile, path.join(distDir, 'piwi-use-reporter.cjs')));
@@ -2392,6 +2401,10 @@ export function startServer(connection: Connection, options: ServerOptions = {})
   let startsRuns = false;
   /** Whether the client marks the running call's line of each lane (`InitializationOptions.runningLine`). */
   let marksRunningLine = false;
+  /** Whether the client hosts the Runs window and opens it as the service asks (`InitializationOptions.runsWindow`). */
+  let hostsRunsWindow = false;
+  /** The waits for a person the client was asked to open the Runs window for, by run, worker and start. */
+  const waitsOpened = new Set<string>();
   /** The running lines the client marks, as its setting chooses (`EditorCredentials.runningLines`); null for none. */
   const runningLinesChoice = (): RunningLinesChoice | null => {
     if (!marksRunningLine) return null;
@@ -2557,6 +2570,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
       void connection.sendNotification(RUN_SESSION_NOTIFICATION, session);
       runHub?.push(session);
       lineChanged();
+      openRunsWindowForWaits(session);
     },
     presenceChanged: (session) => runHub?.push(session),
     attempt: (ref, started, attempt) => runHub?.attempt(ref, started, attempt),
@@ -2611,8 +2625,41 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     },
     traceViewer: options.traceViewer ?? startTraceViewer,
     ...(options.traceDisplay ? { traceDisplay: options.traceDisplay } : {}),
+    // A test waits for a person only where the client opens the Runs window the hub serves.
+    showsPerson: () => hostsRunsWindow && runsWindowPage !== null && runHub !== null,
   });
   followedSessions = () => runSessions.current();
+  /** The Runs window's streams on the hub, for the page it serves. */
+  const runsWindows = new HubWindows({
+    hub: () => runHub,
+    sessions: runSessions,
+    who: { kind: 'editor', name: 'the Runs window' },
+  });
+  /** The address of the Runs window, showing `ref` first; null while the hub does not listen or has no page. */
+  const runsWindowAddress = (ref?: string | null): string | null =>
+    runHub && runsWindowPage ? runsWindowUrl(`http://127.0.0.1:${runHub.port}`, runHub.token, ref) : null;
+  /** A test of `session` began to wait for a person: the client opens the Runs window, once a wait. */
+  function openRunsWindowForWaits(session: RunSession): void {
+    const prefix = `${session.ref}\n`;
+    if (session.ended) {
+      for (const key of waitsOpened) if (key.startsWith(prefix)) waitsOpened.delete(key);
+      return;
+    }
+    if (!hostsRunsWindow) return;
+    for (const worker of session.workers) {
+      if (!worker.person) continue;
+      const key = `${prefix}${worker.worker}\n${worker.person.since}`;
+      if (waitsOpened.has(key)) continue;
+      const url = runsWindowAddress(session.ref);
+      if (!url) return;
+      waitsOpened.add(key);
+      void connection.sendNotification(OPEN_RUNS_WINDOW_NOTIFICATION, {
+        ref: session.ref,
+        text: worker.person.text,
+        url,
+      } satisfies OpenRunsWindowParams);
+    }
+  }
   clientPageView = new ClientPageView(
     runSessions,
     (frame) => connection.sendNotification(PAGE_FRAME_NOTIFICATION, frame),
@@ -3086,6 +3133,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     stopsRuns = init?.stopsRuns === true;
     startsRuns = init?.startsRuns === true;
     marksRunningLine = init?.runningLine === true;
+    hostsRunsWindow = init?.runsWindow === true;
     if (init?.shareWindow === true) runSessions.share({ on: true, scope: 'window' });
     agentPrefs = init?.agents && typeof init.agents === 'object' ? init.agents : undefined;
     runPairing = typeof init?.runPairing === 'string' ? parsePairing(init.runPairing) : null;
@@ -3183,6 +3231,12 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         surfacesChanged: () => runSessions.surfacesChanged(),
         ...(stopsRuns ? { stopRun: stopRunAsked } : {}),
         forwarded: () => hubForwarded,
+        serve: (req, res, forwarded) =>
+          serveRunsWindow(req, res, forwarded, {
+            token: runHub?.token ?? '',
+            windows: runsWindows,
+            root: runsWindowPage,
+          }),
         peers: () => readLiveHubs(options.editorsDir ?? editorsDir()),
         peersMs: options.hubPeersMs,
         keepaliveMs: options.hubKeepaliveMs,
@@ -5713,6 +5767,10 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     return ciWatch.control(asked, ciSessions.laneWorker(asked.root, asked.runId, asked.shard ?? null, asked.lane));
   });
 
+  connection.onRequest(RUNS_WINDOW_REQUEST, (params: RunsWindowParams | null): RunsWindowResult => ({
+    url: runsWindowAddress(typeof params?.ref === 'string' && params.ref ? params.ref : null),
+  }));
+
   connection.onRequest(HUB_REQUEST, (params: HubParams | null): HubResult => {
     if (params?.forwarded !== undefined) hubForwarded = forwardedPorts(params.forwarded);
     return { url: runHub?.url ?? null, forwarded: hubForwarded };
@@ -5908,6 +5966,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     runningLines?.dispose();
     recordChannel?.close();
     recordChannel = null;
+    runsWindows.close();
     runHub?.close();
     runHub = null;
     agentServer?.close();

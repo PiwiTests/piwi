@@ -2274,3 +2274,24 @@ export function runOptionPicks(
     { label: editorWords('run-options.hold'), description: hold.label, detail: hold.detail, option: 'holdFailures' },
   ];
 }
+
+/**
+ * The Runs window panel's document: the hub's page (`address`, on a loopback `http:` origin) in a frame filling the
+ * panel. Its policy runs no script of its own and frames that origin alone.
+ */
+export function runsWindowHtml(address: string): string {
+  const origin = new URL(address).origin;
+  const attribute = (text: string) => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src ${attribute(origin)}; style-src 'unsafe-inline'">
+<style>html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; } iframe { border: 0; width: 100%; height: 100%; display: block; }</style>
+</head>
+<body>
+<iframe src="${attribute(address)}" title="Runs window" allow="clipboard-read; clipboard-write"></iframe>
+</body>
+</html>
+`;
+}

@@ -137,6 +137,12 @@ const config: KnipConfig = {
       // `nuxt typecheck` runs `vue-tsc`.
       ignoreDependencies: ['vue-tsc'],
     },
+    'apps/runs-window': {
+      // The window's Nuxt app, which the editor service's build generates.
+      entry: ['app/**/*.{ts,vue}'],
+      // `nuxt typecheck` runs `vue-tsc`.
+      ignoreDependencies: ['vue-tsc'],
+    },
     'integrations/nitro': {},
   },
 };

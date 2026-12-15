@@ -8,6 +8,7 @@ import { encodeRecord } from '@piwitests/core/run-channel';
 import { cookiesOf, headersOf, presentsToken } from './host-guard';
 import { readJsonBody } from './run-target-http';
 import { pathnameOf } from './run-target-routes';
+import type { RunWindows } from './hub-windows';
 import type { ShellRuns } from './shell-runs';
 import {
   answerRunChannel,
@@ -36,7 +37,12 @@ function send(res: ServerResponse, status: number, body: unknown): void {
  * record of its message without the image and the JPEG's bytes (`encodeRecord`), and a blank line every
  * `HEARTBEAT_MS`.
  */
-export async function serveRunEvents(req: IncomingMessage, res: ServerResponse, runs: ShellRuns | null): Promise<void> {
+export async function serveRunEvents(
+  req: IncomingMessage,
+  res: ServerResponse,
+  runs: RunWindows | null,
+  forwarded = false,
+): Promise<void> {
   req.resume();
   let gone = false;
   let heartbeat: ReturnType<typeof setInterval> | null = null;
@@ -64,26 +70,30 @@ export async function serveRunEvents(req: IncomingMessage, res: ServerResponse, 
   req.on('error', leave);
   res.on('close', leave);
   res.on('error', leave);
-  const opened = await openRunWindow(runs, {
-    send: (payload) => {
-      if (gone) return;
-      start();
-      res.write(`${JSON.stringify(payload)}\n`);
+  const opened = await openRunWindow(
+    runs,
+    {
+      send: (payload) => {
+        if (gone) return;
+        start();
+        res.write(`${JSON.stringify(payload)}\n`);
+      },
+      image: (head, data) => {
+        if (gone) return;
+        start();
+        res.write(encodeRecord(head, data));
+      },
+      buffered: () => res.writableLength,
+      close: () => {
+        if (gone) return;
+        // What a window left unread would never be read: its stream is cut; one that read everything is ended.
+        if (res.writableLength > 0) res.destroy();
+        else res.end();
+        leave();
+      },
     },
-    image: (head, data) => {
-      if (gone) return;
-      start();
-      res.write(encodeRecord(head, data));
-    },
-    buffered: () => res.writableLength,
-    close: () => {
-      if (gone) return;
-      // What a window left unread would never be read: its stream is cut; one that read everything is ended.
-      if (res.writableLength > 0) res.destroy();
-      else res.end();
-      leave();
-    },
-  });
+    forwarded,
+  );
   if ('status' in opened) {
     if (!res.headersSent) send(res, opened.status, opened.body);
     else res.end();

@@ -38,21 +38,15 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TERMINAL_REF_PREFIX, isUnattendedRef, type RunIntent } from '@piwitests/core/run-channel';
-import {
-  HUB_FEATURES,
-  canStopRun,
-  parseHubCommand,
-  type HubAnswer,
-  type HubImageHead,
-  type HubMessage,
-  type LiveHub,
-} from '@piwitests/core/run-hub';
+import { HUB_FEATURES, canStopRun, type HubAnswer, type HubMessage, type LiveHub } from '@piwitests/core/run-hub';
 import { testCalls } from './analysis.js';
+import { HubWindows, type DesktopRunSink } from './hub-windows.js';
+
+export type { DesktopRunSink } from './hub-windows.js';
 import { shellWord } from './commands.js';
 import type { RunSession } from './protocol.js';
 import { sameToken } from './recorder/handoff.js';
 import {
-  MAX_HUB_BUFFERED,
   RecordChannel,
   RunAgent,
   RunHub,
@@ -64,9 +58,7 @@ import {
   startTraceViewer,
   type AgentWords,
   type DiskFile,
-  type HubPeer,
   type RunControlResult,
-  type RunHoldFailures,
   type StopTarget,
   type TraceViewerLauncher,
   type Viewer,
@@ -76,16 +68,9 @@ import { runTargetConnection } from './run-target.js';
 import {
   DESKTOP_PICKS_PATH,
   MAX_KEPT_STOP_CODES,
-  isDesktopRunViewer,
   type DesktopRunEvent,
   type DesktopRunPick,
 } from './shell-run-events.js';
-
-/** The window streams open at once; one more is refused. */
-const MAX_WINDOWS = 16;
-
-/** A run's name on the channel, as the hub's commands name it. */
-const REF = /^[\w-]{1,64}$/;
 
 /** The name the shell gives a run it starts (`PIWI_RUN_REF`): `desktop-<its id>`, marked when nobody attends it. */
 const SHELL_REF = /^desktop-\d{1,10}(?:-unattended)?$/;
@@ -171,21 +156,6 @@ export interface ShellAgentWords {
   noWindow: string;
 }
 
-/**
- * What a window's stream takes: the events (the hub's, and those of a host that extends `ShellRuns`), what it holds
- * unsent in bytes, and its end.
- */
-export interface DesktopRunSink<Event extends { type: string } = DesktopRunEvent> {
-  send(event: Event): void;
-  /**
-   * A frame of a stop or a lane the window watches, as its message without the image and the JPEG's bytes, for a sink
-   * that writes bytes; a sink without it gets the frame through `send`, its JPEG in base64.
-   */
-  image?(head: HubImageHead, data: Uint8Array): void;
-  buffered(): number;
-  close(): void;
-}
-
 export interface ShellRunsOptions {
   /** The host's access token: the hub's `hello` carries it. */
   token: string;
@@ -235,16 +205,6 @@ export interface ShellRunsOptions {
   showsPerson?: boolean;
 }
 
-/**
- * Whether the hub's message to a window goes on to its stream: the runs, what each code came to, the frames of the
- * stops (`frame`) and the lanes (`lane-frame`) it watches, the layers of those lanes it asked for (`lane-layer`), the
- * runs' attempts for their timeline (`attempt`) and what each lane costs (`cost`). A joined peer hears no `welcome`,
- * and its answers come back to the command that asked.
- */
-function relayed(message: HubMessage): message is Extract<HubMessage, DesktopRunEvent> {
-  return ['session', 'code', 'frame', 'lane-frame', 'lane-layer', 'attempt', 'cost'].includes(message.type);
-}
-
 /** Whether a process listens on the Unix socket `file`: false only when the connection is refused. */
 function listening(file: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -279,16 +239,6 @@ export async function clearStaleRunChannels(prefix: string, dir = os.tmpdir()): 
     removed++;
   }
   return removed;
-}
-
-interface RunWindow<HostEvent extends { type: string }> {
-  peer: HubPeer;
-  sink: DesktopRunSink<DesktopRunEvent | HostEvent>;
-  /**
-   * The runs whose Hold failures it turned on, each with the Hold failures it set: the last window showing a run turns
-   * it off as it stops showing it, unless someone set it since.
-   */
-  shows: Map<string, RunHoldFailures>;
 }
 
 function uriToPath(uri: string): string | null {
@@ -412,7 +362,7 @@ function newPicksToken(): string {
 
 /** The hub; `HostEvent`, the events a host that extends it sends its windows besides the hub's (`sendToWindow`). */
 export class ShellRuns<HostEvent extends { type: string } = never> {
-  private readonly windows = new Map<string, RunWindow<HostEvent>>();
+  private readonly windows: HubWindows<HostEvent>;
   private readonly kept: Kept[] = [];
   /** The command line of each run the shell started, by ref, as it said it (`started`), the latest `MAX_RUN_COMMANDS`. */
   private readonly commands = new Map<string, string>();
@@ -451,7 +401,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
         notice: (root, severity, message) => this.notice(root, severity, message),
         // A teammate asks to watch a run the host follows: each window asks the person.
         askedToWatch: (ask) => {
-          for (const window of this.windows.values()) window.sink.send({ type: 'ask-to-watch', ...ask });
+          this.windows.sendAll({ type: 'ask-to-watch', ...ask });
         },
         // The run's folder as the host's folder spells it: a run the shell starts runs in it, one started in a
         // terminal there or below.
@@ -488,6 +438,15 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
       },
       words.picked,
     );
+    this.windows = new HubWindows<HostEvent>({
+      hub: () => this.hub,
+      sessions: this.sessions,
+      who: words.presence,
+      kept: () => this.kept,
+      relaying: (viewer, message) => this.relaying(viewer, message),
+      windowCommand: (viewer, id, value) => this.windowCommand(viewer, id, value),
+      windowLeft: (viewer) => this.windowLeft(viewer),
+    });
     this.actions = new StopActions({
       sessions: this.sessions,
       writesCode: () => true,
@@ -718,7 +677,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
     });
     if ('refused' in answer) return { ok: false, message: answer.refused };
     if (isUnattendedRef(answer.ref)) {
-      for (const window of this.windows.values()) window.sink.send({ type: 'stop-run', ref: answer.ref });
+      this.windows.sendAll({ type: 'stop-run', ref: answer.ref });
       return {
         ok: false,
         message: `${shown} started in ${words.surfaces}, but it is not served to agents: ${agent.unattended}`,
@@ -784,103 +743,25 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
     }
     if (!session || !canStopRun(session)) return { ok: false, message: 'The run has ended.' };
     if (this.windows.size === 0) return { ok: false, message: this.options.words.noWindowToStop };
-    for (const window of this.windows.values()) window.sink.send({ type: 'stop-run', ref });
+    this.windows.sendAll({ type: 'stop-run', ref });
     return { ok: true, message: this.options.words.stopping };
   }
 
   /**
-   * A window's stream opens: it is a peer of the hub, subscribed at once, and hears first the id its commands name
-   * it by, then the codes and the picks kept, then each run, then that every run live was listed (`listed`). Null while
-   * the hub does not listen, or past `MAX_WINDOWS`.
+   * A window's stream opens (`HubWindows.openWindow`): it hears first the id its commands name it by, then the codes
+   * and the picks kept, then each run, then that every run live was listed (`listed`). Null while the hub does not
+   * listen, or past `MAX_WINDOWS`.
    */
-  async openWindow(
-    sink: DesktopRunSink<DesktopRunEvent | HostEvent>,
-  ): Promise<{ viewer: string; close(): void } | null> {
-    if (!this.hub || this.windows.size >= MAX_WINDOWS) return null;
-    const viewer = randomBytes(16).toString('hex');
-    const close = () => {
-      this.closeWindow(viewer);
-      sink.close();
-    };
-    const window: RunWindow<HostEvent> = {
-      sink,
-      shows: new Map(),
-      peer: this.hub.join(
-        {
-          send: (message) => {
-            // A stream that left as much unread as a WebSocket may is let go, as the hub lets that one go.
-            if (sink.buffered() > MAX_HUB_BUFFERED) return close();
-            if (!relayed(message)) return;
-            this.relaying(viewer, message);
-            sink.send(message);
-          },
-          ...(sink.image
-            ? {
-                image: (head: HubImageHead, data: Uint8Array) => {
-                  if (sink.buffered() > MAX_HUB_BUFFERED) return close();
-                  sink.image?.(head, data);
-                },
-              }
-            : {}),
-          buffered: () => sink.buffered(),
-          close,
-        },
-        this.options.words.presence,
-      ),
-    };
-    this.windows.set(viewer, window);
-    sink.send({ type: 'hello', viewer });
-    for (const kept of this.kept) sink.send(kept);
-    await window.peer.command({ type: 'subscribe', id: 1 });
-    if (this.windows.get(viewer) === window) sink.send({ type: 'listed' });
-    return { viewer, close: () => this.closeWindow(viewer) };
+  openWindow(sink: DesktopRunSink<DesktopRunEvent | HostEvent>): Promise<{ viewer: string; close(): void } | null> {
+    return this.windows.openWindow(sink);
   }
 
   /**
-   * A command of a window's, as the hub answers it, or `show`, or one the host that extends the hub answers
-   * (`windowCommand`); null for a stream that is not open. Each field is checked as the hub checks a WebSocket's
-   * (`parseHubCommand`).
+   * A command of a window's, as the hub answers it, or `show`, `answer-ask`, or one the host that extends the hub
+   * answers (`windowCommand`); null for a stream that is not open.
    */
-  async command(body: unknown): Promise<HubAnswer | null> {
-    const value = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
-    const window = isDesktopRunViewer(value.viewer) ? this.windows.get(value.viewer) : undefined;
-    if (!window) return null;
-    const id = Number.isInteger(value.id) && (value.id as number) >= 1 ? (value.id as number) : 0;
-    const answer = (ok: boolean, message: string): HubAnswer => ({ type: 'answer', id, ok, message });
-    if (value.type === 'show') {
-      if (!id) return answer(false, 'Not a command.');
-      if (typeof value.ref !== 'string' || !REF.test(value.ref))
-        return answer(false, 'The command needs the ref of a run.');
-      if (typeof value.on !== 'boolean') return answer(false, 'on must be true or false.');
-      if (isUnattendedRef(value.ref)) {
-        return answer(true, 'Nobody attends a run of this kind: its failures go on at once, whoever watches it.');
-      }
-      // The window's Hold failures is the run's own: another window, Piwi Picker or an agent may change it after.
-      if (value.on) {
-        this.sessions.hold({ ref: value.ref, on: true }, 'person');
-        window.shows.set(value.ref, this.sessions.holdOf(value.ref));
-      } else {
-        this.stopShowing(window, value.ref);
-      }
-      return answer(
-        true,
-        value.on
-          ? 'A failure no pause bar shows waits for an answer in this run while the window shows it.'
-          : 'A failure of this run no pause bar shows goes on at once.',
-      );
-    }
-    if (value.type === 'answer-ask') {
-      if (!id || typeof value.ref !== 'string' || !REF.test(value.ref) || typeof value.ask !== 'string') {
-        return answer(false, 'The command needs the ref of a run and the ask it answers.');
-      }
-      const said = this.sessions.answerAsk({ ref: value.ref, id: value.ask, answer: 'not-now' });
-      return answer(said.ok, said.message);
-    }
-    const own = this.windowCommand(value.viewer as string, id, value);
-    if (own) return own;
-    const parsed = parseHubCommand(JSON.stringify(value));
-    if (!parsed) return answer(false, 'Not a command.');
-    return window.peer.command(parsed);
+  command(body: unknown): Promise<HubAnswer | null> {
+    return this.windows.command(body);
   }
 
   /** The host stops: the hub and the channel close, every worker's connection with them, and every window stream. */
@@ -891,17 +772,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
     this.channel?.close();
     this.channel = null;
     this.sessions.dispose();
-    for (const window of this.windows.values()) window.sink.close();
-    this.windows.clear();
-  }
-
-  private closeWindow(viewer: string): void {
-    const window = this.windows.get(viewer);
-    if (!window) return;
-    this.windows.delete(viewer);
-    this.windowLeft(viewer);
-    window.peer.leave();
-    for (const ref of [...window.shows.keys()]) this.stopShowing(window, ref);
+    this.windows.close();
   }
 
   /** A run changed, or ended, as the hub tells its peers: for a host that follows the runs further. */
@@ -923,19 +794,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
 
   /** Sends the window `viewer` an event of the host's own; nothing once its stream closed. */
   protected sendToWindow(viewer: string, event: HostEvent): void {
-    this.windows.get(viewer)?.sink.send(event);
-  }
-
-  /**
-   * The window shows the run no more: the last window showing it turns its Hold failures off, unless someone set it
-   * since the window did.
-   */
-  private stopShowing(window: RunWindow<HostEvent>, ref: string): void {
-    const set = window.shows.get(ref);
-    if (!set) return;
-    window.shows.delete(ref);
-    if ([...this.windows.values()].some((other) => other.shows.has(ref))) return;
-    if (this.sessions.holdOf(ref) === set) this.sessions.hold({ ref, on: false }, 'person');
+    this.windows.sendTo(viewer, event);
   }
 
   private liveCountChanged(): void {
@@ -987,11 +846,11 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
   private keep(kept: Kept): void {
     this.kept.push(kept);
     if (this.kept.length > MAX_KEPT_STOP_CODES) this.kept.shift();
-    for (const window of this.windows.values()) window.sink.send(kept);
+    this.windows.sendAll(kept);
   }
 
   private notice(root: string | null, severity: 'information' | 'warning', message: string): void {
     this.options.log?.(`${this.options.words.log} ${message}`);
-    for (const window of this.windows.values()) window.sink.send({ type: 'notice', root, severity, message });
+    this.windows.sendAll({ type: 'notice', root, severity, message });
   }
 }
