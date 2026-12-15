@@ -1,13 +1,19 @@
 /**
  * The Runs window's Tests panel: a linked folder's tests as a tree (spec, `describe` blocks, test, and a test's
- * projects when it runs in several), filtered by the test lists' search (`#shared/test-search`) and by the last result
- * of each test in the runs the desktop app's hub holds. Each node names the cases a run of it takes
+ * projects when it runs in several), filtered by the test lists' search (`#shared/test-search`), by the last result
+ * of each test in the runs the desktop app's hub holds, and by what the team instance's results say of it. Each node names the cases a run of it takes
  * (`DesktopRunCase`): the node in every project, or in each project the panel shows of it alone when the filters
  * leave out some of its tests' projects. Watch mode keeps each case by its key.
  */
 import type { HubAttempt } from '@piwitests/core/run-hub';
 import type { RunAttempts } from '@piwitests/run-model/timeline';
-import { desktopRunCaseKey, type DesktopListedTest, type DesktopRunCase } from '#shared/desktop-tests';
+import {
+  desktopRunCaseKey,
+  storedTurnsOfFile,
+  type DesktopListedTest,
+  type DesktopRunCase,
+  type StoredTestTurn,
+} from '#shared/desktop-tests';
 import type { TestSearchField, TestSearchSubject, TestSearchValues } from '#shared/test-search';
 
 /** The qualifiers the panel's search box understands. */
@@ -16,8 +22,11 @@ export const DESKTOP_TESTS_SEARCH_FIELDS: readonly TestSearchField[] = ['file', 
 /** The last result of a test here. */
 export type DesktopTestResult = 'passed' | 'failed' | 'skipped';
 
-/** Which last result the panel shows. */
-export type DesktopTestsShown = 'all' | 'failed' | 'passed' | 'notRun';
+/** What the team instance's results say of a test: failed last, or flaky among its latest executions. */
+export type DesktopTeamResult = StoredTestTurn['status'];
+
+/** Which last result the panel shows: here, or on the team instance. */
+export type DesktopTestsShown = 'all' | 'failed' | 'passed' | 'notRun' | 'teamFailed' | 'teamFlaky';
 
 export interface DesktopTestNode {
   key: string;
@@ -31,6 +40,8 @@ export interface DesktopTestNode {
   tests: number;
   /** The worst last result under it: failed, then passed, then skipped; null when none ran here. */
   result: DesktopTestResult | null;
+  /** The worst the team instance says of the tests under it: failed, then flaky; null when it says neither. */
+  team: DesktopTeamResult | null;
   children: DesktopTestNode[];
 }
 
@@ -131,10 +142,49 @@ export function desktopTestsSearchValues(tests: readonly DesktopListedTest[]): T
   };
 }
 
-/** Whether a result is one the panel shows. */
-function shownResult(result: DesktopTestResult | null, shown: DesktopTestsShown): boolean {
+/**
+ * What the team instance's results say of each listed test: its tests are matched by spec, as `storedTurnsOfFile`
+ * matches a spec of the linked folder, and by title path. The answer of a spec is kept for the next test of it.
+ */
+export function desktopTeamResults(
+  tests: readonly StoredTestTurn[],
+): (test: DesktopListedTest) => DesktopTeamResult | null {
+  const byTail = new Map<string, StoredTestTurn[]>();
+  for (const test of tests) {
+    for (const tail of fileTails(test.filePath)) {
+      const listed = byTail.get(tail);
+      if (listed) listed.push(test);
+      else byTail.set(tail, [test]);
+    }
+  }
+  const byFile = new Map<string, Map<string, DesktopTeamResult>>();
+  return (test) => {
+    let titles = byFile.get(test.file);
+    if (!titles) {
+      titles = new Map();
+      for (const stored of storedTurnsOfFile(test.file, byTail.get(test.file) ?? [])) {
+        const key = stored.titles.join(TITLE_JOINER);
+        if (titles.get(key) !== 'failed') titles.set(key, stored.status);
+      }
+      byFile.set(test.file, titles);
+    }
+    return titles.get([...test.suites.map((s) => s.title), test.title].join(TITLE_JOINER)) ?? null;
+  };
+}
+
+const worstTeam = (a: DesktopTeamResult | null, b: DesktopTeamResult | null): DesktopTeamResult | null =>
+  a === 'failed' || b === 'failed' ? 'failed' : (a ?? b);
+
+/** Whether a test, by its result here and the team instance's, is one the panel shows. */
+function shownResult(
+  result: DesktopTestResult | null,
+  team: DesktopTeamResult | null,
+  shown: DesktopTestsShown,
+): boolean {
   if (shown === 'all') return true;
   if (shown === 'notRun') return result === null;
+  if (shown === 'teamFailed') return team === 'failed';
+  if (shown === 'teamFlaky') return team === 'flaky';
   return result === shown;
 }
 
@@ -148,9 +198,11 @@ export function desktopTestsTree(
     matches?: (subject: TestSearchSubject) => boolean;
     shown?: DesktopTestsShown;
     results?: ReadonlyMap<string, DesktopTestResult>;
+    /** What the team instance says of a test (`desktopTeamResults`). */
+    team?: (test: DesktopListedTest) => DesktopTeamResult | null;
   } = {},
 ): DesktopTestNode[] {
-  const { matches = () => true, shown = 'all', results = new Map() } = options;
+  const { matches = () => true, shown = 'all', results = new Map(), team: teamOf = () => null } = options;
   const files = new Map<string, DesktopTestNode>();
   const blocks = new Map<string, DesktopTestNode>();
   /** Each spec's and block's projects: those shown of its tests, and those its tests shown run in. */
@@ -162,9 +214,11 @@ export function desktopTestsTree(
   };
   for (const test of tests) {
     const listed = test.projects.length ? test.projects : [''];
+    const team = teamOf(test);
     const projects = listed.filter((project) => {
       return (
-        matches(desktopTestSubject(test, project)) && shownResult(desktopTestResult(results, test, project), shown)
+        matches(desktopTestSubject(test, project)) &&
+        shownResult(desktopTestResult(results, test, project), team, shown)
       );
     });
     if (!projects.length) continue;
@@ -178,6 +232,7 @@ export function desktopTestsTree(
         cases: [],
         tests: 0,
         result: null,
+        team: null,
         children: [],
       };
       files.set(test.file, file);
@@ -199,6 +254,7 @@ export function desktopTestsTree(
           cases: [],
           tests: 0,
           result: null,
+          team: null,
           children: [],
         };
         blocks.set(key, block);
@@ -218,6 +274,7 @@ export function desktopTestsTree(
       cases: nodeCases({ file: test.file, line: test.line, titles }, new Set(projects), new Set(listed)),
       tests: 1,
       result,
+      team,
       children:
         test.projects.length > 1
           ? projects.map((project, i) => ({
@@ -228,6 +285,7 @@ export function desktopTestsTree(
               cases: [{ file: test.file, line: test.line, titles, project }],
               tests: 1,
               result: projectResults[i] ?? null,
+              team,
               children: [],
             }))
           : [],
@@ -236,6 +294,7 @@ export function desktopTestsTree(
     for (const container of path) {
       container.tests += 1;
       container.result = worst(container.result, result);
+      container.team = worstTeam(container.team, team);
       const sets = above(container, test.file);
       for (const project of projects) sets.shown.add(project);
       for (const project of listed) sets.listed.add(project);

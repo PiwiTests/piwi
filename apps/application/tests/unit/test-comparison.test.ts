@@ -46,6 +46,9 @@ const route = (await import('../../server/api/run-targets/projects/[id]/test-com
 const projectList = (await import('../../server/api/run-targets/projects/index.get')).default as unknown as (
   event: FakeEvent,
 ) => Promise<{ projects: { id: number; name: string }[] }>;
+const history = (await import('../../server/api/run-targets/projects/[id]/test-history.get')).default as unknown as (
+  event: FakeEvent,
+) => Promise<{ tests: Array<{ filePath: string; titles: string[]; status: string }>; truncated: boolean }>;
 const self = (await import('../../server/api/run-targets/self.put')).default as unknown as (
   event: FakeEvent,
 ) => Promise<{ compares: boolean | null }>;
@@ -510,6 +513,27 @@ describe('the route', () => {
     await expect(projectList(event(await key(['run:receive']), shop))).rejects.toMatchObject({
       statusCode: 403,
       data: { errorCode: 'RUN_TARGET_KEY_CANNOT_COMPARE' },
+    });
+  });
+
+  test('lists the tests that failed last or are flaky, and refuses as the comparison does', async () => {
+    const t1 = await run({ startTime: new Date(T0) });
+    await execution(t1, { status: 'failed' });
+    await execution(t1, { testCaseId: cart, status: 'passed' });
+    const plaintext = await key(['run:receive', 'project:read']);
+    expect(await history(event(plaintext, shop))).toEqual({
+      tests: [{ filePath: 'tests/checkout.spec.ts', titles: ['pays with a saved card'], status: 'failed' }],
+      truncated: false,
+    });
+    await expect(history(event(await key(['run:receive']), shop))).rejects.toMatchObject({
+      statusCode: 403,
+      data: { errorCode: 'RUN_TARGET_KEY_CANNOT_COMPARE' },
+    });
+    await expect(history(event(plaintext, hidden))).rejects.toMatchObject({ statusCode: 403 });
+    await setProjectDecisions(db as never, shop, { 'team-comparison': 'declined' });
+    await expect(history(event(plaintext, shop))).rejects.toMatchObject({
+      statusCode: 403,
+      data: { errorCode: 'TEAM_COMPARISON_OFF' },
     });
   });
 

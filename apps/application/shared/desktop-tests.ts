@@ -115,3 +115,49 @@ export function desktopTestsRunTitle(cases: readonly DesktopRunCase[], watched: 
   const times = repeatEach > 1 ? ` ×${repeatEach}` : '';
   return watched ? `On change: ${what}${times}` : `Runs window: ${what}${times}`;
 }
+
+/**
+ * A test a project's results name failed last, or else flaky among its latest executions (`getProjectTestCases`'s
+ * status): its spec as the results store it, its `describe` titles and title.
+ */
+export interface StoredTestTurn {
+  filePath: string;
+  titles: string[];
+  status: 'failed' | 'flaky';
+}
+
+/** What a team instance answers a connected app of a project's tests that failed last or are flaky. */
+export interface TeamTestHistory {
+  tests: StoredTestTurn[];
+  /** The instance holds more such tests than it sent. */
+  truncated: boolean;
+}
+
+/** The most tests a team instance sends, and a connected app reads, of one project's history. */
+export const MAX_TEAM_HISTORY_TESTS = 2000;
+
+/** A team instance's answer, checked field by field; null when it is not one. */
+export function teamTestHistoryOf(value: unknown): TeamTestHistory | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { tests, truncated } = value as Record<string, unknown>;
+  if (!Array.isArray(tests)) return null;
+  const read: StoredTestTurn[] = [];
+  for (const entry of tests.slice(0, MAX_TEAM_HISTORY_TESTS)) {
+    const { filePath, titles, status } = (entry ?? {}) as Record<string, unknown>;
+    if (!isText(filePath) || (status !== 'failed' && status !== 'flaky')) continue;
+    if (!Array.isArray(titles) || !titles.length || titles.length > MAX_TITLES) continue;
+    if (!titles.every((t) => typeof t === 'string' && t.length <= MAX_TEXT)) continue;
+    read.push({ filePath, titles: titles as string[], status });
+  }
+  return { tests: read, truncated: truncated === true || tests.length > MAX_TEAM_HISTORY_TESTS };
+}
+
+/**
+ * The stored tests of the spec `file`, a path relative to the linked folder: those stored under that path or under a
+ * folder above it, or, when the results store it under several such paths, under that path alone.
+ */
+export function storedTurnsOfFile<T extends { filePath: string }>(file: string, rows: readonly T[]): T[] {
+  const candidates = rows.filter((row) => row.filePath === file || row.filePath.endsWith(`/${file}`));
+  const paths = new Set(candidates.map((row) => row.filePath));
+  return paths.size > 1 ? candidates.filter((row) => row.filePath === file) : candidates;
+}

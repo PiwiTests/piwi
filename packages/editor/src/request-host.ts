@@ -375,6 +375,18 @@ export class RequestHost {
   }
 
   /**
+   * Project `projectId`'s tests that failed last or are flaky (`GET /api/run-targets/projects/:id/test-history`), as
+   * the instance answers them: the reader checks their shape. Refused as `compare` is.
+   */
+  async testHistory(projectId: number): Promise<unknown> {
+    if (!Number.isSafeInteger(projectId) || projectId <= 0) throw new RequestHostError(404, 'No such project');
+    return this.call('GET', `/api/run-targets/projects/${projectId}/test-history`, undefined, {
+      onlyRequest: true,
+      timeoutMs: COMPARE_WAIT_MS,
+    });
+  }
+
+  /**
    * The projects the app's owner can read on the instance (`GET /api/run-targets/projects`), as the instance answers
    * them: the reader checks their shape. A key lacking `project:read` throws `RUN_TARGET_KEY_CANNOT_COMPARE`.
    */

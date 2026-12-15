@@ -663,6 +663,22 @@ export async function compareWithTeam(
   folder: string,
   query: Readonly<Record<string, string>>,
 ): Promise<TeamComparisonAnswer> {
+  return askTeamProject(folder, (host, projectId) => host.compare(projectId, query));
+}
+
+/**
+ * Ask the connected instance which tests of the project `folder` is linked to failed last or are flaky, with the key
+ * the shell kept, refused as Compare with team instance is. The answer is the instance's, for the reader to check.
+ */
+export async function teamTestHistory(folder: string): Promise<TeamComparisonAnswer> {
+  return askTeamProject(folder, (host, projectId) => host.testHistory(projectId));
+}
+
+/** Ask the connected instance about the project `folder` is linked to, or say why it cannot be asked. */
+async function askTeamProject(
+  folder: string,
+  ask: (host: RequestHost, projectId: number) => Promise<unknown>,
+): Promise<TeamComparisonAnswer> {
   const host = state.host;
   const instance = state.instance;
   if (!host || instance === null || state.status === 'revoked') {
@@ -677,7 +693,7 @@ export async function compareWithTeam(
     };
   }
   try {
-    return { ok: true, instance, projectId, answer: await host.compare(projectId, query) };
+    return { ok: true, instance, projectId, answer: await ask(host, projectId) };
   } catch (error) {
     return { ok: false, ...comparisonRefusal(error) };
   }

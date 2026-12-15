@@ -87,6 +87,8 @@ The desktop app sends the team instance the test's name and file, its Playwright
 label, branch and commit, and the fingerprint of the failure. It never sends the error's text, your machine's
 environment or your code: it compares the environments itself. It reads only what you could read on the team
 instance in a browser, with the key of its connection, and keeps each answer in memory for two minutes.
+For the [Tests panel](./desktop-tests-panel), the app asks the team project which of its tests failed last or are
+flaky, and sends nothing else.
 
 ## Related
 

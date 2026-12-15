@@ -9,7 +9,7 @@
  *    (`ImportGraph` of `@piwitests/editor/import-graph`), the changes of a moment gathered (`WATCH_SETTLE_MS`).
  *    A changed file of the application runs again the watched tests whose coverage reached it, from the project's
  *    code reach (`getCodeReachForFile`), each test alone. The tests a change runs go in turns, by the project's results
- *    (`watchOrder`): those holding a test whose last result failed, then those holding a test flaky among its latest
+ *    here and on the team instance its folder is linked to (`watchOrder`, `desktopTeamHistory`): those holding a test whose last result failed, then those holding a test flaky among its latest
  *    executions, each run `MAX_REPEAT_EACH` times, then the rest, each turn a run of its own, one run at a time. A
  *    change while a run goes on joins the queued turn its results give its tests, and, when the watch says so
  *    (`busy: 'stop'`), stops that run, whose tests go back to their turn.
@@ -25,19 +25,21 @@ import { listFolderTests } from '@piwitests/editor/json-listing';
 import {
   MAX_RUN_CASES,
   desktopRunCaseKey,
+  storedTurnsOfFile,
   desktopTestsRunTitle,
   type DesktopListedTest,
   type DesktopRunCase,
   type DesktopTestsAnswer,
   type DesktopTestsWatch,
   type DesktopWatchBusy,
+  type StoredTestTurn,
 } from '#shared/desktop-tests';
 import { MAX_REPEAT_EACH } from '#shared/desktop-agent-runs';
 import { UNATTENDED_RUN_SUFFIX } from '#shared/desktop-runs';
 import type { DrizzleDB } from '#shared/handlers/db';
-import { splitSuitePath } from '#shared/utils/suites';
 import { askWindowToStart } from './desktop-agent-runs';
 import { desktopLinkedFolders } from './desktop-links';
+import { storedTestsOfFile } from './test-turns';
 
 /** How long changes settle before watch mode runs the tests they reach, in milliseconds. */
 export const WATCH_SETTLE_MS = 400;
@@ -100,41 +102,36 @@ export interface TestHistory extends ReachedTest {
   status: 'failed' | 'flaky';
 }
 
-/** The last results of a test that put it in the first turn. */
-const LAST_FAILED = new Set(['failed', 'timedOut', 'timedout']);
-
 /** The tests of `files`, specs of the linked folder, that the project's results name failed last or flaky. */
 async function projectHistory(projectId: number, files: readonly string[]): Promise<TestHistory[]> {
   const { getDatabase } = await import('../database');
-  return testHistory(await getDatabase(), projectId, files);
+  const db = await getDatabase();
+  const local = await testHistory(db, projectId, files);
+  const { desktopTeamHistory } = await import('./desktop-team-history');
+  const team = await desktopTeamHistory(projectId).catch(() => null);
+  return team?.status === 'ok' ? [...local, ...teamHistoryOfFiles(files, team.history.tests)] : local;
 }
 
 /**
- * The tests of `files` that the project's results in `db` name failed last, or else flaky (`getProjectTestCases`'s
- * status), each named by the spec as `files` names it. A spec the results store under a folder above the linked one is
- * the same spec, unless they store it under several: then only the spec of the same path is.
+ * The tests of `files` that the project's results in `db` name failed last, or else flaky (`storedTurnOf`), each named
+ * by the spec as `files` names it. A spec the results store under a folder above the linked one is the same spec,
+ * unless they store it under several: then only the spec of the same path is (`storedTurnsOfFile`).
  */
 export async function testHistory(db: DrizzleDB, projectId: number, files: readonly string[]): Promise<TestHistory[]> {
-  const { getProjectTestCases } = await import('#shared/handlers/projects');
   const out: TestHistory[] = [];
   for (const file of files) {
-    const { items } = await getProjectTestCases(db, projectId, { file, limit: 1000, sort: 'file', dir: 'asc' });
-    const rows = items as Array<{
-      filePath: string;
-      suitePath: string;
-      title: string;
-      status: string;
-      lastStatus: string | null;
-    }>;
-    const stored = new Set(rows.map((row) => row.filePath));
-    for (const row of rows) {
-      if (stored.size > 1 && row.filePath !== file) continue;
-      const failed = row.lastStatus !== null && LAST_FAILED.has(row.lastStatus);
-      if (!failed && row.status !== 'flaky') continue;
-      out.push({ file, titles: [...splitSuitePath(row.suitePath), row.title], status: failed ? 'failed' : 'flaky' });
+    for (const { turn } of storedTurnsOfFile(file, await storedTestsOfFile(db, projectId, file))) {
+      if (turn) out.push({ file, titles: turn.titles, status: turn.status });
     }
   }
   return out;
+}
+
+/** The team instance's tests that failed last or are flaky, of the specs `files`, named as `files` names them. */
+export function teamHistoryOfFiles(files: readonly string[], tests: readonly StoredTestTurn[]): TestHistory[] {
+  return files.flatMap((file) =>
+    storedTurnsOfFile(file, tests).map((t) => ({ file, titles: t.titles, status: t.status })),
+  );
 }
 
 /**
