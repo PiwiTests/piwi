@@ -1940,7 +1940,7 @@ test.describe('Desktop run live view', () => {
     await send({ type: 'lane-layer', layer: 'filmstrip', thumb: thumb('call@2', 1, 'Click Check'), data: image });
     await send({ type: 'lane-layer', layer: 'filmstrip', thumb: thumb('call@5', 2, 'Fill Card number'), data: image });
     await send({ type: 'lane-layer', layer: 'filmstrip', thumb: thumb('call@2', 1, 'Click Check'), data: image });
-    const film = layers.getByTestId('desktop-lane-film').getByRole('button');
+    const film = layers.getByTestId('lane-film').getByRole('button');
     await expect(film).toHaveCount(2);
     await film.nth(1).click();
     await expect(film.nth(1)).toHaveAttribute('aria-pressed', 'true');

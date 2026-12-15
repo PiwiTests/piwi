@@ -5,8 +5,8 @@
  * waits** (the call, how long it has run or how it ended, what its locator matches and whether its element is enabled,
  * the latest lines of Playwright's log of it), **Events** (newest first, a pending request one line whose time grows),
  * **Text** (the page's ARIA text, its secret fields hidden, which **Show the page's text** asks for, then followed,
- * **Take it again** and **Hide the text**) and **Filmstrip** (an image for each call that ended, each a button that
- * shows it larger with its call's title). Everything the hub sends is shown as text, and an image only as a `data:`
+ * **Take it again** and **Hide the text**) and **Filmstrip** (the strip every lane view shares, `RunLaneFilmstrip`: an
+ * image for each call that ended, each a button that shows it larger with its call's title). Everything the hub sends is shown as text, and an image only as a `data:`
  * JPEG whose base64 `takeLaneLayer` checked again, its URL made once for each image.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
@@ -50,9 +50,10 @@ function filmUrl(entry: LaneFilmEntry): string {
   }
   return url;
 }
-/** The image of the filmstrip shown larger, by its call's id. */
-const chosen = ref<string | null>(null);
-const shown = computed(() => film.value.find((entry) => entry.thumb.call === chosen.value) ?? null);
+/** The filmstrip as its strip shows it. */
+const shots = computed(() =>
+  film.value.map((entry) => ({ call: entry.thumb.call, title: entry.thumb.title, url: filmUrl(entry) })),
+);
 
 /** Why the hub did not take the ask for the page's text. */
 const textNote = ref('');
@@ -166,41 +167,7 @@ const ids = { calls: useId(), events: useId(), text: useId(), film: useId() };
     <section class="grid gap-1 min-w-0" :aria-labelledby="ids.film">
       <h4 :id="ids.film" class="text-xs font-semibold text-muted">{{ words.say('runs_layerFilmstrip') }}</h4>
       <p v-if="!film.length" class="text-xs text-muted">{{ words.say('runs_filmstripNone') }}</p>
-      <template v-else>
-        <template v-if="shown">
-          <figure class="m-0 overflow-hidden rounded-md border border-default bg-muted">
-            <img
-              class="block w-full h-auto"
-              :src="filmUrl(shown)"
-              :alt="words.say('runs_filmstripAlt', { call: shown.thumb.title })"
-            />
-            <figcaption class="px-2 py-1 font-mono text-xs break-words">{{ shown.thumb.title }}</figcaption>
-          </figure>
-          <div>
-            <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-x" @click="chosen = null">
-              {{ words.say('runs_filmstripClose') }}
-            </UButton>
-          </div>
-        </template>
-        <ul class="m-0 flex gap-1 overflow-x-auto p-1 list-none" data-testid="desktop-lane-film">
-          <li v-for="entry in film" :key="entry.thumb.call" class="shrink-0">
-            <button
-              type="button"
-              class="block rounded border border-default bg-default p-0 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary"
-              :class="entry === shown ? CURRENT_ITEM_RING_CLASS : ''"
-              :title="entry.thumb.title"
-              :aria-pressed="entry === shown"
-              @click="chosen = entry === shown ? null : entry.thumb.call"
-            >
-              <img
-                class="block w-20 h-auto"
-                :src="filmUrl(entry)"
-                :alt="words.say('runs_filmstripAlt', { call: entry.thumb.title })"
-              />
-            </button>
-          </li>
-        </ul>
-      </template>
+      <RunLaneFilmstrip v-else :shots="shots" />
     </section>
   </div>
 </template>

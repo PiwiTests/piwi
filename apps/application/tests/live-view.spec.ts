@@ -1244,13 +1244,11 @@ test.describe('Live view of a run', () => {
       await postThumb('call@3', 2, small);
       await postThumb('call@1', 1, small);
       await postThumb('call@3', 2, small);
-      const shots = panel.getByTestId('live-filmstrip-shot');
+      const shots = panel.getByTestId('lane-film-shot');
       await expect(shots).toHaveCount(2);
       await expect(shots.nth(0)).toHaveAttribute('title', "Click getByRole('link', { name: 'Step 1' })");
       await shots.nth(1).click();
-      await expect(panel.getByTestId('live-filmstrip-large')).toContainText(
-        "After Click getByRole('link', { name: 'Step 2' })",
-      );
+      await expect(panel.getByTestId('lane-film-large')).toContainText("Click getByRole('link', { name: 'Step 2' })");
 
       // The text opened: the worker is asked for it and for its text now.
       await panel.getByRole('button', { name: 'Page text' }).click();
