@@ -58,7 +58,7 @@ export interface HubWindowsOptions<HostEvent extends { type: string }> {
   /** Who a window is, as the hub names it to the others present. */
   who?: Viewer['who'];
   /** What a window that opens hears before the runs. */
-  kept?(): readonly (DesktopRunEvent | HostEvent)[];
+  kept?(): readonly DesktopRunEvent[];
   /** A message of the hub's on its way to the window `viewer`'s stream. */
   relaying?(viewer: string, message: Extract<HubMessage, DesktopRunEvent>): void;
   /**
