@@ -191,8 +191,9 @@ and its result counts in no flaky score. How to turn it on and what ends it:
 
 ### Take over
 
-**A running test paused at its next call, its page handed to you.** In the desktop app, **Take over** watches the
-worker, pauses its test and turns Interact on at that stop; **Give back and resume** resumes it. How a long call
+**A running test paused at its next call, its page handed to you.** In a Runs window, **Take over** watches the
+worker, pauses its test and turns Interact on at that stop; **Give back and resume** resumes it. In an editor's
+window, **Record** at that stop records into the test. How a long call
 delays the stop: [Take over](/features/desktop-runs-window#take-over).
 
 ### Watch, Share live

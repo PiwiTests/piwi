@@ -16,6 +16,7 @@
     "packages/turbo",
     "apps/application",
     "apps/runner",
+    "apps/runs-window",
     "apps/extension",
     "apps/vscode",
     "integrations/nitro"

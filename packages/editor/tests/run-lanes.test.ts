@@ -1512,6 +1512,54 @@ describe('a lane watched on the hub', () => {
     }
   });
 
+  test('offers Record at a stop a Take over reached to the connection watching the lane alone, and starts it there', async () => {
+    const [a, b] = [await paired(), await paired()];
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 0,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.70.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane'],
+    });
+    worker.begin();
+    try {
+      await waitFor(() => a.session(ref)?.workers[0]?.intents);
+      // Take over: watch the lane, then pause the test at its next call, which stops where no pause bar shows.
+      a.send({ type: 'watch', id: 2, ref, lane: 0, on: true });
+      const asked = await worker.next('request');
+      worker.send({
+        type: 'answer',
+        request: (asked as { request: number }).request,
+        what: 'view-lane',
+        value: { ok: true, message: 'The live view is on.' },
+      });
+      expect(await a.answer(2)).toMatchObject({ ok: true });
+      a.send({ type: 'runControl', id: 3, ref, action: 'pause' });
+      await a.answer(3);
+      worker.stopAt(1, 4);
+      const stop = await waitFor(() => a.session(ref)?.workers[0]?.stop ?? undefined);
+      expect(stop.intents).toContain('record');
+      expect((await waitFor(() => b.session(ref)?.workers[0]?.stop ?? undefined)).intents).not.toContain('record');
+      b.send({ type: 'record', id: 4, ref, since: stop.since });
+      expect(await b.answer(4)).toMatchObject({ ok: false });
+      a.send({ type: 'record', id: 5, ref, since: stop.since });
+      const record = await worker.next('request', 1);
+      expect(record).toMatchObject({ what: 'record', stop: 1 });
+    } finally {
+      worker.socket.destroy();
+      a.socket.close();
+      b.socket.close();
+    }
+  });
+
   test('lets a connection watching a lane assist its running test, names it to the others, and plays its input', async () => {
     const [a, b] = [await paired(), await paired()];
     const { ref, channel } = await svc.command();

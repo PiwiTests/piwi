@@ -1,0 +1,26 @@
+{
+  "name": "@piwitests/runs-window",
+  "version": "0.83.1",
+  "private": true,
+  "description": "The Runs window the editor service's hub serves for the editors and Piwi Picker: every worker of a local run live, on the shared run layer",
+  "license": "FSL-1.1-MIT",
+  "type": "module",
+  "scripts": {
+    "runs-window:build": "nuxt generate",
+    "runs-window:dev": "nuxt dev --strictPort",
+    "runs-window:prepare": "nuxt prepare",
+    "runs-window:typecheck": "nuxt typecheck",
+    "runs-window:lint": "oxlint --config oxlint.config.mts .",
+    "runs-window:format": "oxfmt --config oxfmt.config.mts --write \"app/\" \"nuxt.config.ts\"",
+    "runs-window:format:check": "oxfmt --config oxfmt.config.mts --check \"app/\" \"nuxt.config.ts\"",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@nuxt/ui": "^4.12.0",
+    "@vueuse/nuxt": "^15.0.0",
+    "nuxt": "^4.6.4"
+  },
+  "devDependencies": {
+    "vue-tsc": "3.3.11"
+  }
+}

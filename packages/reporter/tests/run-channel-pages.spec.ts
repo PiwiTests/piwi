@@ -259,9 +259,14 @@ describe('the pages of a worker’s lane', () => {
   it('sends each view’s frames, a sharper image included, at the size its pace names', () => {
     const frames = laneFrames();
     const ofLane = frames.filter((m) => !m.pinned);
-    for (const frame of frames.filter((m) => m.pinned)) {
-      expect(jpegSize(frame.data)).toEqual({ width: 250, height: 200 });
+    // A screencast that began as the page opened at the default viewport keeps its scale for a frame or two after the
+    // test resizes the page: smaller then, never larger.
+    const pinnedSizes = frames.filter((m) => m.pinned).map((frame) => jpegSize(frame.data)!);
+    expect(pinnedSizes.length, output).toBeGreaterThan(0);
+    for (const size of pinnedSizes) {
+      expect(size.width <= PIN_PACE.width && size.height <= PIN_PACE.height, JSON.stringify(size)).toBe(true);
     }
+    expect(pinnedSizes).toContainEqual({ width: 250, height: 200 });
     const after = ofLane.filter((m) => m.test === testId('still page'));
     expect(after.length).toBeGreaterThan(0);
     for (const frame of after) expect(jpegSize(frame.data)).toEqual({ width: 400, height: 256 });

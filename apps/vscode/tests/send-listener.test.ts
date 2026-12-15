@@ -25,6 +25,7 @@ import {
   helloAt,
   holdsToken,
   liveHubsHere,
+  runsWindowHere,
   loopbackPort,
   onLoopback,
   oneStartAtATime,
@@ -704,5 +705,29 @@ describe('the live hubs of a window', () => {
     ]) {
       expect(loopbackPort(address), address).toBeNull();
     }
+  });
+});
+
+describe('the Runs window where the browser reaches it', () => {
+  const url = 'http://127.0.0.1:4100/runs/?ref=ed-1#pass=t0k';
+
+  test('is the address itself in a local window', async () => {
+    const remote = { external: async () => 'never', forward: async () => undefined };
+    expect(await runsWindowHere(url, undefined, remote)).toBe(url);
+  });
+
+  test('takes the forwarded loopback port in a remote window, once the hub takes it', async () => {
+    const forwarded: number[] = [];
+    const remote = {
+      external: async (address: string) => address.replace('127.0.0.1:4100', 'localhost:52000'),
+      forward: async (port: number) => void forwarded.push(port),
+    };
+    expect(await runsWindowHere(url, 'ssh-remote', remote)).toBe('http://127.0.0.1:52000/runs/?ref=ed-1#pass=t0k');
+    expect(forwarded).toEqual([52000]);
+  });
+
+  test('is none where the forward is no loopback address', async () => {
+    const remote = { external: async () => 'https://shop-4100.app.github.dev/', forward: async () => undefined };
+    expect(await runsWindowHere(url, 'codespaces', remote)).toBeNull();
   });
 });

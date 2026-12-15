@@ -2616,12 +2616,14 @@ function renderRun(current: RunsState, run: RunsRun): HTMLElement {
     );
   }
   // One row under the name: Hold failures, from a hub that keeps it for each run, Pause all or Resume all, for a run of
-  // several workers, and Stop the run, from a hub that stops it, while the run goes on and its hub is connected.
+  // several workers, Every worker, from a hub that serves the Runs window's page, and Stop the run, from a hub that
+  // stops it, while the run goes on and its hub is connected.
   const holds = session.hold && !session.ended && !away ? session.hold : null;
   const level = away ? null : runLevelControls(run.session);
   const levelShown = !!level && (level.pauseAll || level.resumeAll.length > 0);
+  const everyWorker = !away && !session.ended && !!hub?.runsWindow;
   const stoppable = !away && !!hub?.stops && canStopRun(session);
-  if (holds || levelShown || stoppable) {
+  if (holds || levelShown || everyWorker || stoppable) {
     // Each drawn again only when what it shows changes, so the other's buttons stay the same elements.
     const bar = part(`${runKey}|bar`, null, () => element('div', 'run-bar'));
     const items: HTMLElement[] = [];
@@ -2637,6 +2639,7 @@ function renderRun(current: RunsState, run: RunsRun): HTMLElement {
         part(`${runKey}|all`, [level!.pauseAll, resumed, runBusy.has(runKey)], () => renderRunControls(run, level!)),
       );
     }
+    if (everyWorker) items.push(part(`${runKey}|every`, opening.has(runKey), () => renderEveryWorker(run)));
     if (stoppable) items.push(part(`${runKey}|stop`, stopping.has(runKey), () => renderStopRun(run)));
     place(bar, items);
     children.push(bar);
@@ -3172,6 +3175,37 @@ function renderRunControls(run: RunsRun, level: ReturnType<typeof runLevelContro
   if (runBusy.has(key)) for (const button of buttons) unavailable(button);
   row.append(...buttons);
   return row;
+}
+
+/** The runs whose Runs window page is being opened: its button waits for the answer. */
+const opening = new Set<string>();
+
+/**
+ * **Every worker**: the Runs window's page the run's hub serves, every worker of the run live as a tile, in a browser
+ * window of its own. The worker opens it, with the hub's token; a refusal is read out.
+ */
+function renderEveryWorker(run: RunsRun): HTMLElement {
+  const key = runKeyOf(run);
+  const open = makeButton(
+    t('runs_everyWorker'),
+    async (event) => {
+      if (pressedHeld(event) || opening.has(key) || !hubAnswers(run.hub)) return;
+      opening.add(key);
+      render();
+      const answer = await answered(
+        (id) => ({ type: 'open-runs-page', id, hub: run.hub, ref: run.session.ref }),
+        OFFLINE,
+        TIMEOUT,
+      );
+      opening.delete(key);
+      if (!answer.ok) announce(answerText(answer, run.hub));
+      render();
+    },
+    { icon: 'external', small: true, title: t('runs_everyWorkerTitle') },
+  );
+  open.dataset.focus = `${key}|every-worker`;
+  if (opening.has(key)) unavailable(open);
+  return open;
 }
 
 /** The runs whose Stop is on its way: its button waits for the answer. */

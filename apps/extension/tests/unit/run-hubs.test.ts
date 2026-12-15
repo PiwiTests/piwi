@@ -816,6 +816,51 @@ describe('a hub’s connection', () => {
     expect(older.state().hubs[0]).toMatchObject({ sharesWindow: false, windowShared: false });
   });
 
+  it('builds the address of the Runs window’s page a hub serves with a pass it gives, never its token', async () => {
+    const PASS = 'abcdefghijklmnopqrstuvwxyz012-_9';
+    const { hubs, sockets } = setup();
+    await hubs.find();
+    const socket = sockets[0]!;
+    await welcome(socket, [session([STOPPED])], 20_000, ['runs-window']);
+    expect(hubs.state().hubs[0]).toMatchObject({ runsWindow: true });
+    const asked = hubs.runsPage(HUB.url, 'r 1');
+    await until(() => socket.sent.some((m) => m.type === 'runs-page'));
+    const ask = socket.sent.find((m) => m.type === 'runs-page')!;
+    expect(ask).toEqual({ type: 'runs-page', id: ask.id });
+    socket.hear({ type: 'answer', id: ask.id, ok: true, message: 'A pass to the Runs window.', pass: PASS });
+    const url = new URL((await asked)!);
+    expect(`${url.origin}${url.pathname}`).toBe(`http://${new URL(HUB.url).host}/runs/`);
+    expect(url.searchParams.get('ref')).toBe('r 1');
+    expect(url.hash).toBe(`#pass=${PASS}`);
+    expect(url.toString()).not.toContain(HUB.token);
+    // A hub that gives no pass opens nothing.
+    const refused = hubs.runsPage(HUB.url, null);
+    await until(() => socket.sent.filter((m) => m.type === 'runs-page').length === 2);
+    const second = socket.sent.filter((m) => m.type === 'runs-page')[1]!;
+    socket.hear({ type: 'answer', id: second.id, ok: false, message: 'This hub serves no Runs window.' });
+    expect(await refused).toBeNull();
+    expect(await hubs.runsPage('ws://127.0.0.1:9/piwi/hub', 'r1')).toBeNull();
+    // A hub that does not list it serves no page, and is not asked.
+    const { hubs: older, sockets: olderSockets } = setup();
+    await older.find();
+    await welcome(olderSockets[0]!, [session([STOPPED])]);
+    expect(older.state().hubs[0]).toMatchObject({ runsWindow: false });
+    expect(await older.runsPage(HUB.url, 'r1')).toBeNull();
+    expect(olderSockets[0]!.sent.some((m) => m.type === 'runs-page')).toBe(false);
+  });
+
+  it('never asks the desktop app’s hub for the Runs window’s page, whatever it lists', async () => {
+    const { hubs, sockets } = setup({
+      pairing: async () => null,
+      desktopHubs: async () => ({ discovery: 'found', hubs: [DESKTOP_HUB] }),
+    });
+    await hubs.find();
+    await until(() => sockets.length === 1);
+    await welcome(sockets[0]!, [session([RUNNING], { ref: 'desktop-7' })], 20_000, ['runs-window']);
+    expect(await hubs.runsPage(DESKTOP_HUB.url, 'desktop-7')).toBeNull();
+    expect(sockets[0]!.sent.some((m) => m.type === 'runs-page')).toBe(false);
+  });
+
   it('passes Open the trace so far for the lane it names, says which hubs take it, and hands back the sentence', async () => {
     const { hubs, sockets } = setup();
     await hubs.find();
@@ -999,6 +1044,7 @@ describe('connections that fail', () => {
         stops: false,
         traces: false,
         sharesWindow: false,
+        runsWindow: false,
         windowShared: false,
       },
     ]);

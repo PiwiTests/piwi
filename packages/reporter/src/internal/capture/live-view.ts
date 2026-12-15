@@ -36,6 +36,7 @@ import {
 } from '@piwitests/core/live-view';
 import { LANE_THUMBS_PER_SECOND, MAX_FILMSTRIP, type LaneLayer } from '@piwitests/core/live-layers';
 import type { RunLiveState } from '@piwitests/core/run-channel';
+import { STILL_QUALITY } from '@piwitests/core/run-view';
 import { PIWI_RUN_LOG_ENV, PIWI_SHARE_LIVE_ENV } from '../config/env.js';
 import { detectCi } from '../support/ci.js';
 import { printRunLine } from '../support/run-log.js';
@@ -1267,6 +1268,7 @@ function startView(): void {
     // A frame is spaced by its own bytes, and by those Inspect posted before it, a second at most.
     spacing: (frame) => Math.max((frame.data.length * 1000) / LIVE_FRAME_BYTE_RATE, budget.wait()),
     maxFrameBytes: MAX_LIVE_FRAME,
+    stillQuality: STILL_QUALITY,
     lightQuality: LIGHT_QUALITY,
     shotMs: SHOT_MS,
     masks: () => own.masks,

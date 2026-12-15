@@ -318,10 +318,36 @@ export class RunHubs {
           traces: !!this.features.get(hub.url)?.includes('trace'),
           sharesWindow: !!this.features.get(hub.url)?.includes('share-window'),
           windowShared: !!connection?.windowShared && !!this.features.get(hub.url)?.includes('share-window'),
+          runsWindow: !!this.features.get(hub.url)?.includes('runs-window'),
         };
       }),
       runs: [...live, ...ended],
     };
+  }
+
+  /**
+   * The address of the Runs window page a hub serves (its features list `runs-window`), at the hub's host, with the
+   * run `ref` shown first and a pass the hub gave for it in the fragment (`runs-page`), never the token; null for a hub
+   * that serves none, the desktop app's, one this side does not hold or connect to, or one that gave no pass.
+   */
+  async runsPage(hub: string, ref: string | null): Promise<string | null> {
+    const held = this.hubs.find((h) => h.url === hub);
+    const connection = this.connections.get(hub);
+    if (!held || !connection || this.desktopUrls.has(hub) || !this.features.get(hub)?.includes('runs-window')) {
+      return null;
+    }
+    let address: URL;
+    try {
+      address = new URL(held.url);
+    } catch {
+      return null;
+    }
+    const answer = await connection.command({ type: 'runs-page' });
+    if (!answer.ok || !answer.pass) return null;
+    const page = new URL(`http://${address.host}/runs/`);
+    if (ref) page.searchParams.set('ref', ref);
+    page.hash = new URLSearchParams({ pass: answer.pass }).toString();
+    return page.toString();
   }
 
   /** Whether a hub answers now. */

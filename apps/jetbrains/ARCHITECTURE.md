@@ -60,7 +60,7 @@ not an npm workspace.
 
 The build copies the editor service from `packages/editor/dist/` (`npm run editor:build`) into the plugin's `server/`
 directory: `piwi-language-server.cjs`, and beside it `piwi-recorder-launcher.cjs`, `piwi-use-reporter.cjs`,
-`record-ide.js` and `record-ide-messages.json`. What each file is:
+`record-ide.js`, `record-ide-messages.json` and the Runs window's page (`runs-window/`). What each file is:
 [Build output](../../packages/editor/ARCHITECTURE.md#build-output) in the editor service's reference.
 
 `buildPlugin`, `runIde` and `verifyPlugin` fail when one of these files is missing (`prepareSandbox` in
@@ -822,6 +822,14 @@ changes, only when they differ): a run started in a terminal starts with them.
 `Piwi: failed · checkout.spec.ts:12` in the status bar.
 
 The run control's calls of the service go through `RunRemote`, which `PiwiRunControlTest` replaces.
+
+**The Runs window.** **Open the Runs window** (`Piwi.OpenRunsWindow`, in the run controls' group and on a run's row
+of the **Runs** tab) opens the page the service's hub serves
+([The Runs window's page](../../packages/editor/ARCHITECTURE.md#the-runs-windows-page)) in an editor tab, through
+JCEF (`HTMLEditorProvider.openEditor`), or in the browser where JCEF is not supported (`JBCefApp.isSupported`,
+`BrowserUtil.browse`). `PiwiRunsWindow` asks `piwi/runsWindow` for the address on a pooled thread. The plugin says
+`runsWindow` in its initialization options, so a worker that waits for the person (`waitForPerson`) opens the page on
+its run with the reporter's sentence in a notification (`piwi/openRunsWindow`, `Glue.waitsForPersonText`).
 
 ### Code from a stop
 

@@ -248,6 +248,7 @@ import { registerRecording, type Recording } from './recording';
 import type { CaretShown, PausedPageView, RunBreakpoint } from './run-control';
 import { escapedMarkdown, progressItem, STOP_ACTIONS, stopRunAnswer } from './run-control';
 import { registerRunControl } from './run-view';
+import { registerRunsWindow } from './runs-window';
 import { registerCiRuns } from './ci-view';
 import {
   holdsToken,
@@ -576,6 +577,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
       stopsRuns: true,
       // The run control marks the line of the call the watched lane's test is in (`piwi/runningLine`).
       runningLine: true,
+      // The extension hosts the Runs window, and opens it as a test waits for a person (`piwi/openRunsWindow`), in a
+      // desktop window alone: a browser's window reaches no loopback address of the service's machine.
+      runsWindow: vscode.env.uiKind === vscode.UIKind.Desktop,
       // The service builds an agent's run_start, and the extension runs it as a person's (`piwi/startRun`).
       startsRuns: true,
       // The runs' MCP server for agents listens at the port and with the token this window keeps.
@@ -1493,6 +1497,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<PiwiAp
   const ciRuns = registerCiRuns(context.extensionUri);
   context.subscriptions.push(ciRuns);
 
+  /** The Runs window the service's hub serves. */
+  registerRunsWindow(context, lc);
   /** Where the runs started here stop, and their controls. */
   const runControl = registerRunControl(context, lc, {
     breakpoints: enabledBreakpoints,

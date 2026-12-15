@@ -7146,6 +7146,12 @@
   "runs_pauseAllTitle": {
     "message": "Jeden Worker dieses Laufs vor seinem nächsten Aufruf pausieren"
   },
+  "runs_everyWorker": {
+    "message": "Alle Worker"
+  },
+  "runs_everyWorkerTitle": {
+    "message": "Alle Worker des Laufs live im Fenster „Läufe“ des Editors öffnen, in einem eigenen Fenster"
+  },
   "runs_stopRun": {
     "message": "Lauf stoppen"
   },

@@ -118,8 +118,9 @@ command. The [CLI reference](/reference/cli#runs) lists its flags.
 
 ## Limits
 
-- **The desktop app, or `npx piwi runs`.** Piwi Picker's [Runs window](./runs-window), the editors and the team
-  instance show one worker at a time.
+- **The desktop app, the editors or `npx piwi runs`.** The editors open it on the runs they start
+  ([Every worker at once](./watch-running-test#every-worker-at-once)), without the Tests panel. Piwi Picker's
+  [Runs window](./runs-window) and the team instance show one worker at a time.
 - **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
   a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older

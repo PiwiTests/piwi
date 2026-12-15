@@ -294,7 +294,7 @@ class PiwiPluginTest : BasePlatformTestCase() {
      */
     fun testEveryActionsTextIsInSentenceCase() {
         val actions = ActionManager.getInstance()
-        val proper = listOf("Piwi Picker", "Claude Code", "Flake Lab", "Piwi", "Playwright", "MCP", "Cursor", "Node.js", "CI", "Rider", "I")
+        val proper = listOf("Piwi Picker", "Runs window", "Claude Code", "Flake Lab", "Piwi", "Playwright", "MCP", "Cursor", "Node.js", "CI", "Rider", "I")
         for (id in actions.getActionIdList("Piwi.")) {
             val text = actions.getAction(id).templatePresentation.text ?: continue
             val sentence = text.removePrefix("Piwi: ")

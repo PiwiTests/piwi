@@ -995,6 +995,11 @@ words through its catalogs (`runsSpeaker`, `src/shared/run-words.ts`). The worke
 - The window talks only to the worker, through the port `RUNS_PORT`. The worker takes that port from `runs.html` alone
   (`fromRunsPage`: the extension's id and the page's address), and reads its messages with `parseRunsRequest`. The
   state the worker posts (`RunsState`) carries no token, and the window makes no network call.
+- **Every worker**, on a live run of a hub whose features list `runs-window` (`RunsHub.runsWindow`), asks the worker
+  (`open-runs-page`, naming the hub and the run's ref) to open the editor's Runs window page in a popup window of its
+  own: the worker asks the hub for a pass to the page (`runs-page`) and builds its address (`RunHubs.runsPage`:
+  `http://<hub host>/runs/?ref=…#pass=…`), never the token, which the page gets by trading the pass once; the desktop
+  app's hub is never asked.
 - Every control but Pause, Share live, Hold failures, Stop the run, Watch the lane (`watch`), Open the trace so far
   (`trace`) and End the test while a Pause waits for a call (`give-up`, naming the worker) names the stop shown
   (`since`), so a click made twice never answers the next stop; `parseRunsRequest` refuses one without it, and Share

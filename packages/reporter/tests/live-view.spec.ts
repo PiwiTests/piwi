@@ -13,6 +13,7 @@ import {
   readWorkerToInstance,
   type WorkerToInstance,
 } from '@piwitests/core/live-view';
+import { STILL_QUALITY } from '@piwitests/core/run-view';
 import { detectCi } from '../src/internal/support/ci.js';
 import { jsonRes, playwrightAtLeast, startServer, type FakeServer } from './_helpers.js';
 
@@ -231,6 +232,8 @@ async function onReady(test: string): Promise<void> {
     } else if (test === 'ended while watched') {
       sayViewers(1);
       await waitFor(() => frames(watch.from).length > 0);
+      // The page stands still: a sharper image of it comes once.
+      await waitFor(() => frames(watch.from).some(isStill), 5000).catch(() => null);
       // The test ends while watched: the worker says so.
     } else if (test === OWN) {
       sayViewers(1);
@@ -247,6 +250,24 @@ function write(project: string, file: string, text: string): void {
   fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
   fs.writeFileSync(path.join(project, file), text);
 }
+
+/**
+ * Whether a frame is the sharper image of a still page: the first entry of its first quantization table is that of
+ * `STILL_QUALITY`, where a frame at `LIVE_FRAME_QUALITY` has a larger one.
+ */
+function isStill(frame: { message: { data: string } }): boolean {
+  const data = Buffer.from(frame.message.data, 'base64');
+  for (let i = 2; i + 5 < data.length;) {
+    if (data[i] !== 0xff) return false;
+    const marker = data[i + 1]!;
+    if (marker === 0xdb) return data[i + 5]! <= stillTableEntry();
+    i += 2 + data.readUInt16BE(i + 2);
+  }
+  return false;
+}
+
+/** The first entry of the libjpeg luminance table at `STILL_QUALITY`. */
+const stillTableEntry = (): number => Math.max(1, Math.round((16 * (200 - 2 * STILL_QUALITY)) / 100));
 
 /** A JPEG's size in pixels, from its first frame header; null for none. */
 function jpegSize(data: Buffer): { width: number; height: number } | null {
@@ -502,6 +523,13 @@ describe('the live view of a run on the instance', () => {
     const watch = heard.watching['ended while watched']!;
     expect(frames(watch.from).length).toBeGreaterThan(0);
     expect(heard.posts.some((p) => p.message.type === 'ended' && p.at >= watch.from)).toBe(true);
+  });
+
+  it('sends a sharper image of a page that stood still', () => {
+    heard = runs.on.heard;
+    const watch = heard.watching['ended while watched']!;
+    expect(frames(watch.from).some(isStill)).toBe(true);
+    expect(frames(watch.from).every(isStill)).toBe(false);
   });
 
   it('names each frame’s test', () => {

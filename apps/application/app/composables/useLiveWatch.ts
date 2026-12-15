@@ -9,6 +9,7 @@ import {
   type LiveWatchState,
 } from '~/utils/live-watch';
 import { DemoLiveWatch, listenToDemoWorkers } from '~/demo/live-watch';
+import { MAX_HIDDEN_TILES } from '#shared/live-view';
 
 /** A worker's latest image on the run page, as its tile shows it, or why none shows. */
 export interface LiveTile {
@@ -44,7 +45,8 @@ export type LiveFocusEvent =
  * connection.
  * The tiles keep each worker's latest image alone, with when it came, in this page's memory, while Watch all is on,
  * until the worker leaves (`keep`), Watch all goes off, or the watch closes or goes idle. In a tab hidden for
- * `LIVE_HIDDEN_CLOSE_MS`, the tiles are no longer asked for; they are asked again as the tab shows. In the demo, the
+ * `LIVE_HIDDEN_CLOSE_MS`, the tiles are no longer asked for; they are asked again as the tab shows. A tile scrolled out
+ * of sight is not sent (`hideTiles`), and a worker no watch shows sends nothing. In the demo, the
  * watch is the demo's (`DemoLiveWatch`): its simulated workers' call logs and Inspect's pages, with no image.
  */
 export function useLiveWatch(runId: () => number) {
@@ -67,6 +69,8 @@ export function useLiveWatch(runId: () => number) {
   const hiddenLong = ref(false);
   /** Whether the watch asks for tiles now. */
   const tilesAsked = () => tiles.value && !hiddenLong.value;
+  /** The workers whose tiles Watch all shows nowhere now (`liveWorkerKey`): their tiles are not sent. */
+  const hiddenTiles = shallowRef<string[]>([]);
   /** The full view's listener, and the token it holds the focus by. */
   let listener: { token: number; hear: (event: LiveFocusEvent) => void } | null = null;
   let tokens = 0;
@@ -154,11 +158,12 @@ export function useLiveWatch(runId: () => number) {
   const asked = () => ({
     focus: focus.value,
     tiles: tilesAsked(),
+    hidden: hiddenTiles.value,
     size: size.value,
     layers: focus.value ? layers.value : [],
     inspect: !!focus.value && inspect.value,
   });
-  watch([focus, size, tiles, hiddenLong, layers, inspect], () => live?.want(asked()));
+  watch([focus, size, tiles, hiddenLong, hiddenTiles, layers, inspect], () => live?.want(asked()));
   // Tiles no longer asked: none of them stays.
   watch(tilesAsked, (on) => {
     if (!on) keep([]);
@@ -193,6 +198,7 @@ export function useLiveWatch(runId: () => number) {
   function watchAll(on: boolean): void {
     tiles.value = on;
     if (on) resume();
+    else hiddenTiles.value = [];
   }
 
   /** Forget the tiles of the workers that left the run's live view (`keys`, the ones still in it). */
@@ -262,6 +268,14 @@ export function useLiveWatch(runId: () => number) {
     keep([]);
   });
 
+  /** The tiles Watch all shows nowhere now, by `liveWorkerKey`: out of sight, `MAX_HIDDEN_TILES` at most. */
+  function hideTiles(keys: readonly string[]): void {
+    const next = [...new Set(keys)].sort().slice(0, MAX_HIDDEN_TILES);
+    const now = hiddenTiles.value;
+    if (next.length === now.length && next.every((key, i) => key === now[i])) return;
+    hiddenTiles.value = next;
+  }
+
   return {
     tiles,
     focus,
@@ -278,6 +292,7 @@ export function useLiveWatch(runId: () => number) {
     latest,
     resume,
     watchAll,
+    hideTiles,
   };
 }
 

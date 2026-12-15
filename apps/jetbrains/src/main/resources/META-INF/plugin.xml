@@ -149,6 +149,9 @@
             <action id="Piwi.WatchWorker" class="dev.piwitests.jetbrains.WatchWorkerAction" text="Watch a worker's test"
                     icon="AllIcons.Actions.Show"
                     description="The page of the test a worker runs, a few images a second, in the Piwi tool window"/>
+            <action id="Piwi.OpenRunsWindow" class="dev.piwitests.jetbrains.OpenRunsWindowAction" text="Open the Runs window"
+                    icon="AllIcons.Actions.GroupByModule"
+                    description="Every worker of the project's runs live, with their timeline and controls, in an editor tab"/>
             <action id="Piwi.PauseAndWatch" icon="/icons/pauseWatch.svg" class="dev.piwitests.jetbrains.PauseAndWatchAction"
                     text="Pause and watch a worker's test"
                     description="Stop a worker before its next call, and watch its page in the Piwi tool window"/>

@@ -17,7 +17,7 @@ version = providers.gradleProperty("pluginVersion").get()
 
 // The editor service every client ships, built by `npm run editor:build`: the language server, and beside it the
 // launcher that opens a recording's browser, the reporter that prints a Playwright project's options, and the
-// recorder's IDE bundle with its messages.
+// recorder's IDE bundle with its messages, and the Runs window's page (`runs-window/`), which the service's hub serves.
 val editorDist = layout.projectDirectory.dir("../../packages/editor/dist")
 val languageServer = editorDist.file("piwi-language-server.cjs")
 val serverFiles = listOf(
@@ -27,6 +27,7 @@ val serverFiles = listOf(
     "record-ide.js",
     "record-ide-messages.json",
 ).map { editorDist.file(it) }
+val runsWindowPage = editorDist.dir("runs-window")
 
 // The docs screenshots the onboarding script names for this editor (`"jetbrains": "<name>.png"`).
 val onboardingImages = Regex("\"jetbrains\":\\s*\"([\\w.-]+\\.png)\"")
@@ -115,7 +116,7 @@ tasks {
     // The plugin's `server/` holds the editor service's files; a build (buildPlugin, runIde, verifyPlugin) fails
     // without one of them. The tests start the language server from the editor's `dist/` and need none of the others.
     prepareSandbox {
-        val files = serverFiles.map { it.asFile }
+        val files = serverFiles.map { it.asFile } + runsWindowPage.file("index.html").asFile
         doFirst {
             val missing = files.filterNot { it.isFile }
             if (missing.isNotEmpty()) {
@@ -127,6 +128,9 @@ tasks {
         }
         from(serverFiles) {
             into(pluginName.map { "$it/server" })
+        }
+        from(runsWindowPage) {
+            into(pluginName.map { "$it/server/runs-window" })
         }
     }
     // The docs screenshots the Get Started tab shows, as the onboarding script names them.

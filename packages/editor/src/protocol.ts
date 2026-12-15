@@ -941,6 +941,12 @@ export interface InitializationOptions {
    * `EditorCredentials.runningLines` chooses. Without it, the service sends none.
    */
   runningLine?: boolean;
+  /**
+   * The client hosts the Runs window (`piwi/runsWindow`) and opens it as the service asks (`piwi/openRunsWindow`): a
+   * test of an attended run that waits for a person (`waitForPerson`) then waits here, and the client opens the window
+   * where the person helps it. Without it, such a wait fails at once.
+   */
+  runsWindow?: boolean;
 }
 
 /**
@@ -3131,6 +3137,37 @@ export interface HubResult {
 }
 
 export const HUB_REQUEST = 'piwi/hub';
+
+/**
+ * `piwi/runsWindow`: the address of the Runs window the service's hub serves (`http://127.0.0.1:<port>/runs/`), a new
+ * pass to it in its fragment (traded once for the hub's token within a minute), showing the run `ref` first when the
+ * hub has it. A remote window maps the address as it
+ * maps the hub's (`piwi/hub` with `forwarded`). Null while the hub does not listen, or when this build of the service
+ * has no Runs window.
+ */
+export interface RunsWindowParams {
+  ref?: string | null;
+}
+
+export interface RunsWindowResult {
+  url: string | null;
+}
+
+export const RUNS_WINDOW_REQUEST = 'piwi/runsWindow';
+
+/**
+ * `piwi/openRunsWindow` (notification, server to client): a test of the run `ref` waits for a person; the client opens
+ * the Runs window at `url` (as `piwi/runsWindow` answers it), or brings it forward. Sent once a wait, to a client that
+ * said it hosts the window (`InitializationOptions.runsWindow`).
+ */
+export interface OpenRunsWindowParams {
+  ref: string;
+  /** What the test asks the person to do. */
+  text: string;
+  url: string;
+}
+
+export const OPEN_RUNS_WINDOW_NOTIFICATION = 'piwi/openRunsWindow';
 
 /**
  * What a client starts at a stop (`piwi/stopAction`): `pick` and `record` start the pause bar's Pick a locator and

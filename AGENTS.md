@@ -26,6 +26,7 @@ A linked directory has a guide: read it before editing there.
 - [`apps/desktop/`](apps/desktop/AGENTS.md): the Tauri desktop shell that bundles and runs the same server locally
 - [`apps/runner/`](apps/runner/AGENTS.md): Piwi Runner, the window (Nuxt, `ssr: false`) and Node host that run a team
   instance's requests, bundled by the desktop crate's `runner` feature
+- [`apps/runs-window/`](apps/runs-window/AGENTS.md): the Runs window page the editors' hub serves (Nuxt, run-ui)
 - [`apps/extension/`](apps/extension/AGENTS.md): Piwi Picker, the browser extension (Manifest V3), standalone
 - [`apps/vscode/`](apps/vscode/AGENTS.md): the VS Code extension, a thin client of `packages/editor` (scope `ide`)
 - [`apps/jetbrains/`](apps/jetbrains/AGENTS.md): the JetBrains plugin, the same client in Kotlin and Gradle (scope `ide`)

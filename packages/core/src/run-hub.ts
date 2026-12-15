@@ -129,7 +129,8 @@ export type HubFeature =
   | 'assist'
   | 'share-window'
   | 'person'
-  | 'cost';
+  | 'cost'
+  | 'runs-window';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
 export const HUB_FEATURES: readonly HubFeature[] = [
@@ -148,10 +149,17 @@ export const HUB_FEATURES: readonly HubFeature[] = [
 ];
 
 /**
- * The features a reader of this version knows: `HUB_FEATURES`, `share-window`, an editor window's alone, and `person`,
- * a host's that shows a wait for a person.
+ * The features a reader of this version knows: `HUB_FEATURES`, `share-window`, an editor window's alone, `person`, a
+ * host's that shows a wait for a person, and `runs-window`, a hub that serves the Runs window's page at `/runs/` on its
+ * own port, opened with its token in the address's fragment.
  */
-const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window', 'person'];
+const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window', 'person', 'runs-window'];
+
+/** A pass to the Runs window's page (`runs-page`): 32 characters of base64url. */
+export const RUNS_PAGE_PASS = /^[A-Za-z0-9_-]{32}$/;
+
+/** How long a pass to the Runs window's page holds once given. */
+export const RUNS_PAGE_PASS_MS = 60_000;
 
 /**
  * Whether a hub with the `stop` feature can stop a run: one still live that its host started, never one whose own
@@ -682,7 +690,13 @@ export type HubCommand =
    * (**Done**), at a hub whose features list `person`: its `waitForPerson` returns and the test goes on. Refused while
    * no test of that lane waits.
    */
-  | { type: 'person-done'; id: number; ref: string; lane: number };
+  | { type: 'person-done'; id: number; ref: string; lane: number }
+  /**
+   * A pass to the Runs window's page the hub serves (a hub whose features list `runs-window`): the answer's `pass`,
+   * which the page trades once for the hub's token (`RUNS_PAGE_PASS_MS` at most after it was given), so the address a
+   * browser keeps in its history carries no token.
+   */
+  | { type: 'runs-page'; id: number };
 
 /** What `parseHubCommand` reads: a command, or one answered as refused. */
 export type ParsedHubCommand =
@@ -741,6 +755,8 @@ export interface HubAnswer {
   taken?: boolean;
   /** For `input`: what the page showed that its frames do not carry, for the view to draw; absent for nothing new. */
   overlay?: ViewOverlay;
+  /** For `runs-page`: the pass to the Runs window's page (`RUNS_PAGE_PASS`). */
+  pass?: string;
 }
 
 /** Sent once `hello` was accepted: the service the connection reached. */
@@ -1175,6 +1191,7 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
       ? { type: 'person-done', id, ref: value.ref, lane: value.lane }
       : invalid('person-done needs the lane: a parallelIndex, from 0.');
   }
+  if (value.type === 'runs-page') return { type: 'runs-page', id };
   if (value.type === 'openTrace') {
     if (typeof value.ref !== 'string' || !REF.test(value.ref)) return invalid('The command needs the ref of a run.');
     return isInt(value.lane, 0)
@@ -1680,6 +1697,10 @@ export function parseHubMessage(text: string): HubMessage | null {
         answer.locator = value.locator as string | null;
       }
       if (typeof value.taken === 'boolean') answer.taken = value.taken;
+      if (value.pass !== undefined) {
+        if (typeof value.pass !== 'string' || !RUNS_PAGE_PASS.test(value.pass)) return null;
+        answer.pass = value.pass;
+      }
       if (value.overlay !== undefined) {
         const overlay = readViewOverlay(value.overlay);
         if (!overlay) return null;

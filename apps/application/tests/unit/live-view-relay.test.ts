@@ -1143,6 +1143,55 @@ describe('watch all', () => {
     }
   });
 
+  test('sends no tile its page hides, and tells a worker no watch shows that nobody does', () => {
+    vi.useFakeTimers();
+    try {
+      const { live } = relay(() => Date.now());
+      const entry = live.authorize(7, live.mintKey(7, 1))!;
+      const workers = [0, 1].map((worker) => {
+        const sink = new FakeSink();
+        live.connectWorker(entry, { shard: null, worker, slot: worker }, () => sink);
+        return sink;
+      });
+      const page = new FakeSink();
+      watch(live, 7, null, page, 3, { tiles: true });
+      const id = (page.sent[0] as { watch: string }).watch;
+      told();
+      expect(workers[1]!.sent.at(-1)).toEqual({ type: 'viewers', count: 1 });
+      const workersSent = () => got(page).map((m) => (m as { worker?: number }).worker);
+      // Worker 1's first tile goes at once, its next waits for the tile's pace.
+      live.receive(7, { ...frame(1, image(4)), slot: 1 });
+      live.receive(7, { ...frame(1, image(5)), slot: 1 });
+      expect(workersSent()).toEqual([1]);
+
+      // Worker 1's tile out of sight: it is told nobody watches it, the tile that waited goes nowhere, and a frame it
+      // still sends neither, while worker 0's tile still goes.
+      expect(live.changeWatch(7, id, 3, { hidden: [':1'] }).shown).toMatchObject({ tiles: true, hidden: [':1'] });
+      told();
+      expect(workers[1]!.sent.at(-1)).toEqual({ type: 'viewers', count: 0 });
+      vi.advanceTimersByTime(1000);
+      expect(workersSent()).toEqual([1]);
+      live.receive(7, { ...frame(0, image(1)), slot: 0 });
+      live.receive(7, { ...frame(1, image(2)), slot: 1 });
+      vi.advanceTimersByTime(1000);
+      expect(workersSent()).toEqual([1, 0]);
+
+      // Another watch that shows it keeps it watched; back in sight, its tiles come again.
+      const other = new FakeSink();
+      watch(live, 7, null, other, 4, { tiles: true });
+      told();
+      expect(workers[1]!.sent.at(-1)).toEqual({ type: 'viewers', count: 1 });
+      live.changeWatch(7, id, 3, { hidden: [] });
+      told();
+      expect(workers[1]!.sent.at(-1)).toEqual({ type: 'viewers', count: 2 });
+      vi.advanceTimersByTime(1000);
+      live.receive(7, { ...frame(1, image(3)), slot: 1 });
+      expect(workersSent()).toEqual([1, 0, 1]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('changes what a watch shows on its own stream, each worker hearing what it is asked now', () => {
     const { live } = relay();
     const entry = live.authorize(7, live.mintKey(7, 1))!;
@@ -1167,6 +1216,7 @@ describe('watch all', () => {
         height: 400,
         layers: [],
         inspect: false,
+        hidden: [],
       },
     });
     told();
@@ -1197,6 +1247,7 @@ describe('watch all', () => {
       height: 600,
       layers: [],
       inspect: false,
+      hidden: [],
     });
     told();
     expect(workers[1]!.sent.at(-1)).toEqual(view(LIVE_TILE_WIDTH, LIVE_TILE_HEIGHT, LIVE_TILE_FPS, false));
@@ -1244,7 +1295,7 @@ describe('watch all', () => {
       }),
     ).toEqual({
       refused: { status: 404, message: 'This worker is not in the live view of the run.' },
-      shown: { focus: null, tiles: true, width: 800, height: 500, layers: [], inspect: false },
+      shown: { focus: null, tiles: true, width: 800, height: 500, layers: [], inspect: false, hidden: [] },
     });
     // The worker shown before takes a tile now, for the same watch.
     told();
@@ -1319,6 +1370,7 @@ describe('watch all', () => {
         height: 400,
         layers: [],
         inspect: false,
+        hidden: [],
       },
     };
     expect(live.changeWatch(7, id, null, { focus: { shard: null, worker: 0, slot: 0 } })).toEqual(waiting);

@@ -151,7 +151,7 @@ class PiwiLspServerDescriptor(project: Project) : ProjectWideLspServerDescriptor
 
     /**
      * The connection, that the plugin shows where the runs it started stop, answers those stops, writes the code made
-     * there, stops a run as another tool asks and marks the running line of the slot it watches, whether the service serves those runs to the agents of this
+     * there, stops a run as another tool asks, marks the running line of the slot it watches and hosts the Runs window, whether the service serves those runs to the agents of this
      * machine, at which port and token, and where a run started in a terminal that follows the IDE posts its picks.
      */
     override fun createInitializationOptions(): Any {
@@ -163,6 +163,7 @@ class PiwiLspServerDescriptor(project: Project) : ProjectWideLspServerDescriptor
             "stopsRuns" to true,
             "startsRuns" to true,
             "runningLine" to true,
+            "runsWindow" to true,
             "agents" to service.agentsOptions(),
         )
         PiwiSendHandler.keptRunPairing()?.let { options["runPairing"] = it }
@@ -288,6 +289,11 @@ class PiwiLsp4jClient(handler: LspServerNotificationsHandler, private val projec
     @JsonNotification("piwi/shareWindowChanged")
     fun shareWindowChanged(params: ShareWindowParams) {
         project.service<PiwiRunSessions>().windowSharedChanged(params.on)
+    }
+
+    @JsonNotification("piwi/openRunsWindow")
+    fun openRunsWindow(params: OpenRunsWindowParams) {
+        project.service<PiwiRunsWindow>().waitsForPerson(params)
     }
 
     @JsonNotification("piwi/askToWatch")

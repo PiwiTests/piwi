@@ -7146,6 +7146,12 @@
   "runs_pauseAllTitle": {
     "message": "Mettre en pause chaque worker de cette exécution avant son prochain appel"
   },
+  "runs_everyWorker": {
+    "message": "Tous les workers"
+  },
+  "runs_everyWorkerTitle": {
+    "message": "Ouvrir tous les workers de l’exécution en direct dans la fenêtre Exécutions de l’éditeur, dans une fenêtre à part"
+  },
   "runs_stopRun": {
     "message": "Arrêter l’exécution"
   },

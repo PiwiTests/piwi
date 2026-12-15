@@ -7,7 +7,8 @@
 import { parseSendPayload } from '@piwitests/core/editor-send';
 import type { HubAnswer } from '@piwitests/core/run-hub';
 import { isBrowserRequest, type HostRequest } from './host-guard';
-import type { DesktopRunSink, ShellRuns } from './shell-runs';
+import type { DesktopRunSink, RunWindows } from './hub-windows';
+import type { ShellRuns } from './shell-runs';
 import {
   DESKTOP_PICKS_PATH,
   DESKTOP_RUN_CHANNEL_PATH,
@@ -100,7 +101,7 @@ export function answerRunEnded(runs: ShellRuns | null, body: unknown): ShellRuns
  * `POST DESKTOP_RUN_COMMANDS_PATH`: a window's command, answered as the hub answers it. 404 for a stream that is not
  * open, 400 for a body that is no command, 503 while the hub does not listen.
  */
-export async function answerRunCommand(runs: ShellRuns | null, body: unknown): Promise<ShellRunsAnswer> {
+export async function answerRunCommand(runs: RunWindows | null, body: unknown): Promise<ShellRunsAnswer> {
   if (!runs) return NOT_LISTENING;
   const answer: HubAnswer | null = await runs.command(body);
   if (!answer) return { status: 404, body: { message: 'The run stream is not open' } };
@@ -150,11 +151,12 @@ export function presentsPicksToken(
  * holds as many streams as it takes.
  */
 export async function openRunWindow(
-  runs: ShellRuns | null,
+  runs: RunWindows | null,
   sink: DesktopRunSink,
+  forwarded = false,
 ): Promise<{ close(): void } | ShellRunsAnswer> {
   if (!runs) return NOT_LISTENING;
-  const opened = await runs.openWindow(sink);
+  const opened = await runs.openWindow(sink, forwarded);
   if (opened) return opened;
   return { status: 503, body: { message: 'The runs’ hub is not listening, or holds 16 window streams' } };
 }
