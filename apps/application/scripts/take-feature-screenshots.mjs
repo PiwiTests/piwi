@@ -8203,6 +8203,8 @@ const SCENES = [
   },
   {
     name: 'run-live-view-pages',
+    tags: ['docs'],
+    out: 'docs',
     description:
       'The live view of a CI run’s worker whose test opened a second page, the card issuer’s check: the pages as tabs over the image, that page picked and shown in place of the checkout, at 1280 px',
     route: '/projects',

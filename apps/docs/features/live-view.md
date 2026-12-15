@@ -47,6 +47,11 @@ the image: pick one to watch it in place of the page the test shows, **Follow th
 Under it, the page's [events, text and filmstrip](./live-view-layers) and [Inspect](./live-inspect); [Watch all](./watch-all)
 shows every worker at once.
 
+<figure>
+  <img src="/screenshots/run-live-view-pages.png" alt="A worker's live view with the test's two pages as tabs, the card issuer's popup picked">
+  <figcaption>A test's popup picked as a tab, shown in place of the checkout.</figcaption>
+</figure>
+
 The view follows that call: how long it has run (while its test stands at a [stop](./watch-a-run#where-a-test-stopped),
 the stop in its row's words, **Paused**), Playwright's log of it as a failed call's error prints it, and while it
 waits, what its locator matches (no element yet, several, or one not enabled), outlined on the image, with the point a
