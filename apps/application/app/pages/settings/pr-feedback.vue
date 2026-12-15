@@ -137,7 +137,7 @@ async function resetToDefaults() {
 
             <UFormField
               label="Commit status context"
-              description="The name shown next to the status in the pull request’s checks list. A run of a suite adds it: piwi/tests / smoke."
+              description="The name shown next to the status in the pull request’s checks list. Projects that pin one repository add their name (piwi/tests / web), and a run of a suite its suite (piwi/tests / smoke)."
               :hint="`default ${response?.defaults.statusContext ?? ''}`"
             >
               <UInput

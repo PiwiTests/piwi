@@ -1426,7 +1426,7 @@ export const HELP_TOPICS = {
   'settings.pr-feedback-check-run': {
     title: 'Check run',
     text: 'A GitHub check with the run’s summary and an annotation on each failing test’s line, flaky tests as warnings. Only a GitHub App publishes one: set `PIWI_GITHUB_APP_ID` and `PIWI_GITHUB_APP_PRIVATE_KEY`, and install the App on the repository.',
-    doc: 'features/pr-feedback#check-runs',
+    doc: 'guide/github-app#check-runs',
     envVars: ['PIWI_GITHUB_APP_ID', 'PIWI_GITHUB_APP_PRIVATE_KEY', 'PIWI_GITHUB_APP_HOST'],
   },
   'settings.auto-heal': {

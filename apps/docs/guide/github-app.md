@@ -10,7 +10,7 @@ lang: en-US
 or project token, and the comment shows under that token's owner. A GitHub App replaces it for that feedback:
 
 - **Check runs.** Only a GitHub App can publish one: the run's verdict on the pull request's **Checks** tab, with the
-  comment's summary and an annotation on each failing test's line ([what it shows](/features/pr-feedback#check-runs)).
+  comment's summary and an annotation on each failing test's line ([what it shows](#check-runs)).
 - **A bot identity.** The comment and the commit statuses post as `your-app[bot]`, with no personal token.
 - **GitHub Enterprise.** The App is how Piwi posts to a GitHub Enterprise host ([below](#github-enterprise)).
 
@@ -50,6 +50,18 @@ another one gets nothing.
 
 A repository the App is not installed on keeps posting with the project's SCM credential, without a check run, and the
 server logs it once. A refused installation is asked again after five minutes.
+
+## Check runs
+
+With the App installed on the repository, a run also gets a check run on the pull request's **Checks** tab: the
+[pull-request comment](/features/pr-feedback#what-gets-posted)'s summary, and an annotation on each failing test's
+line, flaky tests as warnings, at most the number set before **annotations at most, failures first** (50 by default).
+Its conclusion follows the run:
+`success`, `failure`, `timed_out` for a run its global timeout ended, `cancelled` for an interrupted one; **Report a
+failing run as neutral** concludes `neutral` instead, so the check never blocks a merge. A check run whose final verdict
+cannot be posted completes `cancelled`, `timed_out` or `failure`, and `neutral` only for a passed run. With both on, the
+pull request lists the status and the check run: turn **Set a commit status** off when no branch rule requires the
+status.
 
 ## GitHub Enterprise
 

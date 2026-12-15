@@ -274,6 +274,13 @@ describe('the gate commit status', () => {
     });
   });
 
+  test('names the project in the context when another project pins the same repository', async () => {
+    await db.update(schema.projects).set({ gateStatus: true, repositoryUrl: 'https://github.com/acme/mono' });
+    await db.insert(schema.projects).values({ id: 2, name: 'admin', repositoryUrl: 'https://github.com/acme/mono' });
+    expect(await post(await insertRun({ prNumber: 3 }), FAILED)).toBe(true);
+    expect(scm.statuses.map((s) => s.status.context)).toEqual(['piwi/tests/gate / shop']);
+  });
+
   test('posts nothing for an inconclusive verdict, or with commit statuses off', async () => {
     await db.update(schema.projects).set({ gateStatus: true }).where(eq(schema.projects.id, 1));
     expect(await post(await insertRun({ incident: true }), INCONCLUSIVE)).toBe(false);

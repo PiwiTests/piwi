@@ -4,7 +4,7 @@ import { testRuns } from '../../database/schema';
 import { getDatabase, type DbClient } from '../../database';
 import type { RunProgressBroadcast } from '../run-events';
 import type { RunMetadata } from '../run-json-types';
-import { getPrFeedbackSettings } from './pr-feedback-settings';
+import { feedbackNameScope, getPrFeedbackSettings } from './pr-feedback-settings';
 import { createFeedbackProvider, type FeedbackProvider } from './index';
 import { normalizeGitUrl } from './git-url';
 import { checkRunPublisher, renewedAppProvider } from './github-app';
@@ -174,9 +174,9 @@ async function statusTarget(db: DbClient, runId: number, ciOnly: boolean): Promi
   if (!commit || !repositoryUrl) return null;
   const provider = await createFeedbackProvider(repositoryUrl, db, run.projectId);
   if (!provider) return null;
-  const suite = runSuite(run.metadata);
-  const context = settings.status ? withSuite(settings.statusContext, suite) : null;
-  const checkName = settings.checkRun && checkRunPublisher(provider) ? withSuite(settings.checkName, suite) : null;
+  const nameScope = await feedbackNameScope(db, run.projectId, runSuite(run.metadata));
+  const context = settings.status ? withSuite(settings.statusContext, nameScope) : null;
+  const checkName = settings.checkRun && checkRunPublisher(provider) ? withSuite(settings.checkName, nameScope) : null;
   if (!context && !checkName) return null;
   return {
     provider,

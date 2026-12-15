@@ -15,7 +15,7 @@ import { gateEvaluations, projects } from '../database/schema';
 import { recordOutcome } from './outcomes';
 import { createFeedbackProvider } from './scm';
 import { normalizeGitUrl } from './scm/git-url';
-import { getPrFeedbackSettings } from './scm/pr-feedback-settings';
+import { feedbackNameScope, getPrFeedbackSettings } from './scm/pr-feedback-settings';
 import { readPrFeedbackPost, recordPrFeedbackPost, runPrNumber } from './scm/pr-feedback-posts';
 import { buildGateStatus, runHeadCommit, runSuite, withSuite } from '#shared/pr-feedback';
 import type { GateOutcomeDetails } from '#shared/handback-outcomes';
@@ -132,8 +132,8 @@ export async function recordGateEvaluation(db: DbClient, input: GateEvaluationIn
 }
 
 /**
- * Post the verdict as the `<statusContext>/gate` commit status (with the run's
- * suite), on the pull request's head commit, when the
+ * Post the verdict as the `<statusContext>/gate` commit status (with the scope
+ * of `feedbackNameScope`), on the pull request's head commit, when the
  * project opted in and pull-request feedback posts commit statuses. Returns
  * true when the host accepted it. Best-effort: every failure returns false.
  */
@@ -165,7 +165,8 @@ export async function postGateCommitStatus(
     const provider = await createFeedbackProvider(repositoryUrl, db, input.projectId);
     if (!provider) return false;
 
-    const context = withSuite(`${settings.statusContext}/gate`, runSuite(input.runMetadata));
+    const nameScope = await feedbackNameScope(db, input.projectId, runSuite(input.runMetadata));
+    const context = withSuite(`${settings.statusContext}/gate`, nameScope);
     const posted = await provider.postCommitStatus(commit, {
       ...buildGateStatus({ verdict: input.result.verdict, violations: input.result.violations }, input.runUrl, context),
       ref: meta?.scm?.branch?.trim() || null,

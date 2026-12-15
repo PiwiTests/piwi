@@ -76,9 +76,9 @@ export function runHeadCommit(metadata: unknown): string | null {
   return commit || null;
 }
 
-/** A commit status context or check run name for a run of `suite` (`piwi/tests / smoke`): the name alone without one. */
-export function withSuite(name: string, suite: string | null): string {
-  return suite ? `${name} / ${suite}` : name;
+/** A commit status context or check run name with its scope (`piwi/tests / smoke`, `piwi/tests / web / smoke`): the name alone without one. */
+export function withSuite(name: string, scope: string | null): string {
+  return scope ? `${name} / ${scope}` : name;
 }
 
 /** When the summary comment is posted. */

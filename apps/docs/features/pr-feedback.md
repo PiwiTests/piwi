@@ -41,7 +41,7 @@ one flagged as an [environment incident](./environment-incidents):
   run's final status replaces it; a run cancelled, deleted, interrupted or with no result to report ends it with an
   error status that says so. A pending status an instance posted before it restarted is replaced by the run's final
   status alone.
-- **A [check run](#check-runs)**, through a GitHub App only: in progress while the run runs, then its verdict, the
+- **A [check run](/guide/github-app#check-runs)**, through a GitHub App only: in progress while the run runs, then its verdict, the
   comment's summary and an annotation on each failing test's line.
 
 What the comment says, in this order:
@@ -84,24 +84,15 @@ The comment also names the run's suite, commit, CI attempt, environment and tags
 
 ## Several suites on one pull request
 
-Each project gets its own comment, and a run that names its suite with the reporter's `suite` option (or
-`PIWI_SUITE`) gets its own status, check run and comment (`piwi/tests / smoke`, `Piwi / smoke`), so a smoke suite and
-a full one stop replacing each other's result. A run without a suite keeps the plain names.
+Each project gets its own comment, and projects that pin one repository (a monorepo) get their own status and check
+run too, named after the project (`piwi/tests / web`, `Piwi / web`): pinning a second project renames the first one's,
+so update a branch rule that requires it. A run that names its suite with the reporter's `suite` option (or
+`PIWI_SUITE`) gets its own status, check run and comment (`piwi/tests / smoke`), so a smoke suite and a full one stop
+replacing each other's result.
 
 ```ts
 reporters: [['@piwitests/reporter', { suite: 'smoke' }]]
 ```
-
-## Check runs
-
-With a [GitHub App](/guide/github-app) installed on the repository, a run also gets a check run on the pull request's
-**Checks** tab: the comment's summary, and an annotation on each failing test's line, flaky tests as warnings, at most
-the number set before **annotations at most, failures first** (50 by default). Its conclusion follows the run:
-`success`, `failure`, `timed_out` for a run its global timeout ended, `cancelled` for an interrupted one; **Report a
-failing run as neutral** concludes `neutral` instead, so the check never blocks a merge. A check run whose final verdict
-cannot be posted completes `cancelled`, `timed_out` or `failure`, and `neutral` only for a passed run. With both on, the
-pull request lists the status and the check run: turn **Set a commit status** off when no branch rule requires the
-status.
 
 ## Turn it on
 
@@ -121,7 +112,7 @@ Turn it on in **Settings → Pull requests** (off by default). It needs:
   branch, and the comment's marker is a link reference definition, which Markdown does not render.
 - Piwi only ever edits a comment it wrote itself (identified by a hidden marker naming its project and suite), so a
   human comment is never overwritten. On GitHub it looks through the pull request's first 1,000 comments.
-- The settings are the instance's: every project posts with the same rules and names.
+- The settings are the instance's: every project posts with the same rules.
 - Everything here is best-effort: the run is already stored by the time it runs, and a missing token or an unreachable
   host is logged rather than failing your pipeline.
 - A comment reports; it does not block. To fail the build on a policy, use the [CI merge gate](./merge-gate).

@@ -463,7 +463,7 @@ export interface PiwiDashboardOptions {
   /**
    * The suite this run reports, such as `smoke` or `full`, so the suites of one commit keep apart on its pull
    * request: each gets its own commit status, check run and comment (`piwi/tests / smoke`, `Piwi / smoke`). Unset
-   * by default: the run reports under the plain names. Can also be set with `PIWI_SUITE`.
+   * by default: the run reports under the names without a suite. Can also be set with `PIWI_SUITE`.
    */
   suite?: string;
   /**
