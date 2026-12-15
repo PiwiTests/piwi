@@ -4,8 +4,8 @@
  * (`GET /api/desktop/tests`), as a tree (`desktopTestsTree`): searched as the test lists are (`TestSearchInput`, with
  * `tag:` and `browser:`), and shown by their last result in the runs the hub holds. **Run** on a node starts it in
  * the main window, holding its failures (`POST /api/desktop/tests/run`); **Run on change** keeps it in watch mode, which runs
- * it again once a file its spec imports changes (`PUT /api/desktop/tests/watch`). The project shown is kept per window
- * (local storage).
+ * it again once a file its spec imports changes (`PUT /api/desktop/tests/watch`), a change during its run queued or
+ * stopping that run as **During a run** says. The project shown is kept per window (local storage).
  */
 import { compileTestSearch, parseTestSearch } from '#shared/test-search';
 import {
@@ -13,6 +13,7 @@ import {
   type DesktopRunCase,
   type DesktopTestsAnswer,
   type DesktopTestsWatch,
+  type DesktopWatchBusy,
 } from '#shared/desktop-tests';
 import { statusPalette } from '@piwitests/run-ui/status-palette';
 import {
@@ -154,12 +155,12 @@ async function run(node: DesktopTestNode) {
   }
 }
 
-async function setWatched(cases: DesktopRunCase[]) {
+async function setWatched(cases: DesktopRunCase[], busy?: DesktopWatchBusy) {
   if (projectId.value === null) return;
   try {
     watched.value = await $fetch<DesktopTestsWatch>('/api/desktop/tests/watch', {
       method: 'PUT',
-      body: { projectId: projectId.value, cases },
+      body: { projectId: projectId.value, cases, ...(busy ? { busy } : {}) },
     });
   } catch (error) {
     emit('announce', errorMessage(error));
@@ -176,6 +177,17 @@ function toggleWatch(node: DesktopTestNode) {
     on ? `${node.label} no longer runs on change.` : `${node.label} runs again when a file it imports changes.`,
   );
 }
+
+const BUSY_ITEMS: Array<{ label: string; value: DesktopWatchBusy }> = [
+  { label: 'Queue changes during a run', value: 'queue' },
+  { label: 'Stop the run on a change', value: 'stop' },
+];
+
+/** What a change during a run of Run on change does, as the project's watch says. */
+const busy = computed({
+  get: () => watched.value?.busy ?? 'queue',
+  set: (value: DesktopWatchBusy) => void setWatched(watched.value?.cases ?? [], value),
+});
 
 const RESULT_WORDS = { passed: 'Passed here', failed: 'Failed here', skipped: 'Skipped here' } as const;
 </script>
@@ -304,11 +316,22 @@ const RESULT_WORDS = { passed: 'Passed here', failed: 'Failed here', skipped: 'S
           </li>
         </ul>
       </div>
-      <div v-if="watched?.cases.length" class="flex items-center gap-2 border-t border-default px-3 py-2">
-        <span class="min-w-0 flex-1 truncate text-xs text-muted" data-testid="runs-window-tests-watching">
-          Run on change: {{ watched.cases.length }}
-        </span>
-        <UButton size="xs" color="neutral" variant="outline" @click="setWatched([])">Stop all</UButton>
+      <div v-if="watched?.cases.length" class="flex flex-col gap-2 border-t border-default px-3 py-2">
+        <div class="flex items-center gap-2">
+          <span class="min-w-0 flex-1 truncate text-xs text-muted" data-testid="runs-window-tests-watching">
+            Run on change: {{ watched.cases.length }}
+          </span>
+          <UButton size="xs" color="neutral" variant="outline" @click="setWatched([])">Stop all</UButton>
+        </div>
+        <USelect
+          v-model="busy"
+          size="xs"
+          :items="BUSY_ITEMS"
+          class="w-full"
+          aria-label="During a run"
+          title="What a change does while a run of Run on change goes on"
+          data-testid="runs-window-tests-busy"
+        />
       </div>
     </template>
   </aside>

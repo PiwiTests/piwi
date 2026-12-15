@@ -1448,7 +1448,7 @@ async function routeDesktopTests(page) {
     route.fulfill(json({ projects: [{ projectId, name: 'checkout-web', folderName: 'acme-checkout' }] })),
   );
   await page.route('**/api/desktop/tests/watch**', (route) =>
-    route.fulfill(json({ projectId, cases: watched, error: null })),
+    route.fulfill(json({ projectId, cases: watched, busy: 'queue', error: null })),
   );
   await page.route('**/api/desktop/tests?**', (route) =>
     route.fulfill(json({ projectId, tests, errors: [], error: null, listedAt: new Date().toISOString() })),

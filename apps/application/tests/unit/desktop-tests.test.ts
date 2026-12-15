@@ -48,6 +48,7 @@ function harness(
   { answerLater = false, history = [] as TestHistory[] } = {},
 ) {
   const asked: string[] = [];
+  const stopped: string[] = [];
   const started: Array<{ title: string; cases: DesktopRunCase[]; hold: boolean; repeatEach?: number }> = [];
   const answers: Array<() => void> = [];
   const watcher = Object.assign(new EventEmitter(), { close: () => (closed.count += 1) }) as unknown as FolderWatcher &
@@ -82,12 +83,17 @@ function harness(
       return reach[file] ?? [];
     },
     history: async (_projectId, files) => history.filter((t) => files.includes(t.file)),
+    stop: async (ref) => {
+      stopped.push(ref);
+      return { ok: true, message: 'Stopping.' };
+    },
     settleMs: 10,
   });
   const settled = () => new Promise((resolve) => setTimeout(resolve, 40));
   return {
     tests,
     started,
+    stopped,
     asked,
     closed,
     change: (file: string | null) => change(file),
@@ -255,6 +261,36 @@ describe('watch mode', () => {
       rest: [],
     });
     expect(watchOrder([DESCRIBE], history)).toEqual({ failed: [], flaky: [], rest: [DESCRIBE] });
+  });
+
+  test('stops the run going on for a change when the watch says so, its tests going again first', async () => {
+    const h = harness();
+    expect(h.tests.watch(3, [CART, LOGIN], 'stop')?.busy).toBe('stop');
+    // A watch told nothing of it keeps what it was told.
+    expect(h.tests.watch(3, [CART, LOGIN])?.busy).toBe('stop');
+    h.change('tests/money.ts');
+    await h.settled();
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    expect(h.stopped).toEqual(['desktop-1']);
+    expect(h.started).toHaveLength(1);
+    h.tests.ended('desktop-1');
+    await h.settled();
+    expect(h.started.map((s) => s.cases)).toEqual([[CART], [CART, LOGIN]]);
+    expect(h.tests.watch(3, [CART], 'queue')?.busy).toBe('queue');
+  });
+
+  test('stops a run a change asked to stop once the window has started it', async () => {
+    const h = harness({}, { answerLater: true });
+    h.tests.watch(3, [CART, LOGIN], 'stop');
+    h.change('tests/money.ts');
+    await h.settled();
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    expect(h.stopped).toEqual([]);
+    h.answer();
+    await h.settled();
+    expect(h.stopped).toEqual(['desktop-1']);
   });
 
   test('stops watching the folder once it watches nothing', async () => {
@@ -445,5 +481,11 @@ describe('a run of the Runs window’s tests, as the window starts it', () => {
     }
     expect(desktopTestsBodyOf({ projectId: 3, cases: [] })).toBeNull();
     expect(desktopTestsBodyOf({ projectId: 3, cases: [] }, { empty: true })).toEqual({ projectId: 3, cases: [] });
+    expect(desktopTestsBodyOf({ projectId: 3, cases: [], busy: 'stop' }, { empty: true })).toEqual({
+      projectId: 3,
+      cases: [],
+      busy: 'stop',
+    });
+    expect(desktopTestsBodyOf({ projectId: 3, cases: [], busy: 'halt' }, { empty: true })).toBeNull();
   });
 });

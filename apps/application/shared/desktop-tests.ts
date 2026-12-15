@@ -33,16 +33,22 @@ export interface DesktopRunCase {
   project: string | null;
 }
 
+/** What a change made while a run of watch mode goes on does: waits for its end, or stops it. */
+export type DesktopWatchBusy = 'queue' | 'stop';
+
 /** What the window asks to run or to watch. */
 export interface DesktopTestsBody {
   projectId: number;
   cases: DesktopRunCase[];
+  /** A watch's answer to a change during its run; the one set before when absent. */
+  busy?: DesktopWatchBusy;
 }
 
 /** The tests a project watches. */
 export interface DesktopTestsWatch {
   projectId: number;
   cases: DesktopRunCase[];
+  busy: DesktopWatchBusy;
   /** Why watching stopped (the folder went, the watcher failed); null while it watches or watches nothing. */
   error: string | null;
 }
@@ -85,12 +91,13 @@ export function desktopRunCaseOf(value: unknown): DesktopRunCase | null {
 /** A run or watch body, checked field by field; null when it is not one. `empty` lets a watch name no case. */
 export function desktopTestsBodyOf(value: unknown, { empty = false } = {}): DesktopTestsBody | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { projectId, cases } = value as Record<string, unknown>;
+  const { projectId, cases, busy } = value as Record<string, unknown>;
   if (!Number.isInteger(projectId) || (projectId as number) < 1) return null;
   if (!Array.isArray(cases) || cases.length > MAX_RUN_CASES || (!empty && cases.length === 0)) return null;
+  if (busy !== undefined && busy !== 'queue' && busy !== 'stop') return null;
   const read = cases.map(desktopRunCaseOf);
   if (read.some((c) => c === null)) return null;
-  return { projectId: projectId as number, cases: read as DesktopRunCase[] };
+  return { projectId: projectId as number, cases: read as DesktopRunCase[], ...(busy ? { busy } : {}) };
 }
 
 /** The key of a case: two cases of one key name the same tests. */

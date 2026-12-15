@@ -11,7 +11,8 @@
  *    code reach (`getCodeReachForFile`), each test alone. The tests a change runs go in turns, by the project's results
  *    (`watchOrder`): those holding a test whose last result failed, then those holding a test flaky among its latest
  *    executions, each run `MAX_REPEAT_EACH` times, then the rest, each turn a run of its own, one run at a time. A
- *    change while a run goes on joins the queued turn its results give its tests.
+ *    change while a run goes on joins the queued turn its results give its tests, and, when the watch says so
+ *    (`busy: 'stop'`), stops that run, whose tests go back to their turn.
  *    The folder is watched while it has a watched test, its `node_modules`, `.git` and Playwright's outputs left out
  *    (on Linux, where a recursive watch watches every folder below, a watch of each other folder, `watchTree`).
  */
@@ -29,6 +30,7 @@ import {
   type DesktopRunCase,
   type DesktopTestsAnswer,
   type DesktopTestsWatch,
+  type DesktopWatchBusy,
 } from '#shared/desktop-tests';
 import { MAX_REPEAT_EACH } from '#shared/desktop-agent-runs';
 import { UNATTENDED_RUN_SUFFIX } from '#shared/desktop-runs';
@@ -75,6 +77,11 @@ interface ProjectWatch {
   timer: ReturnType<typeof setTimeout> | null;
   /** The ref of the run watch mode started that still runs, `starting` while the window starts it; null for none. */
   running: string | null;
+  /** That run's tests and their turn, which go back to it when a change stops the run. */
+  runningTurn: { turn: WatchTurn; cases: DesktopRunCase[] } | null;
+  /** A change asked to stop the run while the window started it: it stops once its ref is known. */
+  stopAsked: boolean;
+  busy: DesktopWatchBusy;
   /** When that run was asked for (ms since the epoch). */
   runningSince: number;
   /** Lets the next turn go once that run has run `WATCH_RUN_STALE_MS` with no end said. */
@@ -208,6 +215,7 @@ export interface DesktopTestsOptions {
   watch?: (folder: string, listener: (file: string | null) => void) => FolderWatcher;
   reach?: (projectId: number, file: string) => Promise<ReachedTest[]>;
   history?: (projectId: number, files: readonly string[]) => Promise<TestHistory[]>;
+  stop?: (ref: string) => Promise<{ ok: boolean; message: string }>;
   settleMs?: number;
   log?: (message: string) => void;
 }
@@ -385,14 +393,19 @@ export class DesktopTests {
   /** What a project watches. */
   watched(projectId: number): DesktopTestsWatch {
     const watch = this.watches.get(projectId);
-    return { projectId, cases: watch ? [...watch.cases] : [], error: watch?.error ?? null };
+    return {
+      projectId,
+      cases: watch ? [...watch.cases] : [],
+      busy: watch?.busy ?? 'queue',
+      error: watch?.error ?? null,
+    };
   }
 
   /**
-   * Watches `cases` of a project in place of what it watched: none stops watching its folder. A watch whose watcher
-   * failed watches again. Null without a folder.
+   * Watches `cases` of a project in place of what it watched, answering a change during its run with `busy`, or as it
+   * did: none stops watching its folder. A watch whose watcher failed watches again. Null without a folder.
    */
-  watch(projectId: number, cases: DesktopRunCase[]): DesktopTestsWatch | null {
+  watch(projectId: number, cases: DesktopRunCase[], busy?: DesktopWatchBusy): DesktopTestsWatch | null {
     const folder = this.folderOf(projectId);
     if (!folder) return null;
     const unique = [...new Map(cases.map((c) => [desktopRunCaseKey(c), c])).values()];
@@ -414,6 +427,9 @@ export class DesktopTests {
         changed: new Set(),
         timer: null,
         running: null,
+        runningTurn: null,
+        stopAsked: false,
+        busy: 'queue',
         runningSince: 0,
         staleTimer: null,
         queued: { failed: new Map(), flaky: new Map(), rest: new Map() },
@@ -426,6 +442,7 @@ export class DesktopTests {
       this.startWatcher(projectId, watch);
     }
     watch.cases = unique;
+    if (busy) watch.busy = busy;
     return this.watched(projectId);
   }
 
@@ -447,6 +464,8 @@ export class DesktopTests {
   /** The run watch mode waited for ended: the next turn of the tests gathered meanwhile runs. */
   private runEnded(projectId: number, watch: ProjectWatch) {
     watch.running = null;
+    watch.runningTurn = null;
+    watch.stopAsked = false;
     if (watch.staleTimer) clearTimeout(watch.staleTimer);
     watch.staleTimer = null;
     this.runNext(projectId, watch);
@@ -459,7 +478,7 @@ export class DesktopTests {
     if (!turn) return;
     const cases = [...watch.queued[turn].values()];
     watch.queued[turn].clear();
-    void this.startWatched(projectId, watch, cases, turn === 'flaky' ? MAX_REPEAT_EACH : 1);
+    void this.startWatched(projectId, watch, turn, cases);
   }
 
   private startWatcher(projectId: number, watch: ProjectWatch) {
@@ -528,7 +547,42 @@ export class DesktopTests {
         if (watch.queued[turn].size < MAX_RUN_CASES) watch.queued[turn].set(key, c);
       }
     }
-    this.runNext(projectId, watch);
+    if (watch.running && watch.busy === 'stop') this.stopRunning(projectId, watch);
+    else this.runNext(projectId, watch);
+  }
+
+  /**
+   * Stops the run watch mode started, for the changes that wait: its tests go back to their turn, ahead of the others
+   * of that turn, and the next turn goes once the run's end is said. A run the window still starts stops once it has.
+   */
+  private stopRunning(projectId: number, watch: ProjectWatch) {
+    const running = watch.running;
+    if (!running) return;
+    if (watch.runningTurn) {
+      const { turn, cases } = watch.runningTurn;
+      const queued = watch.queued[turn];
+      const back = new Map(cases.map((c) => [desktopRunCaseKey(c), c] as const));
+      for (const [key, c] of queued) if (!back.has(key) && back.size < MAX_RUN_CASES) back.set(key, c);
+      for (const other of WATCH_TURNS)
+        if (other !== turn) for (const key of back.keys()) watch.queued[other].delete(key);
+      watch.queued[turn] = back;
+      watch.runningTurn = null;
+    }
+    if (running === 'starting') {
+      watch.stopAsked = true;
+      return;
+    }
+    void this.stopRef(running).then((said) => {
+      if (!said.ok) this.options.log?.(`Watch mode could not stop ${running}: ${said.message}`);
+    });
+  }
+
+  /** Stops the run `ref` as the window's Stop does. */
+  private async stopRef(ref: string): Promise<{ ok: boolean; message: string }> {
+    if (this.options.stop) return this.options.stop(ref);
+    const { desktopRuns } = await import('./desktop-runs');
+    const runs = await desktopRuns();
+    return runs ? runs.stopRun(ref) : { ok: false, message: 'The desktop runs are not started.' };
   }
 
   /** What the project's results say of the specs of `cases`; nothing when they cannot say. */
@@ -561,15 +615,24 @@ export class DesktopTests {
     return out;
   }
 
-  private async startWatched(projectId: number, watch: ProjectWatch, cases: DesktopRunCase[], repeatEach: number) {
+  private async startWatched(projectId: number, watch: ProjectWatch, turn: WatchTurn, cases: DesktopRunCase[]) {
     watch.running = 'starting';
+    watch.runningTurn = { turn, cases };
+    watch.stopAsked = false;
     watch.runningSince = Date.now();
-    const answer = await this.run(projectId, cases, { watched: true, repeatEach });
+    const answer = await this.run(projectId, cases, {
+      watched: true,
+      repeatEach: turn === 'flaky' ? MAX_REPEAT_EACH : 1,
+    });
     if (this.watches.get(projectId) !== watch) return;
     if ('ref' in answer) {
       const ref = answer.ref;
       watch.running = ref;
       if (this.endedRefs.has(plainRef(ref))) return this.runEnded(projectId, watch);
+      if (watch.stopAsked) {
+        watch.stopAsked = false;
+        this.stopRunning(projectId, watch);
+      }
       const left = Math.max(0, watch.runningSince + WATCH_RUN_STALE_MS - Date.now());
       watch.staleTimer = setTimeout(() => {
         watch.staleTimer = null;
@@ -580,6 +643,7 @@ export class DesktopTests {
     }
     // The other turns wait for the next change, which asks the window again.
     watch.running = null;
+    watch.runningTurn = null;
     this.options.log?.(`Watch mode did not start a run: ${answer.refused}`);
   }
 }

@@ -35,6 +35,9 @@ followed. A changed file of the application, in the linked folder, runs each tes
   goes in that test's turn, whole.
 - **Changes gather.** The changes of a moment are read together, and a change while a run goes on joins the turn
   waiting for its tests. A turn whose run no window starts waits for the next change.
+- **During a run**, under the tree, says what such a change does: **Queue changes during a run** waits for the run's
+  end; **Stop the run on a change** stops it, as its **Stop** does, and its tests go again first in their turn, with
+  the change's.
 - **These runs hold no failures.** **Stop all**, under the tree, ends Run on change for the folder; it also ends when
   the app quits.
 
