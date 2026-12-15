@@ -625,6 +625,12 @@ What the package does to a user's run, process by process.
   test is on (`callInProgress`, its title through `hideSecretsInText`), the test's
   title and when its page looked so (`at`), a headed stop's pause bar painted over as in the
   editor's view. Nobody watching, no screencast runs and no frame goes.
+- To an instance whose `view` says `pins` (the run page's tabs), while a viewer shows the worker in full, the
+  worker posts the lane's open pages as they change (`pages`, `describeLanePages`: each page's id, its address with
+  its credentials hidden, its viewport, and whether the lane shows it), and each page `pins` names goes out as a view
+  of its own beside the lane's (`pin` of its sink, the same size, pace and masks), each frame naming it (`page`). A
+  page pinned no more, closed, or a full view gone closes its view (`applyPins`); an instance that says no `pins` hears
+  no pages (`tests/live-view-pinned-pages.spec.ts`).
 - While a viewer shows the worker in full (`full`), the worker also follows the call its test is in
   (`live-call-log.ts`). In a run Piwi may pause (outside CI, or `mayPause`: with `PIWI_PAUSE_AT`, `PWDEBUG` or
   `--debug`), from Playwright's in-process instrumentation: a listener added to the context's server

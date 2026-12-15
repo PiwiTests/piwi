@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
-import { LatestPacer, fitViewSize } from '@piwitests/core/run-view';
+import { hideSecretsInUrl } from '@piwitests/core/mask';
+import { LatestPacer, MAX_LANE_PAGES, MAX_LANE_PAGE_URL, fitViewSize, type LanePage } from '@piwitests/core/run-view';
 import { maskSecretFields, type SecretFieldMask } from './live-mask.js';
 import { openPageView, type PageFrame, type PageView } from './page-view.js';
 import { outsideCalls } from './quiet-capture.js';
@@ -274,6 +275,23 @@ export function lanePages(max: number): LanePageNow[] {
     kept = shown ? [...open.filter((page) => page !== shown).slice(-(max - 1)), shown] : open.slice(-max);
   }
   return kept.map((page) => ({ page, id: lanePageId(page), shown: page === shown }));
+}
+
+/**
+ * The open pages of the lane as a viewer reads them (`lanePages`, `MAX_LANE_PAGES` at most): each page's id, its
+ * address with its credentials hidden, cut to `MAX_LANE_PAGE_URL`, its viewport, and whether the lane shows it.
+ */
+export function describeLanePages(): LanePage[] {
+  return lanePages(MAX_LANE_PAGES).map(({ page, id, shown }) => {
+    const viewport = page.viewportSize();
+    return {
+      page: id,
+      url: hideSecretsInUrl(page.url()).slice(0, MAX_LANE_PAGE_URL),
+      width: viewport?.width ?? null,
+      height: viewport?.height ?? null,
+      shown,
+    };
+  });
 }
 
 /** An open page of the lane by its id (`lanePageId`); null for none. */

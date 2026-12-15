@@ -44,7 +44,16 @@ import { resolveShardInfo } from '../support/shard-info.js';
 import { READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { followCallLog } from './live-call-log.js';
 import { LiveByteBudget, LiveInspect } from './live-inspect.js';
-import { lanePageNow, onLanePage, subscribeLane, type LaneSubscription } from './lane-feed.js';
+import {
+  describeLanePages,
+  lanePageById,
+  lanePageNow,
+  onLanePage,
+  onLanePages,
+  subscribeLane,
+  type LaneSink,
+  type LaneSubscription,
+} from './lane-feed.js';
 import {
   LaneFilmstrip,
   LaneTexts,
@@ -722,6 +731,7 @@ function connect(own: Link): void {
     own.answered = null;
     // The form this stream's instance takes frames in, and what its viewers ask, it says on this stream.
     own.asked = null;
+    if (own === link) closePins();
     // An instance started again holds none of the resources Inspect posted before.
     inspectSent.clear();
     if (own.dark) {
@@ -1096,8 +1106,10 @@ function setAsked(own: Link, asked: Link['asked']): void {
   own.asked = asked;
   if (own !== link) return;
   view?.frames.asked();
+  for (const pinned of pinViews.values()) pinned.frames.asked();
   followCalls(own);
   applyLayers(own, before);
+  applyPins(own);
 }
 
 /**
@@ -1254,7 +1266,32 @@ function startView(): void {
   let frames: LaneSubscription | null = null;
   const live = (): boolean => !!frames && view?.frames === frames && link === own && active(own) && own.viewers > 0;
   // The lane's frames, masked with the project's masks and the page's secret fields.
-  frames = subscribeLane({
+  frames = subscribeLane(
+    frameSink(
+      own,
+      (frame) => {
+        if (live()) postFrame(own, frame);
+      },
+      (why) => {
+        if (live()) void post(own, { type: 'frame', ...own.id, refused: why ?? TOO_HEAVY });
+      },
+    ),
+  );
+  // The page closing moves the view to the page the lane shows next, or stops it.
+  const onClose = (): void => lanePageChanged();
+  page.once('close', onClose);
+  view = { page, frames, onClose, following: null };
+  followCalls(own);
+  applyLayers(own, new Set());
+  applyPins(own);
+}
+
+/**
+ * A sink of the view's frames at the size and the pace the viewers ask, masked with the project's masks and the page's
+ * secret fields: what goes, through `send`, and why nothing does, through `refuse`.
+ */
+function frameSink(own: Link, send: LaneSink['send'], refuse: LaneSink['refuse']): LaneSink {
+  return {
     get maxWidth() {
       return own.asked?.width ?? LIVE_FRAME_WIDTH;
     },
@@ -1273,19 +1310,67 @@ function startView(): void {
     shotMs: SHOT_MS,
     masks: () => own.masks,
     busy: () => own.posting,
-    send: (frame) => {
-      if (live()) postFrame(own, frame);
-    },
-    refuse: (why) => {
-      if (live()) void post(own, { type: 'frame', ...own.id, refused: why ?? TOO_HEAVY });
-    },
+    send,
+    refuse,
+  };
+}
+
+/** The pages of the lane the full views pin, each a view of its own beside the lane's, by its id. */
+const pinViews = new Map<string, { page: Page; frames: LaneSubscription }>();
+/** What stops hearing the lane's pages change, while the instance hears them. */
+let unhearPages: (() => void) | null = null;
+/** The pages the instance heard last, as JSON with their test. */
+let pagesTold: string | null = null;
+
+/** Whether the instance shows the lane's pages as tabs (`view`'s `pins`) and a full view is on, while the view runs. */
+function pagesAsked(own: Link): boolean {
+  return !!view && own === link && active(own) && own.viewers > 0 && shownInFull(own) && !!own.asked?.pins;
+}
+
+/**
+ * Tell the instance the lane's pages, as they change, and show each page its full views pin as a view of its own,
+ * while they ask; a page no longer open, or no longer pinned, has its view closed.
+ */
+function applyPins(own: Link): void {
+  const pins = pagesAsked(own) ? (own.asked?.pins ?? []) : null;
+  for (const [id, pinned] of pinViews) {
+    if (pins?.includes(id) && !pinned.page.isClosed()) continue;
+    pinViews.delete(id);
+    void pinned.frames.close().catch(() => undefined);
+  }
+  if (!pins) {
+    unhearPages?.();
+    unhearPages = null;
+    pagesTold = null;
+    return;
+  }
+  unhearPages ??= onLanePages(() => {
+    if (link) applyPins(link);
   });
-  // The page closing moves the view to the page the lane shows next, or stops it.
-  const onClose = (): void => lanePageChanged();
-  page.once('close', onClose);
-  view = { page, frames, onClose, following: null };
-  followCalls(own);
-  applyLayers(own, new Set());
+  for (const id of pins) {
+    const page = pinViews.has(id) ? null : lanePageById(id);
+    if (page) pinViews.set(id, { page, frames: subscribeLane(pinSink(own, page, id)) });
+  }
+  const pages = describeLanePages();
+  const test = running?.title ?? null;
+  const told = JSON.stringify([test, pages]);
+  if (told === pagesTold) return;
+  pagesTold = told;
+  void post(own, { type: 'pages', ...own.id, pages, test });
+}
+
+/** A sink of a pinned page: its frames go named for it (`page`), while the instance still asks for it. */
+function pinSink(own: Link, page: Page, id: string): LaneSink {
+  const sink = frameSink(
+    own,
+    (frame) => {
+      if (pagesAsked(own) && pinViews.get(id)?.page === page) postFrame(own, frame, id);
+    },
+    // Why a pinned page sends no image is the lane's word: its viewers wait for a frame.
+    () => undefined,
+  );
+  sink.pin = page;
+  return sink;
 }
 
 /**
@@ -1360,6 +1445,8 @@ function forgetLog(own: Link): void {
 async function stopView(): Promise<void> {
   const shown = view;
   view = null;
+  if (link) applyPins(link);
+  else closePins();
   const inspecting = stopLayers();
   if (!shown) return;
   shown.page.off('close', shown.onClose);
@@ -1377,8 +1464,17 @@ async function stopView(): Promise<void> {
   clearTimeout(timer);
 }
 
-/** Post a frame with the call the test is on, one in flight at a time. */
-function postFrame(own: Link, frame: PageFrame): void {
+/** Close the view of each pinned page, and stop hearing the lane's pages. */
+function closePins(): void {
+  for (const pinned of pinViews.values()) void pinned.frames.close().catch(() => undefined);
+  pinViews.clear();
+  unhearPages?.();
+  unhearPages = null;
+  pagesTold = null;
+}
+
+/** Post a frame with the call the test is on, of a pinned page (`page`) or the lane's, one in flight at a time. */
+function postFrame(own: Link, frame: PageFrame, page?: string): void {
   if (!active(own)) return;
   own.posting = true;
   const call = running?.call() ?? null;
@@ -1386,7 +1482,11 @@ function postFrame(own: Link, frame: PageFrame): void {
   const at = Number.isFinite(frame.at) ? { at: Math.round(frame.at) } : {};
   budget.spend(frame.data.length);
   const posted = own.asked
-    ? postBody(own, encodeLiveMessage(liveFrameHeader(own.id, { ...shown, ...at }), frame.data), LIVE_FRAME_TYPE)
+    ? postBody(
+        own,
+        encodeLiveMessage(liveFrameHeader(own.id, { ...shown, ...at, ...(page ? { page } : {}) }), frame.data),
+        LIVE_FRAME_TYPE,
+      )
     : post(own, { type: 'frame', ...own.id, data: frame.data.toString('base64'), ...shown, ...at });
   own.framePost = posted
     .catch(() => undefined)
