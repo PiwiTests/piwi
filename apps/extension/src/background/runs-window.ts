@@ -38,6 +38,7 @@ import {
   liveRuns,
   parseRunsRequest,
   readRunsBounds,
+  type RunsAnswer,
   type RunsEvent,
 } from '../shared/runs.js';
 import { CiRunsWatch } from './ci-runs.js';
@@ -177,7 +178,9 @@ function serveRunsPort(port: chrome.runtime.Port): void {
       if (lookedAt()) runHubs.seen();
     } else if (request.type === 'find') void runHubs.find().then(() => post({ type: 'found' }));
     else if (request.type === 'shown') ciRuns.shown(postState, request.shown);
-    else if (request.type === 'unshare-window') {
+    else if (request.type === 'open-runs-page') {
+      void openRunsPage(request.hub, request.ref).then((answer) => post({ type: 'answer', id: request.id, ...answer }));
+    } else if (request.type === 'unshare-window') {
       void runHubs.unshareWindow(request.hub).then((answer) => post({ type: 'answer', id: request.id, ...answer }));
     } else if (request.type === 'ci-watch') {
       const { id, on, ...lane } = request;
@@ -216,6 +219,25 @@ async function openRunsWindowId(url: string): Promise<number | null> {
   } catch {
     // Firefox before `getContexts`: the ports alone.
     return null;
+  }
+}
+
+/** The size of a window of the Runs window's page a hub serves: room for its tiles and its timeline. */
+const RUNS_PAGE_WINDOW = { width: 1280, height: 800 } as const;
+
+/**
+ * **Every worker**: the Runs window's page the run's hub serves, on the run, in a browser window of its own. The worker
+ * builds its address with the hub's token (`runsPageUrl`), so the Runs window never sees it; a hub that serves no page
+ * is answered as one gone.
+ */
+async function openRunsPage(hub: string, ref: string): Promise<RunsAnswer> {
+  const url = runHubs.runsPageUrl(hub, ref);
+  if (!url) return { ok: false, message: '', failure: 'offline' };
+  try {
+    await chrome.windows.create({ url, type: 'popup', ...RUNS_PAGE_WINDOW, focused: true });
+    return { ok: true, message: '' };
+  } catch {
+    return { ok: false, message: '', failure: 'offline' };
   }
 }
 

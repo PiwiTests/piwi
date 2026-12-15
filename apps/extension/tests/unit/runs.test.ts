@@ -165,6 +165,7 @@ describe('the global shortcut’s rule', () => {
       traces: false,
       sharesWindow: false,
       windowShared: false,
+      runsWindow: false,
     });
     // A run nobody attends is left to run: the shortcut pauses the run a person attends.
     expect(shortcutCommands([attended, unattended], [hub(true)]).map((c) => [c.ref, c.action])).toEqual([
@@ -371,6 +372,20 @@ describe('Share live, as the worker reads it', () => {
     ]) {
       expect(parseRunsRequest(bad), JSON.stringify(bad)).toBeNull();
     }
+    expect(parseRunsRequest({ type: 'open-runs-page', id: 4, hub, ref: 'r1' })).toEqual({
+      type: 'open-runs-page',
+      id: 4,
+      hub,
+      ref: 'r1',
+    });
+    for (const bad of [
+      { type: 'open-runs-page', id: 0, hub, ref: 'r1' },
+      { type: 'open-runs-page', id: 4, hub },
+      { type: 'open-runs-page', id: 4, hub, ref: '' },
+      { type: 'open-runs-page', id: 4, hub: 'x'.repeat(201), ref: 'r1' },
+    ]) {
+      expect(parseRunsRequest(bad), JSON.stringify(bad)).toBeNull();
+    }
     expect(parseRunsRequest({ type: 'shown', shown: false })).toEqual({ type: 'shown', shown: false });
     expect(parseRunsRequest({ type: 'shown', shown: 'no' })).toBeNull();
   });
@@ -523,6 +538,7 @@ describe('what a stop takes from the window', () => {
           traces: false,
           sharesWindow: false,
           windowShared: false,
+          runsWindow: false,
         },
       ],
       runs: [
@@ -652,6 +668,7 @@ describe('a lane watched while it runs', () => {
           traces: false,
           sharesWindow: false,
           windowShared: false,
+          runsWindow: false,
         },
       ],
       runs: [{ hub, session: { ...run('r1', []).session, workers } }],
@@ -687,6 +704,7 @@ describe('what the runs ask of the person', () => {
       traces: false,
       sharesWindow: false,
       windowShared: false,
+      runsWindow: false,
     },
   ];
   const progress = (status: HubProgress['status'], failed: number): HubProgress => ({

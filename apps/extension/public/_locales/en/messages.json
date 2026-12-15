@@ -8463,6 +8463,14 @@
     "message": "Pause every worker of this run before its next call",
     "description": "Runs window, the Pause all button’s tooltip."
   },
+  "runs_everyWorker": {
+    "message": "Every worker",
+    "description": "Runs window, a button under a live run’s name that opens the editor’s Runs window page on the run: every worker live as a tile. Short: a button label."
+  },
+  "runs_everyWorkerTitle": {
+    "message": "Open every worker of the run live in the editor’s Runs window, in a window of its own",
+    "description": "Runs window, the tooltip of the Every worker button."
+  },
   "runs_stopRun": {
     "message": "Stop the run",
     "description": "Runs window, a button under a run’s name that ends the whole run now, through the editor or the desktop app that started it."

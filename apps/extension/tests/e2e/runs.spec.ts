@@ -2804,6 +2804,54 @@ test.describe('watching a running test', () => {
     }
   });
 
+  test('Every worker, on a live run of a hub that serves the Runs window, opens its page with the hub’s token in the fragment', async () => {
+    const run = {
+      ref: 'ed-every',
+      root: '/home/me/shop',
+      label: path.basename(editor.dir),
+      command: 'npx playwright test',
+      project: null,
+      workers: [],
+      ended: false,
+    };
+    const stub = await stubEditor([run], '', { features: ['lanes', 'runs-window'] });
+    const { context, extensionId } = await pairedExtension(stub);
+    try {
+      const runs = await openRuns(context, extensionId);
+      const card = liveRun(runs);
+      const every = card.getByRole('button', { name: 'Every worker' });
+      await expect(every).toBeVisible();
+      await expect(every).toHaveAttribute(
+        'title',
+        'Open every worker of the run live in the editor’s Runs window, in a window of its own',
+      );
+      const opened = context.waitForEvent('page');
+      await every.click();
+      const page = await opened;
+      await page.waitForURL(/\/runs\//);
+      const url = new URL(page.url());
+      expect(`${url.origin}${url.pathname}`).toBe(`${stub.origin}/runs/`);
+      expect(url.searchParams.get('ref')).toBe('ed-every');
+      expect(new URLSearchParams(url.hash.slice(1)).get('token')).toBe('older_hub_token_0123456789');
+    } finally {
+      await context.close();
+      await stub.close();
+    }
+
+    // A hub that does not serve the page: no button.
+    const other = await stubEditor([run], '', { features: ['lanes'] });
+    const paired = await pairedExtension(other);
+    try {
+      const runs = await openRuns(paired.context, paired.extensionId);
+      const card = liveRun(runs);
+      await expect(card).toBeVisible();
+      await expect(card.getByRole('button', { name: 'Every worker' })).toHaveCount(0);
+    } finally {
+      await paired.context.close();
+      await other.close();
+    }
+  });
+
   test('a reporter that cannot show a running test says to update it, and keeps a stop’s Watch at its stops', async () => {
     const { context, extensionId } = await pairedExtension(editor);
     try {

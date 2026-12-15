@@ -657,7 +657,8 @@ export function olderEditor(sessions: HubSession[], image: string): Promise<Olde
 
 /**
  * An editor service the spec plays, behind its own Send to editor endpoint: a hub that welcomes with `features` (none
- * when left out, as a hub that predates them), tells each run as the spec gives it, answers a command with what
+ * when left out, as a hub that predates them), and serves a page at `/runs/` when they list `runs-window`, tells each
+ * run as the spec gives it, answers a command with what
  * `answer` returns for it, else the image of a stopped page without its viewport, and refuses any other. A WebSocket
  * server of its own, on the handshake and text frames alone.
  */
@@ -690,6 +691,11 @@ export async function stubEditor(
           ],
         }),
       );
+      return;
+    }
+    if (options.features?.includes('runs-window') && req.url?.startsWith('/runs/')) {
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<!DOCTYPE html><title>Runs</title>');
       return;
     }
     res.statusCode = 404;

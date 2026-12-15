@@ -318,10 +318,31 @@ export class RunHubs {
           traces: !!this.features.get(hub.url)?.includes('trace'),
           sharesWindow: !!this.features.get(hub.url)?.includes('share-window'),
           windowShared: !!connection?.windowShared && !!this.features.get(hub.url)?.includes('share-window'),
+          runsWindow: !!this.features.get(hub.url)?.includes('runs-window'),
         };
       }),
       runs: [...live, ...ended],
     };
+  }
+
+  /**
+   * The address of the Runs window's page a hub serves (`runs-window` among its features), on the hub's own port, the
+   * run `ref` shown first and the hub's token in the fragment, which no request carries; null for a hub that serves
+   * none or that this side does not hold.
+   */
+  runsPageUrl(hub: string, ref: string | null): string | null {
+    const held = this.hubs.find((h) => h.url === hub);
+    if (!held || !this.features.get(hub)?.includes('runs-window')) return null;
+    let address: URL;
+    try {
+      address = new URL(held.url);
+    } catch {
+      return null;
+    }
+    const page = new URL(`http://${address.host}/runs/`);
+    if (ref) page.searchParams.set('ref', ref);
+    page.hash = new URLSearchParams({ token: held.token }).toString();
+    return page.toString();
   }
 
   /** Whether a hub answers now. */

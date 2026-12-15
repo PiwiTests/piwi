@@ -816,6 +816,24 @@ describe('a hub’s connection', () => {
     expect(older.state().hubs[0]).toMatchObject({ sharesWindow: false, windowShared: false });
   });
 
+  it('builds the address of the Runs window’s page a hub serves, its token in the fragment, for that hub alone', async () => {
+    const { hubs, sockets } = setup();
+    await hubs.find();
+    await welcome(sockets[0]!, [session([STOPPED])], 20_000, ['runs-window']);
+    expect(hubs.state().hubs[0]).toMatchObject({ runsWindow: true });
+    const url = new URL(hubs.runsPageUrl(HUB.url, 'r 1')!);
+    expect(`${url.origin}${url.pathname}`).toBe(`http://${new URL(HUB.url).host}/runs/`);
+    expect(url.searchParams.get('ref')).toBe('r 1');
+    expect(new URLSearchParams(url.hash.slice(1)).get('token')).toBe(HUB.token);
+    expect(hubs.runsPageUrl('ws://127.0.0.1:9/piwi/hub', 'r1')).toBeNull();
+    // A hub that does not list it serves no page.
+    const { hubs: older, sockets: olderSockets } = setup();
+    await older.find();
+    await welcome(olderSockets[0]!, [session([STOPPED])]);
+    expect(older.state().hubs[0]).toMatchObject({ runsWindow: false });
+    expect(older.runsPageUrl(HUB.url, 'r1')).toBeNull();
+  });
+
   it('passes Open the trace so far for the lane it names, says which hubs take it, and hands back the sentence', async () => {
     const { hubs, sockets } = setup();
     await hubs.find();
@@ -999,6 +1017,7 @@ describe('connections that fail', () => {
         stops: false,
         traces: false,
         sharesWindow: false,
+        runsWindow: false,
         windowShared: false,
       },
     ]);

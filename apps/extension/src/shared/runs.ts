@@ -104,6 +104,11 @@ export interface RunsHub {
   sharesWindow: boolean;
   /** Its editor window shares each of its runs live now, until the person stops or the window closes. */
   windowShared: boolean;
+  /**
+   * It serves the Runs window's page (`runs-window` among its features): **Every worker** opens it on a run, the worker
+   * building its address with the hub's token, which the window never sees.
+   */
+  runsWindow: boolean;
 }
 
 /** A run of a hub; `session.ended` for one that ended, kept a while with its last workers. */
@@ -276,6 +281,8 @@ export type RunsRequest =
    * with `answer` of the same `id`.
    */
   | { type: 'unshare-window'; id: number; hub: string }
+  /** Open the Runs window's page the hub serves on the run `ref`, answered with `answer` of the same `id`. */
+  | { type: 'open-runs-page'; id: number; hub: string; ref: string }
   /**
    * Watch a running test's lane of a CI run (`on`), read-only, or stop: answered with `answer` of the same `id`, then
    * its images as `ci-frame` and its end as `ci-ended`.
@@ -452,6 +459,12 @@ export function parseRunsRequest(value: unknown): RunsRequest | null {
       const { id, hub } = value;
       if (!isIndex(id) || id === 0 || typeof hub !== 'string' || hub.length > 200) return null;
       return { type: 'unshare-window', id, hub };
+    }
+    case 'open-runs-page': {
+      const { id, hub, ref } = value;
+      if (!isIndex(id) || id === 0 || typeof hub !== 'string' || hub.length > 200) return null;
+      if (typeof ref !== 'string' || ref.length === 0 || ref.length > 200) return null;
+      return { type: 'open-runs-page', id, hub, ref };
     }
     case 'ci-watch': {
       const { id, runId, shard, lane, on } = value;

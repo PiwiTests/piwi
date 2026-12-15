@@ -38,7 +38,7 @@ the run**. A run that can hold its failures says when it does (`Hold failures on
 
 **Open the Runs window**, on a run's row of the **Runs** view or tab, shows every worker as a tile in an editor tab,
 as the [desktop app's](./desktop-runs-window) does (a JetBrains IDE without JCEF uses your browser). A test calling
-`waitForPerson` opens it.
+`waitForPerson` opens it, and so does **Every worker** on a run in Piwi Picker's [Runs window](./runs-window).
 
 ## A CI run of your branch
 
