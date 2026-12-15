@@ -206,7 +206,11 @@ export const guideSidebar: SidebarGroup[] = [
     text: 'Set up',
     items: [
       { text: 'Reporter', link: '/guide/reporter', items: [{ text: 'Bun', link: '/guide/bun' }] },
-      { text: 'Capture fixtures', link: '/guide/capture-fixtures' },
+      {
+        text: 'Capture fixtures',
+        link: '/guide/capture-fixtures',
+        items: [{ text: 'Remote browsers', link: '/guide/remote-browsers' }],
+      },
       { text: 'CI & sharding', link: '/guide/ci' },
       {
         text: 'Faster test runs',
