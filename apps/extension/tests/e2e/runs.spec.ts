@@ -18,6 +18,7 @@ import {
   sendFrame,
   sendLaneFrame,
   startDesktop,
+  STUB_RUNS_PAGE_PASS,
   startEditor,
   startLaneRun,
   startRun,
@@ -2804,7 +2805,7 @@ test.describe('watching a running test', () => {
     }
   });
 
-  test('Every worker, on a live run of a hub that serves the Runs window, opens its page with the hub’s token in the fragment', async () => {
+  test('Every worker, on a live run of a hub that serves the Runs window, opens its page with a pass the hub gave, never its token', async () => {
     const run = {
       ref: 'ed-every',
       root: '/home/me/shop',
@@ -2832,7 +2833,8 @@ test.describe('watching a running test', () => {
       const url = new URL(page.url());
       expect(`${url.origin}${url.pathname}`).toBe(`${stub.origin}/runs/`);
       expect(url.searchParams.get('ref')).toBe('ed-every');
-      expect(new URLSearchParams(url.hash.slice(1)).get('token')).toBe('older_hub_token_0123456789');
+      expect(url.hash).toBe(`#pass=${STUB_RUNS_PAGE_PASS}`);
+      expect(page.url()).not.toContain('older_hub_token_0123456789');
     } finally {
       await context.close();
       await stub.close();

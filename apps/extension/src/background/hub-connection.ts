@@ -255,7 +255,7 @@ export class HubConnection {
       return;
     }
     // What the window reads of an answer, each part read field by field by `parseHubMessage`; the hub's id stays here.
-    const { ok, message, code, image, requests, locator, taken } = answer;
+    const { ok, message, code, image, requests, locator, taken, pass } = answer;
     waiting.resolve({
       ok,
       message,
@@ -264,6 +264,7 @@ export class HubConnection {
       ...(requests === undefined ? {} : { requests }),
       ...(locator === undefined ? {} : { locator }),
       ...(taken === undefined ? {} : { taken }),
+      ...(pass === undefined ? {} : { pass }),
     });
   }
 

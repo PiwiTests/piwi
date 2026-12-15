@@ -355,6 +355,8 @@ export interface RunsAnswer {
   locator?: string | null;
   /** For `pick-at`: whether an editor took the locator; absent when the run's reporter does not say. */
   taken?: boolean;
+  /** For `runs-page`: the pass to the hub's Runs window page, which the worker alone reads. */
+  pass?: string;
   /** For `ci-watch`: why the lane was not watched; the instance's own sentence in `message` when it gave one. */
   ci?: CiWatchFailure;
   /** For `ci-watch` refused by the instance with no sentence: its status. */

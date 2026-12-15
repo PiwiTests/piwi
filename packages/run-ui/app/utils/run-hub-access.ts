@@ -1,6 +1,6 @@
 /**
  * The token a host's page sends its hub's routes as `Authorization: Bearer` (`/api/desktop/runs/events`, `/commands`):
- * the editors' Runs window, which reads it from its address's fragment, where no server sees it. None by default: the
+ * the editors' Runs window, which trades the pass its address carries for it. None by default: the
  * desktop app's window and Piwi Runner's are let in by their cookie.
  */
 let hubToken: string | null = null;

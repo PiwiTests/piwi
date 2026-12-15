@@ -3139,8 +3139,9 @@ export interface HubResult {
 export const HUB_REQUEST = 'piwi/hub';
 
 /**
- * `piwi/runsWindow`: the address of the Runs window the service's hub serves (`http://127.0.0.1:<port>/runs/`), the
- * hub's token in its fragment, showing the run `ref` first when the hub has it. A remote window maps the address as it
+ * `piwi/runsWindow`: the address of the Runs window the service's hub serves (`http://127.0.0.1:<port>/runs/`), a new
+ * pass to it in its fragment (traded once for the hub's token within a minute), showing the run `ref` first when the
+ * hub has it. A remote window maps the address as it
  * maps the hub's (`piwi/hub` with `forwarded`). Null while the hub does not listen, or when this build of the service
  * has no Runs window.
  */

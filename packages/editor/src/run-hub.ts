@@ -173,6 +173,8 @@ export interface RunHubOptions {
   serve?(req: http.IncomingMessage, res: http.ServerResponse, forwarded: boolean): boolean | Promise<boolean>;
   /** Whether `serve` serves the Runs window's page now: the hub's welcome then lists `runs-window`. */
   servesRunsWindow?(): boolean;
+  /** A new pass to the Runs window's page (`runs-page`); null, or absent, while it serves none. */
+  runsPagePass?(): string | null;
   /**
    * The live hubs of the machine, as the editors' discovery folder names them (this one among them or not): what
    * `peers` names, without their tokens. None when absent.
@@ -869,6 +871,11 @@ export class RunHub {
         case 'person-done': {
           if (!sessions.showsPerson) return reply({ ok: false, message: 'This hub shows no wait for a person.' });
           return reply(sessions.personDone({ ref: command.ref, lane: command.lane }));
+        }
+        case 'runs-page': {
+          const pass = this.options.runsPagePass?.() ?? null;
+          if (!pass) return reply({ ok: false, message: 'This hub serves no Runs window.' });
+          return reply({ ok: true, message: 'A pass to the Runs window.' }, { pass });
         }
         case 'pick-at': {
           const { ref, worker, since, x, y } = command;

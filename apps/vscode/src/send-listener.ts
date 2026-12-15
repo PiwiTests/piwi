@@ -475,7 +475,7 @@ export async function liveHubsHere(
 }
 
 /**
- * The Runs window's address (`piwi/runsWindow`: `http://127.0.0.1:<port>/runs/…#token=…`) where the browser's machine
+ * The Runs window's address (`piwi/runsWindow`: `http://127.0.0.1:<port>/runs/…#pass=…`) where the browser's machine
  * reaches it. In a local window, as it is. In a remote window, at the loopback port of the browser's machine VS Code
  * forwards to the hub, on `127.0.0.1`, once the service takes that port in `Host`; null when the forward is not a
  * loopback `http:` address, where no `Host` the hub takes would reach it.

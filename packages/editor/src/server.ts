@@ -249,7 +249,7 @@ import {
   type ShareDesktopJobResult,
 } from './protocol.js';
 import { HubWindows } from './hub-windows.js';
-import { runsWindowRoot, runsWindowUrl, serveRunsWindow } from './runs-window-http.js';
+import { RunsWindowPasses, runsWindowRoot, runsWindowUrl, serveRunsWindow } from './runs-window-http.js';
 import {
   AGENT_CONTEXT_REQUEST,
   APPLY_PICK_REQUEST,
@@ -2367,6 +2367,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
   const distDir = options.distDir ?? (env.PIWI_EDITOR_DIST || bundleDir());
   /** The folder of the Runs window's page beside the bundle; null in a build without it. */
   const runsWindowPage = runsWindowRoot(distDir);
+  const runsWindowPasses = new RunsWindowPasses();
   const projectOptions =
     options.readProjectOptions ??
     ((configFile: string) => readProjectOptions(configFile, path.join(distDir, 'piwi-use-reporter.cjs')));
@@ -2635,9 +2636,12 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     sessions: runSessions,
     who: { kind: 'editor', name: 'the Runs window' },
   });
-  /** The address of the Runs window, showing `ref` first; null while the hub does not listen or has no page. */
+  /**
+   * The address of the Runs window, showing `ref` first, with a new pass to it; null while the hub does not listen or
+   * has no page.
+   */
   const runsWindowAddress = (ref?: string | null): string | null =>
-    runHub && runsWindowPage ? runsWindowUrl(`http://127.0.0.1:${runHub.port}`, runHub.token, ref) : null;
+    runHub && runsWindowPage ? runsWindowUrl(`http://127.0.0.1:${runHub.port}`, runsWindowPasses.give(), ref) : null;
   /** A test of `session` began to wait for a person: the client opens the Runs window, once a wait. */
   function openRunsWindowForWaits(session: RunSession): void {
     const prefix = `${session.ref}\n`;
@@ -2646,6 +2650,11 @@ export function startServer(connection: Connection, options: ServerOptions = {})
       return;
     }
     if (!hostsRunsWindow) return;
+    // A wait that ended is forgotten: only the waits of the run now stay.
+    const waiting = new Set(
+      session.workers.flatMap((worker) => (worker.person ? [`${prefix}${worker.worker}\n${worker.person.since}`] : [])),
+    );
+    for (const key of waitsOpened) if (key.startsWith(prefix) && !waiting.has(key)) waitsOpened.delete(key);
     for (const worker of session.workers) {
       if (!worker.person) continue;
       const key = `${prefix}${worker.worker}\n${worker.person.since}`;
@@ -3234,10 +3243,12 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         serve: (req, res, forwarded) =>
           serveRunsWindow(req, res, forwarded, {
             token: runHub?.token ?? '',
+            passes: runsWindowPasses,
             windows: runsWindows,
             root: runsWindowPage,
           }),
         servesRunsWindow: () => runsWindowPage !== null,
+        runsPagePass: () => (runsWindowPage ? runsWindowPasses.give() : null),
         peers: () => readLiveHubs(options.editorsDir ?? editorsDir()),
         peersMs: options.hubPeersMs,
         keepaliveMs: options.hubKeepaliveMs,

@@ -1424,4 +1424,19 @@ describe('the other live hubs a hub names', () => {
       features: ['peers', 'person'],
     });
   });
+
+  test('a pass to the Runs window’s page: asked with runs-page, answered once, of 32 base64url characters', () => {
+    expect(parseHubCommand(json({ type: 'runs-page', id: 4 }))).toEqual({ type: 'runs-page', id: 4 });
+    const pass = 'abcdefghijklmnopqrstuvwxyz012-_9';
+    expect(parseHubMessage(json({ type: 'answer', id: 4, ok: true, message: 'A pass.', pass }))).toEqual({
+      type: 'answer',
+      id: 4,
+      ok: true,
+      message: 'A pass.',
+      pass,
+    });
+    for (const bad of ['short', `${pass}x`, 'abcdefghijklmnopqrstuvwxyz012+/9', 7]) {
+      expect(parseHubMessage(json({ type: 'answer', id: 4, ok: true, message: 'A pass.', pass: bad }))).toBeNull();
+    }
+  });
 });

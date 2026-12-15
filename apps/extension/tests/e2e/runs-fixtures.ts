@@ -662,6 +662,9 @@ export function olderEditor(sessions: HubSession[], image: string): Promise<Olde
  * `answer` returns for it, else the image of a stopped page without its viewport, and refuses any other. A WebSocket
  * server of its own, on the handshake and text frames alone.
  */
+/** The pass a stub editor's hub gives to its Runs window page. */
+export const STUB_RUNS_PAGE_PASS = 'stubPassToTheRunsWindowPage01234';
+
 export async function stubEditor(
   sessions: HubSession[],
   image: string,
@@ -744,7 +747,9 @@ export async function stubEditor(
       if (own) send({ ...answer, ...own });
       else if (message.type === 'pausedPage') send({ ...answer, image: { mime: 'image/jpeg', data: image } });
       else if (message.type === 'subscribe' || message.type === 'follow') send(answer);
-      else send({ ...answer, ok: false, message: `This editor does not know ${String(message.type)}.` });
+      else if (message.type === 'runs-page' && options.features?.includes('runs-window')) {
+        send({ ...answer, message: 'A pass to the Runs window.', pass: STUB_RUNS_PAGE_PASS });
+      } else send({ ...answer, ok: false, message: `This editor does not know ${String(message.type)}.` });
       if (message.type === 'subscribe') for (const session of sessions) send({ type: 'session', session });
     };
     let buffer = Buffer.alloc(0);

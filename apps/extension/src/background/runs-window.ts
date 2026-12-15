@@ -227,11 +227,11 @@ const RUNS_PAGE_WINDOW = { width: 1280, height: 800 } as const;
 
 /**
  * **Every worker**: the Runs window's page the run's hub serves, on the run, in a browser window of its own. The worker
- * builds its address with the hub's token (`runsPageUrl`), so the Runs window never sees it; a hub that serves no page
- * is answered as one gone.
+ * builds its address with a pass the hub gives (`runsPage`), never the token; a hub that serves no page or gives no
+ * pass is answered as one gone.
  */
 async function openRunsPage(hub: string, ref: string): Promise<RunsAnswer> {
-  const url = runHubs.runsPageUrl(hub, ref);
+  const url = await runHubs.runsPage(hub, ref);
   if (!url) return { ok: false, message: '', failure: 'offline' };
   try {
     await chrome.windows.create({ url, type: 'popup', ...RUNS_PAGE_WINDOW, focused: true });

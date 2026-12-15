@@ -326,22 +326,27 @@ export class RunHubs {
   }
 
   /**
-   * The address of the Runs window's page a hub serves (`runs-window` among its features), on the hub's own port, the
-   * run `ref` shown first and the hub's token in the fragment, which no request carries; null for a hub that serves
-   * none or that this side does not hold.
+   * The address of the Runs window page a hub serves (its features list `runs-window`), at the hub's host, with the
+   * run `ref` shown first and a pass the hub gave for it in the fragment (`runs-page`), never the token; null for a hub
+   * that serves none, the desktop app's, one this side does not hold or connect to, or one that gave no pass.
    */
-  runsPageUrl(hub: string, ref: string | null): string | null {
+  async runsPage(hub: string, ref: string | null): Promise<string | null> {
     const held = this.hubs.find((h) => h.url === hub);
-    if (!held || !this.features.get(hub)?.includes('runs-window')) return null;
+    const connection = this.connections.get(hub);
+    if (!held || !connection || this.desktopUrls.has(hub) || !this.features.get(hub)?.includes('runs-window')) {
+      return null;
+    }
     let address: URL;
     try {
       address = new URL(held.url);
     } catch {
       return null;
     }
+    const answer = await connection.command({ type: 'runs-page' });
+    if (!answer.ok || !answer.pass) return null;
     const page = new URL(`http://${address.host}/runs/`);
     if (ref) page.searchParams.set('ref', ref);
-    page.hash = new URLSearchParams({ token: held.token }).toString();
+    page.hash = new URLSearchParams({ pass: answer.pass }).toString();
     return page.toString();
   }
 

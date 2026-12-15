@@ -1,23 +1,35 @@
 /**
  * The Runs window the hub serves on its own port: the page's files, the window's stream and its commands behind the
- * hub's token, from the page's own origin; a hub of its own, its sessions faked, and requests sent as a browser sends
- * them (`Host`, `Origin`, `Authorization`).
+ * hub's token, from the page's own origin, which the page's address hands it as a pass traded once; a hub of its own,
+ * its sessions faked, and requests sent as a browser sends them (`Host`, `Origin`, `Authorization`).
  */
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { WebSocket } from 'ws';
+import { RUNS_PAGE_PASS_MS, parseHubMessage, type HubMessage } from '@piwitests/core/run-hub';
 import type { RunSession } from '../src/protocol';
 import { HubWindows } from '../src/hub-windows';
 import { hubFeatures, RunHub } from '../src/run-hub';
 import type { RunSessions } from '../src/run-sessions';
-import { runsWindowFile, runsWindowRoot, runsWindowUrl, serveRunsWindow } from '../src/runs-window-http';
+import {
+  RunsWindowPasses,
+  runsWindowFile,
+  runsWindowRoot,
+  runsWindowUrl,
+  serveRunsWindow,
+} from '../src/runs-window-http';
 
 let dir = '';
 let root = '';
 let hub: RunHub;
 let pageRoot: string | null = null;
+let clock = 0;
+const passes = new RunsWindowPasses(() => clock);
+/** Whether each request the page's routes answered came through a forwarded port, in order. */
+const forwardedSeen: boolean[] = [];
 
 beforeAll(async () => {
   dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-runs-window-')));
@@ -49,8 +61,11 @@ beforeAll(async () => {
     runInfo: () => ({ command: null, label: null, project: null }),
     welcome: () => ({ pid: process.pid, version: '0.60.0', client: null, roots: [] }),
     surfacesChanged: () => {},
-    serve: (req, res, forwarded) =>
-      serveRunsWindow(req, res, forwarded, { token: opened?.token ?? '', windows, root: pageRoot }),
+    serve: (req, res, forwarded) => {
+      forwardedSeen.push(forwarded);
+      return serveRunsWindow(req, res, forwarded, { token: opened?.token ?? '', passes, windows, root: pageRoot });
+    },
+    runsPagePass: () => (pageRoot ? passes.give() : null),
   });
   hub = opened!;
 });
@@ -136,9 +151,26 @@ describe('the page', () => {
     expect(hubFeatures({ sessions })).not.toContain('runs-window');
   });
 
-  test('refuses another name for this machine, and answers 426 for anything else', async () => {
-    expect((await request('GET', '/runs/', { host: `piwi.example:${hub.port}` })).status).toBe(403);
+  test('refuses another name for this machine on every route, and answers 426 for anything else', async () => {
+    const elsewhere = { host: `piwi.example:${hub.port}` };
+    expect((await request('GET', '/runs/', elsewhere)).status).toBe(403);
+    expect((await request('GET', '/api/desktop/runs/events', { ...elsewhere, ...bearer() })).status).toBe(403);
+    const json = { ...elsewhere, ...bearer(), 'content-type': 'application/json' };
+    expect((await request('POST', '/api/desktop/runs/commands', json, '{}')).status).toBe(403);
+    expect((await request('POST', '/api/runs-window/pass', json, '{}')).status).toBe(403);
     expect((await request('GET', '/elsewhere')).status).toBe(426);
+  });
+
+  test('sends its address without the slash to the page, the run to show first kept', async () => {
+    const moved = await request('GET', '/runs?ref=ed-1');
+    expect(moved.status).toBe(308);
+    expect(moved.headers.location).toBe('/runs/?ref=ed-1');
+  });
+
+  test('hears whether a request came through a forwarded port', async () => {
+    forwardedSeen.length = 0;
+    await request('GET', '/runs/');
+    expect(forwardedSeen).toEqual([false]);
   });
 
   test('says so in a build without the page', async () => {
@@ -154,11 +186,70 @@ describe('the page', () => {
     expect(runsWindowRoot(root)).toBeNull();
   });
 
-  test('puts the token in the fragment of its address', () => {
+  test('puts a pass in the fragment of its address, never the token', () => {
     expect(runsWindowUrl('http://127.0.0.1:4000/', 'a+b', 'ed-1')).toBe(
-      'http://127.0.0.1:4000/runs/?ref=ed-1#token=a%2Bb',
+      'http://127.0.0.1:4000/runs/?ref=ed-1#pass=a%2Bb',
     );
-    expect(runsWindowUrl('http://127.0.0.1:4000', 'tok')).toBe('http://127.0.0.1:4000/runs/#token=tok');
+    expect(runsWindowUrl('http://127.0.0.1:4000', 'pass')).toBe('http://127.0.0.1:4000/runs/#pass=pass');
+  });
+});
+
+describe('the pass to the page', () => {
+  const trade = (pass: unknown, origin = `http://127.0.0.1:${hub.port}`) =>
+    request('POST', '/api/runs-window/pass', { origin, 'content-type': 'application/json' }, JSON.stringify({ pass }));
+
+  test('is traded once for the hub’s token, from the page’s own origin, within its time', async () => {
+    const pass = passes.give();
+    expect(pass).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect((await trade(pass, 'http://evil.example')).status).toBe(403);
+    const traded = await trade(pass);
+    expect(traded.status).toBe(200);
+    expect(traded.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(traded.body)).toEqual({ token: hub.token });
+    expect((await trade(pass)).status).toBe(401);
+    expect((await trade('x'.repeat(32))).status).toBe(401);
+    expect((await trade(42)).status).toBe(401);
+
+    const late = passes.give();
+    clock += RUNS_PAGE_PASS_MS;
+    expect((await trade(late)).status).toBe(401);
+  });
+
+  test('keeps the 16 newest passes given, each apart', () => {
+    const own = new RunsWindowPasses(() => 0);
+    const given = Array.from({ length: 17 }, () => own.give());
+    expect(new Set(given).size).toBe(17);
+    expect(own.take(given[0]!)).toBe(false);
+    expect(own.take(given[16]!)).toBe(true);
+    expect(own.take(given[16]!)).toBe(false);
+  });
+
+  test('is given to a hub connection that asks with runs-page, while the hub serves the page', async () => {
+    const socket = new WebSocket(hub.url, { origin: `chrome-extension://${'a'.repeat(32)}` });
+    const heard: HubMessage[] = [];
+    socket.on('message', (data) => void heard.push(parseHubMessage(String(data))!));
+    const answer = async (id: number) => {
+      for (let tries = 0; tries < 200; tries++) {
+        const found = heard.find((m) => m?.type === 'answer' && m.id === id);
+        if (found) return found as Extract<HubMessage, { type: 'answer' }>;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error(`no answer ${id}`);
+    };
+    try {
+      await new Promise((resolve) => socket.on('open', resolve));
+      socket.send(JSON.stringify({ type: 'hello', token: hub.token }));
+      socket.send(JSON.stringify({ type: 'runs-page', id: 1 }));
+      const given = await answer(1);
+      expect(given).toMatchObject({ ok: true });
+      expect(passes.take(given.pass!)).toBe(true);
+      pageRoot = null;
+      socket.send(JSON.stringify({ type: 'runs-page', id: 2 }));
+      expect(await answer(2)).toEqual({ type: 'answer', id: 2, ok: false, message: 'This hub serves no Runs window.' });
+    } finally {
+      pageRoot = root;
+      socket.close();
+    }
   });
 });
 

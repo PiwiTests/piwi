@@ -1764,7 +1764,7 @@ data class HubParams(val forwarded: List<Int>? = null)
 data class HubResult(val url: String? = null, val forwarded: List<Int>? = null)
 
 /**
- * `piwi/runsWindow`: the address of the Runs window the service's hub serves, the hub's token in its fragment, showing
+ * `piwi/runsWindow`: the address of the Runs window the service's hub serves, a pass to it in its fragment, showing
  * the run `ref` first; null while the hub does not listen or the build has no Runs window.
  */
 data class RunsWindowParams(val ref: String? = null)

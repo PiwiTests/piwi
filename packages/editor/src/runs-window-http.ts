@@ -5,15 +5,18 @@
  * `DESKTOP_RUN_COMMANDS_PATH`), the same routes a desktop shell's host serves (`./shell-runs-http.ts`). The hub's own
  * checks come first: `127.0.0.1` alone, a `Host` naming this machine at the hub's port or one the client forwards.
  * The page's files are the same for everyone and hold no secret. The stream and the commands need the hub's token as
- * `Authorization: Bearer`, compared in constant time, from the page's own origin or none: the page reads the token from
- * its address's fragment (`runsWindowUrl`), which never reaches a server, and sends it as that header, which a page of
- * another origin cannot send here without a preflight this server never answers.
+ * `Authorization: Bearer`, compared in constant time, from the page's own origin or none, a header a page of another
+ * origin cannot send here without a preflight this server never answers. The page's address carries a pass in its
+ * fragment (`runsWindowUrl`), never the token: the page trades it once, within `RUNS_PAGE_PASS_MS`, for the token
+ * (`RUNS_WINDOW_PASS_PATH`), so the address a browser keeps in its history opens nothing.
  */
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as path from 'node:path';
 import { headersOf } from './host-guard';
 import type { RunWindows } from './hub-windows';
+import { RUNS_PAGE_PASS, RUNS_PAGE_PASS_MS } from '@piwitests/core/run-hub';
 import { sameToken } from './recorder/handoff';
 import { readJsonBody } from './run-target-http';
 import { pathnameOf } from './run-target-routes';
@@ -23,6 +26,42 @@ import { answerRunCommand } from './shell-runs-routes';
 
 /** Where the hub serves the Runs window's page. */
 export const RUNS_WINDOW_PATH = '/runs/';
+
+/** Where the page trades its pass for the hub's token. */
+export const RUNS_WINDOW_PASS_PATH = '/api/runs-window/pass';
+
+/** The most passes given and not yet traded: the oldest goes past it. */
+const MAX_PASSES = 16;
+
+/** The passes to the page given and not yet traded, each for `RUNS_PAGE_PASS_MS` at most and once. */
+export class RunsWindowPasses {
+  private given: Array<{ pass: string; until: number }> = [];
+
+  constructor(private readonly now: () => number = Date.now) {}
+
+  /** A new pass. */
+  give(): string {
+    this.forgetOld();
+    const pass = randomBytes(24).toString('base64url');
+    this.given.push({ pass, until: this.now() + RUNS_PAGE_PASS_MS });
+    this.given.splice(0, Math.max(0, this.given.length - MAX_PASSES));
+    return pass;
+  }
+
+  /** Whether `pass` was given, not traded yet and still holds; it holds no more. */
+  take(pass: string): boolean {
+    this.forgetOld();
+    const at = this.given.findIndex((given) => sameToken(given.pass, pass));
+    if (at < 0) return false;
+    this.given.splice(at, 1);
+    return true;
+  }
+
+  private forgetOld(): void {
+    const now = this.now();
+    this.given = this.given.filter((given) => given.until > now);
+  }
+}
 
 /** The folder of the page's files, beside the service's bundle. */
 export const RUNS_WINDOW_FOLDER = 'runs-window';
@@ -44,6 +83,8 @@ const TYPES: Record<string, string> = {
 export interface RunsWindowHost {
   /** The hub's token, which the stream and the commands need. */
   token: string;
+  /** The passes to the page, each traded once for the token. */
+  passes: RunsWindowPasses;
   /** The window streams of the hub. */
   windows: RunWindows;
   /** The folder of the page's files; null when the service was built without them. */
@@ -51,13 +92,13 @@ export interface RunsWindowHost {
 }
 
 /**
- * The address of the Runs window of the hub at `port`, its token in the fragment; `ref` names a run to show first.
- * `origin` is where the person's browser reaches the hub: `http://127.0.0.1:<port>`, or the address a forwarded port
- * gives it.
+ * The address of the Runs window of the hub at `port`, a pass to it in the fragment (`RunsWindowPasses`); `ref` names
+ * a run to show first. `origin` is where the person's browser reaches the hub: `http://127.0.0.1:<port>`, or the
+ * address a forwarded port gives it.
  */
-export function runsWindowUrl(origin: string, token: string, ref?: string | null): string {
+export function runsWindowUrl(origin: string, pass: string, ref?: string | null): string {
   const query = ref ? `?ref=${encodeURIComponent(ref)}` : '';
-  return `${origin.replace(/\/$/, '')}${RUNS_WINDOW_PATH}${query}#token=${encodeURIComponent(token)}`;
+  return `${origin.replace(/\/$/, '')}${RUNS_WINDOW_PATH}${query}#pass=${encodeURIComponent(pass)}`;
 }
 
 /** The folder of the page's files beside `distDir`, when it holds the page; null otherwise. */
@@ -142,7 +183,8 @@ export async function serveRunsWindow(
   const raw = (req.url ?? '/').split('?')[0]!;
   if ((method === 'GET' || method === 'HEAD') && raw === RUNS_WINDOW_PATH.slice(0, -1)) {
     req.resume();
-    res.writeHead(308, { Location: RUNS_WINDOW_PATH, 'Content-Length': '0' });
+    const query = (req.url ?? '').slice(raw.length);
+    res.writeHead(308, { Location: `${RUNS_WINDOW_PATH}${query}`, 'Content-Length': '0' });
     res.end();
     return true;
   }
@@ -153,11 +195,23 @@ export async function serveRunsWindow(
   const pathname = pathnameOf(raw);
   const events = method === 'GET' && pathname === DESKTOP_RUN_EVENTS_PATH;
   const commands = method === 'POST' && pathname === DESKTOP_RUN_COMMANDS_PATH;
-  if (!events && !commands) return false;
+  const pass = method === 'POST' && pathname === RUNS_WINDOW_PASS_PATH;
+  if (!events && !commands && !pass) return false;
   const headers = headersOf(req.headers);
   if (!ownOrigin(headers)) {
     req.resume();
     send(res, 403, { message: 'The Runs window’s own page alone reads its runs' });
+    return true;
+  }
+  if (pass) {
+    const body = await readJsonBody(req, 1024);
+    const given = body && typeof body === 'object' ? (body as { pass?: unknown }).pass : undefined;
+    if (typeof given === 'string' && RUNS_PAGE_PASS.test(given) && host.passes.take(given)) {
+      send(res, 200, { token: host.token });
+    } else {
+      if (body === false) req.resume();
+      send(res, 401, { message: 'This pass was used or is too old: open the Runs window again.' });
+    }
     return true;
   }
   if (!presentsHubToken(headers, host.token)) {

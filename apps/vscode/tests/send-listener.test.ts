@@ -709,7 +709,7 @@ describe('the live hubs of a window', () => {
 });
 
 describe('the Runs window where the browser reaches it', () => {
-  const url = 'http://127.0.0.1:4100/runs/?ref=ed-1#token=t0k';
+  const url = 'http://127.0.0.1:4100/runs/?ref=ed-1#pass=t0k';
 
   test('is the address itself in a local window', async () => {
     const remote = { external: async () => 'never', forward: async () => undefined };
@@ -722,7 +722,7 @@ describe('the Runs window where the browser reaches it', () => {
       external: async (address: string) => address.replace('127.0.0.1:4100', 'localhost:52000'),
       forward: async (port: number) => void forwarded.push(port),
     };
-    expect(await runsWindowHere(url, 'ssh-remote', remote)).toBe('http://127.0.0.1:52000/runs/?ref=ed-1#token=t0k');
+    expect(await runsWindowHere(url, 'ssh-remote', remote)).toBe('http://127.0.0.1:52000/runs/?ref=ed-1#pass=t0k');
     expect(forwarded).toEqual([52000]);
   });
 

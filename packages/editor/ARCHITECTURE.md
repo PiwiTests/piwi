@@ -1318,11 +1318,14 @@ The editor's hub serves the page `apps/runs-window` builds
 `RunHubOptions.serve`). A request passes `hubHostPort` first, as a handshake does (403 else). The page's files need
 nothing more: a path outside the folder or holding a NUL is a 404, one without an extension is the page. The stream and
 the commands need the page's own origin (no `Origin`, or `http://<Host>`: 403 else) and the hub's token as
-`Authorization: Bearer`, compared in constant time (401 else). The page reads the token from the address's fragment
-(`#token=`, which no request carries), keeps it in the tab's `sessionStorage` and drops it from the address. Each
+`Authorization: Bearer`, compared in constant time (401 else). The page's address carries a pass in its fragment
+(`#pass=`), never the token: the page drops it from the address and trades it once at `/api/runs-window/pass`, from its
+own origin, for the token, which it keeps in the tab's `sessionStorage`. A pass holds `RUNS_PAGE_PASS_MS` (a minute),
+the 16 newest at most (`RunsWindowPasses`), so the address a browser keeps in its history opens nothing; a hub
+connection asks for one with `runs-page` (Piwi Picker's **Every worker**). Each
 window is a peer of the hub (`HubWindows`, `src/hub-windows.ts`, which `ShellRuns` builds on too): it hears `hello`,
 every run as the hub last sent it, then the hub's events, and its commands are a WebSocket connection's
-(`parseHubCommand`), `show` and `answer-ask` aside. `piwi/runsWindow` answers the page's address with the token
+(`parseHubCommand`), `show` and `answer-ask` aside. `piwi/runsWindow` answers the page's address with a new pass
 (`runsWindowUrl`, `{ url: null }` in a build without the page or before the hub opens), and a client that said
 `InitializationOptions.runsWindow` shows the stops no pause bar shows in it (`showsPerson`, from when the hub is open
 and the page built) and hears `piwi/openRunsWindow` once per worker that waits for a person (`waitForPerson`), with
