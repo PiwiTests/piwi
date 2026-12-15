@@ -217,7 +217,11 @@ export const guideSidebar: SidebarGroup[] = [
         link: '/guide/turbo',
         items: [{ text: 'The piwi-turbo command', link: '/guide/piwi-turbo' }],
       },
-      { text: 'Source control', link: '/guide/source-control' },
+      {
+        text: 'Source control',
+        link: '/guide/source-control',
+        items: [{ text: 'GitHub App', link: '/guide/github-app' }],
+      },
       {
         text: 'AI provider',
         link: '/guide/ai-provider',

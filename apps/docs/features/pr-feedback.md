@@ -1,6 +1,6 @@
 ---
 title: Pull-request feedback
-description: "Piwi posts a run's result on the pull request, new failures apart from pre-existing ones, and sets a commit status from the CI merge gate's verdict."
+description: "Piwi posts a run's result on the pull request, new failures apart from pre-existing ones, sets a commit status, publishes a check run through a GitHub App, and says when a CI job failed before its tests."
 lang: en-US
 ---
 
@@ -14,28 +14,35 @@ see [Re-run in CI](./ci-rerun).
 
 ## What gets posted
 
-A comment and a commit status get posted when a run finishes, unless it is one of the runs that
-[send nothing](/reference/test-metadata#run-origin), such as a run from an editor or one flagged as an
-[environment incident](./environment-incidents):
+A comment, a commit status and, through a [GitHub App](/guide/github-app), a check run get posted when a run finishes,
+unless it is one of the runs that [send nothing](/reference/test-metadata#run-origin), such as a run from an editor or
+one flagged as an [environment incident](./environment-incidents):
 
 - **A summary comment** on the run's open pull request (the one its CI names when the CI runs in the repository Piwi
-  posts to, a pull request from a fork included, else the one open on its branch): one comment per pull request, edited on each later run rather than appended, so a busy
-  branch doesn't collect a comment per push.
-- **A commit status**: passed or failed against the run's commit, pull request or not, so a pull request shows the result in its checks
-  list. Required for a branch-protection rule. A run whose only failures are [quarantined](./flaky-tests#quarantine-with-a-way-out)
-  tests passes, and the status says how many (`118/120 passed, 2 quarantined`); turn on **Quarantined failures fail
-  the commit status** under **Project → Settings → Source control** to fail it on any failure. **Only comment on
-  failures** follows the same rule: such a run gets no comment, unless it fixed a failure cluster, left a new leak,
-  closed one, or its change left a file no test reached, which the [uncovered changes](./uncovered-changes) section
-  names. When the run has a
-  diff to read, a second status that never fails joins it, `/change-coverage`
-  ([what it counts](./uncovered-changes#on-the-pull-request)).
-- **A pending status while a CI run runs**, under the same context: how many of its tests have a result and how many
-  results failed (`Running: 120 of 400 tests, 2 failed`; a retry counts its failed attempt until the run ends), linking
-  the live run, the first as the run reports and then at most once a minute. Bitbucket shows it as in progress. The
+  posts to, a pull request from a fork included, else the one open on its branch): one per project and
+  [suite](#several-suites-on-one-pull-request), edited on each later run rather than appended. **When to comment**
+  decides which runs post it: **on every run** (the default); **when a run fails**, a green run posting only when it
+  fixed a failure cluster, left or closed a leak, or left a changed file no test reached; or **when the verdict
+  changes** from the last one its project and suite posted, so the first failure and the fix comment, and a first green
+  run stays quiet. A comment already posted is updated by any later post of the same run.
+- **A commit status**: passed or failed against the pull request's head commit, pull request or not, so a pull request
+  shows the result in its checks list. Required for a branch-protection rule. On a GitHub Actions `pull_request` build, or
+  a GitLab merged-results pipeline, the status goes to the pull request's head commit, not the merge commit CI built. A run whose only failures are
+  [quarantined](./flaky-tests#quarantine-with-a-way-out) tests passes, and the status says how many
+  (`118/120 passed, 2 quarantined`); turn on **Quarantined failures fail the commit status** under **Project → Settings
+  → Source control** to fail it on any failure. A run that failed with no failed test (a global setup that threw, a
+  global timeout, an interrupted run) fails it too (`0/0 passed, run timed out`), and so does a CI job
+  [declared](/reference/cli#run-declare) to have failed before its tests. When the run has a diff to read, a
+  second status that never fails joins it, `/change-coverage` ([what it counts](./uncovered-changes#on-the-pull-request)),
+  and the [CI merge gate](./merge-gate#on-the-pull-request) can post its verdict as `/gate`.
+- **A pending status while a CI run runs**, under the same context: `Running`, then how many of its
+  tests have a result and how many results failed (`Running: 120 of 400 tests, 2 failed`; a retry counts its failed
+  attempt until the run ends), linking the live run, at most once a minute. Bitbucket shows it as in progress. The
   run's final status replaces it; a run cancelled, deleted, interrupted or with no result to report ends it with an
   error status that says so. A pending status an instance posted before it restarted is replaced by the run's final
   status alone.
+- **A [check run](#check-runs)**, through a GitHub App only: in progress while the run runs, then its verdict, the
+  comment's summary and an annotation on each failing test's line.
 
 What the comment says, in this order:
 
@@ -73,13 +80,28 @@ rewritten locator.
   <figcaption>The summary comment on a pull request.</figcaption>
 </figure>
 
-## The gate verdict
+The comment also names the run's suite, commit, CI attempt, environment and tags.
 
-With **Gate status** on under **Project → Settings → Source control**, each verdict of the
-[CI merge gate](./merge-gate) made with the CI key is also posted as your status context plus `/gate`
-(`piwi/tests/gate`), so a branch rule can require the gate rather than the run. It needs **Set a commit status** on.
-What is stored, and how merges past a failed gate are counted:
-[On the pull request](./merge-gate#on-the-pull-request).
+## Several suites on one pull request
+
+Each project gets its own comment, and a run that names its suite with the reporter's `suite` option (or
+`PIWI_SUITE`) gets its own status, check run and comment (`piwi/tests / smoke`, `Piwi / smoke`), so a smoke suite and
+a full one stop replacing each other's result. A run without a suite keeps the plain names.
+
+```ts
+reporters: [['@piwitests/reporter', { suite: 'smoke' }]]
+```
+
+## Check runs
+
+With a [GitHub App](/guide/github-app) installed on the repository, a run also gets a check run on the pull request's
+**Checks** tab: the comment's summary, and an annotation on each failing test's line of the diff, flaky tests as
+warnings. Its conclusion follows the run: `success`, `failure`, `timed_out` for a run its global timeout ended,
+`cancelled` for an interrupted one. **Report a failing run as neutral** concludes `neutral` instead, so the check
+reports without blocking a merge. A run that ends with no verdict (cancelled, deleted, or interrupted for its silence)
+completes its check run `cancelled` or `timed_out`. **Most annotations** (50 by default, 1,000 at most) caps the
+annotations, failures first. With both on, the pull request lists the status and the check run: turn **Set a commit
+status** off when no branch rule requires the status.
 
 ## Turn it on
 
@@ -87,9 +109,9 @@ Turn it on in **Settings → Pull requests** (off by default). It needs:
 
 - **`PIWI_SITE_URL`** set on the dashboard. Every link in the comment is built from it; without it nothing is posted,
   because a comment full of unreachable links is worse than no comment.
-- **An SCM credential with write access** to the repository, set instance-wide or per project: `repo` on GitHub, `api` on
-  GitLab, `repository` and `pullrequest` on Bitbucket. [Source control](/guide/source-control) explains where to set
-  it and what else uses it.
+- **A [GitHub App](/guide/github-app)** installed on the repository, or **an SCM credential with write
+  access** to it, set instance-wide or per project: `repo` on GitHub, `api` on GitLab, `repository` and `pullrequest`
+  on Bitbucket. [Source control](/guide/source-control) explains where to set it and what else uses it.
 - **Branch and commit metadata on the run**, which the reporter [detects automatically](/guide/ci#what-gets-detected).
 
 ## Limits
@@ -97,8 +119,9 @@ Turn it on in **Settings → Pull requests** (off by default). It needs:
 - Pull-request feedback posts on GitHub, GitLab and Bitbucket Cloud, not on Bitbucket Server or Data Center. On
   Bitbucket the commit status is a build status keyed by the status context, shown on the pull request of the run's
   branch, and the comment's marker is a link reference definition, which Markdown does not render.
-- Piwi only ever edits a comment it wrote itself (identified by a hidden marker), so a human comment is never
-  overwritten.
+- Piwi only ever edits a comment it wrote itself (identified by a hidden marker naming its project and suite), so a
+  human comment is never overwritten. On GitHub it looks through the pull request's first 1,000 comments.
+- The settings are the instance's: every project posts with the same rules and names.
 - Everything here is best-effort: the run is already stored by the time it runs, and a missing token or an unreachable
   host is logged rather than failing your pipeline.
 - A comment reports; it does not block. To fail the build on a policy, use the [CI merge gate](./merge-gate).

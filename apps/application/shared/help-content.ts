@@ -1419,9 +1419,15 @@ export const HELP_TOPICS = {
   },
   'settings.pr-feedback': {
     title: 'Pull-request feedback',
-    text: 'When a run finishes on a branch with an open pull request, Piwi can post a summary comment — new failures separated from pre-existing ones, with suggested locators — and set a commit status. Needs PIWI_SITE_URL and an SCM credential with write access.',
+    text: 'When a run finishes on a branch with an open pull request, Piwi can post a summary comment — new failures separated from pre-existing ones, with suggested locators — set a commit status on the head commit, and publish a check run. Each project and suite gets its own comment and status. Needs PIWI_SITE_URL, and a GitHub App or an SCM credential with write access.',
     doc: 'features/pr-feedback',
     envVars: ['PIWI_SITE_URL'],
+  },
+  'settings.pr-feedback-check-run': {
+    title: 'Check run',
+    text: 'A GitHub check with the run’s summary and an annotation on each failing test’s line, flaky tests as warnings. Only a GitHub App publishes one: set `PIWI_GITHUB_APP_ID` and `PIWI_GITHUB_APP_PRIVATE_KEY`, and install the App on the repository.',
+    doc: 'features/pr-feedback#check-runs',
+    envVars: ['PIWI_GITHUB_APP_ID', 'PIWI_GITHUB_APP_PRIVATE_KEY', 'PIWI_GITHUB_APP_HOST'],
   },
   'settings.auto-heal': {
     title: 'Auto-heal pull requests',

@@ -1485,6 +1485,13 @@
       "when": 1797068812986,
       "tag": "0211_project_repository_url_without_port",
       "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1797352642214,
+      "tag": "0212_quick_cassandra_nova",
+      "breakpoints": true
     }
   ]
 }

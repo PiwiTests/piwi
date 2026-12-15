@@ -357,11 +357,17 @@ export abstract class ScmProvider {
    * comment, for the run's PR feedback record. Null when nothing was posted
    * (the credential refused it included); `id` is null when the host did not say.
    */
-  async postPullRequestComment(prNumber: number, marker: string, body: string): Promise<ScmPostedComment | null> {
+  async postPullRequestComment(
+    prNumber: number,
+    marker: string,
+    body: string,
+    /** A marker whose comment the post takes over when none carries `marker`: `body` then replaces it. */
+    adopt?: string,
+  ): Promise<ScmPostedComment | null> {
     try {
       return await this.write(
         { feature: 'scm-comment', subject: { type: 'pull-request', id: String(prNumber) } },
-        () => this.doPostPullRequestComment(prNumber, marker, body),
+        () => this.doPostPullRequestComment(prNumber, marker, body, adopt),
         (posted) => (posted ? null : 'The host did not accept the comment.'),
       );
     } catch {
@@ -374,6 +380,7 @@ export abstract class ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
+    _adopt?: string,
   ): Promise<ScmPostedComment | null> {
     return (await this.upsertPullRequestComment(prNumber, marker, body)) ? { id: null } : null;
   }

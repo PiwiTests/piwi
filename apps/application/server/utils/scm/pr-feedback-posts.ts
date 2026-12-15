@@ -1,16 +1,18 @@
 /**
  * The pull-request feedback record: one row per run that reached its pull
- * request or commit, naming the host, the pull request, Piwi's comment and
- * every commit status context the host accepted. Written by
+ * request or commit, naming the host, the pull request, Piwi's comment, its
+ * check run, the verdict posted and every commit status context the host
+ * accepted. Written by
  * `postRunPrFeedback` and by the gate's commit status; Setup reads it to mark
  * pull-request feedback active.
  */
-import { and, eq, gt } from 'drizzle-orm';
+import { and, desc, eq, gt, lt } from 'drizzle-orm';
 import { prFeedbackPosts } from '../../database/schema';
 import { detectScmHost } from '#shared/scm-urls';
 import type { DbClient } from '../../database';
 import type { VerifiedFix } from '../fix-verification';
 import { sameRepository } from './git-url';
+import type { PrOutcome } from '#shared/pr-feedback';
 
 export interface PrFeedbackPostInput {
   projectId: number;
@@ -22,9 +24,16 @@ export interface PrFeedbackPostInput {
   statuses?: string[];
   /** The clusters the comment reported fixed; kept when this post names none. */
   fixes?: VerifiedFix[];
+  /** The run's suite (`runSuite`), null for none. */
+  suite?: string | null;
+  /** The verdict posted; kept when this post names none. */
+  outcome?: PrOutcome | null;
+  /** The host's id of the run's completed check run; kept when this post names none. */
+  checkRunId?: string | null;
 }
 
 export interface PrFeedbackPost {
+  projectId: number;
   runId: number;
   provider: string;
   repositoryUrl: string;
@@ -33,6 +42,10 @@ export interface PrFeedbackPost {
   statuses: string[];
   /** The clusters the run verified as fixed, as its comment reported them. */
   fixes: VerifiedFix[];
+  suite: string | null;
+  outcome: PrOutcome | null;
+  /** The host's id of the run's completed check run, null when none was. */
+  checkRunId: string | null;
 }
 
 /** A run's pull-request number from its SCM metadata, when the CI provider exposed one. */
@@ -47,6 +60,7 @@ export async function readPrFeedbackPost(db: DbClient, runId: number): Promise<P
   const [row] = await db.select().from(prFeedbackPosts).where(eq(prFeedbackPosts.runId, runId));
   if (!row) return null;
   return {
+    projectId: row.projectId,
     runId: row.runId,
     provider: row.provider,
     repositoryUrl: row.repositoryUrl,
@@ -54,21 +68,70 @@ export async function readPrFeedbackPost(db: DbClient, runId: number): Promise<P
     commentId: row.commentId ?? null,
     statuses: Array.isArray(row.statuses) ? (row.statuses as string[]) : [],
     fixes: Array.isArray(row.fixes) ? (row.fixes as VerifiedFix[]) : [],
+    suite: row.suite ?? null,
+    outcome: row.outcome === 'success' || row.outcome === 'failure' ? row.outcome : null,
+    checkRunId: row.checkRunId ?? null,
   };
 }
 
 /**
- * Whether a run later than `post`'s posted on the same pull request. The
+ * The verdict the last earlier run of the project and suite posted on the pull
+ * request, or null when none posted one: what `commentWhen: 'change'` compares
+ * a run's verdict to.
+ */
+export async function previousPostedOutcome(
+  db: DbClient,
+  input: { projectId: number; runId: number; repositoryUrl: string; prNumber: number; suite: string | null },
+): Promise<PrOutcome | null> {
+  const rows = await db
+    .select({
+      repositoryUrl: prFeedbackPosts.repositoryUrl,
+      suite: prFeedbackPosts.suite,
+      outcome: prFeedbackPosts.outcome,
+    })
+    .from(prFeedbackPosts)
+    .where(
+      and(
+        eq(prFeedbackPosts.projectId, input.projectId),
+        eq(prFeedbackPosts.prNumber, input.prNumber),
+        lt(prFeedbackPosts.runId, input.runId),
+      ),
+    )
+    .orderBy(desc(prFeedbackPosts.runId))
+    .limit(PREVIOUS_POSTS_SCANNED);
+  const previous = rows.find(
+    (row) =>
+      (row.suite ?? null) === input.suite &&
+      (row.outcome === 'success' || row.outcome === 'failure') &&
+      sameRepository(row.repositoryUrl, input.repositoryUrl),
+  );
+  return (previous?.outcome as PrOutcome | undefined) ?? null;
+}
+
+/** Earlier posts of a pull request read to find its suite's last verdict. */
+const PREVIOUS_POSTS_SCANNED = 50;
+
+/**
+ * Whether a later run of `post`'s project and suite posted on the same pull
+ * request: the comment and the check run it would refresh are that run's. The
  * repositories are compared whatever form each post stored (https or SSH, a
  * host alias, case).
  */
 export async function hasNewerPostOnPullRequest(db: DbClient, post: PrFeedbackPost): Promise<boolean> {
   if (post.prNumber == null) return false;
   const later = await db
-    .select({ repositoryUrl: prFeedbackPosts.repositoryUrl })
+    .select({ repositoryUrl: prFeedbackPosts.repositoryUrl, suite: prFeedbackPosts.suite })
     .from(prFeedbackPosts)
-    .where(and(eq(prFeedbackPosts.prNumber, post.prNumber), gt(prFeedbackPosts.runId, post.runId)));
-  return later.some((row) => sameRepository(row.repositoryUrl, post.repositoryUrl));
+    .where(
+      and(
+        eq(prFeedbackPosts.projectId, post.projectId),
+        eq(prFeedbackPosts.prNumber, post.prNumber),
+        gt(prFeedbackPosts.runId, post.runId),
+      ),
+    );
+  return later.some(
+    (row) => (row.suite ?? null) === post.suite && sameRepository(row.repositoryUrl, post.repositoryUrl),
+  );
 }
 
 /**
@@ -82,11 +145,14 @@ export async function recordPrFeedbackPost(db: DbClient, input: PrFeedbackPostIn
   const prNumber = input.prNumber ?? existing?.prNumber ?? null;
   const commentId = input.commentId ?? existing?.commentId ?? null;
   const fixes = input.fixes ?? existing?.fixes ?? null;
+  const suite = input.suite !== undefined ? input.suite : (existing?.suite ?? null);
+  const outcome = input.outcome ?? existing?.outcome ?? null;
+  const checkRunId = input.checkRunId ?? existing?.checkRunId ?? null;
   const now = new Date();
   if (existing) {
     await db
       .update(prFeedbackPosts)
-      .set({ prNumber, commentId, statuses, fixes, updatedAt: now })
+      .set({ prNumber, commentId, statuses, fixes, suite, outcome, checkRunId, updatedAt: now })
       .where(eq(prFeedbackPosts.runId, input.runId));
     return;
   }
@@ -101,11 +167,14 @@ export async function recordPrFeedbackPost(db: DbClient, input: PrFeedbackPostIn
       commentId,
       statuses,
       fixes,
+      suite,
+      outcome,
+      checkRunId,
       createdAt: now,
       updatedAt: now,
     })
     .onConflictDoUpdate({
       target: prFeedbackPosts.runId,
-      set: { prNumber, commentId, statuses, fixes, updatedAt: now },
+      set: { prNumber, commentId, statuses, fixes, suite, outcome, checkRunId, updatedAt: now },
     });
 }

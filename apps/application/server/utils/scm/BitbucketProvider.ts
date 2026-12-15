@@ -516,12 +516,15 @@ export class BitbucketProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
+    adopt?: string,
   ): Promise<ScmPostedComment | null> {
     if (!this.token || !Number.isSafeInteger(prNumber) || prNumber <= 0) return null;
     const hidden = bitbucketCommentMarker(marker);
     try {
-      // Only a comment carrying the marker is ever edited, so a human comment is never overwritten.
-      const existingId = await this.findMarkedComment(prNumber, hidden);
+      // Only a comment carrying the marker (or the one to adopt) is ever edited, so a human comment is never overwritten.
+      let existingId = await this.findMarkedComment(prNumber, hidden);
+      if (existingId === null && adopt)
+        existingId = await this.findMarkedComment(prNumber, bitbucketCommentMarker(adopt));
       // Comments that could not all be read may hold Piwi's: posting another would duplicate it.
       if (existingId === undefined) return null;
       const comments = `${this.base}/pullrequests/${prNumber}/comments`;

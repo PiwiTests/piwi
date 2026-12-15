@@ -23,25 +23,29 @@ const scm = vi.hoisted(() => ({
 vi.mock('../../server/utils/scm', () => ({
   hasScmCredential: async () => true,
   scmProviderForUrl: () => null,
-  createScmProvider: async (url: string) =>
-    url.includes('unsupported')
-      ? null
-      : {
-          async fetchPullRequest(number: number) {
-            scm.lookups.push(number);
-            const pr = scm.prs[number] ?? { state: 'open' };
-            if (pr === 'throw') throw new Error('SCM exploded');
-            return { title: null, state: pr.state, author: null, url: null, updatedAt: pr.updatedAt ?? null };
-          },
-          async postCommitStatus(sha: string, status: ScmCommitStatus) {
-            scm.statuses.push({ sha, status });
-            return true;
-          },
-          async getDefaultBranch() {
-            return null;
-          },
-        },
+  createFeedbackProvider: async (url: string) => provider(url),
+  createScmProvider: async (url: string) => provider(url),
 }));
+
+function provider(url: string) {
+  return url.includes('unsupported')
+    ? null
+    : {
+        async fetchPullRequest(number: number) {
+          scm.lookups.push(number);
+          const pr = scm.prs[number] ?? { state: 'open' };
+          if (pr === 'throw') throw new Error('SCM exploded');
+          return { title: null, state: pr.state, author: null, url: null, updatedAt: pr.updatedAt ?? null };
+        },
+        async postCommitStatus(sha: string, status: ScmCommitStatus) {
+          scm.statuses.push({ sha, status });
+          return true;
+        },
+        async getDefaultBranch() {
+          return null;
+        },
+      };
+}
 
 // The schema barrel picks the PostgreSQL schema at import time when
 // PIWI_DATABASE_URL is set, so clear it before the modules under test load.
@@ -306,6 +310,7 @@ describe('the pull-request feedback record', () => {
       statuses: ['piwi/tests', 'piwi/tests/gate'],
     });
     expect(await readPrFeedbackPost(db as never, run)).toEqual({
+      projectId: 1,
       runId: run,
       provider: 'github',
       repositoryUrl: REPO,
@@ -313,6 +318,9 @@ describe('the pull-request feedback record', () => {
       commentId: '991',
       statuses: ['piwi/tests', 'piwi/tests/gate'],
       fixes: [fix],
+      suite: null,
+      outcome: null,
+      checkRunId: null,
     });
   });
 

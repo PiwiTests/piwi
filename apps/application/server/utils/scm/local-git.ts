@@ -610,8 +610,13 @@ export class LocalGitProvider extends ScmProvider {
     return this.hosted.upsertPullRequestComment(prNumber, marker, body);
   }
 
-  override postPullRequestComment(prNumber: number, marker: string, body: string): Promise<ScmPostedComment | null> {
-    return this.hosted.postPullRequestComment(prNumber, marker, body);
+  override postPullRequestComment(
+    prNumber: number,
+    marker: string,
+    body: string,
+    adopt?: string,
+  ): Promise<ScmPostedComment | null> {
+    return this.hosted.postPullRequestComment(prNumber, marker, body, adopt);
   }
 
   override postCommitStatus(sha: string, status: ScmCommitStatus): Promise<boolean> {

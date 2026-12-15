@@ -9,6 +9,7 @@ import {
   buildPrComment,
   isQuietRun,
   DEFAULT_PR_FEEDBACK,
+  MAX_CHECK_ANNOTATIONS,
   PR_COMMENT_MARKER,
   PR_EXCERPT_MAX,
   HOOK_OPENED,
@@ -65,9 +66,25 @@ describe('resolvePrFeedbackSettings', () => {
     expect(resolvePrFeedbackSettings({ enabled: true }).enabled).toBe(true);
   });
 
-  test('comment and status default on, onlyOnFailure defaults off', () => {
+  test('comment, status and check run default on, commenting on every run', () => {
     const resolved = resolvePrFeedbackSettings({ enabled: true });
-    expect(resolved).toMatchObject({ comment: true, status: true, onlyOnFailure: false });
+    expect(resolved).toMatchObject({ comment: true, status: true, commentWhen: 'always', checkRun: true });
+  });
+
+  test('reads a stored onlyOnFailure as commenting on failure, unless commentWhen says otherwise', () => {
+    expect(resolvePrFeedbackSettings({ onlyOnFailure: true }).commentWhen).toBe('failure');
+    expect(resolvePrFeedbackSettings({ onlyOnFailure: false }).commentWhen).toBe('always');
+    expect(resolvePrFeedbackSettings({ onlyOnFailure: true, commentWhen: 'change' }).commentWhen).toBe('change');
+    expect(resolvePrFeedbackSettings({ commentWhen: 'sometimes' as never }).commentWhen).toBe('always');
+  });
+
+  test('holds the check run settings to their bounds', () => {
+    expect(resolvePrFeedbackSettings({ checkName: '   ' }).checkName).toBe('Piwi');
+    expect(resolvePrFeedbackSettings({ checkName: 'x'.repeat(200) }).checkName).toHaveLength(80);
+    expect(resolvePrFeedbackSettings({ maxAnnotations: 5000 }).maxAnnotations).toBe(MAX_CHECK_ANNOTATIONS);
+    expect(resolvePrFeedbackSettings({ maxAnnotations: -3 }).maxAnnotations).toBe(0);
+    expect(resolvePrFeedbackSettings({ maxAnnotations: 'many' as never }).maxAnnotations).toBe(50);
+    expect(resolvePrFeedbackSettings({ checkNeutral: 'yes' as never }).checkNeutral).toBe(false);
   });
 
   test('falls back to the default status context when blank', () => {
@@ -437,7 +454,7 @@ describe('buildCommitStatus', () => {
 });
 
 describe('isQuietRun', () => {
-  const onlyOnFailure = { onlyOnFailure: true };
+  const onlyOnFailure = { commentWhen: 'failure' } as const;
 
   test('keeps the comment off a run whose only failures are quarantined', () => {
     expect(isQuietRun(onlyOnFailure, summary({ failedTests: 2, passedTests: 118, quarantinedFailures: 2 }))).toBe(true);
@@ -454,8 +471,19 @@ describe('isQuietRun', () => {
     );
   });
 
-  test('posts every run when only-on-failure is off', () => {
-    expect(isQuietRun({ onlyOnFailure: false }, summary())).toBe(false);
+  test('posts every run when commenting on every run', () => {
+    expect(isQuietRun({ commentWhen: 'always' }, summary())).toBe(false);
+    expect(isQuietRun({ commentWhen: 'always' }, summary({ failedTests: 2 }), 'failure')).toBe(false);
+  });
+
+  test('when the verdict changes, posts the first failure and the fix, and keeps a first green run quiet', () => {
+    const change = { commentWhen: 'change' } as const;
+    const failing = summary({ status: 'failed', failedTests: 2, passedTests: 118 });
+    expect(isQuietRun(change, summary())).toBe(true);
+    expect(isQuietRun(change, failing)).toBe(false);
+    expect(isQuietRun(change, failing, 'failure')).toBe(true);
+    expect(isQuietRun(change, summary(), 'failure')).toBe(false);
+    expect(isQuietRun(change, summary(), 'success')).toBe(true);
   });
 
   test('posts a green run whose change left a file unreached, and not for changed lines unrun alone', () => {
@@ -949,8 +977,8 @@ describe('new leaks', () => {
     expect(body).toContain(
       '#### 🟢 Closed by this change (2)\n\nOpen on `main`, and not in this run, where a test of its file passed and none failed.\n\n- **Leaked context** · `tests/cart.spec.ts:12`\n- **Left running server** · `tests/reports.spec.ts:30`',
     );
-    expect(isQuietRun({ onlyOnFailure: true }, summary({ newLeaks: closed }))).toBe(false);
-    expect(isQuietRun({ onlyOnFailure: true }, summary({ newLeaks: { ...closed, closed: [] } }))).toBe(true);
+    expect(isQuietRun({ commentWhen: 'failure' }, summary({ newLeaks: closed }))).toBe(false);
+    expect(isQuietRun({ commentWhen: 'failure' }, summary({ newLeaks: { ...closed, closed: [] } }))).toBe(true);
   });
 
   test('adds nothing when the branch introduced no leak', () => {

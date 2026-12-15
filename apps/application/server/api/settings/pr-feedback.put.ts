@@ -5,11 +5,12 @@ import { requestAuditActor } from '../../utils/audit';
 import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { getPrFeedbackSettings } from '../../utils/scm/pr-feedback-settings';
+import { githubAppStatus } from '../../utils/scm/github-app';
 import {
   DEFAULT_PR_FEEDBACK,
   PR_FEEDBACK_KEY,
   resolvePrFeedbackSettings,
-  type PrFeedbackSettings,
+  type StoredPrFeedbackSettings,
 } from '#shared/pr-feedback';
 
 defineRouteMeta({
@@ -27,7 +28,7 @@ export default eventHandler(async (event) => {
   const db = await getDatabase();
   const before = await getPrFeedbackSettings(db);
 
-  const body = (await readBody(event)) as { settings?: Partial<PrFeedbackSettings> | null };
+  const body = (await readBody(event)) as { settings?: StoredPrFeedbackSettings | null };
 
   if (body.settings === null) {
     await deleteAppSetting(db, PR_FEEDBACK_KEY);
@@ -44,5 +45,6 @@ export default eventHandler(async (event) => {
     settings,
     defaults: DEFAULT_PR_FEEDBACK,
     siteUrlConfigured: Boolean(process.env.PIWI_SITE_URL?.trim()),
+    githubApp: githubAppStatus(),
   };
 });

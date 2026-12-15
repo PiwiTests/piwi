@@ -104,7 +104,8 @@ key `piwi gate` uses) is stored with its policy, its verdict, its violations and
 judged. Any other reader of the project gets the verdict only: nothing is stored or posted.
 
 - **A commit status of its own.** Turn on **Gate status** under **Project → Settings → Source control**, and each
-  stored verdict is also posted as your status context plus `/gate` (`piwi/tests/gate`): green with *Gate policy
+  stored verdict is also posted as your status context plus `/gate` (`piwi/tests/gate`, `piwi/tests/gate / smoke` for
+  a run of a [suite](/features/pr-feedback#several-suites-on-one-pull-request)) on the pull request's head commit: green with *Gate policy
   satisfied*, red with the first violation. A branch rule can then require the gate rather than the run. It needs
   [pull-request feedback](/features/pr-feedback#turn-it-on) on, with **Set a commit status**, and `PIWI_SITE_URL`
   set, since the status links the run. An inconclusive verdict posts nothing.
