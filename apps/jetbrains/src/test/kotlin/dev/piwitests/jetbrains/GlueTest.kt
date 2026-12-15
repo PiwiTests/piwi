@@ -4947,4 +4947,14 @@ class GlueTest {
         assertEquals(Glue.testsResultsKey(runs), Glue.testsResultsKey(RunStatusResult(listOf(RunStatus(root = "/w", failures = 1)))))
         assertNotEquals(Glue.testsResultsKey(runs), Glue.testsResultsKey(RunStatusResult(listOf(RunStatus(root = "/w", failures = 2)))))
     }
+
+    @Test
+    fun testTheRunsWindowShowsThePageAgainWhenItsAddressChanged() {
+        val shown = "http://127.0.0.1:4100/runs/#pass=aaa"
+        assertFalse(Glue.showsRunsWindowAgain(shown, "http://127.0.0.1:4100/runs/#pass=bbb"))
+        assertTrue(Glue.showsRunsWindowAgain(shown, "http://127.0.0.1:4200/runs/#pass=bbb"))
+        assertTrue(Glue.showsRunsWindowAgain(shown, "http://127.0.0.1:4100/runs/?ref=r1#pass=bbb"))
+        assertFalse(Glue.showsRunsWindowAgain("http://127.0.0.1:4100/runs/?ref=r1#pass=a", "http://127.0.0.1:4100/runs/?ref=r1#pass=b"))
+        assertFalse(Glue.showsRunsWindowAgain("http://127.0.0.1:4100/runs/?ref=r1#pass=a", "http://127.0.0.1:4100/runs/#pass=b"))
+    }
 }

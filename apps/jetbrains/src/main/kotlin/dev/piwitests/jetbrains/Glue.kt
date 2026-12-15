@@ -3222,10 +3222,22 @@ object Glue {
     private fun clipped(title: String): String =
         if (title.length <= STATUS_CALL_MAX) title else title.take(STATUS_CALL_MAX - 1).trimEnd() + "…"
 
-    /** What the developer reads as a teammate asks to watch a run that is not shared live (`piwi/askToWatch`). */
     /** What a notification says of a test that waits for a person (`piwi/openRunsWindow`). */
     fun waitsForPersonText(text: String): String = "A test waits for you: $text"
 
+    /**
+     * Whether the Runs window showing `shown` shows the page again for `next`: the service listens elsewhere now, or
+     * `next` names a run to show first that `shown` does not. An address's fragment, a pass of its own each time, counts
+     * for nothing.
+     */
+    fun showsRunsWindowAgain(shown: String, next: String): Boolean {
+        val before = java.net.URI(shown)
+        val after = java.net.URI(next)
+        val origin = { uri: java.net.URI -> "${uri.scheme}://${uri.host}:${uri.port}" }
+        return origin(before) != origin(after) || (!after.rawQuery.isNullOrEmpty() && after.rawQuery != before.rawQuery)
+    }
+
+    /** What the developer reads as a teammate asks to watch a run that is not shared live (`piwi/askToWatch`). */
     fun askToWatchText(by: String, run: Int?): String = "$by asks to watch ${run?.let { "run #$it" } ?: "this run"} live."
 
     private fun views(count: Int): String = if (count == 1) "1 view" else "$count views"

@@ -2276,6 +2276,17 @@ export function runOptionPicks(
 }
 
 /**
+ * Whether the Runs window showing `shown` shows the page again for `next`: the service listens elsewhere now, or
+ * `next` names a run to show first that `shown` does not. An address's fragment, a pass of its own each time, counts
+ * for nothing.
+ */
+export function showsRunsWindowAgain(shown: string, next: string): boolean {
+  const before = new URL(shown);
+  const after = new URL(next);
+  return before.origin !== after.origin || (after.search !== '' && after.search !== before.search);
+}
+
+/**
  * The Runs window panel's document: the hub's page (`address`, on a loopback `http:` origin) in a frame filling the
  * panel. Its policy runs no script of its own and frames that origin alone.
  */
@@ -2290,7 +2301,7 @@ export function runsWindowHtml(address: string): string {
 <style>html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; } iframe { border: 0; width: 100%; height: 100%; display: block; }</style>
 </head>
 <body>
-<iframe src="${attribute(address)}" title="Runs window" allow="clipboard-read; clipboard-write"></iframe>
+<iframe src="${attribute(address)}" title="Runs window" allow="clipboard-write"></iframe>
 </body>
 </html>
 `;

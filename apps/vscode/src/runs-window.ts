@@ -2,7 +2,9 @@
  * The Runs window the editor service's hub serves (`piwi/runsWindow`), in a webview panel that frames the page at the
  * address the browser's machine reaches it at (`runsWindowHere`): every worker of the window's runs live, their
  * timeline and their controls. Opened by **Open the Runs window**, and as the service asks (`piwi/openRunsWindow`): a
- * test waits for a person, who is told what it needs. One panel: opening it again brings it forward.
+ * test waits for a person, who is told what it needs. One panel: opening it again brings it forward, showing the page
+ * again when its address changed (the service started again, or another run is to show first), each address with a
+ * pass of its own to the page.
  */
 import * as vscode from 'vscode';
 import type { LanguageClient } from 'vscode-languageclient/node';
@@ -16,7 +18,7 @@ import {
   type RunsWindowParams,
   type RunsWindowResult,
 } from '@piwitests/editor/protocol';
-import { runsWindowHtml } from './glue';
+import { runsWindowHtml, showsRunsWindowAgain } from './glue';
 import { runTargetArg } from './run-control';
 import { runsWindowHere } from './send-listener';
 
@@ -24,8 +26,12 @@ const TITLE = 'Piwi: Runs window';
 const NO_WINDOW = 'The Piwi service serves no Runs window: its hub is not listening.';
 const NOT_HERE = 'The Runs window cannot open here: this remote window forwards no loopback address to it.';
 
+/** An address of the page without its fragment, which holds a pass of its own each time. */
+const pageOf = (address: string): string => address.split('#')[0]!;
+
 export function registerRunsWindow(context: vscode.ExtensionContext, lc: LanguageClient): void {
   let panel: vscode.WebviewPanel | null = null;
+  let shown = '';
 
   const show = async (url: string | null) => {
     if (!url) return void vscode.window.showWarningMessage(NO_WINDOW);
@@ -39,6 +45,10 @@ export function registerRunsWindow(context: vscode.ExtensionContext, lc: Languag
     }).catch(() => null);
     if (!here) return void vscode.window.showWarningMessage(NOT_HERE);
     if (panel) {
+      if (showsRunsWindowAgain(shown, here)) {
+        panel.webview.html = runsWindowHtml(here);
+        shown = pageOf(here);
+      }
       panel.reveal(undefined, true);
       return;
     }
@@ -51,6 +61,7 @@ export function registerRunsWindow(context: vscode.ExtensionContext, lc: Languag
     );
     made.iconPath = vscode.Uri.joinPath(context.extensionUri, 'media', 'piwi.svg');
     made.webview.html = runsWindowHtml(here);
+    shown = pageOf(here);
     made.onDidDispose(() => {
       if (panel === made) panel = null;
     });
