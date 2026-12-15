@@ -10,7 +10,8 @@
  * reporter, where it does not), and **Take over** there, which watches the lane, pauses the test at its next call
  * and turns Interact on at that stop, where **Give back and resume** turns it off and resumes (while the Pause waits in
  * a long call, a line offers Assist meanwhile); while a Pause waits for the call the test runs, **End the test**, which
- * gives the call up; then, under **Code**, **Assert a region** and **Mock a request**, whose code comes to the window to copy, held
+ * gives the call up; then, under **Code**, **Pick**, **Record** and **Assert** where the stop takes them, and **Assert a
+ * region** and **Mock a request**, whose code comes to the window to copy at a host that says so (`codeToCopy`), held
  * until the page is watched where the stop takes them only then (`heldUntilWatched`). What a command answered, or what
  * a code made at this stop came to, shows under them, read out, while the worker stands there. Then its page, in its
  * card: the lane's while it is watched (`DesktopRunLaneView`), else the stop's (`DesktopRunStopPage`), who watches it
@@ -186,10 +187,11 @@ const code = computed(() => controls.value.filter((what) => !STEERING.has(what))
 const runningWatch = computed(() => (stop.value ? null : laneWatch.value));
 
 /**
- * The tray's own title of a control, null for one the run model's title fits: the code a stop makes comes to this
- * window to copy, never to an editor.
+ * The window's own title of a control, null for one the run model's title fits: at a host whose stop's code comes to
+ * this window to copy (`codeToCopy`), Assert a region and Mock a request say so.
  */
 function ownTitle(what: Control): string | null {
+  if (!host.codeToCopy) return null;
   if (what === 'assert-region') return t('runui_workerAssertRegionTitle', { method: 'toMatchAriaSnapshot' });
   if (what === 'mock') return t('runui_workerMockTitle', { method: 'page.route' });
   return null;

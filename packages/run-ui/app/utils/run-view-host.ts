@@ -44,9 +44,17 @@ export interface RunViewHost {
   placeLink: Component | null;
   /** **Inspect** of a watched lane; the lane offers none without it. */
   inspect: RunViewInspect | null;
+  /**
+   * Whether the code of **Assert a region** and **Mock a request** comes to this window to copy (the desktop app's
+   * hub), which their titles say; else it goes to the editor that writes it, as the run model's titles say.
+   */
+  codeToCopy: boolean;
 }
 
 export const RUN_VIEW_HOST: InjectionKey<RunViewHost> = Symbol('run-view-host');
 
-/** What the live view shows when its host provides nothing: no page window, no link to the file, no Inspect. */
-export const PLAIN_RUN_VIEW_HOST: RunViewHost = { pageWindow: null, placeLink: null, inspect: null };
+/**
+ * What the live view shows when its host provides nothing: no page window, no link to the file, no Inspect, and the
+ * code of a stop going to the editor.
+ */
+export const PLAIN_RUN_VIEW_HOST: RunViewHost = { pageWindow: null, placeLink: null, inspect: null, codeToCopy: false };
