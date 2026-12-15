@@ -65,6 +65,11 @@ const INTENTIONALLY_EXCLUDED = new Set([
   'GET /api/desktop/notifications', // desktop build only; the shell shows the notifications it streams
   'GET /api/desktop/live', // desktop build only; Piwi Picker reads the hub of the desktop app's runs
   'GET /api/desktop/runs/events', // desktop build only; the window's stream of the runs the shell starts
+  'GET /api/desktop/tests', // desktop build only; the Runs window lists a linked folder's tests with its Playwright
+  'GET /api/desktop/tests/projects', // desktop build only; the projects whose folder the Runs window can list
+  'POST /api/desktop/tests/run', // desktop build only; the Runs window runs tests through the main window
+  'GET /api/desktop/tests/watch', // desktop build only; the tests a project watches (Run on change)
+  'PUT /api/desktop/tests/watch', // desktop build only; watches a linked folder for Run on change
   'POST /api/desktop/runs/commands', // desktop build only; the window's commands to those runs
   'POST /api/desktop/runs/picks', // desktop build only; the locators those runs' tests pick, for the window to copy
   'POST /api/desktop/runs/started', // desktop build only; the shell says what it started a run with
