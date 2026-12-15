@@ -33,16 +33,22 @@ export interface DesktopRunCase {
   project: string | null;
 }
 
+/** What a change made while a run of watch mode goes on does: waits for its end, or stops it. */
+export type DesktopWatchBusy = 'queue' | 'stop';
+
 /** What the window asks to run or to watch. */
 export interface DesktopTestsBody {
   projectId: number;
   cases: DesktopRunCase[];
+  /** A watch's answer to a change during its run; the one set before when absent. */
+  busy?: DesktopWatchBusy;
 }
 
 /** The tests a project watches. */
 export interface DesktopTestsWatch {
   projectId: number;
   cases: DesktopRunCase[];
+  busy: DesktopWatchBusy;
   /** Why watching stopped (the folder went, the watcher failed); null while it watches or watches nothing. */
   error: string | null;
 }
@@ -85,12 +91,13 @@ export function desktopRunCaseOf(value: unknown): DesktopRunCase | null {
 /** A run or watch body, checked field by field; null when it is not one. `empty` lets a watch name no case. */
 export function desktopTestsBodyOf(value: unknown, { empty = false } = {}): DesktopTestsBody | null {
   if (typeof value !== 'object' || value === null) return null;
-  const { projectId, cases } = value as Record<string, unknown>;
+  const { projectId, cases, busy } = value as Record<string, unknown>;
   if (!Number.isInteger(projectId) || (projectId as number) < 1) return null;
   if (!Array.isArray(cases) || cases.length > MAX_RUN_CASES || (!empty && cases.length === 0)) return null;
+  if (busy !== undefined && busy !== 'queue' && busy !== 'stop') return null;
   const read = cases.map(desktopRunCaseOf);
   if (read.some((c) => c === null)) return null;
-  return { projectId: projectId as number, cases: read as DesktopRunCase[] };
+  return { projectId: projectId as number, cases: read as DesktopRunCase[], ...(busy ? { busy } : {}) };
 }
 
 /** The key of a case: two cases of one key name the same tests. */
@@ -101,10 +108,83 @@ export function desktopRunCaseKey(c: DesktopRunCase): string {
 /** A run's title in the Local runs tray, from what it runs and how many times it runs each (`repeatEach`). */
 export function desktopTestsRunTitle(cases: readonly DesktopRunCase[], watched: boolean, repeatEach = 1): string {
   const first = cases[0];
+  const nodes = new Set(cases.map((c) => desktopRunCaseKey({ ...c, project: null }))).size;
+  const projects = cases.length > nodes ? ` in ${cases.length} projects` : '';
   const what =
-    cases.length === 1 && first
-      ? (first.titles?.at(-1) ?? first.file.split('/').pop() ?? first.file)
-      : `${cases.length} tests`;
+    nodes === 1 && first
+      ? `${first.titles?.at(-1) ?? first.file.split('/').pop() ?? first.file}${projects}`
+      : `${nodes} tests`;
   const times = repeatEach > 1 ? ` ×${repeatEach}` : '';
   return watched ? `On change: ${what}${times}` : `Runs window: ${what}${times}`;
+}
+
+/**
+ * A test a project's results name failed last, or else flaky among its latest executions (`getProjectTestCases`'s
+ * status): its spec as the results store it, its `describe` titles and title.
+ */
+export interface StoredTestTurn {
+  filePath: string;
+  titles: string[];
+  status: 'failed' | 'flaky';
+}
+
+/** What a team instance answers a connected app of a project's tests that failed last or are flaky. */
+export interface TeamTestHistory {
+  tests: StoredTestTurn[];
+  /**
+   * The spec paths the instance stores that share a file name with one of `tests`, each test's own path included: a
+   * spec stored under several folders is matched by its path alone (`storedTurnsOfFile`).
+   */
+  files: string[];
+  /** The instance holds more such tests, or such specs, than it sent. */
+  truncated: boolean;
+}
+
+/** The most tests a team instance sends, and a connected app reads, of one project's history. */
+export const MAX_TEAM_HISTORY_TESTS = 2000;
+/** The most spec paths a team instance sends, and a connected app reads, beside them. */
+export const MAX_TEAM_HISTORY_FILES = 2000;
+
+/** The file name of a spec path. */
+export const specFileName = (filePath: string): string => filePath.slice(filePath.lastIndexOf('/') + 1);
+
+/** A team instance's answer, checked field by field; null when it is not one. */
+export function teamTestHistoryOf(value: unknown): TeamTestHistory | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { tests, files, truncated } = value as Record<string, unknown>;
+  if (!Array.isArray(tests) || !Array.isArray(files)) return null;
+  const read: StoredTestTurn[] = [];
+  for (const entry of tests.slice(0, MAX_TEAM_HISTORY_TESTS)) {
+    const { filePath, titles, status } = (entry ?? {}) as Record<string, unknown>;
+    if (!isText(filePath) || (status !== 'failed' && status !== 'flaky')) continue;
+    if (!Array.isArray(titles) || !titles.length || titles.length > MAX_TITLES) continue;
+    if (!titles.every((t) => typeof t === 'string' && t.length <= MAX_TEXT)) continue;
+    read.push({ filePath, titles: titles as string[], status });
+  }
+  const paths = new Set(files.slice(0, MAX_TEAM_HISTORY_FILES).filter(isText));
+  for (const test of read) paths.add(test.filePath);
+  return {
+    tests: read,
+    files: [...paths],
+    truncated: truncated === true || tests.length > MAX_TEAM_HISTORY_TESTS || files.length > MAX_TEAM_HISTORY_FILES,
+  };
+}
+
+/** Whether the stored spec path `stored` names the spec `file` of the linked folder: the same path, or one above it. */
+const namesSpec = (stored: string, file: string) => stored === file || stored.endsWith(`/${file}`);
+
+/**
+ * The stored tests of the spec `file`, a path relative to the linked folder: those stored under that path or under a
+ * folder above it, or, when the results store it under several such paths, under that path alone. `paths` lists the
+ * spec paths the results store, when `rows` holds only some of their tests.
+ */
+export function storedTurnsOfFile<T extends { filePath: string }>(
+  file: string,
+  rows: readonly T[],
+  paths: readonly string[] = [],
+): T[] {
+  const candidates = rows.filter((row) => namesSpec(row.filePath, file));
+  const named = new Set(candidates.map((row) => row.filePath));
+  for (const stored of paths) if (namesSpec(stored, file)) named.add(stored);
+  return named.size > 1 ? candidates.filter((row) => row.filePath === file) : candidates;
 }

@@ -71,6 +71,7 @@ const INTENTIONALLY_EXCLUDED = new Set([
   'POST /api/desktop/tests/run', // desktop build only; the Runs window runs tests through the main window
   'GET /api/desktop/tests/watch', // desktop build only; the tests a project watches (Run on change)
   'PUT /api/desktop/tests/watch', // desktop build only; watches a linked folder for Run on change
+  'GET /api/desktop/tests/team', // desktop build only; the team instance's tests that failed last or are flaky
   'POST /api/desktop/runs/commands', // desktop build only; the window's commands to those runs
   'POST /api/desktop/runs/picks', // desktop build only; the locators those runs' tests pick, for the window to copy
   'POST /api/desktop/runs/started', // desktop build only; the shell says what it started a run with
@@ -151,6 +152,7 @@ const INTENTIONALLY_EXCLUDED = new Set([
   'GET /api/run-targets/projects/:id/run-variables',
   'GET /api/run-targets/projects',
   'GET /api/run-targets/projects/:id/test-comparison',
+  'GET /api/run-targets/projects/:id/test-history',
   'PUT /api/run-targets/self',
   // An MCP client's OAuth sign-in: the consent page answers a request the
   // authorize endpoint stored, and the client redeems a code for tokens. The

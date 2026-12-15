@@ -79,8 +79,9 @@ async function askTeam(
   | { ok: false; problem: DesktopTeamComparisonProblem; message: string }
 > {
   // An answer serves the connection that read it alone: a disconnect, a revoke or another key makes a new one.
+  const generation = runTargetGeneration();
   const keyOf = (instance: string | null, projectId: number | null) =>
-    JSON.stringify([runTargetGeneration(), instance, projectId, query]);
+    JSON.stringify([generation, instance, projectId, query]);
   const hit = kept.get(keyOf(runTargetConnection().instance, await teamProjectOfFolder(folder)));
   if (hit && now - hit.at < KEEP_MS) return { ok: true, ...hit.answer };
   const answered = await compareWithTeam(folder, query);
@@ -91,6 +92,7 @@ async function askTeam(
     return { ok: false, problem: 'unreadable', message: 'The team instance answered something this app cannot read.' };
   }
   const answer = { instance: answered.instance, projectId: answered.projectId, comparison: parsed.data };
+  if (runTargetGeneration() !== generation) return { ok: true, ...answer };
   kept.delete(cacheKey);
   kept.set(cacheKey, { at: now, answer });
   while (kept.size > KEEP_MAX) kept.delete(kept.keys().next().value!);

@@ -1413,7 +1413,8 @@ const REPRO_SCENE_STEPS = (() => {
  */
 /**
  * Answers the Runs window's Tests panel for a scene: one linked project, `acme-checkout`, its tests as Playwright lists
- * them, and one watched test (`/api/desktop/tests/*`, which the desktop server alone serves).
+ * them, one watched test, and what the team instance says of two of them (`/api/desktop/tests/*`, which the desktop
+ * server alone serves).
  */
 async function routeDesktopTests(page) {
   const projectId = 1;
@@ -1448,7 +1449,24 @@ async function routeDesktopTests(page) {
     route.fulfill(json({ projects: [{ projectId, name: 'checkout-web', folderName: 'acme-checkout' }] })),
   );
   await page.route('**/api/desktop/tests/watch**', (route) =>
-    route.fulfill(json({ projectId, cases: watched, error: null })),
+    route.fulfill(json({ projectId, cases: watched, busy: 'queue', error: null })),
+  );
+  await page.route('**/api/desktop/tests/team**', (route) =>
+    route.fulfill(
+      json({
+        status: 'ok',
+        instance: 'https://piwi.acme.test',
+        teamProjectId: 4,
+        history: {
+          tests: [
+            { filePath: 'e2e/tests/cart.spec.ts', titles: ['removes an item'], status: 'failed' },
+            { filePath: 'e2e/tests/checkout.spec.ts', titles: ['checkout', 'applies a coupon'], status: 'flaky' },
+          ],
+          files: ['e2e/tests/cart.spec.ts', 'e2e/tests/checkout.spec.ts'],
+          truncated: false,
+        },
+      }),
+    ),
   );
   await page.route('**/api/desktop/tests?**', (route) =>
     route.fulfill(json({ projectId, tests, errors: [], error: null, listedAt: new Date().toISOString() })),
