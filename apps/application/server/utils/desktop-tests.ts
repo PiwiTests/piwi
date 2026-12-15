@@ -9,7 +9,9 @@
  *    (`ImportGraph` of `@piwitests/editor/import-graph`), the changes of a moment gathered (`WATCH_SETTLE_MS`). While a
  *    run watch mode started still runs, the next waits for its end, the tests of every change gathered into one run.
  *    A changed file of the application runs again the watched tests whose coverage reached it, from the project's
- *    code reach (`getCodeReachForFile`), each test alone.
+ *    code reach (`getCodeReachForFile`), each test alone. The tests a change runs go in turn, by the project's results
+ *    (`watchOrder`): those holding a test that failed last first, then those holding a test flaky in its history, each
+ *    run `MAX_REPEAT_EACH` times, then the rest.
  *    The folder is watched while it has a watched test, its `node_modules`, `.git` and Playwright's outputs left out
  *    (on Linux, where a recursive watch watches every folder below, a watch of each other folder, `watchTree`).
  */
@@ -28,7 +30,10 @@ import {
   type DesktopTestsAnswer,
   type DesktopTestsWatch,
 } from '#shared/desktop-tests';
+import { MAX_REPEAT_EACH } from '#shared/desktop-agent-runs';
 import { UNATTENDED_RUN_SUFFIX } from '#shared/desktop-runs';
+import type { DrizzleDB } from '#shared/handlers/db';
+import { splitSuitePath } from '#shared/utils/suites';
 import { askWindowToStart } from './desktop-agent-runs';
 import { desktopLinkedFolders } from './desktop-links';
 
@@ -72,9 +77,68 @@ interface ProjectWatch {
   running: string | null;
   /** When that run was asked for (ms since the epoch). */
   runningSince: number;
-  /** The cases to run once it ends. */
-  queued: Map<string, DesktopRunCase>;
+  /** The cases to run once it ends, in turn by their results (`WATCH_TURNS`). */
+  queued: Record<WatchTurn, Map<string, DesktopRunCase>>;
   error: string | null;
+}
+
+/** The turns of watch mode's tests, in the order they run: what a test's last results say of it. */
+export const WATCH_TURNS = ['failed', 'flaky', 'rest'] as const;
+export type WatchTurn = (typeof WATCH_TURNS)[number];
+
+/** A test the project's results name failed last or flaky in its history: its spec and its title path. */
+export interface TestHistory extends ReachedTest {
+  status: 'failed' | 'flaky';
+}
+
+/** The tests of `files`, specs of the linked folder, that the project's results name failed last or flaky. */
+async function projectHistory(projectId: number, files: readonly string[]): Promise<TestHistory[]> {
+  const { getDatabase } = await import('../database');
+  return testHistory(await getDatabase(), projectId, files);
+}
+
+/**
+ * The tests of `files` that the project's results in `db` name failed last or flaky, each named by the spec as `files`
+ * names it: a spec the results store under a folder above the linked one is the same spec (`getProjectTestCases`).
+ */
+export async function testHistory(db: DrizzleDB, projectId: number, files: readonly string[]): Promise<TestHistory[]> {
+  const { getProjectTestCases } = await import('#shared/handlers/projects');
+  const out: TestHistory[] = [];
+  for (const file of files) {
+    const { items } = await getProjectTestCases(db, projectId, {
+      file,
+      statuses: ['failed', 'flaky'],
+      limit: 1000,
+      sort: 'file',
+      dir: 'asc',
+    });
+    for (const item of items as Array<{ suitePath: string; title: string; status: string }>) {
+      if (item.status !== 'failed' && item.status !== 'flaky') continue;
+      out.push({ file, titles: [...splitSuitePath(item.suitePath), item.title], status: item.status });
+    }
+  }
+  return out;
+}
+
+/**
+ * The turn of each case by the project's results (`history`): `failed` for one holding a test that failed last,
+ * `flaky` for one holding a test flaky in its history, `rest` otherwise, read as `casesReached` reads the tests a case
+ * holds.
+ */
+export function watchOrder(
+  cases: readonly DesktopRunCase[],
+  history: readonly TestHistory[],
+  listed: readonly DesktopListedTest[] = [],
+): Record<WatchTurn, DesktopRunCase[]> {
+  const failed = history.filter((t) => t.status === 'failed');
+  const flaky = history.filter((t) => t.status === 'flaky');
+  const out: Record<WatchTurn, DesktopRunCase[]> = { failed: [], flaky: [], rest: [] };
+  for (const c of cases) {
+    if (casesReached([c], failed, listed).length) out.failed.push(c);
+    else if (casesReached([c], flaky, listed).length) out.flaky.push(c);
+    else out.rest.push(c);
+  }
+  return out;
 }
 
 /** A test whose coverage reached a file: its spec and its title path, describes first. */
@@ -133,6 +197,7 @@ export interface DesktopTestsOptions {
   start?: typeof askWindowToStart;
   watch?: (folder: string, listener: (file: string | null) => void) => FolderWatcher;
   reach?: (projectId: number, file: string) => Promise<ReachedTest[]>;
+  history?: (projectId: number, files: readonly string[]) => Promise<TestHistory[]>;
   settleMs?: number;
   log?: (message: string) => void;
 }
@@ -288,8 +353,11 @@ export class DesktopTests {
     return null;
   }
 
-  /** Starts a run of `cases` in the main window: the ref the shell gave it, or why it did not start. */
-  run(projectId: number, cases: DesktopRunCase[], { watched = false } = {}) {
+  /**
+   * Starts a run of `cases` in the main window, each `repeatEach` times: the ref the shell gave it, or why it did not
+   * start.
+   */
+  run(projectId: number, cases: DesktopRunCase[], { watched = false, repeatEach = 1 } = {}) {
     const first = cases[0]!;
     return (this.options.start ?? askWindowToStart)({
       projectId,
@@ -298,8 +366,9 @@ export class DesktopTests {
       testTitle: first.titles,
       headed: false,
       hold: !watched,
-      title: desktopTestsRunTitle(cases, watched),
+      title: desktopTestsRunTitle(cases, watched, repeatEach),
       cases,
+      ...(repeatEach > 1 ? { repeatEach } : {}),
     });
   }
 
@@ -336,7 +405,7 @@ export class DesktopTests {
         timer: null,
         running: null,
         runningSince: 0,
-        queued: new Map(),
+        queued: { failed: new Map(), flaky: new Map(), rest: new Map() },
         error: null,
       };
       this.watches.set(projectId, watch);
@@ -364,13 +433,20 @@ export class DesktopTests {
     for (const [projectId, watch] of [...this.watches]) this.stopWatching(projectId, watch);
   }
 
-  /** The run watch mode waited for ended: the changes gathered meanwhile run. */
+  /** The run watch mode waited for ended: the next turn of the tests gathered meanwhile runs. */
   private runEnded(projectId: number, watch: ProjectWatch) {
     watch.running = null;
-    if (!watch.queued.size) return;
-    const cases = [...watch.queued.values()];
-    watch.queued.clear();
-    void this.startWatched(projectId, watch, cases);
+    this.runNext(projectId, watch);
+  }
+
+  /** Starts the first turn of the queued tests, while no run watch mode started runs. */
+  private runNext(projectId: number, watch: ProjectWatch) {
+    if (watch.running) return;
+    const turn = WATCH_TURNS.find((t) => watch.queued[t].size);
+    if (!turn) return;
+    const cases = [...watch.queued[turn].values()];
+    watch.queued[turn].clear();
+    void this.startWatched(projectId, watch, cases, turn === 'flaky' ? MAX_REPEAT_EACH : 1);
   }
 
   private startWatcher(projectId: number, watch: ProjectWatch) {
@@ -425,12 +501,32 @@ export class DesktopTests {
     if (this.watches.get(projectId) !== watch) return;
     const cases = [...whole, ...reached].slice(0, MAX_RUN_CASES);
     if (!cases.length) return;
-    if (watch.running && Date.now() - watch.runningSince > WATCH_RUN_STALE_MS) watch.running = null;
-    if (watch.running) {
-      for (const c of cases) watch.queued.set(desktopRunCaseKey(c), c);
-      return;
+    const turns = watchOrder(
+      cases,
+      await this.historyOf(projectId, cases),
+      this.listings.get(projectId)?.answer.tests ?? [],
+    );
+    if (this.watches.get(projectId) !== watch) return;
+    for (const turn of WATCH_TURNS) {
+      for (const c of turns[turn]) {
+        const key = desktopRunCaseKey(c);
+        for (const other of WATCH_TURNS) watch.queued[other].delete(key);
+        watch.queued[turn].set(key, c);
+      }
     }
-    void this.startWatched(projectId, watch, cases);
+    if (watch.running && Date.now() - watch.runningSince > WATCH_RUN_STALE_MS) watch.running = null;
+    this.runNext(projectId, watch);
+  }
+
+  /** What the project's results say of the specs of `cases`; nothing when they cannot say. */
+  private async historyOf(projectId: number, cases: readonly DesktopRunCase[]): Promise<TestHistory[]> {
+    const files = [...new Set(cases.map((c) => c.file))];
+    try {
+      return await (this.options.history ?? projectHistory)(projectId, files);
+    } catch (error) {
+      this.options.log?.(`The project's results could not order the tests to run: ${String(error)}`);
+      return [];
+    }
   }
 
   /** The tests the coverage map says reached the changed files of the application; none when it cannot say. */
@@ -452,10 +548,10 @@ export class DesktopTests {
     return out;
   }
 
-  private async startWatched(projectId: number, watch: ProjectWatch, cases: DesktopRunCase[]) {
+  private async startWatched(projectId: number, watch: ProjectWatch, cases: DesktopRunCase[], repeatEach: number) {
     watch.running = 'starting';
     watch.runningSince = Date.now();
-    const answer = await this.run(projectId, cases, { watched: true });
+    const answer = await this.run(projectId, cases, { watched: true, repeatEach });
     if (this.watches.get(projectId) !== watch) return;
     if ('ref' in answer) {
       watch.running = answer.ref;
@@ -464,6 +560,7 @@ export class DesktopTests {
     }
     watch.running = null;
     this.options.log?.(`Watch mode did not start a run: ${answer.refused}`);
+    this.runNext(projectId, watch);
   }
 }
 

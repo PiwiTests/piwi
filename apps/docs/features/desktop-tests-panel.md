@@ -1,0 +1,53 @@
+---
+title: Tests panel in the desktop app
+description: 'The Tests panel of the desktop app’s Runs window: a linked folder’s Playwright tests as a tree, searched and filtered by their last result, run once or each time a file they reach changes, last failures first.'
+lang: en-US
+---
+
+# Tests panel in the desktop app
+
+<Needs desktop />
+
+The [Runs window](./desktop-runs-window) of the [desktop app](./desktop) has a **Tests** panel at its left: the tests
+of a folder linked to a project, which it runs once, or again each time a file they reach changes.
+
+## The tree
+
+The panel lists the tests as the folder's own Playwright lists them: a spec file, then its describes, then its tests,
+and a test's projects when it runs in several. With several folders linked, **Project** picks one; **List the tests
+again** lists them anew. The search box takes the [test search](/reference/test-search) language (`file:`,
+`describe:`, `tag:`, `browser:` for a project), and the result filter keeps the tests that failed, passed or have not
+run in this window. A dot shows each test's last result here.
+
+**Run**, on a file, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you start
+there, its failures held.
+
+## Run on change
+
+**Run on change** runs a node again each time its spec file, or a file the spec imports, changes: a relative import,
+or a path alias of the `tsconfig.json` nearest the file, as Playwright reads it. A package from `node_modules` is not
+followed. A changed file of the application, in the linked folder, runs each test under the node whose
+[code reach](./code-reach) ran it, by itself, when your runs record code reach.
+
+- **The changes of a moment make one run.** A change while that run goes on waits for its end, the tests of each
+  change gathered into the next run.
+- **The last failures go first.** The tests a change runs go in turn, by the project's results: those whose last result
+  failed, then those [flaky](./flaky-tests) in their history, three times without retries, as **Verify ×3** does, then
+  the rest, each turn a run of its own. A node holding one such test goes in that test's turn, whole.
+- **These runs hold no failures.** **Stop all**, under the tree, ends Run on change for the folder; it also ends when
+  the app quits.
+
+## Limits
+
+- **The desktop app alone.** The editors and `npx piwi runs` open the Runs window without the Tests panel.
+- **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
+  a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
+- **The order reads this app's results.** A test whose results live only on your team instance has none here, and
+  runs in the last turn.
+
+## Related
+
+- [Runs window in the desktop app](./desktop-runs-window): the workers of the run each node starts, live.
+- [Local runs tray](./local-runs-tray): each run the app starts, its output, **Stop** and **Run again**.
+- [Flaky tests & quarantine](./flaky-tests): how a test's history makes it flaky.
+- [Code reach](./code-reach): which tests ran a file of the application.

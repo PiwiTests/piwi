@@ -1062,6 +1062,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/desktop-runs-window',
       },
       {
+        title: 'Tests panel in the desktop app',
+        summary:
+          "A linked folder's tests as Playwright lists them, searched and filtered by their last result, run once or again each time a file they reach changes, the last failures first and flaky tests three times.",
+        needs: ['desktop'],
+        where: 'Desktop app → Runs window → Tests',
+        doc: 'features/desktop-tests-panel',
+      },
+      {
         title: 'Run on my machine',
         summary:
           'Ask the desktop app or Piwi Runner on your own machine to run tests from the dashboard; the app asks before every run, and the run it reports is yours alone, kept out of everything the team sees. Experimental, off by default.',

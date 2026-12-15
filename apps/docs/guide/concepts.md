@@ -208,7 +208,7 @@ as a document with [Inspect](/features/live-inspect). What each sends and keeps 
 
 **A node of the desktop app's Tests panel that runs again each time its spec file, a file the spec imports, or an
 application file its code reach ran, changes.** It is a Runs window's watch mode; **Watch** keeps its own meaning, a worker's page live. What it follows
-and how it gathers changes: [Run on change](/features/desktop-runs-window#run-on-change).
+and how it gathers changes: [Run on change](/features/desktop-tests-panel#run-on-change).
 
 ### Trace so far
 
