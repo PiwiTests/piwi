@@ -71,7 +71,7 @@ const JENKINS_DETACHED = 'detached';
  *
  *   1. `PIWI_BRANCH` — explicit operator override.
  *   2. CI provider branch variables, in the same provider precedence
- *      `collectCiInfo` uses (Jenkins → GitHub → GitLab → CircleCI → Travis →
+ *      `collectCiMetadata` uses (Jenkins → GitHub → GitLab → CircleCI → Travis →
  *      Azure), plus Bitbucket. Pull-request source-branch variables win over
  *      the plain ref so a PR build records the branch under test. A Jenkins job
  *      outside a multibranch pipeline names its branch in the GitHub Pull
@@ -311,7 +311,11 @@ function jenkinsGitBranch(value: string | undefined): string | undefined {
  * The run's source control facts: its commit, branch, author and remote, where its test paths start in the
  * repository, the pull request it builds and that request's head commit. Undefined when nothing is known.
  */
-export function collectScmMetadata(configDir: string, logger: Logger): Record<string, string> | undefined {
+export function collectScmMetadata(
+  configDir: string,
+  logger: Logger,
+  env: Env = process.env,
+): Record<string, string> | undefined {
   const scm: Record<string, string> = {};
   let gitBranch: string | undefined;
   try {
@@ -351,13 +355,13 @@ export function collectScmMetadata(configDir: string, logger: Logger): Record<st
   // from the operator override and CI provider variables even when git is
   // unavailable or detached, so a CI pull-request build never records the
   // literal `HEAD` git reports.
-  const branch = resolveScmBranch(process.env, gitBranch);
+  const branch = resolveScmBranch(env, gitBranch);
   if (branch) scm.branch = branch;
-  const prNumber = resolveScmPrNumber(process.env);
+  const prNumber = resolveScmPrNumber(env);
   if (prNumber) scm.prNumber = prNumber;
-  const baseBranch = resolveScmBaseBranch(process.env);
+  const baseBranch = resolveScmBaseBranch(env);
   if (baseBranch) scm.baseBranch = baseBranch;
-  const headSha = resolveScmHeadSha(process.env);
+  const headSha = resolveScmHeadSha(env);
   if (headSha && headSha !== scm.commit) scm.headSha = headSha;
 
   return Object.keys(scm).length > 0 ? scm : undefined;

@@ -6,7 +6,7 @@
  * of an earlier attempt. Run in the job's failure step, this command records a
  * run with no tests and the reason, and the dashboard posts a failing commit
  * status, check run and comment for it. A job whose tests did report (a run of
- * the project under the job's instance id) records nothing.
+ * the project, suite and commit under the job's instance id) records nothing.
  *
  * Exit codes: 0 recorded (or nothing to record), 2 the run could not be
  * recorded (bad arguments, unreachable dashboard).
@@ -16,6 +16,7 @@ import { cliFetch, failedAnswerText, resolveCliConnection } from '../internal/su
 import { PIWI_ENV_KEYS } from '../internal/config/env.js';
 import { resolveRunLabel } from '../internal/support/ci.js';
 import { computeInstanceId } from '../internal/support/instance-id.js';
+import { answeredRunUrl } from '../internal/support/run-url.js';
 import { collectCiMetadata, collectScmMetadata, resolveRunOrigin } from '../internal/collect/metadata-collector.js';
 import { RUN_ORIGIN_METADATA_KEY } from '@piwitests/core/wire';
 
@@ -95,7 +96,8 @@ export function parseDeclareArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: s
   const project = connection.project ?? values.get('--project') ?? env[PIWI_ENV_KEYS.projectName] ?? '';
   if (!project) throw new Error('No project — pass --project or set PIWI_PROJECT_NAME (environment or .env)');
   const suite = (values.get('--suite') ?? env[PIWI_ENV_KEYS.suite] ?? '').trim();
-  const runLabel = (values.get('--run-label') ?? env[PIWI_ENV_KEYS.runLabel] ?? '').trim();
+  // Read as the reporter reads it, untrimmed, so both compute the same instance id.
+  const runLabel = values.get('--run-label') ?? env[PIWI_ENV_KEYS.runLabel] ?? '';
   return {
     serverUrl: connection.serverUrl.replace(/\/+$/, ''),
     apiKey: connection.apiKey ?? null,
@@ -109,14 +111,19 @@ export function parseDeclareArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: s
 
 /**
  * The instance ids a run of this job reports under, as the reporter computes
- * them: the job's own, and its pipeline's for a sharded run. None outside CI
- * with no run label, where the id names the machine, not the job.
+ * them: the job's own (`job`), which names the machine outside CI with no run
+ * label, and its pipeline's (`sharded`), which a sharded run of the pipeline
+ * reports under, null when it is the job's own.
  */
-export function jobInstanceIds(project: string, runLabel: string | null): string[] {
-  const labels = [resolveRunLabel(runLabel, false), resolveRunLabel(runLabel, true)];
-  return [...new Set(labels.filter((label): label is string => !!label))].map((label) =>
-    computeInstanceId(project, label),
-  );
+export function jobInstanceIds(
+  project: string,
+  runLabel: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+): { job: string; sharded: string | null } {
+  const job = computeInstanceId(project, resolveRunLabel(runLabel, false, env));
+  const shardedLabel = resolveRunLabel(runLabel, true, env);
+  const sharded = shardedLabel ? computeInstanceId(project, shardedLabel) : null;
+  return { job, sharded: sharded === job ? null : sharded };
 }
 
 /** The request body `POST /api/test-runs/declare` takes. */
@@ -124,10 +131,11 @@ export function declareBody(args: DeclareArgs, cwd: string, env: NodeJS.ProcessE
   const metadata: Record<string, unknown> = {
     [RUN_ORIGIN_METADATA_KEY]: resolveRunOrigin(env, (message) => logger.warn(message)),
   };
-  const scm = collectScmMetadata(cwd, logger);
+  const scm = collectScmMetadata(cwd, logger, env);
   if (scm) metadata.scm = scm;
   const ci = collectCiMetadata(env);
   if (ci) metadata.ci = ci;
+  const ids = jobInstanceIds(args.project, args.runLabel, env);
   return {
     projectName: args.project,
     status: args.status,
@@ -136,7 +144,8 @@ export function declareBody(args: DeclareArgs, cwd: string, env: NodeJS.ProcessE
     ...(env[PIWI_ENV_KEYS.environment] ? { environment: env[PIWI_ENV_KEYS.environment] } : {}),
     startTime: new Date().toISOString(),
     metadata,
-    instanceIds: jobInstanceIds(args.project, args.runLabel),
+    instanceId: ids.job,
+    ...(ids.sharded ? { shardedInstanceId: ids.sharded } : {}),
   };
 }
 
@@ -166,11 +175,13 @@ export async function runDeclare(argv: string[], env: NodeJS.ProcessEnv = proces
       console.error(`piwi run declare: ${await failedAnswerText(`the dashboard answered ${res.status}`, res)}`);
       return EXIT_ERROR;
     }
-    const answer = (await res.json()) as { declared?: boolean; runId?: number; runUrl?: string };
+    const answer = (await res.json()) as { declared?: boolean; runId?: unknown; runUrl?: unknown };
+    const runId = Number.isSafeInteger(answer.runId) ? (answer.runId as number) : 0;
+    const url = answeredRunUrl(answer, args.serverUrl, runId);
     console.log(
       answer.declared
-        ? `piwi run declare: recorded run #${answer.runId}: ${answer.runUrl}`
-        : `piwi run declare: the job's tests already reported run #${answer.runId}, so nothing was recorded: ${answer.runUrl}`,
+        ? `piwi run declare: recorded run #${runId}: ${url}`
+        : `piwi run declare: the job's tests already reported run #${runId}, so nothing was recorded: ${url}`,
     );
     return EXIT_OK;
   } catch (e) {

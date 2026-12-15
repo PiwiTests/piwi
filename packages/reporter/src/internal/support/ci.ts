@@ -1,5 +1,5 @@
 /**
- * True when the environment is a CI job: one of the providers `collectCiInfo`
+ * True when the environment is a CI job: one of the providers `collectCiMetadata`
  * names, a provider that sets no `CI` (TeamCity, AWS CodeBuild, Bamboo), or any
  * system that sets `CI` to anything but `false` or `0`.
  */
@@ -53,9 +53,13 @@ function detectCiIds(env: NodeJS.ProcessEnv): CiIds | null {
  * carries the CI job's id where the provider exposes one, so parallel jobs of
  * one pipeline stay separate runs. Returns null outside CI without a label.
  */
-export function resolveRunLabel(configured: string | null | undefined, sharded: boolean): string | null {
+export function resolveRunLabel(
+  configured: string | null | undefined,
+  sharded: boolean,
+  env: NodeJS.ProcessEnv = process.env,
+): string | null {
   if (configured) return configured;
-  const ci = detectCiIds(process.env);
+  const ci = detectCiIds(env);
   if (!ci) return null;
   return !sharded && ci.job ? `${ci.run}|${ci.job}` : ci.run;
 }

@@ -8,8 +8,9 @@ lang: en-US
 
 The values the reporter hands to later steps of a CI job once the run lands, for each channel
 [CI & sharding](/guide/ci#getting-the-run-url-back-out-of-ci) describes. Every channel is best-effort: a failure to
-write one is logged, never fatal. The counts are of distinct tests, as the dashboard shows them: a test that timed out
-counts as failed, and a test that passed on a retry counts as passed and flaky.
+write one is logged, never fatal. The counts are of distinct tests: a test that timed out counts as failed, and a test
+that passed on a retry counts as passed and flaky. They and the duration are those of the job's own Playwright process:
+in a sharded run, each shard's job writes its shard's share, beside the run URL of the merged run.
 
 ## GitHub Actions step outputs
 
@@ -21,12 +22,12 @@ Written to `GITHUB_OUTPUT` of the step that runs Playwright: read them as `${{ s
 | `piwi_run_id` | The run's id |
 | `piwi_run_status` | `passed`, `failed`, `timedout` or `interrupted` |
 | `piwi_failed_count` | Tests whose final attempt failed |
-| `piwi_total_count` | Tests in the run |
+| `piwi_total_count` | Tests this job ran |
 | `piwi_passed_count` | Tests that passed, flaky ones included |
 | `piwi_flaky_count` | Tests that passed on a retry |
 | `piwi_skipped_count` | Tests skipped |
 | `piwi_did_not_run_count` | Tests that never started (a run stopped early, `maxFailures`) |
-| `piwi_duration_ms` | The run's length in milliseconds |
+| `piwi_duration_ms` | This job's run length in milliseconds |
 | `piwi_project_id` | The project's id |
 
 The job summary shows the same counts on one line (`118 passed · 2 failed · 1 flaky · 4m 12s`) above the failed
@@ -43,12 +44,12 @@ Written to `piwi.env` (`PIWI_DOTENV_FILE` to change it), which a later job inher
 | `PIWI_RUN_ID` | The run's id |
 | `PIWI_RUN_STATUS` | `passed`, `failed`, `timedout` or `interrupted` |
 | `PIWI_FAILED_COUNT` | Tests whose final attempt failed |
-| `PIWI_TOTAL_COUNT` | Tests in the run |
+| `PIWI_TOTAL_COUNT` | Tests this job ran |
 | `PIWI_PASSED_COUNT` | Tests that passed, flaky ones included |
 | `PIWI_FLAKY_COUNT` | Tests that passed on a retry |
 | `PIWI_SKIPPED_COUNT` | Tests skipped |
 | `PIWI_DID_NOT_RUN_COUNT` | Tests that never started |
-| `PIWI_DURATION_MS` | The run's length in milliseconds |
+| `PIWI_DURATION_MS` | This job's run length in milliseconds |
 | `PIWI_PROJECT_ID` | The project's id |
 | `PIWI_CI_BUILD_URL` | The CI build's page, when the reporter detected it |
 

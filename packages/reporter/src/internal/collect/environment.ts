@@ -85,7 +85,7 @@ export function describeOs(system: RunnerSystem): string | null {
 }
 
 /**
- * The CI runner image, read in the provider order `collectCiInfo` uses: the hosted image of GitHub Actions and Azure
+ * The CI runner image, read in the provider order `collectCiMetadata` uses: the hosted image of GitHub Actions and Azure
  * Pipelines (`ImageOS` and `ImageVersion`), GitHub's runner OS and architecture, GitLab's runner version and tags.
  * Null elsewhere.
  */

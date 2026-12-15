@@ -34,6 +34,12 @@ describe('parseDeclareArgs', () => {
     expect(args).toMatchObject({ project: 'checkout', suite: 'smoke', runLabel: 'nightly-7', status: 'failed' });
   });
 
+  it('keeps the run label as the reporter reads it, white space included', () => {
+    const env = { PIWI_DASHBOARD_URL: 'https://piwi.example.com', PIWI_PROJECT_NAME: 'checkout' };
+    expect(parseDeclareArgs(['--reason', 'x'], { ...env, PIWI_RUN_LABEL: 'nightly-7\n' }).runLabel).toBe('nightly-7\n');
+    expect(parseDeclareArgs(['--reason', 'x'], { ...env, PIWI_RUN_LABEL: '' }).runLabel).toBeNull();
+  });
+
   it('refuses a missing reason, an unknown status and an unknown option', () => {
     expect(() => parseDeclareArgs(CONNECTION, {})).toThrow('--reason is required');
     expect(() => parseDeclareArgs(['--reason', 'x', '--status', 'passed', ...CONNECTION], {})).toThrow(
@@ -52,7 +58,22 @@ describe('parseDeclareArgs', () => {
 
 describe('jobInstanceIds', () => {
   it('is the instance id of the run label the reporter would use', () => {
-    expect(jobInstanceIds('checkout', 'nightly-7')).toEqual([computeInstanceId('checkout', 'nightly-7')]);
+    expect(jobInstanceIds('checkout', 'nightly-7', {})).toEqual({
+      job: computeInstanceId('checkout', 'nightly-7'),
+      sharded: null,
+    });
+  });
+
+  it('names the job’s own id and its pipeline’s, which a sharded run reports under', () => {
+    const github = { GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '5', GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'e2e' };
+    expect(jobInstanceIds('checkout', null, github)).toEqual({
+      job: computeInstanceId('checkout', '5-2|e2e'),
+      sharded: computeInstanceId('checkout', '5-2'),
+    });
+  });
+
+  it('names the machine outside CI with no run label, as the reporter does', () => {
+    expect(jobInstanceIds('checkout', null, {})).toEqual({ job: computeInstanceId('checkout', null), sharded: null });
   });
 });
 
@@ -69,8 +90,9 @@ describe('declareBody', () => {
       reason: 'npm ci failed',
       suite: 'smoke',
       environment: 'staging',
-      instanceIds: [computeInstanceId('checkout', 'l1')],
+      instanceId: computeInstanceId('checkout', 'l1'),
     });
+    expect(body).not.toHaveProperty('shardedInstanceId');
     expect(typeof body.startTime).toBe('string');
   });
 });
@@ -120,6 +142,16 @@ describe('runDeclare', () => {
       expect(await runDeclare(['--reason', 'x', '--server-url', url, '--project', 'checkout'], {})).toBe(0);
     });
     expect(log.mock.calls[0]![0]).toContain('already reported run #8');
+  });
+
+  it('prints a run page the dashboard names by its path under the dashboard’s address', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    let server = '';
+    await withServer({ status: 200, body: { declared: true, runId: 9, runUrl: '/test-runs/9' } }, async (url) => {
+      server = url;
+      expect(await runDeclare(['--reason', 'x', '--server-url', url, '--project', 'checkout'], {})).toBe(0);
+    });
+    expect(log).toHaveBeenCalledWith(`piwi run declare: recorded run #9: ${server}/test-runs/9`);
   });
 
   it('exits 2 when the dashboard refuses', async () => {

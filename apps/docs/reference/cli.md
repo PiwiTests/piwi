@@ -251,7 +251,7 @@ When `run` spawns Playwright and the target config has **no Piwi reporter**, it 
 
 ## `run declare` {#run-declare}
 
-Record a CI job that failed before its tests reported: a dependency install, a build or a deploy that broke, so the reporter never ran. Run it in the job's failure step, and the dashboard records a run with no tests and the reason, then posts a failing [commit status, check run and comment](/features/pr-feedback#what-gets-posted) on the job's pull request. Nothing is recorded when the job's tests already reported a run (a run of the project under the job's instance id, in the last day), so the step can run on every failure.
+Record a CI job that failed before its tests reported: a dependency install, a build or a deploy that broke, so the reporter never ran. Run it in the job's failure step, and the dashboard records a run with no tests and the reason, then posts a failing [commit status, check run and comment](/features/pr-feedback#what-gets-posted) on the job's pull request. Nothing is recorded when the job's tests already reported a run, so the step can run on every failure: a run of the project and suite that began in the last day, on the same commit, under the job's instance id, or a sharded run under its pipeline's. The job's run that its global setup registered and that never began is cancelled, the declared run taking its place.
 
 ```yaml
 - name: Tell Piwi the job failed before its tests
@@ -268,7 +268,7 @@ Record a CI job that failed before its tests reported: a dependency install, a b
 | Flag | Description |
 |---|---|
 | `--reason <text>` | Why the job failed, shown in the comment, the status and the check run (required, at most 2,000 characters) |
-| `--status <status>` | `failed` (the default), `timedout` or `interrupted`: the check run concludes `failure`, `timed_out` or `cancelled` |
+| `--status <status>` | `failed` (the default), `timedout` or `interrupted`: the check run concludes `failure`, `timed_out` or `cancelled` (`neutral` with **Report a failing run as neutral** on) |
 | `--suite <name>` | The suite the job runs, as the reporter's [`suite`](/reference/reporter-options) option names it (env `PIWI_SUITE`), so the status and check run take the suite's names |
 | `--run-label <label>` | The run label the reporter uses, when its `runLabel` option sets one (env `PIWI_RUN_LABEL`): how a run of the job is found |
 | `--server-url <url>` | Dashboard URL (env `PIWI_DASHBOARD_URL`, `.env`, the desktop app) |
@@ -276,7 +276,9 @@ Record a CI job that failed before its tests reported: a dependency install, a b
 | `--project <name>` | Project name (env `PIWI_PROJECT_NAME`, `.env`) |
 | `-h`, `--help` | Show help |
 
-The run carries the job's commit, branch and CI build, read as the reporter reads them, and counts as a failed run everywhere a run does (notifications, the run list), never as a full run. Outside CI with no run label there is no job to look for, so a run is always recorded. A job of a sharded run whose other shards reported leaves that run waiting for it: the run ends interrupted, and its pending status and check run say so.
+The run carries the job's commit, branch and CI build, read as the reporter reads them, and counts as a failed run everywhere a run does (notifications, the run list), never as a full run. Its reason is stored with secrets hidden, as a run's errors are. A job of a sharded run whose other shards reported leaves that run waiting for it: the run ends interrupted, and its pending status and check run say so.
+
+The job's run is found by the instance id the reporter computes: from the run label, else the CI job's ids, else, on a CI the reporter cannot identify or outside CI, the machine's name. So run `declare` in the same job as the tests (on GitLab, in its `after_script`, which reads `CI_JOB_STATUS`, never in a `when: on_failure` job of its own), with `PIWI_RUN_LABEL` set for the whole job rather than for the test step alone: from anywhere else it finds no run and records one beside the job's. `run declare` is this command, so a saved selection keyed `declare` runs through [`select`](#select-run).
 
 ## `plan`
 
