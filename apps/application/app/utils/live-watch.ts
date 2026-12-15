@@ -10,6 +10,7 @@ import {
   type LiveWorkerId,
 } from '@piwitests/core/live-view';
 import { LANE_LAYERS, readLaneLayers, type LaneLayer } from '@piwitests/core/live-layers';
+import { readHiddenTiles } from '#shared/live-view';
 
 /**
  * The run page's one watch of a live run (`/api/test-runs/:id/live-view/watch`): a streamed GET of live messages read
@@ -38,6 +39,11 @@ export interface LiveWatchAsk {
   /** The worker shown in full: with its lane (`slot`), the worker of that lane, followed through its next tests. */
   focus: LiveWorkerId | null;
   tiles: boolean;
+  /**
+   * The workers whose tiles the page shows nowhere now (`liveWorkerKey`), told by a change once the stream opened: their
+   * tiles come no more, and a worker no watch shows sends none.
+   */
+  hidden?: string[];
   /** The size the page shows the full view at, in device pixels. */
   size: { width: number; height: number } | null;
   /** The layers the full view takes beside its images: those the lane panel shows, in `LANE_LAYERS`' order. */
@@ -46,8 +52,11 @@ export interface LiveWatchAsk {
   inspect?: boolean;
 }
 
-/** What the instance says a watch shows: `layers` and `inspect` null from an answer that does not say them. */
-export type LiveWatchShown = Omit<LiveWatchAsk, 'layers' | 'inspect'> & {
+/**
+ * What the instance says a watch shows: `layers`, `inspect` and `hidden` null from an answer that does not say them.
+ */
+export type LiveWatchShown = Omit<LiveWatchAsk, 'layers' | 'inspect' | 'hidden'> & {
+  hidden: string[] | null;
   layers: LaneLayer[] | null;
   inspect: boolean | null;
 };
@@ -115,6 +124,11 @@ function sameSize(a: LiveWatchAsk['size'], b: LiveWatchAsk['size']): boolean {
   return a?.width === b?.width && a?.height === b?.height;
 }
 
+/** Whether two lists of hidden tiles name the same workers. */
+function sameHidden(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((key) => b.includes(key));
+}
+
 function sameLayers(a: readonly LaneLayer[], b: readonly LaneLayer[]): boolean {
   return a.length === b.length && a.every((layer, i) => layer === b[i]);
 }
@@ -140,7 +154,8 @@ export function readLiveWatchShown(answer: unknown): LiveWatchShown | null {
   if (!size || (raw && !focus)) return null;
   const layers = readLaneLayers(value.layers);
   const inspect = typeof value.inspect === 'boolean' ? value.inspect : null;
-  return { focus, tiles: value.tiles, size, layers: layers ? heldLayers(layers) : null, inspect };
+  const hidden = 'hidden' in value ? readHiddenTiles(value.hidden) : null;
+  return { focus, tiles: value.tiles, hidden, size, layers: layers ? heldLayers(layers) : null, inspect };
 }
 
 /** Whether a watch shows anything. */
@@ -292,7 +307,8 @@ export class LiveWatch implements LiveWatchConnection {
       this.events.state({ kind: 'closed', status, reason: null });
       return;
     }
-    this.shown = { ...ask, focus: ask.tiles ? null : ask.focus };
+    // The stream opens with no tile hidden: a change tells the ones the page hides.
+    this.shown = { ...ask, focus: ask.tiles ? null : ask.focus, hidden: [] };
     const read = createLiveMessageReader({ maxData: MAX_LIVE_FRAME });
     const reader = response.body.getReader();
     let ended: LiveViewEnd | null = null;
@@ -388,11 +404,11 @@ export class LiveWatch implements LiveWatchConnection {
 
   /**
    * Tell the instance what changed of what the watch shows, one change at a time, the latest after the one before;
-   * what the watch shows is what its answer says, the layers as asked from an answer that does not say them. The page's
-   * text asked for goes with it, while the full view takes the text. A full view the instance refuses is no longer
-   * asked, and the page hears why. A change it did not answer (no answer, an error, too many changes) is asked again a
-   * little later, then, after `CHANGE_RETRY_MS.length` failures in a row, or at once for a watch it no longer holds, the
-   * stream is opened again with the whole ask.
+   * what the watch shows is what its answer says, the layers and the hidden tiles as asked from an answer that does
+   * not say them. The page's text asked for goes with it, while the full view takes the text. A full view the
+   * instance refuses is no longer asked, and the page hears why. A change it did not answer (no answer, an error, too
+   * many changes) is asked again a little later, then, after `CHANGE_RETRY_MS.length` failures in a row, or at once
+   * for a watch it no longer holds, the stream is opened again with the whole ask.
    */
   private async change(): Promise<void> {
     if (this.changing || this.changeTimer || !this.watchId || !this.shown || !this.controller) return;
@@ -400,6 +416,7 @@ export class LiveWatch implements LiveWatchConnection {
     const body: Record<string, unknown> = { watch: this.watchId };
     if (!sameAsk(ask.focus, this.shown.focus)) body.focus = ask.focus;
     if (ask.tiles !== this.shown.tiles) body.tiles = ask.tiles;
+    if (ask.tiles && !sameHidden(ask.hidden ?? [], this.shown.hidden ?? [])) body.hidden = ask.hidden ?? [];
     if (ask.size && !sameSize(ask.size, this.shown.size)) {
       body.width = ask.size.width;
       body.height = ask.size.height;
@@ -437,11 +454,18 @@ export class LiveWatch implements LiveWatchConnection {
       if (body.text) this.textTaken = Math.max(this.textTaken, textAsks);
       const layers = 'layers' in body ? ask.layers : this.shown.layers;
       const inspect = 'inspect' in body ? !!ask.inspect : !!this.shown.inspect;
+      const hidden = 'hidden' in body ? [...(ask.hidden ?? [])] : this.shown.hidden;
       this.shown = shown
-        ? { ...shown, layers: shown.layers ?? layers, inspect: shown.inspect ?? inspect }
+        ? {
+            ...shown,
+            layers: shown.layers ?? layers,
+            inspect: shown.inspect ?? inspect,
+            hidden: shown.hidden ?? hidden,
+          }
         : {
             focus: 'focus' in body ? (ask.focus ? { ...ask.focus } : null) : this.shown.focus,
             tiles: 'tiles' in body ? ask.tiles : this.shown.tiles,
+            hidden,
             size: 'width' in body ? ask.size : this.shown.size,
             layers,
             inspect,

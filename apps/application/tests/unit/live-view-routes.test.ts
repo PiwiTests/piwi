@@ -225,7 +225,7 @@ describe('watching a worker', () => {
     const at = (body: unknown) => ({ ...event(10), body });
     expect(await change(at({ watch: id, width: 900, height: 600 }))).toEqual({
       success: true,
-      watch: { focus: null, tiles: true, width: 900, height: 600, layers: [], inspect: false },
+      watch: { focus: null, tiles: true, width: 900, height: 600, layers: [], inspect: false, hidden: [] },
     });
     let refused = null as { statusCode?: number; data?: Record<string, unknown> } | null;
     try {
@@ -241,6 +241,7 @@ describe('watching a worker', () => {
       height: 600,
       layers: [],
       inspect: false,
+      hidden: [],
     });
   });
 
@@ -255,6 +256,20 @@ describe('watching a worker', () => {
     });
     expect(await refusal(change, at({ watch: id, layers: 'text' }))).toBe(400);
     expect(await refusal(change, at({ watch: id, text: false }))).toBe(400);
+  });
+
+  test('takes the tiles a page hides, and refuses a list that names no worker or too many', async () => {
+    const sink = heldStream();
+    expect(liveViewRelay.openWatch(10, 1, { focus: null, tiles: true }, () => sink, 3)).toBeNull();
+    const id = (sink.sent[0] as { watch: string }).watch;
+    const at = (body: unknown) => ({ ...event(10), body });
+    expect(await change(at({ watch: id, hidden: ['1:0', ':2', ':2'] }))).toMatchObject({
+      success: true,
+      watch: { hidden: ['1:0', ':2'] },
+    });
+    expect(await refusal(change, at({ watch: id, hidden: ':2' }))).toBe(400);
+    expect(await refusal(change, at({ watch: id, hidden: ['worker 2'] }))).toBe(400);
+    expect(await refusal(change, at({ watch: id, hidden: Array.from({ length: 65 }, (_, i) => `:${i}`) }))).toBe(400);
   });
 });
 

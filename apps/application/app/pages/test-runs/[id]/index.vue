@@ -1694,6 +1694,7 @@ const moreMenuItems = computed(() => {
               :demo="isDemoMode"
               @focus="chooseWorker"
               @retry="live.resume()"
+              @hidden="live.hideTiles"
             />
             <TestCasesList
               ref="testCasesListRef"

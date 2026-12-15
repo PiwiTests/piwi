@@ -215,6 +215,11 @@ export type LiveKeyEnd = 'off' | 'run-ended';
 export interface LiveWatchAsk {
   focus?: LiveWorkerId | null;
   tiles?: boolean;
+  /**
+   * The workers whose tiles the page shows nowhere now (`liveWorkerKey`): scrolled away, or folded. Their tiles go to
+   * this watch no more, and a worker no watch shows asks for nothing.
+   */
+  hidden?: string[];
   size?: { width: number; height: number };
   /** The layers its full view takes beside the images (`calls` aside, which goes with every full view). */
   layers?: LaneLayer[];
@@ -260,6 +265,8 @@ interface Viewer {
   /** The worker it shows in full now: null with no full view, or while it waits for its lane's next worker. */
   link: WorkerLink | null;
   tiles: boolean;
+  /** The workers whose tiles it shows nowhere now, by `liveWorkerKey`. */
+  hidden: ReadonlySet<string>;
   size: { width: number; height: number };
   /** The layers its full view takes beside the images. */
   layers: ReadonlySet<LaneLayer>;
@@ -376,6 +383,7 @@ export type LiveViewRefusal = { status: 403 | 404 | 409 | 410 | 413 | 429 | 503;
 export interface LiveWatchShown {
   focus: LiveWorkerId | null;
   tiles: boolean;
+  hidden: string[];
   width: number;
   height: number;
   layers: LaneLayer[];
@@ -656,7 +664,7 @@ export class LiveViewRelay {
         // A frame no watch shows in full goes to the tiles alone, at their pace and within their size, or nowhere:
         // either way, what nobody receives is not charged to the run.
         if (!link.viewers.size) {
-          const tiled = [...run.viewers.values()].some((viewer) => viewer.tiles);
+          const tiled = [...run.viewers.values()].some((viewer) => showsTile(viewer, link));
           const fits = message.image.length <= MAX_LIVE_TILE_FRAME;
           if (!tiled || !fits || !link.tileRate.take(1)) {
             counts.frames++;
@@ -917,6 +925,7 @@ export class LiveViewRelay {
       lane: null,
       link: null,
       tiles: ask.tiles === true,
+      hidden: new Set(ask.hidden ?? []),
       size: ask.size ?? DEFAULT_SIZE,
       layers: watchLayers(ask.layers),
       inspect: ask.inspect === true,
@@ -986,6 +995,19 @@ export class LiveViewRelay {
       if (!viewer.tiles) this.closeTiles(viewer);
       for (const link of run.workers.values()) told.add(link);
     }
+    if (ask.hidden) {
+      const before = viewer.hidden;
+      viewer.hidden = new Set(ask.hidden);
+      for (const [key, link] of run.workers) {
+        if (before.has(key) === viewer.hidden.has(key)) continue;
+        // A tile hidden now: what waits of it goes nowhere.
+        if (viewer.hidden.has(key)) {
+          viewer.tilePacers.get(key)?.close();
+          viewer.tilePacers.delete(key);
+        }
+        told.add(link);
+      }
+    }
     if (ask.layers) {
       const before = viewer.layers;
       viewer.layers = watchLayers(ask.layers);
@@ -1025,7 +1047,15 @@ export class LiveViewRelay {
     const layers = [...viewer.layers];
     return {
       refused,
-      shown: { focus: viewer.focus, tiles: viewer.tiles, width, height, layers, inspect: viewer.inspect },
+      shown: {
+        focus: viewer.focus,
+        tiles: viewer.tiles,
+        hidden: [...viewer.hidden],
+        width,
+        height,
+        layers,
+        inspect: viewer.inspect,
+      },
     };
   }
 
@@ -1395,7 +1425,7 @@ export class LiveViewRelay {
     let count = link.viewers.size;
     let tiles = false;
     for (const viewer of run.viewers.values()) {
-      if (viewer.tiles && !link.viewers.has(viewer)) {
+      if (showsTile(viewer, link)) {
         count++;
         tiles = true;
       }
@@ -1509,7 +1539,7 @@ export class LiveViewRelay {
   private offerTiles(run: RunLive, link: WorkerLink, tile: LiveViewerMessage): void {
     const key = liveWorkerKey(link.id);
     for (const viewer of run.viewers.values()) {
-      if (!viewer.tiles || link.viewers.has(viewer)) continue;
+      if (!showsTile(viewer, link)) continue;
       let pacer = viewer.tilePacers.get(key);
       if (!pacer) {
         const paced: LatestPacer<LiveViewerMessage> = new LatestPacer<LiveViewerMessage>({
@@ -1815,6 +1845,11 @@ export function liveViewKeyOf(event: H3Event): string | null {
   const header = getRequestHeader(event, 'authorization') ?? '';
   const match = /^Bearer\s+(\S+)$/i.exec(header);
   return match && isLiveViewKey(match[1]) ? match[1] : null;
+}
+
+/** Whether `viewer` shows `link` as a tile now: it shows tiles, not this worker in full, and has not hidden its tile. */
+function showsTile(viewer: Viewer, link: WorkerLink): boolean {
+  return viewer.tiles && !link.viewers.has(viewer) && !viewer.hidden.has(liveWorkerKey(link.id));
 }
 
 export const liveViewRelay = new LiveViewRelay();

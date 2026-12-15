@@ -200,6 +200,28 @@ describe('the run page’s watch', () => {
     watch.close();
   });
 
+  test('names the tiles out of sight once they change, and none while it shows no tiles', async () => {
+    const { watch, gets, posts } = watcher();
+    watch.want({ focus: null, tiles: true, size: null, layers: [] });
+    await settle();
+    gets[0]!.write(HELLO);
+    await settle();
+    watch.want({ focus: null, tiles: true, size: null, layers: [], hidden: [':1', ':2'] });
+    await settle();
+    watch.want({ focus: null, tiles: true, size: null, layers: [], hidden: [':1', ':2'] });
+    await settle();
+    watch.want({ focus: LANE, tiles: false, size: null, layers: [], hidden: [':3'] });
+    await settle();
+    watch.want({ focus: null, tiles: true, size: null, layers: [] });
+    await settle();
+    expect(posts).toEqual([
+      { watch: 'abcdefghijklmnopqrstuv', hidden: [':1', ':2'] },
+      { watch: 'abcdefghijklmnopqrstuv', focus: LANE, tiles: false },
+      { watch: 'abcdefghijklmnopqrstuv', focus: null, tiles: true, hidden: [] },
+    ]);
+    watch.close();
+  });
+
   test('asks for the layers the lane panel shows, in its query and its changes, and the page’s text as asked', async () => {
     const { watch, gets, posts } = watcher();
     watch.want({ focus: LANE, tiles: false, size: null, layers: ['filmstrip', 'events'] });

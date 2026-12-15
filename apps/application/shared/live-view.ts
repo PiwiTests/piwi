@@ -95,6 +95,21 @@ export function liveWorkerName(id: LiveWorkerId): string {
   return id.shard === null ? name : `${name} of shard ${id.shard}`;
 }
 
+/** The most tiles a watch hides by name: as many workers as a run's live view holds. */
+export const MAX_HIDDEN_TILES = 64;
+
+const WORKER_KEY = /^(\d{1,5})?:\d{1,6}$/;
+
+/**
+ * The tiles a watch hides (`hidden` of a change): a list of `liveWorkerKey` values, `MAX_HIDDEN_TILES` at most, each
+ * once; null for anything else.
+ */
+export function readHiddenTiles(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > MAX_HIDDEN_TILES) return null;
+  if (!value.every((key) => typeof key === 'string' && WORKER_KEY.test(key))) return null;
+  return [...new Set(value as string[])];
+}
+
 /** A worker's lane in a run: its shard (null when the run is not sharded) and its slot, Playwright's `parallelIndex`. */
 export interface LiveLane {
   shard: number | null;

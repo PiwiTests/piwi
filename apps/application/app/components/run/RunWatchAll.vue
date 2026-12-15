@@ -19,9 +19,10 @@ import type { TestCaseResult } from '~~/types/api';
 /**
  * **Watch all**: a tile for each worker in the run's live view, its latest image one a second at most, the test its
  * lane runs (as the run's stream sends the lane ready), the step it is on and what its test needs attention for (a
- * stop, a **Stuck?** mark). A click shows the worker
- * in the lane panel, from its running row when the page holds one. In the demo, which runs no browser, each running
- * lane's tile names its step in place of its image, and a click shows its call log in the lane panel.
+ * stop, a **Stuck?** mark). A click shows the worker in the lane panel, from its running row when the page holds one. A
+ * tile scrolled out of sight is named to the watch (`hidden`, `HIDDEN_TILES_MS` after the last change), which sends it
+ * no image until it shows again. In the demo, which runs no browser, each running lane's tile names its step in place
+ * of its image, and a click shows its call log in the lane panel.
  */
 const props = defineProps<{
   /** The workers in the run's live view; in the demo, a stand-in of each running lane. */
@@ -40,7 +41,15 @@ const props = defineProps<{
   quiet: boolean;
   demo: boolean;
 }>();
-const emit = defineEmits<{ focus: [worker: LiveWorkerState, row: TestCaseResult | null]; retry: [] }>();
+const emit = defineEmits<{
+  focus: [worker: LiveWorkerState, row: TestCaseResult | null];
+  retry: [];
+  /** The workers whose tiles are out of sight now, by `liveWorkerKey`. */
+  hidden: [keys: string[]];
+}>();
+
+/** How long the tiles in sight stay put before the watch hears which are hidden: a scroll is told once it stops. */
+const HIDDEN_TILES_MS = 300;
 
 /** The workers in lane order, by shard. */
 const ordered = computed(() =>
@@ -129,6 +138,63 @@ const stateText = computed(() => {
 });
 const canRetry = computed(() => !props.demo && props.state.kind === 'closed' && props.state.reason !== 'run-ended');
 
+// ── The tiles out of sight ───────────────────────────────────────────────────────────────────────────────────────
+
+const grid = useTemplateRef<HTMLElement>('grid');
+const hiddenKeys = new Set<string>();
+const observed = new Map<Element, string>();
+let observer: IntersectionObserver | null = null;
+let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Tell the watch which tiles are out of sight, once they stayed so `HIDDEN_TILES_MS`. */
+function tellHidden(): void {
+  if (hiddenTimer) clearTimeout(hiddenTimer);
+  hiddenTimer = setTimeout(() => {
+    hiddenTimer = null;
+    emit('hidden', [...hiddenKeys]);
+  }, HIDDEN_TILES_MS);
+}
+
+/** Watch every tile the grid holds now, and forget the ones that left it. */
+function observeTiles(): void {
+  if (!observer || !grid.value) return;
+  const now = new Map<Element, string>();
+  for (const element of grid.value.querySelectorAll<HTMLElement>('[data-tile]')) {
+    now.set(element, element.dataset.tile!);
+    if (!observed.has(element)) observer.observe(element);
+  }
+  let changed = false;
+  for (const [element, key] of observed) {
+    if (now.has(element)) continue;
+    observer.unobserve(element);
+    changed = hiddenKeys.delete(key) || changed;
+  }
+  observed.clear();
+  for (const [element, key] of now) observed.set(element, key);
+  if (changed) tellHidden();
+}
+
+onMounted(() => {
+  observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const key = observed.get(entry.target);
+      if (key === undefined) continue;
+      if (entry.isIntersecting) hiddenKeys.delete(key);
+      else hiddenKeys.add(key);
+    }
+    tellHidden();
+  });
+  observeTiles();
+});
+watch(() => views.value.map((view) => view.key).join('|'), observeTiles, { flush: 'post' });
+onBeforeUnmount(() => {
+  observer?.disconnect();
+  observer = null;
+  if (hiddenTimer) clearTimeout(hiddenTimer);
+  // No tile shows any more: none is hidden from the watch either, which Watch all being off stops.
+  if (hiddenKeys.size) emit('hidden', []);
+});
+
 function capitalized(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
@@ -164,8 +230,8 @@ function tileLabel(view: TileView): string {
     </p>
     <p v-if="!views.length" class="text-xs text-muted">No worker of the run is in its live view now.</p>
     <!-- Its padding leaves room for the shown worker's ring inside the scrolling block. -->
-    <ul class="grid grid-cols-2 gap-2 p-1 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
-      <li v-for="view in views" :key="view.key" class="min-w-0">
+    <ul ref="grid" class="grid grid-cols-2 gap-2 p-1 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
+      <li v-for="view in views" :key="view.key" class="min-w-0" :data-tile="view.key">
         <button
           type="button"
           class="group block w-full min-w-0 rounded-md border border-default bg-default p-1.5 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
