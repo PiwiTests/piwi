@@ -145,12 +145,15 @@ const hiddenKeys = new Set<string>();
 const observed = new Map<Element, string>();
 let observer: IntersectionObserver | null = null;
 let hiddenTimer: ReturnType<typeof setTimeout> | null = null;
+/** How many tiles the watch last heard were hidden. */
+let toldHidden = 0;
 
 /** Tell the watch which tiles are out of sight, once they stayed so `HIDDEN_TILES_MS`. */
 function tellHidden(): void {
   if (hiddenTimer) clearTimeout(hiddenTimer);
   hiddenTimer = setTimeout(() => {
     hiddenTimer = null;
+    toldHidden = hiddenKeys.size;
     emit('hidden', [...hiddenKeys]);
   }, HIDDEN_TILES_MS);
 }
@@ -176,6 +179,7 @@ function observeTiles(): void {
 
 onMounted(() => {
   observer = new IntersectionObserver((entries) => {
+    if (!observer) return;
     for (const entry of entries) {
       const key = observed.get(entry.target);
       if (key === undefined) continue;
@@ -191,8 +195,9 @@ onBeforeUnmount(() => {
   observer?.disconnect();
   observer = null;
   if (hiddenTimer) clearTimeout(hiddenTimer);
-  // No tile shows any more: none is hidden from the watch either, which Watch all being off stops.
-  if (hiddenKeys.size) emit('hidden', []);
+  hiddenTimer = null;
+  // No tile shows any more: none is hidden from the watch either.
+  if (toldHidden) emit('hidden', []);
 });
 
 function capitalized(text: string): string {

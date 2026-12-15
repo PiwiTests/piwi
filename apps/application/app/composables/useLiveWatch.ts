@@ -9,6 +9,7 @@ import {
   type LiveWatchState,
 } from '~/utils/live-watch';
 import { DemoLiveWatch, listenToDemoWorkers } from '~/demo/live-watch';
+import { MAX_HIDDEN_TILES } from '#shared/live-view';
 
 /** A worker's latest image on the run page, as its tile shows it, or why none shows. */
 export interface LiveTile {
@@ -197,6 +198,7 @@ export function useLiveWatch(runId: () => number) {
   function watchAll(on: boolean): void {
     tiles.value = on;
     if (on) resume();
+    else hiddenTiles.value = [];
   }
 
   /** Forget the tiles of the workers that left the run's live view (`keys`, the ones still in it). */
@@ -266,9 +268,9 @@ export function useLiveWatch(runId: () => number) {
     keep([]);
   });
 
-  /** The tiles Watch all shows nowhere now, by `liveWorkerKey`: scrolled out of sight. */
+  /** The tiles Watch all shows nowhere now, by `liveWorkerKey`: out of sight, `MAX_HIDDEN_TILES` at most. */
   function hideTiles(keys: readonly string[]): void {
-    const next = [...new Set(keys)].sort();
+    const next = [...new Set(keys)].sort().slice(0, MAX_HIDDEN_TILES);
     const now = hiddenTiles.value;
     if (next.length === now.length && next.every((key, i) => key === now[i])) return;
     hiddenTiles.value = next;

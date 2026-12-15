@@ -46,8 +46,8 @@ checkboxes says which test failed. The view moves within its panel, which stays 
 The run page holds one connection to the dashboard for everything it watches: the tiles and the full view travel
 together, and showing another worker or resizing the panel changes what it carries without opening another. The full
 view's images come at the size the panel shows them, up to 1280 by 800 pixels; a worker shown in full and as a tile
-sends the larger. Each worker sends images only while a page shows it, in full or as a tile in sight (a tile scrolled
-out of the grid gets none until it is back), and nothing is stored:
+sends the larger. Each worker sends images only while a page shows it, in full or as a tile in sight (a tile out of
+view gets none until it is back), and nothing is stored:
 [what is sent, to whom, and what is kept](./live-view#what-is-sent-to-whom-and-what-is-kept) applies to every tile.
 
 A run takes 16 such pages at a time, whatever each shows, and its workers send 4 MB of images a second at most together.

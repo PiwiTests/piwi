@@ -1146,7 +1146,7 @@ describe('watch all', () => {
   test('sends no tile its page hides, and tells a worker no watch shows that nobody does', () => {
     vi.useFakeTimers();
     try {
-      const { live } = relay();
+      const { live } = relay(() => Date.now());
       const entry = live.authorize(7, live.mintKey(7, 1))!;
       const workers = [0, 1].map((worker) => {
         const sink = new FakeSink();
@@ -1158,16 +1158,23 @@ describe('watch all', () => {
       const id = (page.sent[0] as { watch: string }).watch;
       told();
       expect(workers[1]!.sent.at(-1)).toEqual({ type: 'viewers', count: 1 });
+      const workersSent = () => got(page).map((m) => (m as { worker?: number }).worker);
+      // Worker 1's first tile goes at once, its next waits for the tile's pace.
+      live.receive(7, { ...frame(1, image(4)), slot: 1 });
+      live.receive(7, { ...frame(1, image(5)), slot: 1 });
+      expect(workersSent()).toEqual([1]);
 
-      // Worker 1's tile scrolled out of sight: it is told nobody watches it, and a frame it still sends goes nowhere.
+      // Worker 1's tile out of sight: it is told nobody watches it, the tile that waited goes nowhere, and a frame it
+      // still sends neither, while worker 0's tile still goes.
       expect(live.changeWatch(7, id, 3, { hidden: [':1'] }).shown).toMatchObject({ tiles: true, hidden: [':1'] });
       told();
       expect(workers[1]!.sent.at(-1)).toEqual({ type: 'viewers', count: 0 });
-      expect(workers[0]!.sent.at(-1)).toEqual({ type: 'viewers', count: 1 });
+      vi.advanceTimersByTime(1000);
+      expect(workersSent()).toEqual([1]);
       live.receive(7, { ...frame(0, image(1)), slot: 0 });
       live.receive(7, { ...frame(1, image(2)), slot: 1 });
-      const workersSent = () => got(page).map((m) => (m as { worker?: number }).worker);
-      expect(workersSent()).toEqual([0]);
+      vi.advanceTimersByTime(1000);
+      expect(workersSent()).toEqual([1, 0]);
 
       // Another watch that shows it keeps it watched; back in sight, its tiles come again.
       const other = new FakeSink();
@@ -1179,7 +1186,7 @@ describe('watch all', () => {
       expect(workers[1]!.sent.at(-1)).toEqual({ type: 'viewers', count: 2 });
       vi.advanceTimersByTime(1000);
       live.receive(7, { ...frame(1, image(3)), slot: 1 });
-      expect(workersSent()).toEqual([0, 1]);
+      expect(workersSent()).toEqual([1, 0, 1]);
     } finally {
       vi.useRealTimers();
     }
