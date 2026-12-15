@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { RunSession } from '../src/protocol';
 import { HubWindows } from '../src/hub-windows';
-import { RunHub } from '../src/run-hub';
+import { hubFeatures, RunHub } from '../src/run-hub';
 import type { RunSessions } from '../src/run-sessions';
 import { runsWindowFile, runsWindowRoot, runsWindowUrl, serveRunsWindow } from '../src/runs-window-http';
 
@@ -127,6 +127,13 @@ describe('the page', () => {
     expect(runsWindowFile(root, '/runs/api/desktop/runs/commands')).toBeNull();
     expect(runsWindowFile(root, '/runs/_nuxt/gone')).toBeNull();
     expect(runsWindowFile(root, '/runs/a-page')).toBe(path.join(root, 'index.html'));
+  });
+
+  test('says in its features that it serves the page, only where it does', () => {
+    const sessions = { opensTraces: false, showsPerson: false } as unknown as RunSessions;
+    expect(hubFeatures({ sessions, servesRunsWindow: () => true })).toContain('runs-window');
+    expect(hubFeatures({ sessions, servesRunsWindow: () => false })).not.toContain('runs-window');
+    expect(hubFeatures({ sessions })).not.toContain('runs-window');
   });
 
   test('refuses another name for this machine, and answers 426 for anything else', async () => {

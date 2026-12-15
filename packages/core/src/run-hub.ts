@@ -129,7 +129,8 @@ export type HubFeature =
   | 'assist'
   | 'share-window'
   | 'person'
-  | 'cost';
+  | 'cost'
+  | 'runs-window';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
 export const HUB_FEATURES: readonly HubFeature[] = [
@@ -148,10 +149,11 @@ export const HUB_FEATURES: readonly HubFeature[] = [
 ];
 
 /**
- * The features a reader of this version knows: `HUB_FEATURES`, `share-window`, an editor window's alone, and `person`,
- * a host's that shows a wait for a person.
+ * The features a reader of this version knows: `HUB_FEATURES`, `share-window`, an editor window's alone, `person`, a
+ * host's that shows a wait for a person, and `runs-window`, a hub that serves the Runs window's page at `/runs/` on its
+ * own port, opened with its token in the address's fragment.
  */
-const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window', 'person'];
+const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window', 'person', 'runs-window'];
 
 /**
  * Whether a hub with the `stop` feature can stop a run: one still live that its host started, never one whose own

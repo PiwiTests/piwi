@@ -1197,7 +1197,8 @@ the connection closes (4001, 4002). The token is random per start, compared in c
 `pace`, `attempts`, `stop`
 where its host can stop a run, `RunHubOptions.stopRun`, and `trace` where its run sessions start the trace viewer on
 a machine that shows its window, `RunSessions.opensTraces`, for a connection not through a forwarded port, and
-`share-window` where its host is an editor window, `RunHubOptions.sharesWindow`; `hubFeatures`). A reader keeps the
+`share-window` where its host is an editor window, `RunHubOptions.sharesWindow`, and `runs-window` where it serves
+the Runs window's page, `RunHubOptions.servesRunsWindow`; `hubFeatures`). A reader keeps the
 features it knows; a hub that predates the list reads as having none.
 
 **Who holds the token.** The token is in the discovery file ([The discovery file](#the-discovery-file)), which only
@@ -1326,7 +1327,9 @@ every run as the hub last sent it, then the hub's events, and its commands are a
 `InitializationOptions.runsWindow` shows the stops no pause bar shows in it (`showsPerson`, from when the hub is open
 and the page built) and hears `piwi/openRunsWindow` once per worker that waits for a person (`waitForPerson`), with
 the run's ref, the reporter's sentence and the address. A remote window maps the port as for the hub (`piwi/hub`'s
-`forwarded`) before it frames the page.
+`forwarded`) before it frames the page. The hub's `features` list `runs-window` while it serves the page
+(`servesRunsWindow`), which is how Piwi Picker knows to offer **Every worker**, opening the page with the token it
+already holds for the hub.
 
 ### Presence and one driver
 

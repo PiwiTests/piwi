@@ -3237,6 +3237,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
             windows: runsWindows,
             root: runsWindowPage,
           }),
+        servesRunsWindow: () => runsWindowPage !== null,
         peers: () => readLiveHubs(options.editorsDir ?? editorsDir()),
         peersMs: options.hubPeersMs,
         keepaliveMs: options.hubKeepaliveMs,

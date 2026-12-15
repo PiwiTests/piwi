@@ -123,7 +123,7 @@ export interface HubRunInfo {
  * (`sharesWindow`), and `person` only where its run sessions show a test that waits for a person (`showsPerson`).
  */
 export function hubFeatures(
-  options: Pick<RunHubOptions, 'stopRun' | 'sessions' | 'sharesWindow'>,
+  options: Pick<RunHubOptions, 'stopRun' | 'sessions' | 'sharesWindow' | 'servesRunsWindow'>,
   forwarded = false,
 ): HubFeature[] {
   const features: HubFeature[] = HUB_FEATURES.filter(
@@ -133,6 +133,7 @@ export function hubFeatures(
   );
   if (options.sharesWindow) features.push('share-window');
   if (options.sessions.showsPerson) features.push('person');
+  if (options.servesRunsWindow?.()) features.push('runs-window');
   return features;
 }
 
@@ -170,6 +171,8 @@ export interface RunHubOptions {
    * False when it names nothing the host serves. Without it, every such request gets a 426.
    */
   serve?(req: http.IncomingMessage, res: http.ServerResponse, forwarded: boolean): boolean | Promise<boolean>;
+  /** Whether `serve` serves the Runs window's page now: the hub's welcome then lists `runs-window`. */
+  servesRunsWindow?(): boolean;
   /**
    * The live hubs of the machine, as the editors' discovery folder names them (this one among them or not): what
    * `peers` names, without their tokens. None when absent.
