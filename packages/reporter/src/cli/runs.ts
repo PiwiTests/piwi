@@ -37,7 +37,7 @@ command fetches it with npx after asking (in a terminal), or prints the npx
 command to run.
 
 Options:
-  -c, --config <file>  The Playwright config (default: playwright.config.* here)
+  -c, --config <file>  The Playwright config, or its folder (default: playwright.config.* here)
   -h, --help           Show this help
 `.trim();
 

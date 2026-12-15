@@ -14,6 +14,8 @@ const runsModule = requireHere('../../../../packages/server/bin/runs.cjs') as {
   parseRunsArgs(args: string[]): { config: string | null; reporterEntry: string | null; rest: string[] };
   moduleKind(config: string): 'commonjs' | 'module' | 'compiled';
   configCopy(config: string, reporterEntry: string): { file: string; text: string };
+  findConfig(cwd: string, named: string | null): string;
+  serverEnv(dataDir: string, port: number, token: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 };
 const reporter = path.resolve(import.meta.dirname, '../../../../packages/reporter/dist/index.js');
 const playwrightCli = requireHere.resolve('@playwright/test/cli');
@@ -90,6 +92,50 @@ describe('moduleKind', () => {
     expect(runsModule.moduleKind(path.join(cjs, 'playwright.config.mts'))).toBe('module');
     expect(runsModule.moduleKind(path.join(esm, 'playwright.config.ts'))).toBe('module');
     expect(runsModule.moduleKind(path.join(cjs, 'playwright.config.ts'))).toBe('compiled');
+  });
+});
+
+describe('findConfig', () => {
+  it('takes the file named, the config in the folder named, else the one in the working folder', () => {
+    const dir = project('find', { 'e2e/playwright.config.mjs': '', 'playwright.config.ts': '' });
+    expect(runsModule.findConfig(dir, null)).toBe(path.join(dir, 'playwright.config.ts'));
+    expect(runsModule.findConfig(dir, 'e2e')).toBe(path.join(dir, 'e2e', 'playwright.config.mjs'));
+    expect(runsModule.findConfig(dir, 'e2e/playwright.config.mjs')).toBe(
+      path.join(dir, 'e2e', 'playwright.config.mjs'),
+    );
+    expect(() => runsModule.findConfig(dir, 'missing.ts')).toThrow('no Playwright config at');
+  });
+});
+
+describe('serverEnv', () => {
+  it('keeps the window’s server off the settings, database and storage the shell names', () => {
+    const env = runsModule.serverEnv('/tmp/piwi-runs-x', 4321, 'pd_token', {
+      PATH: '/bin',
+      PIWI_AUTH_ENABLED: 'true',
+      PIWI_DATABASE_URL: 'postgres://db',
+      PIWI_STORAGE_TYPE: 's3',
+      NITRO_PORT: '80',
+      NUXT_AI_PROVIDER: 'x',
+    });
+    expect(env).toMatchObject({
+      PATH: '/bin',
+      HOST: '127.0.0.1',
+      PORT: '4321',
+      PIWI_DATABASE_PATH: path.join('/tmp/piwi-runs-x', 'piwi.db'),
+      PIWI_STORAGE_PATH: path.join('/tmp/piwi-runs-x', 'storage'),
+      PIWI_DESKTOP_TOKEN: 'pd_token',
+      NUXT_PUBLIC_DESKTOP: 'true',
+    });
+    expect(env.PIWI_SECRET_KEY).toMatch(/^[0-9a-f]{64}$/);
+    for (const name of [
+      'PIWI_AUTH_ENABLED',
+      'PIWI_DATABASE_URL',
+      'PIWI_STORAGE_TYPE',
+      'NITRO_PORT',
+      'NUXT_AI_PROVIDER',
+    ]) {
+      expect(env[name]).toBeUndefined();
+    }
   });
 });
 

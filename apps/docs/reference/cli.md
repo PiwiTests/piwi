@@ -588,7 +588,7 @@ npx @piwitests/reporter runs --project chromium
 
 | Flag | Description |
 |---|---|
-| `-c`, `--config <file>` | The Playwright config (default: `playwright.config.*` in the working directory) |
+| `-c`, `--config <file>` | The Playwright config, or its folder (default: `playwright.config.*` in the working directory) |
 | `-h`, `--help` | Show help |
 
 **Exit codes:** the run's own exit code · `1` the server is not installed and no terminal could ask, or the server,

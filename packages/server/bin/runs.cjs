@@ -32,8 +32,10 @@ const CONFIG_NAMES = [
 
 const REPORTER_PACKAGE = '@piwitests/reporter'
 const SERVER_START_MS = 60_000
-/** The signals that end the command: the run gets them too, and the window and the server go after it. */
+/** The signals that end the command: the window and the server go after the run. */
 const SIGNALS = process.platform === 'win32' ? ['SIGINT', 'SIGTERM'] : ['SIGINT', 'SIGTERM', 'SIGHUP']
+/** The signals the command passes on to the run: a terminal's Ctrl+C reaches the run itself, as its group's. */
+const PASSED_ON = new Set(['SIGTERM', 'SIGHUP'])
 
 function log(message) {
   console.log(`[piwi runs] ${message}`)
@@ -65,18 +67,21 @@ function parseRunsArgs(args) {
   return { config, reporterEntry, rest }
 }
 
-/** The Playwright config `piwi runs` wraps: the one named, else the first of Playwright's names in `cwd`. */
+/**
+ * The Playwright config `piwi runs` wraps: the file named, the first of Playwright's names in the folder named, else
+ * in `cwd`.
+ */
 function findConfig(cwd, named) {
+  const folder = named ? path.resolve(cwd, named) : cwd
   if (named) {
-    const file = path.resolve(cwd, named)
-    if (!fs.existsSync(file)) throw new Error(`no Playwright config at ${file}`)
-    return file
+    if (!fs.existsSync(folder)) throw new Error(`no Playwright config at ${folder}`)
+    if (!fs.statSync(folder).isDirectory()) return folder
   }
   for (const name of CONFIG_NAMES) {
-    const file = path.join(cwd, name)
+    const file = path.join(folder, name)
     if (fs.existsSync(file)) return file
   }
-  throw new Error(`no Playwright config in ${cwd}: run the command in the folder of playwright.config.ts, or name it with --config`)
+  throw new Error(`no Playwright config in ${folder}: run the command in the folder of playwright.config.ts, or name it with --config`)
 }
 
 /**
@@ -211,15 +216,41 @@ function freePort() {
   })
 }
 
-/** This package's server, as the desktop app starts its own: loopback, a fresh token, data in `dataDir`. */
+/**
+ * The environment of the window's server: the command's, without a setting of Piwi's, Nuxt's or Nitro's, its
+ * database, storage and secret key in `dataDir`, as the desktop app starts its own.
+ */
+function serverEnv(dataDir, port, token, env = process.env) {
+  const out = {}
+  for (const [name, value] of Object.entries(env)) {
+    if (!/^(PIWI|NUXT|NITRO)_/.test(name)) out[name] = value
+  }
+  return {
+    ...out,
+    HOST: '127.0.0.1',
+    PORT: String(port),
+    PIWI_DATABASE_PATH: path.join(dataDir, 'piwi.db'),
+    PIWI_STORAGE_PATH: path.join(dataDir, 'storage'),
+    PIWI_SECRET_KEY: randomBytes(32).toString('hex'),
+    PIWI_DESKTOP_TOKEN: token,
+    NUXT_PUBLIC_DESKTOP: 'true',
+  }
+}
+
+/** Whether a child process still runs: neither exited nor ended by a signal. */
+const running = (child) => child.exitCode === null && child.signalCode === null
+
+/**
+ * This package's server, as the desktop app starts its own: loopback, a fresh token, data in `dataDir`. Off Windows it
+ * leads a process group of its own, so the terminal's Ctrl+C reaches the run alone and the command ends the server
+ * after it.
+ */
 function startServer(dataDir, port, token) {
-  const env = { ...process.env, HOST: '127.0.0.1', PORT: String(port), PIWI_DESKTOP_TOKEN: token, NUXT_PUBLIC_DESKTOP: 'true' }
-  delete env.NITRO_HOST
-  delete env.NITRO_PORT
   const child = spawn(process.execPath, [path.join(__dirname, 'piwi-server.mjs')], {
     cwd: dataDir,
-    env,
+    env: serverEnv(dataDir, port, token),
     stdio: ['ignore', 'pipe', 'pipe'],
+    detached: process.platform !== 'win32',
   })
   let output = ''
   const keep = (chunk) => {
@@ -250,7 +281,7 @@ function get(url, headers = {}) {
 async function waitForServer(origin, server) {
   const deadline = Date.now() + SERVER_START_MS
   while (Date.now() < deadline) {
-    if (server.child.exitCode !== null) break
+    if (!running(server.child)) break
     try {
       if ((await get(`${origin}/api/health`)).status === 200) return
     } catch {
@@ -293,17 +324,37 @@ async function openWindow(playwright, profileDir, origin, token) {
       `the window's Chromium did not start (${error.message.split('\n')[0]}): install it with npx playwright install chromium`,
     )
   }
-  await context.addCookies([
-    { name: 'piwi_token', value: token, url: origin, httpOnly: true, sameSite: 'Strict' },
-  ])
-  const page = context.pages()[0] ?? (await context.newPage())
-  await page.goto(`${origin}/desktop/runs`)
+  try {
+    await context.addCookies([
+      { name: 'piwi_token', value: token, url: origin, httpOnly: true, sameSite: 'Strict' },
+    ])
+    const page = context.pages()[0] ?? (await context.newPage())
+    await page.goto(`${origin}/desktop/runs`)
+  } catch (error) {
+    await context.close().catch(() => {})
+    throw error
+  }
   return context
 }
 
-function runSuite(cli, copy, rest, cwd, env) {
+/** Resolves once the window has no page left (on macOS, Chromium outlives its last window) or its browser closed. */
+function windowClosed(context) {
+  return new Promise((resolve) => {
+    const check = () => {
+      if (context.pages().length === 0) resolve()
+    }
+    context.on('close', resolve)
+    context.on('page', (page) => page.on('close', check))
+    for (const page of context.pages()) page.on('close', check)
+    check()
+  })
+}
+
+/** Runs `playwright test`; `onChild` hears the process, to pass a signal on. Resolves to its exit code. */
+function runSuite(cli, copy, rest, cwd, env, onChild) {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [cli, 'test', '--config', copy, ...rest], { cwd, env, stdio: 'inherit' })
+    onChild(child)
     child.on('error', (error) => {
       console.error(`[piwi runs] playwright test did not start: ${error.message}`)
       resolve(1)
@@ -331,9 +382,11 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
   let server = null
   let context = null
   let interrupted = false
+  let suite = null
   let wake = () => {}
-  const onSignal = () => {
+  const onSignal = (signal) => {
     interrupted = true
+    if (suite && running(suite) && PASSED_ON.has(signal)) suite.kill(signal)
     wake()
   }
   const removeCopy = () => fs.rmSync(copy.file, { force: true })
@@ -345,7 +398,9 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
     server = startServer(dataDir, port, token)
     await waitForServer(origin, server)
     const runChannel = await runChannelOf(origin, token)
+    if (interrupted) return 130
     context = await openWindow(playwright.load(), path.join(dataDir, 'window'), origin, token)
+    if (interrupted) return 130
 
     fs.writeFileSync(copy.file, copy.text)
     const env = {
@@ -358,16 +413,12 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
       env.PIWI_DASHBOARD_URL = origin
       env.PIWI_API_KEY = token
     }
-    const code = await runSuite(playwright.cli, copy.file, parsed.rest, cwd, env)
+    const code = await runSuite(playwright.cli, copy.file, parsed.rest, cwd, env, (child) => (suite = child))
     removeCopy()
 
     if (!interrupted && context.pages().length > 0) {
       log('the run ended: close the Runs window, or press Ctrl+C, to finish')
-      await new Promise((resolve) => {
-        wake = resolve
-        context.on('close', resolve)
-        if (interrupted) resolve()
-      })
+      await Promise.race([windowClosed(context), new Promise((resolve) => (wake = resolve))])
     }
     return code
   } finally {
@@ -375,12 +426,17 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
     process.off('exit', removeCopy)
     removeCopy()
     await context?.close().catch(() => {})
-    if (server && server.child.exitCode === null) {
+    if (server && running(server.child)) {
+      const exited = new Promise((resolve) => server.child.once('exit', resolve))
       server.child.kill()
-      await new Promise((resolve) => server.child.once('exit', resolve))
+      await exited
     }
-    fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 })
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 })
+    } catch (error) {
+      log(`could not remove ${dataDir}: ${error.message}`)
+    }
   }
 }
 
-module.exports = { RUNS_API, runs, parseRunsArgs, configCopy, findConfig, moduleKind }
+module.exports = { RUNS_API, runs, parseRunsArgs, configCopy, findConfig, moduleKind, serverEnv }

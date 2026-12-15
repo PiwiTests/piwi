@@ -112,8 +112,9 @@ opens as each run begins. They apply at once, in every window of the app, and ar
 (`npx piwi runs` once the reporter is a dependency). It starts a server of its own on this machine, runs
 `playwright test` once with its workers attached to it, and shows the run in an app window of the project's
 Playwright Chromium: its tiles, its timeline and each worker's cost. The run is the terminal's, so Ctrl+C there
-stops it. The window has no Tests panel, the server's data goes as the command ends, and the specs get the capture
-fixtures for the length of the command. The [CLI reference](/reference/cli#runs) lists its flags.
+stops it. The window has no Tests panel, the server keeps its data in a folder of its own, whatever `PIWI_*` settings
+the shell holds, and deletes it as the command ends, and the specs get the capture fixtures for the length of the
+command. The [CLI reference](/reference/cli#runs) lists its flags.
 
 ## Limits
 
