@@ -16,7 +16,7 @@
  * (`analyzeFinishedRunInBackground`); the posting reads its result.
  */
 import { testTextLabel } from '#shared/utils/test-label';
-import { finalAttempts, flakyFinalAttempts } from '#shared/utils/test-counts';
+import { finalAttempts, flakyFinalAttempts, testKey, testOutcomes } from '#shared/utils/test-counts';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { notPrivateRun } from '#shared/run-eligibility';
 import {
@@ -29,8 +29,9 @@ import {
   testRunsCases,
 } from '../../database/schema';
 import { getPrFeedbackSettings } from './pr-feedback-settings';
-import { pendingStatuses, postClosingStatus, storedRunStatus } from './pending-status';
-import { createScmProvider } from './index';
+import { pendingStatuses, postClosingStatus, storedRunStatus, type StatusTarget } from './pending-status';
+import { createFeedbackProvider } from './index';
+import { checkRunPublisher } from './github-app';
 import type { ScmProvider } from './ScmProvider';
 import { normalizeGitUrl } from './git-url';
 import { getLocatorHealingBatch } from '../locator-healing';
@@ -47,18 +48,32 @@ import {
   buildChangeCoverageStatus,
   changeCoverageStatusUrl,
   hasChangeCoverage,
+  buildCheckAnnotations,
+  buildCheckRunOutput,
   buildCommitStatus,
   buildPrComment,
+  checkRunConclusion,
   isQuietRun,
+  prCommentMarker,
   PR_COMMENT_MARKER,
   PR_EXCERPT_MAX,
+  runHeadCommit,
+  runOutcome,
+  runSuite,
+  withSuite,
   type PrChangeCoverage,
   type PrLocatorBreaks,
   type PrFailureEntry,
   type PrSummaryInput,
 } from '#shared/pr-feedback';
 import { computeRunChangeCoverage, type RunChangeCoverage } from './change-coverage';
-import { hasNewerPostOnPullRequest, readPrFeedbackPost, recordPrFeedbackPost, runPrNumber } from './pr-feedback-posts';
+import {
+  hasNewerPostOnPullRequest,
+  previousPostedOutcome,
+  readPrFeedbackPost,
+  recordPrFeedbackPost,
+  runPrNumber,
+} from './pr-feedback-posts';
 import { computeScenarioGaps } from '#shared/handlers/scenario-gaps';
 import { resolveProjectStates } from '#shared/handlers/capabilities';
 import { resolveRunBranchTagFromStored } from '../graph-ingest';
@@ -75,6 +90,9 @@ import { runClosedFindings, runFindingsNovelty } from '#shared/handlers/resource
 import { isLeak } from '#shared/resource-fingerprint.mjs';
 
 const FAIL_STATUSES = ['failed', 'timedOut', 'timedout'];
+
+/** The longest error a check run annotation carries. */
+const ANNOTATION_ERROR_MAX = 2000;
 
 /** Recent default-branch runs scanned to decide whether a failure is already flaky there. */
 const DEFAULT_BRANCH_FLAKY_RUNS = 50;
@@ -108,6 +126,7 @@ interface CaseRow {
   locks: unknown;
   shardIndex: number | null;
   startedAt: number | null;
+  line: number | null;
 }
 
 /**
@@ -159,6 +178,7 @@ async function buildFailureEntries(
       headline: caseHeadline(row)?.headline ?? null,
       errorExcerpt: errorExcerpt(row.error, PR_EXCERPT_MAX) ?? null,
       executionId: row.id,
+      line: row.line,
       clusterId: row.failureClusterId,
       clusterSignature: row.failureClusterId ? (clusterSignatures.get(row.failureClusterId) ?? null) : null,
       suggestedLocator: healing.get(row.id)?.recommendation?.recommended?.locator ?? null,
@@ -177,6 +197,24 @@ async function buildFailureEntries(
     (newRegressionIds.has(row.id) ? newRegressions : preExisting).push(toEntry(row));
   }
   return { newRegressions, preExisting };
+}
+
+/**
+ * The tests a check run annotates, once each: the failing ones, then the flaky
+ * ones that did not also fail in another repetition.
+ */
+function annotatedTestsOf<T extends CaseRow>(failing: T[], flaky: T[]): Array<{ row: T; flaky: boolean }> {
+  const seen = new Set<string>();
+  const once = (row: T) => {
+    const key = testKey(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  return [
+    ...failing.filter(once).map((row) => ({ row, flaky: false })),
+    ...flaky.filter(once).map((row) => ({ row, flaky: true })),
+  ];
 }
 
 /**
@@ -219,6 +257,7 @@ export async function buildRunPrSummary(
       locks: testRunsCases.locks,
       shardIndex: testRunsCases.shardIndex,
       startedAt: testRunsCases.startedAt,
+      line: testRunsCases.line,
     })
     .from(testRunsCases)
     .innerJoin(testCases, eq(testRunsCases.testCaseId, testCases.id))
@@ -240,7 +279,8 @@ export async function buildRunPrSummary(
         ).map((r) => r.id)
       : [],
   );
-  const failingRows = caseRows.filter(
+  // One row per failing test, the attempt that decides its outcome: never its retries, never a flaky test's failed attempt.
+  const failingRows = testOutcomes(caseRows).filter(
     (row) => FAIL_STATUSES.includes(row.status) && !isExpectedFailurePassed(row.status, row.expectedStatus),
   );
   const flakyRows = [...flakyFinalAttempts(caseRows)];
@@ -307,6 +347,16 @@ export async function buildRunPrSummary(
     return total + waits + failedAttempt;
   }, 0);
 
+  const meta = (run.metadata as RunMetadata | null) ?? null;
+  const attempt = Number(meta?.ci?.runAttempt);
+  const annotated = (row: CaseRow, flaky: boolean) => ({
+    title: testTextLabel(row),
+    filePath: row.filePath,
+    line: row.line,
+    message: errorExcerpt(row.error, ANNOTATION_ERROR_MAX) ?? null,
+    flaky,
+  });
+
   return {
     runId,
     runUrl: `${siteUrl}/test-runs/${runId}`,
@@ -316,6 +366,15 @@ export async function buildRunPrSummary(
     passedTests: run.passedTests,
     failedTests: run.failedTests,
     flakyTests: run.flakyTests,
+    skippedTests: run.skippedTests,
+    didNotRunTests: run.didNotRunTests,
+    suite: runSuite(run.metadata),
+    commit: runHeadCommit(run.metadata),
+    ciBuildUrl: meta?.ci?.buildUrl?.trim() || null,
+    ciAttempt: Number.isInteger(attempt) && attempt > 0 ? attempt : null,
+    environment: run.environment ?? null,
+    runTags: runTagsOf(run.metadata),
+    declaredReason: meta?.declared?.reason?.trim() || null,
     reusedTests: Math.max(0, run.reusedCount),
     durationMs: run.duration ?? null,
     newRegressions,
@@ -333,11 +392,13 @@ export async function buildRunPrSummary(
     flaky: flakyRows.map((row) => ({
       title: testTextLabel(row),
       filePath: row.filePath,
+      line: row.line,
       errorExcerpt: null,
       executionId: row.id,
       tags: Array.isArray(row.tags) ? (row.tags as string[]) : null,
       owner: row.owner,
     })),
+    annotatedTests: annotatedTestsOf(failingRows, flakyRows).map(({ row, flaky }) => annotated(row, flaky)),
     newClusters: newClusters.map((cluster) => ({
       id: cluster.id,
       signature: cluster.signature,
@@ -374,6 +435,13 @@ export async function buildRunPrSummary(
   };
 }
 
+/** The tags a run was reported with (the reporter's `tags` option), or null for none. */
+function runTagsOf(metadata: unknown): string[] | null {
+  const raw = (metadata as { tags?: unknown } | null)?.tags;
+  const tags = Array.isArray(raw) ? raw.filter((t): t is string => typeof t === 'string' && t.trim() !== '') : [];
+  return tags.length ? tags.slice(0, 20) : null;
+}
+
 /**
  * Whether the pull request number a run's CI named belongs to `repositoryUrl`:
  * the CI's own repository (`owner/repo`, recorded on GitHub Actions and
@@ -407,10 +475,11 @@ export async function findRunPullRequestNumber(
 }
 
 /**
- * Resolve the pull request for a finished run and post the comment and/or the
- * commit status. Returns what it managed to do, for logs and tests. The run's
- * pending status (`pending-status.ts`) stops first, and lands before the final
- * one; when no final status goes, a closing one takes its place.
+ * Resolve the pull request for a finished run and post the comment, the
+ * commit status and the check run. Returns what it managed to do, for logs and
+ * tests. The run's pending status and check run (`pending-status.ts`) stop
+ * first, and land before the final ones; what no final post replaces is
+ * closed.
  */
 export async function postRunPrFeedback(
   db: DbClient,
@@ -420,19 +489,30 @@ export async function postRunPrFeedback(
   locatorBreaks: PrLocatorBreaks | null = null,
 ): Promise<FeedbackResult> {
   const pending = await pendingStatuses.stop(runId);
-  const result = await postFinishedRunFeedback(db, runId, fixedClusters, changeCoverage, locatorBreaks);
-  if (pending && result.statusContext !== pending.context) {
-    await postClosingStatus(pending, runId, (await storedRunStatus(db, runId)) ?? 'ended');
+  const result = await postFinishedRunFeedback(db, runId, fixedClusters, changeCoverage, locatorBreaks, pending);
+  if (pending) {
+    const closeStatus = pending.context !== null && result.statusContext !== pending.context;
+    const closeCheck = pending.checkRunId !== null && result.checkRunId !== pending.checkRunId;
+    if (closeStatus || closeCheck) {
+      const closing: StatusTarget = {
+        ...pending,
+        context: closeStatus ? pending.context : null,
+        checkRunId: closeCheck ? pending.checkRunId : null,
+      };
+      await postClosingStatus(closing, runId, (await storedRunStatus(db, runId)) ?? 'ended');
+    }
   }
   return result;
 }
 
-/** What a run's feedback did: its comment, its status and the context it posted the status under. */
+/** What a run's feedback did: its comment, its status and check run, and the names it posted them under. */
 interface FeedbackResult {
   posted: boolean;
   comment: boolean;
   status: boolean;
   statusContext?: string;
+  /** The host's id of the check run it completed. */
+  checkRunId?: string;
   reason?: string;
 }
 
@@ -442,6 +522,7 @@ async function postFinishedRunFeedback(
   fixedClusters: VerifiedFix[],
   changeCoverage: PrChangeCoverage | null,
   locatorBreaks: PrLocatorBreaks | null,
+  pending: StatusTarget | null = null,
 ): Promise<FeedbackResult> {
   const none = (reason: string) => ({ posted: false, comment: false, status: false, reason });
 
@@ -456,12 +537,13 @@ async function postFinishedRunFeedback(
 
   const meta = (run.metadata as RunMetadata | null) ?? null;
   const branch = meta?.scm?.branch?.trim() || null;
-  const commit = meta?.scm?.commit?.trim() || null;
+  const commit = runHeadCommit(run.metadata);
+  const suite = runSuite(run.metadata);
   const repositoryUrl = normalizeGitUrl(meta?.scm?.remoteUrl ?? null);
   if (!repositoryUrl) return none('run has no repository URL in its SCM metadata');
   if (!branch && !commit) return none('run has neither a branch nor a commit');
 
-  const provider = await createScmProvider(repositoryUrl, db, run.projectId);
+  const provider = await createFeedbackProvider(repositoryUrl, db, run.projectId);
   if (!provider) return none(`unsupported SCM host for ${repositoryUrl}`);
 
   const summary = await buildRunPrSummary(db, runId, siteUrl, fixedClusters);
@@ -481,42 +563,58 @@ async function postFinishedRunFeedback(
   summary.locatorBreaks = testMapDeclined ? null : locatorBreaks;
   summary.newLeaks = states.resources === 'declined' ? null : await readNewLeaks(db, runId);
 
-  // `onlyOnFailure` silences routine green runs, but a run that closed a
-  // cluster, opened a new leak or left its change untested is news.
-  // Quarantined failures follow the commit status's rule.
-  const quiet = isQuietRun(settings, summary);
+  const outcome = runOutcome(summary);
+  const previousPost = await readPrFeedbackPost(db, runId).catch(() => null);
 
   let commentPosted = false;
   let prNumber = runPrNumber(run.metadata);
   let commentId: string | null = null;
-  if (settings.comment && !quiet) {
+  if (settings.comment) {
     const named = ciNamesRepository(meta?.ci?.repository, repositoryUrl) ? prNumber : null;
     const pullRequestNumber = await findRunPullRequestNumber(provider, named, branch);
     if (pullRequestNumber != null) {
       prNumber = pullRequestNumber;
-      const comment = await provider.postPullRequestComment(
-        pullRequestNumber,
-        PR_COMMENT_MARKER,
-        buildPrComment(summary),
-      );
-      commentPosted = comment !== null;
-      commentId = comment?.id ?? null;
+      // `failure` silences routine green runs, but a run that closed a cluster, opened a new leak or left its change
+      // untested is news; `change` posts when the verdict differs from the last one on the pull request. A run that
+      // already posted its comment (a refresh) updates it whatever the rule says.
+      const previous =
+        settings.commentWhen === 'change'
+          ? await previousPostedOutcome(db, {
+              projectId: run.projectId,
+              runId,
+              repositoryUrl,
+              prNumber: pullRequestNumber,
+              suite,
+            }).catch(() => null)
+          : null;
+      if (previousPost?.commentId || !isQuietRun(settings, summary, previous)) {
+        const marker = prCommentMarker(run.projectId, suite);
+        const comment = await provider.postPullRequestComment(
+          pullRequestNumber,
+          marker,
+          buildPrComment(summary, marker),
+          // A run without a suite takes over a comment whose marker names no project.
+          suite ? undefined : PR_COMMENT_MARKER,
+        );
+        commentPosted = comment !== null;
+        commentId = comment?.id ?? null;
+      }
     }
   }
 
-  // A commit status is a state rather than a message, so it is still worth
-  // setting on a green run that `onlyOnFailure` silences the comment for.
+  // A commit status is a state rather than a message, so it is set whatever the comment rule says.
   let statusPosted = false;
   const statuses: string[] = [];
+  const statusContext = withSuite(settings.statusContext, suite);
   if (settings.status && commit) {
     statusPosted = await provider.postCommitStatus(commit, {
-      ...buildCommitStatus(summary, settings.statusContext),
+      ...buildCommitStatus(summary, statusContext),
       ref: branch,
     });
-    if (statusPosted) statuses.push(settings.statusContext);
+    if (statusPosted) statuses.push(statusContext);
     // A second, informational status for change coverage — warn-only.
     if (effectiveChangeCoverage && hasChangeCoverage(effectiveChangeCoverage)) {
-      const coverageContext = `${settings.statusContext}/change-coverage`;
+      const coverageContext = withSuite(`${settings.statusContext}/change-coverage`, suite);
       const coveragePosted = await provider
         .postCommitStatus(commit, {
           ...buildChangeCoverageStatus(
@@ -531,7 +629,34 @@ async function postFinishedRunFeedback(
     }
   }
 
-  if (commentPosted || statuses.length > 0) {
+  // The check run, through a GitHub App only: the verdict, the summary and an annotation on each failing test.
+  let checkRunId: string | null = null;
+  const checks = checkRunPublisher(provider);
+  if (settings.checkRun && checks && commit) {
+    const checkName = withSuite(settings.checkName, suite);
+    // A check run completed before (a refresh) keeps the annotations it has: the host adds each batch to them.
+    const annotations = previousPost?.checkRunId
+      ? []
+      : buildCheckAnnotations(summary.annotatedTests ?? [], meta?.scm?.rootPath, {
+          max: settings.maxAnnotations,
+          flaky: settings.flakyAnnotations,
+        });
+    checkRunId = await checks.publishCheckRun(
+      commit,
+      {
+        name: checkName,
+        status: 'completed',
+        conclusion: checkRunConclusion(summary, settings.checkNeutral),
+        externalId: String(runId),
+        detailsUrl: summary.runUrl,
+        output: buildCheckRunOutput(summary),
+        annotations,
+      },
+      previousPost?.checkRunId ?? (pending?.checkName === checkName ? pending.checkRunId : null),
+    );
+  }
+
+  if (commentPosted || statuses.length > 0 || checkRunId) {
     await recordPrFeedbackPost(db, {
       projectId: run.projectId,
       runId,
@@ -540,14 +665,18 @@ async function postFinishedRunFeedback(
       commentId,
       statuses,
       fixes: fixedClusters,
+      suite,
+      outcome,
+      checkRunId,
     }).catch((e) => console.error(`[pr-feedback] could not record the feedback of run #${runId}`, e));
   }
 
   return {
-    posted: commentPosted || statusPosted,
+    posted: commentPosted || statusPosted || checkRunId !== null,
     comment: commentPosted,
     status: statusPosted,
-    ...(statusPosted ? { statusContext: settings.statusContext } : {}),
+    ...(statusPosted ? { statusContext } : {}),
+    ...(checkRunId ? { checkRunId } : {}),
   };
 }
 
@@ -671,8 +800,9 @@ export async function refreshRunPrFeedback(db: DbClient, runId: number): Promise
 }
 
 /**
- * Refresh the feedback of a commit's newest posted run, once its coverage
- * changed. A run whose feedback is still being posted is refreshed when it is.
+ * Refresh the feedback of a commit's newest posted run of each suite, once its
+ * coverage changed. A run whose feedback is still being posted is refreshed
+ * when it is.
  */
 export async function refreshCommitPrFeedback(db: DbClient, projectId: number, commit: string): Promise<void> {
   const runs = await db
@@ -691,25 +821,27 @@ export async function refreshCommitPrFeedback(db: DbClient, projectId: number, c
     }
   }
   if (pending) return;
-  const posted = new Set(
-    (
-      await db
-        .select({ runId: prFeedbackPosts.runId })
-        .from(prFeedbackPosts)
-        .where(
-          and(
-            eq(prFeedbackPosts.projectId, projectId),
-            inArray(
-              prFeedbackPosts.runId,
-              runs.map((r) => r.id),
-            ),
-          ),
-        )
-    ).map((row) => row.runId),
-  );
-  // `runs` is newest first, by start time then id.
-  const newestPosted = runs.find((run) => posted.has(run.id));
-  if (newestPosted) await refreshRunPrFeedback(db, newestPosted.id);
+  const posts = await db
+    .select({ runId: prFeedbackPosts.runId, suite: prFeedbackPosts.suite })
+    .from(prFeedbackPosts)
+    .where(
+      and(
+        eq(prFeedbackPosts.projectId, projectId),
+        inArray(
+          prFeedbackPosts.runId,
+          runs.map((r) => r.id),
+        ),
+      ),
+    );
+  const suiteOf = new Map(posts.map((post) => [post.runId, post.suite ?? '']));
+  // `runs` is newest first, by start time then id: the first posted run of a suite is its newest.
+  const refreshed = new Set<string>();
+  for (const run of runs) {
+    const suite = suiteOf.get(run.id);
+    if (suite === undefined || refreshed.has(suite)) continue;
+    refreshed.add(suite);
+    await refreshRunPrFeedback(db, run.id);
+  }
 }
 
 /**

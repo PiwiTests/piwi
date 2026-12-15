@@ -56,4 +56,29 @@ export function newerPostCases(setup: () => { db: DbClient; insertRuns: (ids: nu
     await post(projectId, 502, 'https://github.com/acme/shop', 11);
     expect(await hasNewer(501)).toBe(false);
   });
+
+  test('two posts racing for a run’s first record keep what either names', async () => {
+    const projectId = await setup().insertRuns([901]);
+    const repositoryUrl = 'https://github.com/acme/shop';
+    await Promise.all([
+      recordPrFeedbackPost(setup().db, {
+        projectId,
+        runId: 901,
+        repositoryUrl,
+        prNumber: 9,
+        commentId: '55',
+        suite: 'unit',
+        outcome: 'failure',
+        checkRunId: '777',
+      }),
+      recordPrFeedbackPost(setup().db, { projectId, runId: 901, repositoryUrl, statuses: ['piwi/tests/gate'] }),
+    ]);
+    expect(await readPrFeedbackPost(setup().db, 901)).toMatchObject({
+      prNumber: 9,
+      commentId: '55',
+      suite: 'unit',
+      outcome: 'failure',
+      checkRunId: '777',
+    });
+  });
 }

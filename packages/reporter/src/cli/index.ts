@@ -14,6 +14,7 @@ import { runBug } from './bug.js';
 import { runMcp } from './mcp.js';
 import { runCodegen } from './codegen.js';
 import { runCoverage } from './coverage.js';
+import { runDeclare } from './declare.js';
 import { runFlake } from './flake.js';
 import { runGate } from './gate.js';
 import { runInit } from './init.js';
@@ -40,7 +41,7 @@ Commands:
   report    Print a quality report (Markdown, PDF, HTML, CSV or JSON)
   coverage  Upload a unit-test (or other) coverage report of a commit (coverage upload)
   select    Print the Playwright args for a saved test selection
-  run       Run a saved test selection with playwright test
+  run       Run a saved test selection with playwright test (run declare: record a job that failed before its tests)
   plan      Plan a run that reuses the passes whose code has not changed (experimental)
   rerun     Run the tests a CI re-run from the dashboard asked for (PIWI_RERUN_ARGS)
   shards    Build the next timings file of balanced shards from their records (shards merge)
@@ -75,6 +76,7 @@ async function main(): Promise<number> {
     case 'select':
       return runSelect(rest);
     case 'run':
+      if (rest[0] === 'declare') return runDeclare(rest.slice(1));
       return isPlannedRun(rest) ? runPlannedRun(rest) : runRun(rest);
     case 'plan':
       return runPlanCommand(rest);

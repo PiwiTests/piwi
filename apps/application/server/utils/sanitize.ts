@@ -114,6 +114,9 @@ export function sanitizeMetadata(metadata: Record<string, unknown> | null | unde
   // storage quota refused them; the other ingest counts are the server's own.
   const meta = reporterIngestHealth(withoutIncidentMetadata(metadata));
 
+  // A run `piwi run declare` recorded is the server's own (`declare.post.ts` sets it after this).
+  delete meta.declared;
+
   // Sanitize scm.remoteUrl
   const scm = meta.scm as Record<string, unknown> | null | undefined;
   if (scm && typeof scm.remoteUrl === 'string') {

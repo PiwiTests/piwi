@@ -1458,6 +1458,47 @@ export const PIWI_ENV_VARS = {
     since: '0.43.0',
     docs: 'guide/source-control#which-repository',
   },
+  PIWI_SCM_GITHUB_HOSTS: {
+    description:
+      'GitHub Enterprise host names (comma-separated, e.g. github.example.com, or octocorp.ghe.com for GitHub Enterprise Cloud with data residency) Piwi may call for pull-request feedback. GitHub itself needs no entry; a GitHub Enterprise host not listed here is not called.',
+    category: 'integrations',
+    destination: 'Your git host',
+    type: 'list',
+    example: 'github.example.com',
+    since: '0.84.0',
+    docs: 'guide/github-app#github-enterprise',
+    notes:
+      'A GitHub Enterprise Server is called on `https://<host>/api/v3`, GitHub Enterprise Cloud with data residency on `https://api.<host>`. It is reached through a GitHub App (`PIWI_GITHUB_APP_HOST`): an SCM credential cannot be bound to its API.',
+  },
+  PIWI_GITHUB_APP_ID: {
+    description:
+      'The id of the GitHub App pull-request feedback posts through (shown on the App’s settings page). With PIWI_GITHUB_APP_PRIVATE_KEY, statuses, comments and check runs post as the App on every repository it is installed on; elsewhere they go with the project’s SCM credential.',
+    category: 'integrations',
+    destination: 'Your git host',
+    example: '123456',
+    since: '0.84.0',
+    docs: 'guide/github-app',
+  },
+  PIWI_GITHUB_APP_PRIVATE_KEY: {
+    description:
+      'The GitHub App’s private key, the PEM file GitHub generates for it. A key on one line with `\\n` for its line breaks is read too.',
+    category: 'integrations',
+    secret: true,
+    destination: 'Your git host',
+    since: '0.84.0',
+    docs: 'guide/github-app',
+    notes:
+      'It signs a JWT valid nine minutes, sent only to the App’s host, which trades it for an installation token narrowed to the one repository a run reports; the token is kept until five minutes before it expires.',
+  },
+  PIWI_GITHUB_APP_HOST: {
+    description:
+      'The host the GitHub App lives on, when it is not GitHub itself: a GitHub Enterprise host, which PIWI_SCM_GITHUB_HOSTS must list. Unset, the App is GitHub’s. The App is used only for repositories on its host.',
+    category: 'integrations',
+    destination: 'Your git host',
+    example: 'github.example.com',
+    since: '0.84.0',
+    docs: 'guide/github-app#github-enterprise',
+  },
   PIWI_CI_SERVER_URL: {
     description:
       "Base URL of the instance's CI server (e.g. https://jenkins.example.com/), where a project's CI re-run goes when it dispatches through a CI server and sets no base URL of its own. The instance token is sent only to URLs under it, so a path confines it (https://jenkins.example.com/job/qa/ sends it only to the jobs of the qa folder). It goes only with a preset's request, never a Custom one.",

@@ -182,6 +182,36 @@ describe('refreshing a commit’s feedback once its coverage changed', () => {
     }
   });
 
+  test('re-posts the newest posted run of each suite on the commit', async () => {
+    const warnings = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const F = 'f'.repeat(40);
+      const at = (seconds: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, seconds));
+      await db.insert(schema.testRuns).values(
+        [7, 8, 9].map((id) => ({
+          id,
+          projectId: 1,
+          status: 'passed',
+          branch: 'suites',
+          commit: F,
+          startTime: at(id),
+          isFullRun: 1,
+        })),
+      );
+      for (const [runId, suite] of [
+        [7, 'unit'],
+        [8, 'e2e'],
+        [9, 'unit'],
+      ] as const) {
+        await recordPrFeedbackPost(db as never, { projectId: 1, runId, repositoryUrl: REPO, prNumber: 11, suite });
+      }
+      await refreshCommitPrFeedback(db as never, 1, F);
+      expect(computeRunChangeCoverage.mock.calls.map((call) => call[1]).sort()).toEqual([8, 9]);
+    } finally {
+      warnings.mockRestore();
+    }
+  });
+
   test('leaves alone a run whose pull request a later push commented on under another form of the repository', async () => {
     const D = 'd'.repeat(40);
     await db.insert(schema.testRuns).values([

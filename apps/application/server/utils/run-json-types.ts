@@ -54,6 +54,13 @@ export interface RunScmMetadata {
   /** The branch a pull-request build targets, when the CI provider exposes it. */
   baseBranch?: string | null;
   remoteUrl?: string | null;
+  /**
+   * The pull request's head commit, when the build ran on another one: GitHub Actions checks out a merge commit on a
+   * `pull_request` event, which no pull request shows a status of. Read through `runHeadCommit`.
+   */
+  headSha?: string | null;
+  /** The Playwright config's folder, relative to the repository's root (`''` at the root, `/`-separated). */
+  rootPath?: string | null;
 }
 
 /** `test_runs.metadata` JSON — the fields the server reads. */
@@ -76,7 +83,15 @@ export interface RunMetadata {
     buildUrl?: string | null;
     /** The CI's own repository, `owner/repo` (GitHub Actions, Bitbucket Pipelines). */
     repository?: string | null;
+    /** Which attempt of the build this is, from 1 (`GITHUB_RUN_ATTEMPT`). */
+    runAttempt?: string | null;
+    /** The job's id in its workflow (`GITHUB_JOB`). */
+    job?: string | null;
   } | null;
+  /** The suite the run reports (the reporter's `suite` option); read through `runSuite` in `#shared/pr-feedback`. */
+  suite?: string | null;
+  /** A run `piwi run declare` recorded for a job that failed before its tests: why, as the job said. */
+  declared?: { reason?: string | null } | null;
   /** What launched the run (`PIWI_ORIGIN`); read through `runOrigin` in `#shared/run-eligibility`. */
   piwiOrigin?: RunOrigin | null;
   /** The launcher's name for the run (`PIWI_RUN_REF`); read through `runLauncherRef` in `#shared/run-eligibility`. */

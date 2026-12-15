@@ -755,10 +755,21 @@ export const SETTINGS_ANCHORS = [
     kind: 'field',
     pages: ['/settings/pr-feedback'],
     describes:
-      'The Pull-request feedback card: post a summary comment, set a commit status, comment only on failures, and the status’s name.',
+      'The Pull-request feedback card: post a summary comment and when, set a commit status and its name, and the check run a GitHub App publishes.',
     requires: { capability: 'pr-feedback', permission: 'settings:manage' },
     help: 'settings.pr-feedback',
     doc: 'features/pr-feedback#turn-it-on',
+    sample: { route: '/settings/pr-feedback' },
+  },
+  {
+    id: 'pr-feedback-check-run',
+    kind: 'field',
+    pages: ['/settings/pr-feedback'],
+    describes:
+      'The check run settings: publish a check run through the GitHub App, its name, a failing run as neutral, flaky annotations and the most annotations.',
+    requires: { capability: 'pr-feedback', permission: 'settings:manage' },
+    help: 'settings.pr-feedback-check-run',
+    doc: 'features/pr-feedback#check-runs',
     sample: { route: '/settings/pr-feedback' },
   },
   {

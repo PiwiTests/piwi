@@ -1,13 +1,13 @@
 # Run ingestion: agent guide
 
 Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, `events`, `heartbeat`, `case-files`,
-`finish`, `submit`, `upload` and `upload/results`, and the imports) and for what they write. Read
+`finish`, `submit`, `upload`, `upload/results` and `declare`, and the imports) and for what they write. Read
 [`../../../AGENTS.md`](../../../AGENTS.md) and [`../AGENTS.md`](../AGENTS.md) first.
 
 ## Finish-time side effects
 
 - **Every path that completes a run calls `runFinalizeSideEffects`** (`server/utils/run-finalize-side-effects.ts`):
-  `finish`, `upload` (a new run, or a report attached to a streamed one), `submit`, the last shard of a sharded run
+  `finish`, `upload` (a new run, or a report attached to a streamed one), `submit`, `declare`, the last shard of a sharded run
   (`finalizeShardedRun`), and `settleFinalizingRun` (`server/utils/finalizing-runs.ts`) for a `finalizing` run, from
   its report upload or the stale-run sweep. A new side effect goes in that helper, never in a route.
 - **That helper decides which runs get which side effect.** A probe or flake-lab run gets none (the `run-health` use of
@@ -53,7 +53,7 @@ Rules for the routes that write runs (the reporter's `setup`, `start`, `begin`, 
   `Content-Length` of a `submit` or `upload/results` body that creates the run or adds a shard, that of an `events`
   batch times the share of its complete results inserted, and the `testRun` and `testCases` fields of an `upload` that
   creates the run or adds a shard. Nothing else counts: `setup`, `start`, `begin`, `finish`, a repeated delivery, an
-  upload with `runId`, an import.
+  upload with `runId`, `declare` (a run with no tests), an import.
 - **The reporter's counts of files not kept stay apart from the server's**: `ingestHealth.reporterNotKept` takes the
   larger of the stored and the sent count on every write (`withReportedNotKept`, `carryIngestHealth`), added only shard
   by shard, while the parts an upload skipped add up in `tracesNotKept` and the rest; readers show the sum

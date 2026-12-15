@@ -50,6 +50,8 @@ export function detectScmHost(repositoryUrl: string | null | undefined): ScmProv
     const hostname = canonicalScmHostname(url.hostname);
     if (hostname === 'github.com' || hostname.endsWith('.github.com')) return 'github';
     if (hostname === 'gitlab.com' || hostname.includes('gitlab')) return 'gitlab';
+    // GitHub Enterprise: Cloud with data residency, and a Server whose host name says GitHub.
+    if (hostname.endsWith('.ghe.com') || hostname.includes('github')) return 'github';
     if (hostname === 'bitbucket.org') return 'bitbucket';
   } catch {
     // Not a URL — nothing to link.
@@ -308,17 +310,34 @@ export function scmRepositoryApiUrl(repositoryUrl: string | null | undefined): s
   if (!path.includes('/')) return null;
   if (repo.host === 'gitlab') return `https://${url.hostname}${SCM_API.gitlab.repositories}${encodeURIComponent(path)}`;
   const [owner, name] = path.toLowerCase().split('/');
+  if (repo.host === 'github') return `${githubApiBase(url.hostname)}${SCM_API.github.repositories}${owner}/${name}`;
   return `${SCM_API[repo.host].origin}${SCM_API[repo.host].repositories}${owner}/${name}`;
+}
+
+/**
+ * The REST API of a GitHub host, without a trailing slash: GitHub's own for
+ * github.com (and its subdomains), `api.<host>` for GitHub Enterprise Cloud
+ * with data residency (`*.ghe.com`), `<host>/api/v3` for GitHub Enterprise
+ * Server.
+ */
+export function githubApiBase(hostname: string): string {
+  const host = hostname.toLowerCase();
+  if (host === 'github.com' || host.endsWith('.github.com')) return SCM_API.github.origin;
+  if (host.endsWith('.ghe.com')) return `https://api.${host}`;
+  return `https://${host}/api/v3`;
 }
 
 /**
  * The destination of an SCM credential for a repository's host, its whole
  * API: GitHub's or Bitbucket's, or the GitLab host's (`https://gitlab.com/`,
- * `https://gitlab.example.com/`). Null for a host Piwi has no client for.
+ * `https://gitlab.example.com/`). Null for a host Piwi has no client for,
+ * and for a GitHub Enterprise host, which a GitHub App alone reaches.
  */
 export function scmApiDestination(repositoryUrl: string | null | undefined): string | null {
   const host = detectScmHost(repositoryUrl);
   if (!host) return null;
-  if (host !== 'gitlab') return SCM_API_DESTINATIONS[host];
-  return `https://${canonicalScmHostname(new URL(repositoryUrl!).hostname)}/`;
+  const hostname = canonicalScmHostname(new URL(repositoryUrl!).hostname);
+  if (host === 'gitlab') return `https://${hostname}/`;
+  if (host === 'github' && githubApiBase(hostname) !== SCM_API.github.origin) return null;
+  return SCM_API_DESTINATIONS[host];
 }

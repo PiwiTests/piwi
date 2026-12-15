@@ -333,7 +333,10 @@ export const SETTINGS_PAGES: SettingsPageMeta[] = [
     permission: 'settings:manage',
     introHelp: 'settings.pr-feedback',
     capability: 'pr-feedback',
-    fields: [{ id: 'pr-feedback.settings', label: 'Pull-request feedback', help: 'settings.pr-feedback' }],
+    fields: [
+      { id: 'pr-feedback.settings', label: 'Pull-request feedback', help: 'settings.pr-feedback' },
+      { id: 'pr-feedback.check-run', label: 'Check run', help: 'settings.pr-feedback-check-run' },
+    ],
   },
   {
     id: 'auto-heal',

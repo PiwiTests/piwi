@@ -29,6 +29,7 @@ import { isValidGitRef, encodeGitRef, encodePathSegments } from './refs';
 import type { CiActionTarget } from '#shared/ci-actions';
 import { scmRepositoryApiUrl } from '#shared/scm-urls';
 import { HEAL_PR_MARKER } from '#shared/heal-pr';
+import { fnv1a32 } from '@piwitests/core/hash';
 
 /** Turn a non-2xx Bitbucket response into an Error carrying the API's own message. */
 async function bitbucketError(res: Response, action: string): Promise<Error> {
@@ -94,6 +95,21 @@ function parsePatchesByFile(rawDiff: string): Map<string, string> {
     if (section.path && section.hunks) result.set(section.path, truncatePatch(section.hunks));
   }
   return result;
+}
+
+/** The longest build status key Bitbucket Cloud takes. */
+const MAX_STATUS_KEY = 40;
+
+/**
+ * A commit status context as a Bitbucket build status key: the context itself
+ * up to 40 characters, else its start and a hash of the whole, so a long
+ * context (a suite's) keeps one key of its own. The status shows the whole
+ * context as its name.
+ */
+export function bitbucketStatusKey(context: string): string {
+  if (context.length <= MAX_STATUS_KEY) return context;
+  const hash = fnv1a32(context);
+  return `${context.slice(0, MAX_STATUS_KEY - hash.length - 1)}-${hash}`;
 }
 
 export class BitbucketProvider extends ScmProvider {
@@ -516,12 +532,15 @@ export class BitbucketProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
+    adopt?: string,
   ): Promise<ScmPostedComment | null> {
     if (!this.token || !Number.isSafeInteger(prNumber) || prNumber <= 0) return null;
     const hidden = bitbucketCommentMarker(marker);
     try {
-      // Only a comment carrying the marker is ever edited, so a human comment is never overwritten.
-      const existingId = await this.findMarkedComment(prNumber, hidden);
+      // Only a comment carrying the marker (or the one to adopt) is ever edited, so a human comment is never overwritten.
+      let existingId = await this.findMarkedComment(prNumber, hidden);
+      if (existingId === null && adopt)
+        existingId = await this.findMarkedComment(prNumber, bitbucketCommentMarker(adopt));
       // Comments that could not all be read may hold Piwi's: posting another would duplicate it.
       if (existingId === undefined) return null;
       const comments = `${this.base}/pullrequests/${prNumber}/comments`;
@@ -598,7 +617,7 @@ export class BitbucketProvider extends ScmProvider {
         method: 'POST',
         headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          key: status.context,
+          key: bitbucketStatusKey(status.context),
           name: status.context,
           state: BITBUCKET_STATUS_STATE[status.state],
           description: status.description,

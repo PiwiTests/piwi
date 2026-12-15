@@ -28,7 +28,8 @@ import type {
 import { TtlCache } from '../ttl-cache';
 import { isValidGitRef, encodeGitRef, encodePathSegments } from './refs';
 import type { CiActionTarget } from '#shared/ci-actions';
-import { scmRepositoryApiUrl } from '#shared/scm-urls';
+import { githubApiBase } from '#shared/scm-urls';
+import { CHECK_ANNOTATIONS_PER_REQUEST, type CheckAnnotation, type CheckConclusion } from '#shared/pr-feedback';
 
 /** Turn a non-2xx GitHub response into an Error carrying the API's own message. */
 async function githubError(res: Response, action: string): Promise<Error> {
@@ -75,6 +76,23 @@ function changedFileOf(f: GitHubChangedFile): ChangedFile {
   };
 }
 
+/** The most pages of a pull request's comments read to find Piwi's own. */
+const MAX_COMMENT_PAGES = 10;
+
+/** A check run as Piwi publishes it: in progress while its run runs, then completed with a conclusion. */
+export interface ScmCheckRun {
+  name: string;
+  status: 'in_progress' | 'completed';
+  /** Required once `completed`. */
+  conclusion?: CheckConclusion;
+  /** The Piwi run's id, which finds its check run again on the commit. */
+  externalId: string;
+  /** The run's page on Piwi. */
+  detailsUrl: string;
+  output: { title: string; summary: string };
+  annotations?: CheckAnnotation[];
+}
+
 /** The most files the compare endpoint lists for a range; a range listing this many may have more. */
 const GITHUB_MAX_COMPARE_FILES = 300;
 
@@ -97,19 +115,55 @@ const commitAuthorCache = new TtlCache<ScmCommitAuthor | null>(30 * 60 * 1000);
 export class GitHubProvider extends ScmProvider {
   readonly provider = 'github' as const;
   get webUrl(): string {
-    return `https://github.com/${this.repoPath}`;
+    return `https://${this.host}/${this.repoPath}`;
   }
+
+  /** The host's REST API, without a trailing slash (`githubApiBase`). */
+  private readonly api: string;
+  private app = false;
 
   constructor(
-    private readonly repoPath: string,
+    /** The repository's `owner/name`. */
+    readonly repoPath: string,
     token: string | null,
+    /** github.com, or a GitHub Enterprise host of `PIWI_SCM_GITHUB_HOSTS`. */
+    readonly host: string = 'github.com',
   ) {
     super(token);
+    this.host = host.toLowerCase();
+    this.api = githubApiBase(this.host);
   }
 
-  /** The repository's API URL, which the credential's destination must hold. */
+  /** The repository in module-level cache keys: with its host, unless on github.com. */
+  private get cacheRepo(): string {
+    return this.host === 'github.com' ? this.repoPath : `${this.host}/${this.repoPath}`;
+  }
+
+  /** The repository's API URL on its host's API, which the credential's destination must hold. */
   get apiUrl(): string {
-    return scmRepositoryApiUrl(this.webUrl)!;
+    const [owner = '', name = ''] = this.repoPath
+      .replace(/\.git$/, '')
+      .toLowerCase()
+      .split('/');
+    return `${this.api}/repos/${owner}/${name}`;
+  }
+
+  /** When the GitHub App's token this provider carries is due for renewal (`github-app.ts`), in epoch milliseconds. */
+  appRenewAt = Number.POSITIVE_INFINITY;
+
+  /**
+   * Mark the provider as carrying a GitHub App's installation token (`github-app.ts`), due for renewal at `renewAt`:
+   * it can publish check runs.
+   */
+  asApp(renewAt = Number.POSITIVE_INFINITY): this {
+    this.app = true;
+    this.appRenewAt = renewAt;
+    return this;
+  }
+
+  /** Whether the provider carries a GitHub App's installation token, which alone can publish check runs. */
+  get postsAsApp(): boolean {
+    return this.app && this.hasToken;
   }
 
   protected override makeHeaders() {
@@ -121,11 +175,11 @@ export class GitHubProvider extends ScmProvider {
   }
 
   async listBranches(limit = 100): Promise<string[]> {
-    const key = `${this.keyPrefix}:branches:${this.repoPath}:${limit}`;
+    const key = `${this.keyPrefix}:branches:${this.cacheRepo}:${limit}`;
     const hit = listBranchesCache.get(key);
     if (hit !== undefined) return hit;
 
-    const res = await fetch(`https://api.github.com/repos/${this.repoPath}/branches?per_page=${limit}`, {
+    const res = await fetch(`${this.api}/repos/${this.repoPath}/branches?per_page=${limit}`, {
       headers: this.makeHeaders(),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -137,7 +191,7 @@ export class GitHubProvider extends ScmProvider {
   }
 
   async listCommits(limit = 50, branch?: string): Promise<ScmCommitDetail[]> {
-    const key = `${this.keyPrefix}:${this.repoPath}:${limit}:${branch ?? ''}`;
+    const key = `${this.keyPrefix}:${this.cacheRepo}:${limit}:${branch ?? ''}`;
     const hit = listCommitsCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -146,7 +200,7 @@ export class GitHubProvider extends ScmProvider {
     const result: ScmCommitDetail[] = [];
     let complete = true;
     for (let page = 1; result.length < limit; page++) {
-      const url = new URL(`https://api.github.com/repos/${this.repoPath}/commits`);
+      const url = new URL(`${this.api}/repos/${this.repoPath}/commits`);
       url.searchParams.set('per_page', String(perPage));
       url.searchParams.set('page', String(page));
       if (branch) url.searchParams.set('sha', branch);
@@ -182,14 +236,14 @@ export class GitHubProvider extends ScmProvider {
 
   async fetchChanges(fromSha: string, toSha: string): Promise<ScmChanges | null> {
     if (!isValidGitRef(fromSha) || !isValidGitRef(toSha)) return null;
-    const key = `${this.keyPrefix}:${this.repoPath}:${fromSha}:${toSha}`;
+    const key = `${this.keyPrefix}:${this.cacheRepo}:${fromSha}:${toSha}`;
     const hit = fetchChangesCache.get(key);
     if (hit !== undefined) return hit;
 
     // One request without a paging parameter: the compare endpoint then lists
     // the range's newest 250 commits, oldest first, and up to 300 changed files.
     const res = await fetch(
-      `https://api.github.com/repos/${this.repoPath}/compare/${encodeGitRef(fromSha)}...${encodeGitRef(toSha)}`,
+      `${this.api}/repos/${this.repoPath}/compare/${encodeGitRef(fromSha)}...${encodeGitRef(toSha)}`,
       { headers: this.makeHeaders(), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
     );
     if (!res.ok) return null;
@@ -212,12 +266,12 @@ export class GitHubProvider extends ScmProvider {
 
   async fetchCommitDiff(sha: string): Promise<ScmChanges | null> {
     if (!isValidGitRef(sha)) return null;
-    const key = `${this.keyPrefix}:${this.repoPath}:${sha}`;
+    const key = `${this.keyPrefix}:${this.cacheRepo}:${sha}`;
     const hit = fetchCommitDiffCache.get(key);
     if (hit !== undefined) return hit;
 
     // One page holds up to 300 files; a link to a next page says the commit has more.
-    const res = await fetch(`https://api.github.com/repos/${this.repoPath}/commits/${encodeGitRef(sha)}`, {
+    const res = await fetch(`${this.api}/repos/${this.repoPath}/commits/${encodeGitRef(sha)}`, {
       headers: this.makeHeaders(),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -239,12 +293,12 @@ export class GitHubProvider extends ScmProvider {
 
   async getCommitAuthor(sha: string): Promise<ScmCommitAuthor | null> {
     if (!isValidGitRef(sha)) return null;
-    const key = `${this.keyPrefix}:author:${this.repoPath}:${sha}`;
+    const key = `${this.keyPrefix}:author:${this.cacheRepo}:${sha}`;
     const hit = commitAuthorCache.get(key);
     if (hit !== undefined) return hit;
 
     try {
-      const res = await fetch(`https://api.github.com/repos/${this.repoPath}/commits/${encodeGitRef(sha)}`, {
+      const res = await fetch(`${this.api}/repos/${this.repoPath}/commits/${encodeGitRef(sha)}`, {
         headers: this.makeHeaders(),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
@@ -275,7 +329,7 @@ export class GitHubProvider extends ScmProvider {
   private async fetchEntity(endpoint: 'issues' | 'pulls', number: number): Promise<ScmEntityRef | null> {
     if (!Number.isInteger(number) || number <= 0) return null;
     try {
-      const res = await fetch(`https://api.github.com/repos/${this.repoPath}/${endpoint}/${number}`, {
+      const res = await fetch(`${this.api}/repos/${this.repoPath}/${endpoint}/${number}`, {
         headers: this.makeHeaders(),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
@@ -318,11 +372,11 @@ export class GitHubProvider extends ScmProvider {
   async fetchFileAtRef(path: string, ref: string): Promise<ScmFileContent | null> {
     if (!isValidGitRef(ref)) return null;
     const cleanPath = path.replace(/^\//, '');
-    const key = `${this.keyPrefix}:file:${this.repoPath}:${ref}:${cleanPath}`;
+    const key = `${this.keyPrefix}:file:${this.cacheRepo}:${ref}:${cleanPath}`;
     const hit = fetchFileCache.get(key);
     if (hit !== undefined) return hit;
 
-    const url = new URL(`https://api.github.com/repos/${this.repoPath}/contents/${encodePathSegments(cleanPath)}`);
+    const url = new URL(`${this.api}/repos/${this.repoPath}/contents/${encodePathSegments(cleanPath)}`);
     url.searchParams.set('ref', ref);
     const res = await fetch(url.toString(), {
       headers: { ...this.makeHeaders(), Accept: 'application/vnd.github.raw' },
@@ -345,7 +399,7 @@ export class GitHubProvider extends ScmProvider {
 
   override async fetchBlob(blob: string): Promise<string | null> {
     if (!isGitObjectId(blob)) return null;
-    const res = await fetch(`https://api.github.com/repos/${this.repoPath}/git/blobs/${blob.toLowerCase()}`, {
+    const res = await fetch(`${this.api}/repos/${this.repoPath}/git/blobs/${blob.toLowerCase()}`, {
       headers: { ...this.makeHeaders(), Accept: 'application/vnd.github.raw+json' },
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -354,18 +408,15 @@ export class GitHubProvider extends ScmProvider {
 
   async fetchTree(ref: string): Promise<string[] | null> {
     if (!isValidGitRef(ref)) return null;
-    const key = `${this.keyPrefix}:tree:${this.repoPath}:${ref}`;
+    const key = `${this.keyPrefix}:tree:${this.cacheRepo}:${ref}`;
     const hit = fetchTreeCache.get(key);
     if (hit !== undefined) return hit;
 
     const treePaths = async (treeish: string): Promise<string[] | null> => {
-      const res = await fetch(
-        `https://api.github.com/repos/${this.repoPath}/git/trees/${encodeGitRef(treeish)}?recursive=1`,
-        {
-          headers: this.makeHeaders(),
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        },
-      );
+      const res = await fetch(`${this.api}/repos/${this.repoPath}/git/trees/${encodeGitRef(treeish)}?recursive=1`, {
+        headers: this.makeHeaders(),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
       if (!res.ok) return null;
       const data = (await res.json()) as { tree?: Array<{ path: string; type: string }> };
       return (data.tree ?? []).filter((e) => e.type === 'blob').map((e) => e.path);
@@ -375,7 +426,7 @@ export class GitHubProvider extends ScmProvider {
     // too, but when it doesn't, resolve the commit to its tree SHA and retry.
     let result = await treePaths(ref);
     if (result === null) {
-      const commitRes = await fetch(`https://api.github.com/repos/${this.repoPath}/commits/${encodeGitRef(ref)}`, {
+      const commitRes = await fetch(`${this.api}/repos/${this.repoPath}/commits/${encodeGitRef(ref)}`, {
         headers: this.makeHeaders(),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
@@ -392,7 +443,7 @@ export class GitHubProvider extends ScmProvider {
 
   async probeError(branch?: string): Promise<string | null> {
     try {
-      const res = await fetch(`https://api.github.com/repos/${this.repoPath}`, { headers: this.makeHeaders() });
+      const res = await fetch(`${this.api}/repos/${this.repoPath}`, { headers: this.makeHeaders() });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
         const msg = body?.message ?? `GitHub API returned ${res.status}`;
@@ -412,11 +463,11 @@ export class GitHubProvider extends ScmProvider {
   }
 
   override async getDefaultBranch(): Promise<string | null> {
-    const key = `${this.keyPrefix}:default-branch:${this.repoPath}`;
+    const key = `${this.keyPrefix}:default-branch:${this.cacheRepo}`;
     const cached = defaultBranchCache.get(key);
     if (cached !== undefined) return cached;
     try {
-      const res = await fetch(`https://api.github.com/repos/${this.repoPath}`, { headers: this.makeHeaders() });
+      const res = await fetch(`${this.api}/repos/${this.repoPath}`, { headers: this.makeHeaders() });
       if (!res.ok) return null;
       const body = (await res.json().catch(() => ({}))) as { default_branch?: string };
       const branch = body.default_branch?.trim() || null;
@@ -434,7 +485,7 @@ export class GitHubProvider extends ScmProvider {
     try {
       // `head` needs the owner prefix; the owner is the first repoPath segment.
       const owner = this.repoPath.split('/')[0] ?? '';
-      const url = new URL(`https://api.github.com/repos/${this.repoPath}/pulls`);
+      const url = new URL(`${this.api}/repos/${this.repoPath}/pulls`);
       url.searchParams.set('state', 'open');
       url.searchParams.set('head', `${owner}:${branch}`);
       url.searchParams.set('per_page', '1');
@@ -449,7 +500,7 @@ export class GitHubProvider extends ScmProvider {
       if (!pr?.number) return null;
       return {
         number: pr.number,
-        url: pr.html_url ?? `https://github.com/${this.repoPath}/pull/${pr.number}`,
+        url: pr.html_url ?? `${this.webUrl}/pull/${pr.number}`,
         baseBranch: pr.base?.ref ?? null,
       };
     } catch {
@@ -465,28 +516,17 @@ export class GitHubProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
+    adopt?: string,
   ): Promise<ScmPostedComment | null> {
     if (!this.token) return null;
     try {
-      // A PR comment is an issue comment; list the most recent page and look
-      // for one we previously wrote. Only a comment carrying the marker is ever
-      // edited, so a human comment can never be overwritten.
-      const listUrl = new URL(`https://api.github.com/repos/${this.repoPath}/issues/${prNumber}/comments`);
-      listUrl.searchParams.set('per_page', '100');
-      const listRes = await fetch(listUrl.toString(), {
-        headers: this.makeHeaders(),
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-
-      let existingId: number | null = null;
-      if (listRes.ok) {
-        const comments = (await listRes.json()) as Array<{ id?: number; body?: string }>;
-        existingId = comments.find((c) => typeof c.body === 'string' && c.body.includes(marker))?.id ?? null;
-      }
+      // A PR comment is an issue comment. Only a comment carrying the marker (or the one to adopt) is ever edited, so
+      // a human comment can never be overwritten.
+      const existingId = await this.findMarkedComment(prNumber, marker, adopt);
 
       const target = existingId
-        ? `https://api.github.com/repos/${this.repoPath}/issues/comments/${existingId}`
-        : `https://api.github.com/repos/${this.repoPath}/issues/${prNumber}/comments`;
+        ? `${this.api}/repos/${this.repoPath}/issues/comments/${existingId}`
+        : `${this.api}/repos/${this.repoPath}/issues/${prNumber}/comments`;
 
       const res = await fetch(target, {
         method: existingId ? 'PATCH' : 'POST',
@@ -503,10 +543,37 @@ export class GitHubProvider extends ScmProvider {
     }
   }
 
+  /**
+   * The id of the pull request's comment that carries `marker`, else of the
+   * one that carries `adopt`, reading at most {@link MAX_COMMENT_PAGES} pages;
+   * null when none does.
+   */
+  private async findMarkedComment(prNumber: number, marker: string, adopt?: string): Promise<number | null> {
+    let adopted: number | null = null;
+    for (let page = 1; page <= MAX_COMMENT_PAGES; page++) {
+      const listUrl = new URL(`${this.api}/repos/${this.repoPath}/issues/${prNumber}/comments`);
+      listUrl.searchParams.set('per_page', String(HOST_MAX_PAGE_SIZE));
+      listUrl.searchParams.set('page', String(page));
+      const listRes = await fetch(listUrl.toString(), {
+        headers: this.makeHeaders(),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!listRes.ok) break;
+      const comments = (await listRes.json()) as Array<{ id?: number; body?: string }>;
+      for (const c of comments) {
+        if (typeof c.id !== 'number' || typeof c.body !== 'string') continue;
+        if (c.body.includes(marker)) return c.id;
+        if (adopt && adopted === null && c.body.includes(adopt)) adopted = c.id;
+      }
+      if (comments.length < HOST_MAX_PAGE_SIZE) break;
+    }
+    return adopted;
+  }
+
   protected override async doPostCommitStatus(sha: string, status: ScmCommitStatus): Promise<boolean> {
     if (!this.token || !isValidGitRef(sha)) return false;
     try {
-      const res = await fetch(`https://api.github.com/repos/${this.repoPath}/statuses/${encodeGitRef(sha)}`, {
+      const res = await fetch(`${this.api}/repos/${this.repoPath}/statuses/${encodeGitRef(sha)}`, {
         method: 'POST',
         headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -523,11 +590,99 @@ export class GitHubProvider extends ScmProvider {
     }
   }
 
+  // ── Check runs (GitHub App only) ───────────────────────────────────────────
+
+  /**
+   * Create or update the check run of a Piwi run on `sha`, and return its id:
+   * the one given, else the one on the commit whose `external_id` is the
+   * run's, else a new one. The annotations go 50 a request, the first batch
+   * with the check run itself. Null when the host did not accept it, or the
+   * provider carries no GitHub App token ({@link postsAsApp}).
+   */
+  async publishCheckRun(sha: string, check: ScmCheckRun, id: string | null): Promise<string | null> {
+    if (!this.postsAsApp || !isValidGitRef(sha)) return null;
+    try {
+      return await this.write(
+        { feature: 'scm-status', subject: { type: 'commit', id: sha } },
+        () => this.doPublishCheckRun(sha, check, id),
+        (posted) => (posted ? null : 'The host did not accept the check run.'),
+      );
+    } catch {
+      return null;
+    }
+  }
+
+  private async doPublishCheckRun(sha: string, check: ScmCheckRun, knownId: string | null): Promise<string | null> {
+    const id = knownId ?? (await this.findCheckRun(sha, check.name, check.externalId));
+    const annotations = check.annotations ?? [];
+    const batches: CheckAnnotation[][] = [];
+    for (let i = 0; i < annotations.length; i += CHECK_ANNOTATIONS_PER_REQUEST) {
+      batches.push(annotations.slice(i, i + CHECK_ANNOTATIONS_PER_REQUEST));
+    }
+    const output = (batch: CheckAnnotation[] | undefined) => ({
+      title: check.output.title,
+      summary: check.output.summary,
+      ...(batch?.length ? { annotations: batch } : {}),
+    });
+    const now = new Date().toISOString();
+    const body = {
+      name: check.name,
+      external_id: check.externalId,
+      details_url: check.detailsUrl,
+      status: check.status,
+      ...(check.status === 'completed' ? { conclusion: check.conclusion ?? 'neutral', completed_at: now } : {}),
+      output: output(batches[0]),
+    };
+    const res = await fetch(
+      id
+        ? `${this.api}/repos/${this.repoPath}/check-runs/${encodeURIComponent(id)}`
+        : `${this.api}/repos/${this.repoPath}/check-runs`,
+      {
+        method: id ? 'PATCH' : 'POST',
+        headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(id ? body : { ...body, head_sha: sha, started_at: now }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      },
+    );
+    if (!res.ok) return null;
+    const posted = (await res.json().catch(() => null)) as { id?: number } | null;
+    const checkId = posted?.id != null ? String(posted.id) : id;
+    if (!checkId) return null;
+    for (const batch of batches.slice(1)) {
+      const more = await fetch(`${this.api}/repos/${this.repoPath}/check-runs/${encodeURIComponent(checkId)}`, {
+        method: 'PATCH',
+        headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ output: output(batch) }),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!more.ok) break;
+    }
+    return checkId;
+  }
+
+  /** The id of the check run named `name` on `sha` whose `external_id` is `externalId`, or null. */
+  private async findCheckRun(sha: string, name: string, externalId: string): Promise<string | null> {
+    const url = new URL(`${this.api}/repos/${this.repoPath}/commits/${encodeGitRef(sha)}/check-runs`);
+    url.searchParams.set('check_name', name);
+    url.searchParams.set('filter', 'all');
+    url.searchParams.set('per_page', String(HOST_MAX_PAGE_SIZE));
+    const res = await fetch(url.toString(), {
+      headers: this.makeHeaders(),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+    }).catch(() => null);
+    if (!res?.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      check_runs?: Array<{ id?: number; external_id?: string }>;
+    } | null;
+    const found = data?.check_runs?.find((run) => run.external_id === externalId && typeof run.id === 'number');
+    return found ? String(found.id) : null;
+  }
+
   // ── Write capability (auto-heal) ───────────────────────────────────────────
 
   override async getBranchHead(branch: string): Promise<string | null> {
     if (!isValidGitRef(branch)) return null;
-    const res = await fetch(`https://api.github.com/repos/${this.repoPath}/git/ref/heads/${encodeGitRef(branch)}`, {
+    const res = await fetch(`${this.api}/repos/${this.repoPath}/git/ref/heads/${encodeGitRef(branch)}`, {
       headers: this.makeHeaders(),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -538,7 +693,7 @@ export class GitHubProvider extends ScmProvider {
   }
 
   protected override async doCreateBranch(name: string, fromSha: string): Promise<void> {
-    const res = await fetch(`https://api.github.com/repos/${this.repoPath}/git/refs`, {
+    const res = await fetch(`${this.api}/repos/${this.repoPath}/git/refs`, {
       method: 'POST',
       headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ ref: `refs/heads/${name}`, sha: fromSha }),
@@ -551,7 +706,7 @@ export class GitHubProvider extends ScmProvider {
     const headSha = await this.getBranchHead(branch);
     if (!headSha) throw new Error(`GitHub commit failed: branch ${branch} not found`);
 
-    const commitRes = await fetch(`https://api.github.com/repos/${this.repoPath}/git/commits/${headSha}`, {
+    const commitRes = await fetch(`${this.api}/repos/${this.repoPath}/git/commits/${headSha}`, {
       headers: this.makeHeaders(),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
@@ -560,7 +715,7 @@ export class GitHubProvider extends ScmProvider {
     if (!baseTree) throw new Error('GitHub commit failed: could not resolve the base tree');
 
     // A tree entry with `content` lets GitHub create the blob inline — one call.
-    const treeRes = await fetch(`https://api.github.com/repos/${this.repoPath}/git/trees`, {
+    const treeRes = await fetch(`${this.api}/repos/${this.repoPath}/git/trees`, {
       method: 'POST',
       headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -573,7 +728,7 @@ export class GitHubProvider extends ScmProvider {
     const treeSha = ((await treeRes.json()) as { sha?: string }).sha;
     if (!treeSha) throw new Error('GitHub commit failed: tree response had no sha');
 
-    const newCommitRes = await fetch(`https://api.github.com/repos/${this.repoPath}/git/commits`, {
+    const newCommitRes = await fetch(`${this.api}/repos/${this.repoPath}/git/commits`, {
       method: 'POST',
       headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ message, tree: treeSha, parents: [headSha] }),
@@ -583,7 +738,7 @@ export class GitHubProvider extends ScmProvider {
     const newSha = ((await newCommitRes.json()) as { sha?: string }).sha;
     if (!newSha) throw new Error('GitHub commit failed: commit response had no sha');
 
-    const refRes = await fetch(`https://api.github.com/repos/${this.repoPath}/git/refs/heads/${encodeGitRef(branch)}`, {
+    const refRes = await fetch(`${this.api}/repos/${this.repoPath}/git/refs/heads/${encodeGitRef(branch)}`, {
       method: 'PATCH',
       headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({ sha: newSha, force: false }),
@@ -594,7 +749,7 @@ export class GitHubProvider extends ScmProvider {
   }
 
   protected override async doCreatePullRequest(input: CreatePullRequestInput): Promise<ScmPullRequest> {
-    const res = await fetch(`https://api.github.com/repos/${this.repoPath}/pulls`, {
+    const res = await fetch(`${this.api}/repos/${this.repoPath}/pulls`, {
       method: 'POST',
       headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -609,7 +764,7 @@ export class GitHubProvider extends ScmProvider {
     if (!res.ok) throw await githubError(res, 'open pull request');
     const pr = (await res.json()) as { number?: number; html_url?: string };
     if (!pr.number) throw new Error('GitHub pull request response had no number');
-    return { number: pr.number, url: pr.html_url ?? `https://github.com/${this.repoPath}/pull/${pr.number}` };
+    return { number: pr.number, url: pr.html_url ?? `${this.webUrl}/pull/${pr.number}` };
   }
 
   // ── CI re-run ──────────────────────────────────────────────────────────────
@@ -625,15 +780,12 @@ export class GitHubProvider extends ScmProvider {
     if (target.dispatchIdInput && request.dispatchId) inputs[target.dispatchIdInput] = request.dispatchId;
 
     const send = (body: Record<string, unknown>) =>
-      fetch(
-        `https://api.github.com/repos/${this.repoPath}/actions/workflows/${encodeURIComponent(target.workflow)}/dispatches`,
-        {
-          method: 'POST',
-          headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        },
-      );
+      fetch(`${this.api}/repos/${this.repoPath}/actions/workflows/${encodeURIComponent(target.workflow)}/dispatches`, {
+        method: 'POST',
+        headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
     let res = await send({ ref, inputs, return_run_details: true });
     // A GitHub that does not know the parameter refuses the whole request, and dispatched nothing.
     if (res.status === 422) {
@@ -643,11 +795,10 @@ export class GitHubProvider extends ScmProvider {
     }
     if (!res.ok) throw await githubError(res, 'dispatch workflow');
 
-    const created =
-      res.status === 200 ? await readDispatchedRun(res, `https://github.com/${this.repoPath}/actions/runs/`) : null;
+    const created = res.status === 200 ? await readDispatchedRun(res, `${this.webUrl}/actions/runs/`) : null;
     if (created) return { url: created.url, ref, runId: created.runId };
     // A 204 names no run: link to the workflow's runs on the branch.
-    const runs = new URL(`https://github.com/${this.repoPath}/actions/workflows/${target.workflow}`);
+    const runs = new URL(`${this.webUrl}/actions/workflows/${target.workflow}`);
     runs.searchParams.set('query', `branch:${ref}`);
     return { url: runs.toString(), ref };
   }

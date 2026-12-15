@@ -492,6 +492,7 @@ export class GitLabProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
+    adopt?: string,
   ): Promise<ScmPostedComment | null> {
     if (!this.token) return null;
     try {
@@ -507,7 +508,9 @@ export class GitLabProvider extends ScmProvider {
       let existingId: number | null = null;
       if (listRes.ok) {
         const notes = (await listRes.json()) as Array<{ id?: number; body?: string; system?: boolean }>;
-        existingId = notes.find((n) => !n.system && typeof n.body === 'string' && n.body.includes(marker))?.id ?? null;
+        const carrying = (m: string) =>
+          notes.find((n) => !n.system && typeof n.body === 'string' && n.body.includes(m))?.id ?? null;
+        existingId = carrying(marker) ?? (adopt ? carrying(adopt) : null);
       }
 
       const res = await fetch(existingId ? `${base}/${existingId}` : base, {

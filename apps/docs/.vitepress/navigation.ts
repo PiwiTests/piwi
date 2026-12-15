@@ -217,7 +217,11 @@ export const guideSidebar: SidebarGroup[] = [
         link: '/guide/turbo',
         items: [{ text: 'The piwi-turbo command', link: '/guide/piwi-turbo' }],
       },
-      { text: 'Source control', link: '/guide/source-control' },
+      {
+        text: 'Source control',
+        link: '/guide/source-control',
+        items: [{ text: 'GitHub App', link: '/guide/github-app' }],
+      },
       {
         text: 'AI provider',
         link: '/guide/ai-provider',
@@ -326,6 +330,7 @@ export const referenceSidebar: SidebarGroup[] = [
     collapsed: true,
     items: [
       { text: 'Piwi CLI', link: '/reference/cli' },
+      { text: 'CI outputs', link: '/reference/ci-outputs' },
       { text: 'Test metadata', link: '/reference/test-metadata' },
       { text: 'Steps file format', link: '/reference/steps-format' },
       { text: 'Bug report file format', link: '/reference/bug-report-file' },

@@ -5,17 +5,27 @@ import { getDatabase, type DbClient } from '../../database';
 import type { RunProgressBroadcast } from '../run-events';
 import type { RunMetadata } from '../run-json-types';
 import { getPrFeedbackSettings } from './pr-feedback-settings';
-import { createScmProvider } from './index';
+import { createFeedbackProvider, type FeedbackProvider } from './index';
 import { normalizeGitUrl } from './git-url';
-import type { ScmCommitStatus, ScmProvider } from './ScmProvider';
+import { checkRunPublisher, renewedAppProvider } from './github-app';
+import type { ScmCommitStatus } from './ScmProvider';
+import {
+  checkRunProgressOutput,
+  closingCheckConclusion,
+  runHeadCommit,
+  runSuite,
+  withSuite,
+} from '#shared/pr-feedback';
 
 /**
  * A CI run's pending commit status while it runs: under the context Piwi posts the run's final status with
- * (`prFeedback.status`), `pending` with how far the run is and a link to its page, the first at once and then at most
- * once a minute, the latest tally winning. Where the first one went is kept, so the closing status goes there whatever
- * the settings say later. The run's final status replaces it; every other end closes it with an `error` status saying
- * how the run ended (`closePendingStatus`): a run finished with no final status under that context, cancelled, deleted
- * or interrupted. A run interrupted for its silence may go on, and its pending status with it.
+ * (`prFeedback.status`, with the run's suite), `pending` with how far the run is and a link to its page, the first as
+ * the run starts and then at most once a minute, the latest tally winning; and through a GitHub App, its check run in
+ * progress the same way. Where the first one went is kept, so the closing status goes there whatever the settings say
+ * later. The run's final status and check run replace them; every other end closes them, the status with an `error`
+ * saying how the run ended and the check run with a conclusion (`closePendingStatus`): a run finished with no final
+ * status under that context, cancelled, deleted or interrupted. A run interrupted for its silence may go on, and its
+ * pending status with it.
  */
 
 /** The least time between two pending statuses of one run. */
@@ -24,12 +34,18 @@ export const PENDING_STATUS_MS = 60_000;
 /** How many ended runs are remembered, so a late tally of one posts nothing. */
 const ENDED_KEPT = 1000;
 
-/** Where a run's statuses go: its commit, through its project's provider, under the configured context. */
+/** Where a run's statuses go: its head commit, through its project's provider, under the configured names. */
 export interface StatusTarget {
-  provider: ScmProvider;
+  provider: FeedbackProvider;
   commit: string;
   branch: string | null;
-  context: string;
+  /** The commit status context, null when the project posts no status. */
+  context: string | null;
+  /** The check run's name, null when the run gets none (no GitHub App, or check runs off). */
+  checkName: string | null;
+  /** The host's id of the run's check run, once one was created. */
+  checkRunId: string | null;
+  runId: number;
   runUrl: string;
 }
 
@@ -60,6 +76,20 @@ export class PendingStatuses {
     private readonly now: () => number = Date.now,
     private readonly everyMs: number = PENDING_STATUS_MS,
   ) {}
+
+  /** A run started: its first pending status goes now, saying it runs, unless a tally of it came first. */
+  start(runId: number, projectId: number): void {
+    if (this.runs.has(runId)) return;
+    this.progress({
+      runId,
+      projectId,
+      totalTests: 0,
+      passedTests: 0,
+      failedTests: 0,
+      skippedTests: 0,
+      didNotRunTests: 0,
+    });
+  }
 
   /** A run's tally: its pending status goes now, or once a minute after the last one, with the latest tally. */
   progress(progress: RunProgressBroadcast): void {
@@ -123,12 +153,13 @@ export class PendingStatuses {
 }
 
 /**
- * The target of a run's commit status, when the project posts one: PR feedback and its status on, the site URL set,
- * the run naming its commit and a repository the project's provider reaches; with `ciOnly`, a CI run alone.
+ * The target of a run's commit status and check run, when the project posts either: PR feedback on with its status
+ * or check runs, the site URL set, the run naming its commit and a repository the project's provider reaches; with
+ * `ciOnly`, a CI run alone.
  */
 async function statusTarget(db: DbClient, runId: number, ciOnly: boolean): Promise<StatusTarget | null> {
   const settings = await getPrFeedbackSettings(db);
-  if (!settings.enabled || !settings.status) return null;
+  if (!settings.enabled || (!settings.status && !settings.checkRun)) return null;
   const siteUrl = process.env.PIWI_SITE_URL?.trim().replace(/\/$/, '');
   if (!siteUrl) return null;
   const [run] = await db
@@ -138,16 +169,23 @@ async function statusTarget(db: DbClient, runId: number, ciOnly: boolean): Promi
   if (!run) return null;
   if (ciOnly && !(CI_RUN_ORIGINS as readonly string[]).includes(runOrigin(run.metadata))) return null;
   const meta = (run.metadata as RunMetadata | null) ?? null;
-  const commit = meta?.scm?.commit?.trim() || null;
+  const commit = runHeadCommit(run.metadata);
   const repositoryUrl = normalizeGitUrl(meta?.scm?.remoteUrl ?? null);
   if (!commit || !repositoryUrl) return null;
-  const provider = await createScmProvider(repositoryUrl, db, run.projectId);
+  const provider = await createFeedbackProvider(repositoryUrl, db, run.projectId);
   if (!provider) return null;
+  const suite = runSuite(run.metadata);
+  const context = settings.status ? withSuite(settings.statusContext, suite) : null;
+  const checkName = settings.checkRun && checkRunPublisher(provider) ? withSuite(settings.checkName, suite) : null;
+  if (!context && !checkName) return null;
   return {
     provider,
     commit,
     branch: meta?.scm?.branch?.trim() || null,
-    context: settings.statusContext,
+    context,
+    checkName,
+    checkRunId: null,
+    runId,
     runUrl: `${siteUrl}/test-runs/${runId}`,
   };
 }
@@ -159,9 +197,9 @@ async function statusTarget(db: DbClient, runId: number, ciOnly: boolean): Promi
 export function pendingStatusDescription(progress: RunProgressBroadcast): string {
   const results = progress.passedTests + progress.failedTests + progress.skippedTests + progress.didNotRunTests;
   const total = Math.max(0, progress.totalTests);
-  const done = total > 0 ? `${Math.min(results, total)} of ${total} tests` : `${results} done`;
+  const done = total > 0 ? `: ${Math.min(results, total)} of ${total} tests` : results > 0 ? `: ${results} done` : '';
   const failed = progress.failedTests > 0 ? `, ${progress.failedTests} failed` : '';
-  return `Running: ${done}${failed}`.slice(0, 140);
+  return `Running${done}${failed}`.slice(0, 140);
 }
 
 /** What a closing status says of a run that ended with no final status. */
@@ -172,33 +210,83 @@ export function closingStatusDescription(runId: number, status: string | null): 
   return `Run #${runId} ended with no result to report`;
 }
 
-/** The instance's pending statuses, fed by the run-progress bus (`server/plugins/pending-pr-status.ts`). */
-export const pendingStatuses = new PendingStatuses({
-  target: async (runId) => statusTarget(await getDatabase(), runId, true),
-  post: (target, progress) =>
-    target.provider.postCommitStatus(target.commit, {
+/** Post a run's pending status and its check run in progress at `target`: true when either went. */
+async function postPending(target: StatusTarget, progress: RunProgressBroadcast): Promise<boolean> {
+  target.provider = await renewedAppProvider(target.provider);
+  let posted = false;
+  if (target.context) {
+    posted = await target.provider.postCommitStatus(target.commit, {
       state: 'pending',
       description: pendingStatusDescription(progress),
       targetUrl: target.runUrl,
       context: target.context,
       ref: target.branch,
-    }),
+    });
+  }
+  const checks = checkRunPublisher(target.provider);
+  if (target.checkName && checks) {
+    const id = await checks.publishCheckRun(
+      target.commit,
+      {
+        name: target.checkName,
+        status: 'in_progress',
+        externalId: String(target.runId),
+        detailsUrl: target.runUrl,
+        output: checkRunProgressOutput(progress, target.runUrl),
+      },
+      target.checkRunId,
+    );
+    if (id) {
+      target.checkRunId = id;
+      posted = true;
+    }
+  }
+  return posted;
+}
+
+/** The instance's pending statuses, fed by the run bus (`server/plugins/pending-pr-status.ts`). */
+export const pendingStatuses = new PendingStatuses({
+  target: async (runId) => statusTarget(await getDatabase(), runId, true),
+  post: postPending,
 });
 
-/** Post a run's closing `error` status at `target`, saying how the run ended (`status`, null for a deleted run). */
+/**
+ * Close a run's pending status and check run at `target`, saying how the run ended (`status`, null for a deleted
+ * run): an `error` status under its context, and its check run, once one was created, completed with
+ * `closingCheckConclusion`.
+ */
 export async function postClosingStatus(target: StatusTarget, runId: number, status: string | null): Promise<void> {
-  const posted: Omit<ScmCommitStatus, 'ref'> = {
-    state: 'error',
-    description: closingStatusDescription(runId, status),
-    targetUrl: target.runUrl,
-    context: target.context,
-  };
-  await target.provider.postCommitStatus(target.commit, { ...posted, ref: target.branch });
+  target.provider = await renewedAppProvider(target.provider);
+  const description = closingStatusDescription(runId, status);
+  if (target.context) {
+    const posted: Omit<ScmCommitStatus, 'ref'> = {
+      state: 'error',
+      description,
+      targetUrl: target.runUrl,
+      context: target.context,
+    };
+    await target.provider.postCommitStatus(target.commit, { ...posted, ref: target.branch });
+  }
+  const checks = checkRunPublisher(target.provider);
+  if (target.checkName && target.checkRunId && checks) {
+    await checks.publishCheckRun(
+      target.commit,
+      {
+        name: target.checkName,
+        status: 'completed',
+        conclusion: closingCheckConclusion(status),
+        externalId: String(runId),
+        detailsUrl: target.runUrl,
+        output: { title: description, summary: `${description}: [its page](${target.runUrl}) on Piwi.` },
+      },
+      target.checkRunId,
+    );
+  }
 }
 
 /**
  * A run ended with no final status to replace its pending one (`status`: how; null for a deleted run): its pending
- * statuses stop, and when one went out, a closing `error` status takes its place. A run interrupted for its silence
+ * statuses stop, and when one went out, a closing `error` status and check run conclusion take its place. A run interrupted for its silence
  * (`forGood` false) may post pending statuses again once it goes on.
  */
 export async function closePendingStatus(runId: number, status: string | null, forGood = true): Promise<void> {

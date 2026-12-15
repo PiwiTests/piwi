@@ -65,6 +65,7 @@ export const PIWI_ENV_KEYS = {
   environment: 'PIWI_ENVIRONMENT',
   label: 'PIWI_LABEL',
   runLabel: 'PIWI_RUN_LABEL',
+  suite: 'PIWI_SUITE',
   keep: 'PIWI_KEEP',
   streaming: 'PIWI_STREAMING',
   streamingBatchSize: 'PIWI_STREAMING_BATCH_SIZE',
@@ -358,6 +359,7 @@ const ENV_FALLBACK_SPECS: ReadonlyArray<{
   { option: 'environment', env: PIWI_ENV_KEYS.environment, kind: 'string' },
   { option: 'label', env: PIWI_ENV_KEYS.label, kind: 'string' },
   { option: 'runLabel', env: PIWI_ENV_KEYS.runLabel, kind: 'string' },
+  { option: 'suite', env: PIWI_ENV_KEYS.suite, kind: 'string' },
   { option: 'keep', env: PIWI_ENV_KEYS.keep, kind: 'bool' },
   { option: 'streaming', env: PIWI_ENV_KEYS.streaming, kind: 'bool' },
   { option: 'streamingBatchSize', env: PIWI_ENV_KEYS.streamingBatchSize, kind: 'number' },
@@ -660,6 +662,7 @@ export function applyOptionsToEnv(options: PiwiDashboardOptions): void {
   if (options.environment) env[PIWI_ENV_KEYS.environment] = options.environment;
   if (options.label) env[PIWI_ENV_KEYS.label] = options.label;
   if (options.runLabel) env[PIWI_ENV_KEYS.runLabel] = options.runLabel;
+  if (options.suite) env[PIWI_ENV_KEYS.suite] = options.suite;
   if (options.keep) env[PIWI_ENV_KEYS.keep] = 'true';
   if (options.checkBaseUrl !== undefined) env[PIWI_ENV_KEYS.checkBaseUrl] = String(options.checkBaseUrl);
   // The capture fixtures read the browser's environment unless this is off.

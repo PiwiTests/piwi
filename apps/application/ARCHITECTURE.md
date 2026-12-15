@@ -450,8 +450,12 @@ The main files of `server/utils/`, by area.
 - `cluster-*.ts`: failure clustering: similarity, semantic adjudication, naming, reconciliation, and the resolved
   clusters a new one resembles (`cluster-memory.ts`, "Fixed before").
 - `scm/`: the SCM providers (GitHub, GitLab, Bitbucket): repository history, diffs and patch validation for AI
-  diagnosis, the default branch, code ownership, change coverage and the pull-request feedback. On the desktop app,
-  `local-git.ts` reads a linked clone.
+  diagnosis, the default branch, code ownership, change coverage and the pull-request feedback. On the desktop app
+  with no SCM token, or for a host Piwi has no client for, `createScmProvider` returns `local-git.ts`'s provider for
+  a project linked to a clone: it reads history with git in that folder and wraps the host's provider for the rest
+  (`NoHostProvider`, which finds nothing and writes nothing, for a host with none); a read tries git first and falls
+  back to the host, anything else is passed to the host. `github-app.ts` mints a GitHub App's installation tokens,
+  through which `createFeedbackProvider` posts the pull-request feedback and its check runs.
 
 **Notifications, email and security**
 

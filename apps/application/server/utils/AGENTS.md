@@ -33,14 +33,12 @@ in-app assistant).
   another. Never pair `scmProviderForUrl` with a token for a URL from run metadata or a user's link without checking it
   against the pinned repository (`projectRepositoryFor`, or `isRepositoryPinnedInScope` for a link).
 - **Run metadata never chooses the host a token goes to.** `scmProviderForUrl` calls GitHub and Bitbucket on their own
-  API hosts, and GitLab only on `gitlab.com` or a host listed in `PIWI_SCM_GITLAB_HOSTS`
-  (`tests/unit/scm-token-host.test.ts`).
-- **A method added to `ScmProvider` is added to `LocalGitProvider` too** (`server/utils/scm/local-git.ts`). On the
-  desktop app with no SCM token, or for a host Piwi has no client for, `createScmProvider` returns it for a project
-  linked to a clone: it reads history with git in that folder and wraps the host's provider for the rest
-  (`NoHostProvider`, which finds nothing and writes nothing, for a host with none). A read tries git first and falls back to the host;
-  anything else is passed to the host. Without the override, the base class's no-op default compiles and silently
-  turns the feature off on the desktop app.
+  API hosts, a GitHub Enterprise host only when `PIWI_SCM_GITHUB_HOSTS` lists it, and GitLab only on `gitlab.com` or a
+  host listed in `PIWI_SCM_GITLAB_HOSTS` (`tests/unit/scm-token-host.test.ts`).
+- **A method added to `ScmProvider` is added to `LocalGitProvider` too** (`server/utils/scm/local-git.ts`), which
+  `createScmProvider` returns on the desktop app for a project linked to a clone
+  ([how it reads](../../ARCHITECTURE.md#server-utilities)). Without the override, the base class's no-op default
+  turns the feature off there.
 
 ## Failure fingerprints
 
@@ -308,6 +306,8 @@ runs (`@piwitests/editor/run-host`), plus these:
   public wrapper of the base class that runs a `do…` hook through `write`, so it is logged and checked again: a new
   write is a hook behind such a wrapper. Only `LocalGitProvider` overrides a wrapper, to call the hosted provider's
   (`tests/unit/scm-credentials.test.ts`).
+- **A GitHub App's token is minted, never opened from a credential**: only `createFeedbackProvider` reaches
+  `githubAppProvider` (`scm/github-app.ts`), for the pinned repository (`tests/unit/github-app.test.ts`).
 - **A caller that calls an AI model resolves its configuration with `resolveAiConfig(db, { open: true, actor })`**,
   which opens each role's key through `openAiKeys` as one counted read; without `open`, a role holds no key and the
   call goes out with none (`tests/unit/ai-credentials.test.ts`).

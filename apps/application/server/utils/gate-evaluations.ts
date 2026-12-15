@@ -13,11 +13,11 @@ import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import { gateEvaluations, projects } from '../database/schema';
 import { recordOutcome } from './outcomes';
-import { createScmProvider } from './scm';
+import { createFeedbackProvider } from './scm';
 import { normalizeGitUrl } from './scm/git-url';
 import { getPrFeedbackSettings } from './scm/pr-feedback-settings';
 import { readPrFeedbackPost, recordPrFeedbackPost, runPrNumber } from './scm/pr-feedback-posts';
-import { buildGateStatus } from '#shared/pr-feedback';
+import { buildGateStatus, runHeadCommit, runSuite, withSuite } from '#shared/pr-feedback';
 import type { GateOutcomeDetails } from '#shared/handback-outcomes';
 import type { GateResult } from '@piwitests/core/gate';
 import type { RunMetadata } from './run-json-types';
@@ -132,7 +132,8 @@ export async function recordGateEvaluation(db: DbClient, input: GateEvaluationIn
 }
 
 /**
- * Post the verdict as the `<statusContext>/gate` commit status, when the
+ * Post the verdict as the `<statusContext>/gate` commit status (with the run's
+ * suite), on the pull request's head commit, when the
  * project opted in and pull-request feedback posts commit statuses. Returns
  * true when the host accepted it. Best-effort: every failure returns false.
  */
@@ -158,13 +159,13 @@ export async function postGateCommitStatus(
     if (!settings.enabled || !settings.status) return false;
 
     const meta = (input.runMetadata as RunMetadata | null) ?? null;
-    const commit = meta?.scm?.commit?.trim() || null;
+    const commit = runHeadCommit(input.runMetadata);
     const repositoryUrl = normalizeGitUrl(meta?.scm?.remoteUrl ?? null);
     if (!commit || !repositoryUrl) return false;
-    const provider = await createScmProvider(repositoryUrl, db, input.projectId);
+    const provider = await createFeedbackProvider(repositoryUrl, db, input.projectId);
     if (!provider) return false;
 
-    const context = `${settings.statusContext}/gate`;
+    const context = withSuite(`${settings.statusContext}/gate`, runSuite(input.runMetadata));
     const posted = await provider.postCommitStatus(commit, {
       ...buildGateStatus({ verdict: input.result.verdict, violations: input.result.violations }, input.runUrl, context),
       ref: meta?.scm?.branch?.trim() || null,

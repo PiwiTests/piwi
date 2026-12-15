@@ -9,6 +9,8 @@ import { BitbucketProvider } from './BitbucketProvider';
 import { localGitProvider, type LocalGitProvider } from './local-git';
 import { projectRepositoryFor } from './project-repository';
 import { configuredGitlabHosts } from './gitlab-hosts';
+import { configuredGithubHosts } from './github-hosts';
+import { githubAppProvider } from './github-app';
 
 import { canonicalScmHostname, detectScmHost, type ScmProviderName } from '#shared/scm-urls';
 import type { DbClient } from '../../database';
@@ -25,7 +27,8 @@ const warnedGitlabHosts = new Set<string>();
  *
  * The repository URL usually comes from run metadata the reporter submits, so it
  * never chooses where the token goes: GitHub and Bitbucket are called on their
- * fixed API hosts, and GitLab only on `gitlab.com` or a host listed in
+ * fixed API hosts, a GitHub Enterprise host only when `PIWI_SCM_GITHUB_HOSTS`
+ * lists it, and GitLab only on `gitlab.com` or a host listed in
  * `PIWI_SCM_GITLAB_HOSTS`. Any other GitLab-looking host gets no provider.
  */
 export function scmProviderForUrl(repositoryUrl: string, token: string | null): HostedScmProvider | null {
@@ -36,6 +39,9 @@ export function scmProviderForUrl(repositoryUrl: string, token: string | null): 
     const repoPath = pathname.replace(/^\//, '').replace(/\/$/, '');
     if (hostname === 'github.com' || hostname.endsWith('.github.com')) {
       return new GitHubProvider(repoPath, token);
+    }
+    if (configuredGithubHosts().has(hostname)) {
+      return new GitHubProvider(repoPath.replace(/\.git$/, ''), token, hostname);
     }
     if (hostname === 'gitlab.com' || configuredGitlabHosts().has(hostname.toLowerCase())) {
       return new GitLabProvider(hostname, repoPath, token);
@@ -186,4 +192,24 @@ export async function createScmProvider(
   const hosted = await openScmProvider(db, projectId, repository, options);
   if (hosted?.hasToken) return hosted;
   return (await localGitProvider(projectId, repository, hosted)) ?? hosted;
+}
+
+/** The provider pull-request feedback posts through: a GitHub App's, or the project's ({@link createScmProvider}). */
+export type FeedbackProvider = HostedScmProvider | LocalGitProvider;
+
+/**
+ * The provider a run's pull-request feedback posts through: the GitHub App's
+ * when one is configured and installed on the project's pinned repository
+ * (`github-app.ts`, the only one that publishes check runs), else the
+ * project's credential's ({@link createScmProvider}). Null when `repositoryUrl`
+ * is not the pinned repository.
+ */
+export async function createFeedbackProvider(
+  repositoryUrl: string,
+  db: DbClient,
+  projectId: number,
+): Promise<FeedbackProvider | null> {
+  const repository = await projectRepositoryFor(db, projectId, repositoryUrl);
+  if (!repository) return null;
+  return (await githubAppProvider(repository)) ?? createScmProvider(repository, db, projectId);
 }

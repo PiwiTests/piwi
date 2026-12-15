@@ -2658,6 +2658,9 @@ export const prFeedbackPosts = pgTable(
     commentId: text('comment_id'), // the host's id of Piwi's comment; null when none was posted or the host returned none
     statuses: jsonb('statuses').notNull(), // string[]: the commit status contexts the host accepted
     fixes: jsonb('fixes'), // VerifiedFix[]: the clusters the run verified as fixed, which a refreshed comment reports again; null before the first comment
+    suite: text('suite'), // the run's suite (`metadata.suite`); null for a run without one
+    outcome: text('outcome'), // PrOutcome of the posted verdict ('success' | 'failure'), which `commentWhen: 'change'` compares to; null before the first verdict
+    checkRunId: text('check_run_id'), // the host's id of the run's check run; null when none was created
     createdAt: timestamp('created_at', { mode: 'date' })
       .notNull()
       .$defaultFn(() => new Date()),

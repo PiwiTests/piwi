@@ -1,6 +1,6 @@
 ---
 title: Piwi CLI
-description: "Every command and flag of the piwi CLI that ships with @piwitests/reporter: init, skills, gate, report, coverage, select, run, plan, rerun, shards, probe, flake, ai, codegen, preflight, bug, mcp and runs."
+description: "Every command and flag of the piwi CLI that ships with @piwitests/reporter: init, skills, gate, report, coverage, select, run, run declare, plan, rerun, shards, probe, flake, ai, codegen, preflight, bug, mcp and runs."
 lang: en-US
 ---
 
@@ -27,6 +27,7 @@ npx @piwitests/reporter <command> [options]
 | [`coverage`](#coverage) | Upload another tool's coverage report of a commit, for [combined coverage](/features/combined-coverage) |
 | [`select`](#select-run) | Print the Playwright args for a saved test selection |
 | [`run`](#select-run) | Run a saved test selection with `playwright test` |
+| [`run declare`](#run-declare) | Record a CI job that failed before its tests reported, so its pull request says so |
 | [`plan`](#plan) | Plan a run that reuses the passes whose code has not changed (experimental) |
 | [`rerun`](#rerun) | Run the tests a [CI re-run](/features/ci-rerun) from the dashboard asked for |
 | [`shards`](#shards) | Build the next timings file of balanced shards from their records |
@@ -247,6 +248,37 @@ no `--shard` of its own, since the resolved tests are already the shard's. A `se
 arguments to `playwright test` sets `PIWI_SHARD` itself, to the same `i/n` it gave `--shard`.
 
 When `run` spawns Playwright and the target config has **no Piwi reporter**, it appends `--add-reporter @piwitests/reporter` so the run still reaches the dashboard — provided the installed Playwright is **1.63 or later** (the version that added the flag; it appends to the configured reporters rather than replacing them). It logs one line naming what it added. On older Playwright it logs that the reporter is not configured and runs as before. This trial append gives you results, traces and screenshots but not the [capture fixtures](/guide/capture-fixtures) or [`wrapConfig`](/guide/reporter#installing-via-wrapconfig) defaults — wire the reporter into the config (via [`init`](#init)) for the full set. A config that already lists the reporter is left untouched.
+
+## `run declare` {#run-declare}
+
+Record a CI job that failed before its tests reported: a dependency install, a build or a deploy that broke, so the reporter never ran. Run it in the job's failure step, and the dashboard records a run with no tests and the reason, then posts a failing [commit status, check run and comment](/features/pr-feedback#what-gets-posted) on the job's pull request. Nothing is recorded when the job's tests already reported a run, so the step can run on every failure: a run of the project and suite that began in the last day, on the same commit, under the job's instance id, or a sharded run under its pipeline's. The job's run that its global setup registered and that never began is cancelled, the declared run taking its place.
+
+```yaml
+- name: Tell Piwi the job failed before its tests
+  if: failure()
+  run: npx @piwitests/reporter run declare --reason "The build failed"
+  env:
+    PIWI_DASHBOARD_URL: ${{ vars.PIWI_DASHBOARD_URL }}
+    PIWI_API_KEY: ${{ secrets.PIWI_API_KEY }}
+    PIWI_PROJECT_NAME: my-app
+```
+
+**Exit codes:** `0` recorded, or nothing to record · `2` could not record: bad arguments or an unreachable dashboard.
+
+| Flag | Description |
+|---|---|
+| `--reason <text>` | Why the job failed, shown in the comment, the status and the check run (required, at most 2,000 characters) |
+| `--status <status>` | `failed` (the default), `timedout` or `interrupted`: the check run concludes `failure`, `timed_out` or `cancelled` (`neutral` with **Report a failing run as neutral** on) |
+| `--suite <name>` | The suite the job runs, as the reporter's [`suite`](/reference/reporter-options) option names it (env `PIWI_SUITE`), so the status and check run take the suite's names |
+| `--run-label <label>` | The run label the reporter uses, when its `runLabel` option sets one (env `PIWI_RUN_LABEL`): how a run of the job is found |
+| `--server-url <url>` | Dashboard URL (env `PIWI_DASHBOARD_URL`, `.env`, the desktop app) |
+| `--api-key <key>` | API key (env `PIWI_API_KEY`, `.env`), with `run:submit` on the project |
+| `--project <name>` | Project name (env `PIWI_PROJECT_NAME`, `.env`) |
+| `-h`, `--help` | Show help |
+
+The run carries the job's commit, branch and CI build, read as the reporter reads them, and counts as a failed run everywhere a run does (notifications, the run list), never as a full run. Its reason is stored with secrets hidden, as a run's errors are. A job of a sharded run whose other shards reported leaves that run waiting for it: the run ends interrupted, and its pending status and check run say so.
+
+The job's run is found by the instance id the reporter computes: from the run label, else the CI job's ids, else, on a CI the reporter cannot identify or outside CI, the machine's name. So run `declare` in the same job as the tests (on GitLab, in its `after_script`, which reads `CI_JOB_STATUS`, never in a `when: on_failure` job of its own), with `PIWI_RUN_LABEL` set for the whole job rather than for the test step alone: from anywhere else it finds no run and records one beside the job's. `run declare` is this command, so a saved selection keyed `declare` runs through [`select`](#select-run).
 
 ## `plan`
 

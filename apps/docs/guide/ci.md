@@ -169,8 +169,7 @@ ends ([Live streaming](./reporter#live-streaming)).
 
 ## Getting the run URL back out of CI
 
-Later pipeline steps can pick up the run URL. Every channel is best-effort: a failure is logged, never
-fatal.
+Later pipeline steps can pick up the run URL, through channels that never fail the run.
 
 **Always** — one line per failed test, printed the moment its final attempt fails, then a
 `View run: <url>` line once the run lands:
@@ -184,8 +183,7 @@ Between the title and the link is the failure's one-line [headline](./first-fail
 failing execution's page, even while the run is still going.
 
 **GitHub Actions (automatic)** — a `::notice::` titled **Piwi live run** as the run starts, so the job's log links the
-run while it runs; then step outputs, a job summary listing the failed tests with their links (20 at most, the rest
-counted as "+N more"), and a `::notice::` annotation titled **Piwi test run**:
+run while it runs; then step outputs, a job summary listing the failed tests with their links, and a `::notice::` annotation titled **Piwi test run**:
 
 ```yaml
 - run: npx playwright test
@@ -196,12 +194,11 @@ counted as "+N more"), and a `::notice::` annotation titled **Piwi test run**:
   if: always()
 ```
 
-Available outputs: `piwi_run_url`, `piwi_run_id`, `piwi_run_status`, `piwi_failed_count`, `piwi_project_id`.
+The outputs carry the run's URL, id, status and test counts: [CI outputs](/reference/ci-outputs#github-actions-step-outputs).
 
-**GitLab CI (automatic)** — a dotenv report (`piwi.env` by default, override with `PIWI_DOTENV_FILE`)
-carrying `PIWI_RUN_URL`, `PIWI_RUN_ID`, `PIWI_RUN_STATUS`, `PIWI_FAILED_COUNT`, `PIWI_PROJECT_ID` and
-`PIWI_CI_BUILD_URL`.
-Declare it so later jobs inherit the variables:
+**GitLab CI (automatic)** — a dotenv report (`piwi.env` by default, override with `PIWI_DOTENV_FILE`) carrying the
+same values ([the variables](/reference/ci-outputs#gitlab-ci-dotenv-variables)). Declare it so later jobs inherit
+them:
 
 ```yaml
 e2e:
@@ -218,15 +215,15 @@ e2e:
 - run: npx playwright test
   env:
     PIWI_OUTPUT_FILE: piwi-run.json
-- run: cat piwi-run.json   # { runUrl, runId, projectId, projectName, status, ciBuildUrl, failedCount, failures }
+- run: cat piwi-run.json
 ```
 
-`failures` lists every test whose final attempt failed as `{ title, file, retry, browser, repeatEachIndex, headline,
-url }`, with `url` the per-test link the log prints.
+Its fields, the failed tests with their links among them: [The output file](/reference/ci-outputs#the-output-file).
 
 ## Pull-request feedback
 
-Piwi can post a summary comment and a commit status on the pull request: see
+Piwi can post a summary comment, a commit status and a check run on the pull request, and
+[`piwi run declare`](/reference/cli#run-declare) reports a job that failed before its tests: see
 [Pull-request feedback](/features/pr-feedback). To re-run a failure cluster's tests in CI, see
 [Re-run in CI](/features/ci-rerun).
 

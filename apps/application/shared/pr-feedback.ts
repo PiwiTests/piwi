@@ -19,45 +19,147 @@ import { literalMarkdown, markdownLinkTarget } from '#shared/markdown-text';
 export const PR_FEEDBACK_KEY = 'pr_feedback';
 
 /**
- * Marks the comment Piwi owns on a pull request. Kept in an HTML comment so it
- * renders as nothing, and matched on edit so a run updates its previous comment
- * instead of appending a new one to every push.
+ * The marker of a pull-request comment that names neither its project nor its
+ * suite: an HTML comment, so it renders as nothing. A run without a suite
+ * adopts a comment carrying it, which then takes the run's own marker
+ * ({@link prCommentMarker}).
  */
 export const PR_COMMENT_MARKER = '<!-- piwi-dashboard:run-summary -->';
+
+/** A marker's value written so that it ends neither an HTML comment nor a Markdown link title. */
+function markerToken(value: string): string {
+  return encodeURIComponent(value).replace(/[!'()*~]/g, (ch) => `%${ch.charCodeAt(0).toString(16).toUpperCase()}`);
+}
+
+/**
+ * Marks the comment a project's runs of one suite own on a pull request, so a
+ * run updates its previous comment instead of appending one to every push,
+ * and the comments of two projects or two suites on one pull request keep
+ * apart. Matched on edit: only a comment carrying it is ever edited.
+ */
+export function prCommentMarker(projectId: number, suite: string | null): string {
+  return `<!-- piwi-dashboard:run-summary project=${projectId}${suite ? ` suite=${markerToken(suite)}` : ''} -->`;
+}
+
+/** The longest suite name a run keeps. */
+export const MAX_SUITE_LENGTH = 100;
+
+/**
+ * The suite a run reports (`metadata.suite`, the reporter's `suite` option),
+ * on one line and at most {@link MAX_SUITE_LENGTH} characters, or null for
+ * none.
+ */
+export function runSuite(metadata: unknown): string | null {
+  const raw = (metadata as { suite?: unknown } | null)?.suite;
+  if (typeof raw !== 'string') return null;
+  const suite = raw
+    // eslint-disable-next-line no-control-regex -- control characters become spaces
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_SUITE_LENGTH)
+    .trim();
+  return suite || null;
+}
+
+/**
+ * The commit a run's statuses and check run go to: the pull request's head
+ * commit when the build ran on another one (`scm.headSha`, a merge commit
+ * GitHub Actions checks out on a `pull_request` event), else the commit it
+ * ran on. Null when the run names neither.
+ */
+export function runHeadCommit(metadata: unknown): string | null {
+  const scm = (metadata as { scm?: { headSha?: unknown; commit?: unknown } | null } | null)?.scm;
+  const head = typeof scm?.headSha === 'string' ? scm.headSha.trim() : '';
+  if (/^[0-9a-f]{40}([0-9a-f]{24})?$/i.test(head)) return head.toLowerCase();
+  const commit = typeof scm?.commit === 'string' ? scm.commit.trim() : '';
+  return commit || null;
+}
+
+/** A commit status context or check run name for a run of `suite` (`piwi/tests / smoke`): the name alone without one. */
+export function withSuite(name: string, suite: string | null): string {
+  return suite ? `${name} / ${suite}` : name;
+}
+
+/** When the summary comment is posted. */
+export type PrCommentWhen = 'always' | 'failure' | 'change';
+
+export const PR_COMMENT_WHEN: readonly PrCommentWhen[] = ['always', 'failure', 'change'];
 
 export interface PrFeedbackSettings {
   /** Master switch. Off by default — posting to a PR needs an explicit opt-in. */
   enabled: boolean;
   /** Post (and update) a summary comment on the pull request. */
   comment: boolean;
+  /**
+   * When the comment is posted: on every run (`always`), on a run with a
+   * failure (`failure`), or when the run's verdict differs from the last one
+   * its project and suite posted on the pull request (`change`). The commit
+   * status and the check run are set either way (a status is a state, not a
+   * message).
+   */
+  commentWhen: PrCommentWhen;
   /** Post a commit status against the run's commit. */
   status: boolean;
-  /**
-   * Only post when the run failed. Keeps green runs from adding noise while
-   * still flipping the commit status (a status is a state, not a message).
-   */
-  onlyOnFailure: boolean;
   /** Context label for the commit status, as shown in the PR checks list. */
   statusContext: string;
+  /** Publish a check run on the run's commit, with annotations on the failing tests: through the GitHub App only. */
+  checkRun: boolean;
+  /** The check run's name, as shown in the PR checks list. */
+  checkName: string;
+  /** A failing run's check run concludes `neutral` rather than `failure`: it reports without blocking a merge. */
+  checkNeutral: boolean;
+  /** Flaky tests get a warning annotation, beside the failure annotation of each failed test. */
+  flakyAnnotations: boolean;
+  /** The most annotations one check run carries, failures first. */
+  maxAnnotations: number;
 }
+
+/** The most annotations a check run may be set to carry. */
+export const MAX_CHECK_ANNOTATIONS = 1000;
 
 export const DEFAULT_PR_FEEDBACK: PrFeedbackSettings = {
   enabled: false,
   comment: true,
+  commentWhen: 'always',
   status: true,
-  onlyOnFailure: false,
   statusContext: 'piwi/tests',
+  checkRun: true,
+  checkName: 'Piwi',
+  checkNeutral: false,
+  flakyAnnotations: true,
+  maxAnnotations: 50,
 };
 
+/** A setting's stored form: `onlyOnFailure: true` stands for `commentWhen: 'failure'`. */
+export type StoredPrFeedbackSettings = Partial<PrFeedbackSettings> & { onlyOnFailure?: boolean };
+
 /** Merge a partial (possibly untrusted) payload onto the defaults. */
-export function resolvePrFeedbackSettings(input?: Partial<PrFeedbackSettings> | null): PrFeedbackSettings {
+export function resolvePrFeedbackSettings(input?: StoredPrFeedbackSettings | null): PrFeedbackSettings {
   const context = typeof input?.statusContext === 'string' ? input.statusContext.trim().slice(0, 80) : '';
+  const checkName = typeof input?.checkName === 'string' ? input.checkName.trim().slice(0, 80) : '';
+  const when = PR_COMMENT_WHEN.includes(input?.commentWhen as PrCommentWhen)
+    ? (input!.commentWhen as PrCommentWhen)
+    : input?.onlyOnFailure === true
+      ? 'failure'
+      : DEFAULT_PR_FEEDBACK.commentWhen;
+  // An emptied number field stores '': it reads as the default, never as 0.
+  const rawMax: unknown = input?.maxAnnotations;
+  const max =
+    typeof rawMax === 'number' ? rawMax : typeof rawMax === 'string' && rawMax.trim() ? Number(rawMax) : Number.NaN;
   return {
     enabled: input?.enabled === true,
     comment: input?.comment !== false,
+    commentWhen: when,
     status: input?.status !== false,
-    onlyOnFailure: input?.onlyOnFailure === true,
     statusContext: context || DEFAULT_PR_FEEDBACK.statusContext,
+    checkRun: input?.checkRun !== false,
+    checkName: checkName || DEFAULT_PR_FEEDBACK.checkName,
+    checkNeutral: input?.checkNeutral === true,
+    flakyAnnotations: input?.flakyAnnotations !== false,
+    maxAnnotations: Number.isFinite(max)
+      ? Math.min(MAX_CHECK_ANNOTATIONS, Math.max(0, Math.floor(max)))
+      : DEFAULT_PR_FEEDBACK.maxAnnotations,
   };
 }
 
@@ -67,6 +169,8 @@ export function resolvePrFeedbackSettings(input?: Partial<PrFeedbackSettings> | 
 export interface PrFailureEntry {
   title: string;
   filePath: string;
+  /** The test's line in its file, for the check run's annotation; null when the reporter sent none. */
+  line?: number | null;
   /** The one-line failure headline, plain text; leads the entry when set. */
   headline?: string | null;
   /** The error's message head, already trimmed for display. */
@@ -103,6 +207,20 @@ export interface PrSummaryInput {
   passedTests: number;
   failedTests: number;
   flakyTests: number;
+  skippedTests?: number;
+  didNotRunTests?: number;
+  /** The suite the run reports (`runSuite`), when it names one. */
+  suite?: string | null;
+  /** The commit the run's statuses and check run went to. */
+  commit?: string | null;
+  /** The CI build that ran it, and which attempt of that build, when the CI names them. */
+  ciBuildUrl?: string | null;
+  ciAttempt?: number | null;
+  /** The run's environment and the tags it was reported with. */
+  environment?: string | null;
+  runTags?: string[] | null;
+  /** Why the job failed before its tests, for a run `piwi run declare` reported. */
+  declaredReason?: string | null;
   /** Tests the run reused from earlier passes under a pass reuse plan, instead of executing them. */
   reusedTests?: number;
   durationMs: number | null;
@@ -112,6 +230,8 @@ export interface PrSummaryInput {
   preExisting: PrFailureEntry[];
   /** Tests that passed in this run after an earlier attempt failed. */
   flaky: PrFailureEntry[];
+  /** The failed and flaky tests a check run annotates, with their errors at length. */
+  annotatedTests?: AnnotatedTest[];
   /** `test.fail()` tests that passed: the bug each reproduces looks fixed. */
   looksFixed?: Array<{
     title: string;
@@ -605,22 +725,35 @@ function originOf(runUrl: string): string | null {
  * already broken second, and everything else after — a reviewer should be able
  * to stop reading after the first section.
  */
-export function buildPrComment(input: PrSummaryInput): string {
+export function buildPrComment(input: PrSummaryInput, marker: string | null = PR_COMMENT_MARKER): string {
   const emoji = statusEmoji(input.status, input.failedTests);
-  const sections: string[] = [PR_COMMENT_MARKER];
+  const sections: string[] = marker ? [marker] : [];
 
-  sections.push(`### ${emoji} Piwi — ${escapeInline(input.projectName)}`);
+  const suite = input.suite ? ` · ${escapeInline(input.suite)}` : '';
+  sections.push(`### ${emoji} Piwi — ${escapeInline(input.projectName)}${suite}`);
+
+  if (input.declaredReason) {
+    sections.push(`#### ⛔ The job failed before the tests\n${quoteBlock(input.declaredReason)}`);
+  }
 
   const counters = [
     `**${input.passedTests}** passed`,
     `**${input.failedTests}** failed`,
     input.flakyTests > 0 ? `**${input.flakyTests}** flaky` : null,
+    input.skippedTests ? `**${input.skippedTests}** skipped` : null,
+    input.didNotRunTests ? `**${input.didNotRunTests}** did not run` : null,
     input.reusedTests
       ? `**${input.reusedTests}** ${input.reusedTests === 1 ? 'test' : 'tests'} reused (code unchanged since they passed)`
       : null,
     `${input.durationMs == null ? '—' : durationShort(input.durationMs)}`,
   ].filter(Boolean);
   sections.push(`${counters.join(' · ')} — [full run](${input.runUrl})`);
+
+  const where = [
+    input.environment ? `environment ${codeSpan(input.environment)}` : null,
+    input.runTags?.length ? input.runTags.map((tag) => codeSpan(tag)).join(' ') : null,
+  ].filter(Boolean);
+  if (where.length > 0) sections.push(capitalize(where.join(' · ')));
 
   if (input.selection) {
     const n = input.selection.testCount;
@@ -732,11 +865,37 @@ export function buildPrComment(input: PrSummaryInput): string {
     sections.push(`🕒 ${input.wastedMinutes.toFixed(1)} CI minutes went to waits and failed attempts in this run.`);
   }
 
-  if (input.failedTests === 0 && input.flakyTests === 0) {
+  if (input.failedTests === 0 && input.flakyTests === 0 && !isFailingRun(input)) {
     sections.push('No failures. 🎉');
   }
 
+  const origin = [
+    input.commit ? `Commit ${codeSpan(shortSha(input.commit))}` : null,
+    input.ciBuildUrl
+      ? `[CI run](${markdownLinkTarget(input.ciBuildUrl)})${input.ciAttempt && input.ciAttempt > 1 ? ` (attempt ${input.ciAttempt})` : ''}`
+      : null,
+  ].filter(Boolean);
+  if (origin.length > 0) sections.push(`<sub>${origin.join(' · ')}</sub>`);
+
   return sections.join('\n\n');
+}
+
+/** A text as a Markdown quote, each of its lines quoted, at most {@link PR_EXCERPT_MAX} characters. */
+function quoteBlock(text: string): string {
+  const cut = text.length > PR_EXCERPT_MAX ? `${text.slice(0, PR_EXCERPT_MAX)}…` : text;
+  return cut
+    .split(/\r?\n/)
+    .map((line) => `> ${escapeInline(line)}`)
+    .join('\n');
+}
+
+function capitalize(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** A commit SHA cut to its first 7 characters. */
+function shortSha(sha: string): string {
+  return /^[0-9a-f]{8,64}$/i.test(sha) ? sha.slice(0, 7) : sha;
 }
 
 /** State vocabulary shared by GitHub commit statuses and GitLab commit statuses. */
@@ -774,15 +933,45 @@ export function hasUncoveredChanges(cc: PrChangeCoverage | null | undefined): bo
   return !!cc && cc.fileReach && cc.uncoveredFiles > 0;
 }
 
+/** The run statuses that fail a run whatever its tests did: a global setup that threw, a global timeout, an interrupted run. */
+const FAILED_RUN_STATUSES = new Set(['failed', 'timedout', 'interrupted']);
+
 /**
- * True when `onlyOnFailure` keeps the comment off a run: no failure counts
- * against it (`countedFailures`), it fixed no cluster, it opened or closed no
- * leak and its change left no uncovered change.
+ * True when a run's verdict is a failure: a failure counts against it
+ * (`countedFailures`), or the run failed with no failed test (its global setup
+ * threw, it timed out or was interrupted, or its job failed before the tests).
  */
-export function isQuietRun(settings: Pick<PrFeedbackSettings, 'onlyOnFailure'>, summary: PrSummaryInput): boolean {
+export function isFailingRun(
+  input: FailureCounts & Pick<PrSummaryInput, 'status'> & Partial<Pick<PrSummaryInput, 'declaredReason'>>,
+): boolean {
+  if (input.declaredReason) return true;
+  if (countedFailures(input) > 0) return true;
+  return input.failedTests === 0 && FAILED_RUN_STATUSES.has(input.status);
+}
+
+/** A run's verdict as its commit status, its check run and the `change` comment rule read it. */
+export type PrOutcome = 'success' | 'failure';
+
+export function runOutcome(input: Parameters<typeof isFailingRun>[0]): PrOutcome {
+  return isFailingRun(input) ? 'failure' : 'success';
+}
+
+/**
+ * True when the comment stays off a run, by `commentWhen`: with `failure`,
+ * a run that is not failing (`isFailingRun`), fixed no cluster, opened or
+ * closed no leak and whose change left no uncovered change; with `change`, a
+ * run whose verdict is the one its project and suite last posted on the pull
+ * request (`previous`, a success when none was).
+ */
+export function isQuietRun(
+  settings: Pick<PrFeedbackSettings, 'commentWhen'>,
+  summary: PrSummaryInput,
+  previous: PrOutcome | null = null,
+): boolean {
+  if (settings.commentWhen === 'change') return runOutcome(summary) === (previous ?? 'success');
   return (
-    settings.onlyOnFailure &&
-    countedFailures(summary) === 0 &&
+    settings.commentWhen === 'failure' &&
+    !isFailingRun(summary) &&
     (summary.fixedClusters?.length ?? 0) === 0 &&
     (summary.newLeaks?.leaks.length ?? 0) === 0 &&
     (summary.newLeaks?.closed?.length ?? 0) === 0 &&
@@ -798,25 +987,191 @@ export function isQuietRun(settings: Pick<PrFeedbackSettings, 'onlyOnFailure'>, 
  */
 export function buildCommitStatus(input: PrSummaryInput, context: string): CommitStatusInput {
   const quarantined = quarantinedFailureCount(input);
-  const failing = countedFailures(input) > 0;
+  const failing = isFailingRun(input);
   const parts = [`${input.passedTests}/${input.totalTests} passed`];
   if (input.newRegressions.length > 0) parts.push(`${input.newRegressions.length} new`);
   if (input.flakyTests > 0) parts.push(`${input.flakyTests} flaky`);
   if (input.reusedTests) parts.push(`${input.reusedTests} reused`);
   if (quarantined > 0) parts.push(`${quarantined} quarantined`);
+  if (failing && countedFailures(input) === 0 && !input.declaredReason)
+    parts.push(`run ${RUN_STATUS_WORDS[input.status] ?? input.status}`);
+  const description = input.declaredReason
+    ? `Failed before the tests: ${oneLine(input.declaredReason)}`
+    : parts.join(', ');
 
   return {
     state: failing ? 'failure' : 'success',
-    description: parts.join(', ').slice(0, 140),
+    description: description.slice(0, 140),
     targetUrl: input.runUrl,
     context,
   };
 }
 
+/** How a status names a run's own end. */
+const RUN_STATUS_WORDS: Record<string, string> = {
+  failed: 'failed',
+  timedout: 'timed out',
+  interrupted: 'interrupted',
+};
+
+// ── Check run ────────────────────────────────────────────────────────────────
+
+/** The longest summary GitHub keeps in a check run's output. */
+export const CHECK_SUMMARY_MAX = 65_535;
+
+/** The most annotations GitHub takes in one request. */
+export const CHECK_ANNOTATIONS_PER_REQUEST = 50;
+
+/** A check run's conclusion, as GitHub names it. */
+export type CheckConclusion = 'success' | 'failure' | 'neutral' | 'cancelled' | 'timed_out';
+
+/** A check run's output: its title and its Markdown summary. */
+export interface CheckRunOutput {
+  title: string;
+  summary: string;
+}
+
 /**
- * Build the informational commit status for change coverage. Warn-only in this
- * release, so the state is always `success` — it reports, it never blocks.
+ * A finished run's check run conclusion: `timed_out` for a run its global
+ * timeout ended, `cancelled` for an interrupted one, `failure` for a failing
+ * one (`isFailingRun`), else `success`. With `neutral`, any conclusion but
+ * `success` is `neutral`, so the check reports without blocking a merge.
  */
+export function checkRunConclusion(input: PrSummaryInput, neutral: boolean): CheckConclusion {
+  let conclusion: CheckConclusion = 'success';
+  if (input.status === 'timedout') conclusion = 'timed_out';
+  else if (input.status === 'interrupted') conclusion = 'cancelled';
+  else if (isFailingRun(input)) conclusion = 'failure';
+  return neutral && conclusion !== 'success' ? 'neutral' : conclusion;
+}
+
+/**
+ * A finished run's check run output: the counts as its title, and the
+ * comment's body as its summary (without the comment's marker), cut to what
+ * GitHub keeps.
+ */
+export function buildCheckRunOutput(input: PrSummaryInput): CheckRunOutput {
+  const counts = [`${input.passedTests} passed`, `${input.failedTests} failed`];
+  if (input.flakyTests > 0) counts.push(`${input.flakyTests} flaky`);
+  if (input.skippedTests) counts.push(`${input.skippedTests} skipped`);
+  if (input.didNotRunTests) counts.push(`${input.didNotRunTests} did not run`);
+  const title = input.declaredReason ? 'The job failed before the tests' : counts.join(', ');
+  let summary = buildPrComment(input, null);
+  if (summary.length > CHECK_SUMMARY_MAX) {
+    const tail = `\n\n…cut here: [the whole run](${input.runUrl}) is on Piwi.`;
+    summary = summary.slice(0, CHECK_SUMMARY_MAX - tail.length) + tail;
+  }
+  return { title, summary };
+}
+
+/**
+ * The conclusion of a check run whose run ended with no verdict to post
+ * (`status`, null for a deleted run): `neutral` for a passed run, `cancelled`
+ * for a cancelled or deleted one, `timed_out` for one that timed out or was
+ * interrupted for its silence, `failure` for any other end, so a required
+ * check passes only a run that passed.
+ */
+export function closingCheckConclusion(status: string | null): CheckConclusion {
+  if (status === 'passed') return 'neutral';
+  if (status === 'cancelled' || status === null) return 'cancelled';
+  if (status === 'interrupted' || status === 'timedout') return 'timed_out';
+  return 'failure';
+}
+
+/** What a check run's in-progress output says of a run's tally so far. */
+export function checkRunProgressOutput(
+  progress: {
+    totalTests: number;
+    passedTests: number;
+    failedTests: number;
+    skippedTests: number;
+    didNotRunTests: number;
+  },
+  runUrl: string,
+): CheckRunOutput {
+  const results = progress.passedTests + progress.failedTests + progress.skippedTests + progress.didNotRunTests;
+  const total = Math.max(0, progress.totalTests);
+  const done =
+    total > 0 ? `${Math.min(results, total)} of ${total} tests` : results > 0 ? `${results} tests` : 'Starting';
+  const failed = progress.failedTests > 0 ? `, ${progress.failedTests} failed` : '';
+  return {
+    title: `Running: ${done}${failed}`,
+    summary: `The run is in progress: [watch it live](${runUrl}) on Piwi.`,
+  };
+}
+
+/** A test a check run annotates: a failure, or a flaky test. */
+export interface AnnotatedTest {
+  title: string;
+  /** Its spec file, relative to the folder test paths are stored from. */
+  filePath: string;
+  line: number | null;
+  /** Its error, or for a flaky test what failed before it passed. */
+  message: string | null;
+  flaky: boolean;
+}
+
+/** A check run annotation, as GitHub's API takes it. */
+export interface CheckAnnotation {
+  path: string;
+  start_line: number;
+  end_line: number;
+  annotation_level: 'failure' | 'warning';
+  title: string;
+  message: string;
+}
+
+/**
+ * A spec file's path from the repository's root: `rootPath` (where test paths
+ * start inside the repository, `scm.rootPath`) joined with `filePath`, in
+ * forward slashes. Null for a path that leaves the repository.
+ */
+export function repositoryFilePath(rootPath: string | null | undefined, filePath: string): string | null {
+  const parts: string[] = [];
+  for (const segment of `${rootPath ?? ''}/${filePath}`.replace(/\\/g, '/').split('/')) {
+    if (segment === '' || segment === '.') continue;
+    if (segment === '..') {
+      if (parts.length === 0) return null;
+      parts.pop();
+    } else parts.push(segment);
+  }
+  if (/^[A-Za-z]:$/.test(parts[0] ?? '') || filePath.startsWith('/')) return null;
+  return parts.length > 0 ? parts.join('/') : null;
+}
+
+/**
+ * The annotations of a run's check run: one `failure` per failed test, then
+ * one `warning` per flaky test when `flaky` is on, each on its spec file's
+ * line from the repository's root (`repositoryFilePath`), at most `max`. None
+ * for a run that does not say where its test paths start in the repository
+ * (`rootPath` missing): its paths could name the wrong files.
+ */
+export function buildCheckAnnotations(
+  tests: AnnotatedTest[],
+  rootPath: string | null | undefined,
+  { max, flaky }: { max: number; flaky: boolean },
+): CheckAnnotation[] {
+  if (typeof rootPath !== 'string') return [];
+  const ordered = [...tests.filter((t) => !t.flaky), ...(flaky ? tests.filter((t) => t.flaky) : [])];
+  const annotations: CheckAnnotation[] = [];
+  for (const test of ordered) {
+    if (annotations.length >= max) break;
+    const path = repositoryFilePath(rootPath, test.filePath);
+    if (!path) continue;
+    const line = test.line && test.line > 0 ? Math.floor(test.line) : 1;
+    const fallback = test.flaky ? 'Passed after an earlier attempt failed.' : 'Failed.';
+    annotations.push({
+      path,
+      start_line: line,
+      end_line: line,
+      annotation_level: test.flaky ? 'warning' : 'failure',
+      title: (test.flaky ? `Flaky: ${test.title}` : test.title).slice(0, 255),
+      message: (test.message?.trim() || fallback).slice(0, 4000),
+    });
+  }
+  return annotations;
+}
+
 /**
  * Where the change-coverage status leads: the Coverage tab on the pull request's
  * gaps, when its change raised some and they carry its number; else the run.
@@ -833,6 +1188,7 @@ function gapsOfPullRequestUrl(origin: string, cc: PrChangeCoverage): string {
   return `${origin}/projects/${cc.projectId}?tab=coverage&gapPr=${cc.prNumber}`;
 }
 
+/** The informational commit status for change coverage: always `success`, since it reports and never blocks. */
 export function buildChangeCoverageStatus(cc: PrChangeCoverage, targetUrl: string, context: string): CommitStatusInput {
   const parts: string[] = [];
   if (cc.fileReach && cc.totalFiles > 0) {

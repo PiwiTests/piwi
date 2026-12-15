@@ -87,7 +87,8 @@ and source are not read, and nothing is written for it. A project admin can chan
 next run sets it again. With the instance's credentials, a link to a repository no readable project uses is unfurled
 as a public page, without a token.
 
-Supported hosts are `github.com`, `gitlab.com`, `bitbucket.org` and self-hosted GitLab. A remote on a host's SSH
+Supported hosts are `github.com`, `gitlab.com`, `bitbucket.org` and self-hosted GitLab; a
+[GitHub App](./github-app#github-enterprise) posts to GitHub Enterprise. A remote on a host's SSH
 alias (`ssh.github.com`, `ssh.bitbucket.org`, `altssh.bitbucket.org`) names the same repository as on the host. List
 each self-hosted GitLab host in [`PIWI_SCM_GITLAB_HOSTS`](/reference/configuration#integrations): Piwi sends a token
 only to a host you named. An `http` or `https` remote's port stays in the field, so commit links open on it

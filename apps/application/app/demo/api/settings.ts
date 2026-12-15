@@ -23,7 +23,7 @@ import {
   DEFAULT_PR_FEEDBACK,
   PR_FEEDBACK_KEY,
   resolvePrFeedbackSettings,
-  type PrFeedbackSettings,
+  type StoredPrFeedbackSettings,
 } from '#shared/pr-feedback';
 import { AUTO_HEAL_KEY, DEFAULT_AUTO_HEAL, resolveAutoHealSettings, type AutoHealSettings } from '#shared/auto-heal';
 import {
@@ -85,22 +85,24 @@ export async function apiPutTimeoutHygiene(body: { thresholds?: Partial<TimeoutT
 /**
  * GET /api/settings/pr-feedback
  *
- * The demo has no SCM to post to, so `siteUrlConfigured` is always false —
+ * The demo has no SCM to post to, so `siteUrlConfigured` is always false and
+ * no GitHub App is configured —
  * the page renders its "nothing will be posted" notice, which is the honest
  * state for a dashboard running entirely in a browser tab.
  */
 export async function apiGetPrFeedback() {
   const db = await getDemoDb();
-  const stored = await getAppSetting<Partial<PrFeedbackSettings>>(db, PR_FEEDBACK_KEY);
+  const stored = await getAppSetting<StoredPrFeedbackSettings>(db, PR_FEEDBACK_KEY);
   return {
     settings: stored ? resolvePrFeedbackSettings(stored) : { ...DEFAULT_PR_FEEDBACK },
     defaults: DEFAULT_PR_FEEDBACK,
     siteUrlConfigured: false,
+    githubApp: { configured: false, host: null, unlistedHost: null },
   };
 }
 
 /** PUT /api/settings/pr-feedback */
-export async function apiPutPrFeedback(body: { settings?: Partial<PrFeedbackSettings> | null }) {
+export async function apiPutPrFeedback(body: { settings?: StoredPrFeedbackSettings | null }) {
   const db = await getDemoDb();
 
   if (body.settings === null) {
@@ -109,11 +111,12 @@ export async function apiPutPrFeedback(body: { settings?: Partial<PrFeedbackSett
     await setAppSetting(db, PR_FEEDBACK_KEY, resolvePrFeedbackSettings(body.settings));
   }
 
-  const stored = await getAppSetting<Partial<PrFeedbackSettings>>(db, PR_FEEDBACK_KEY);
+  const stored = await getAppSetting<StoredPrFeedbackSettings>(db, PR_FEEDBACK_KEY);
   return {
     settings: stored ? resolvePrFeedbackSettings(stored) : { ...DEFAULT_PR_FEEDBACK },
     defaults: DEFAULT_PR_FEEDBACK,
     siteUrlConfigured: false,
+    githubApp: { configured: false, host: null, unlistedHost: null },
   };
 }
 
