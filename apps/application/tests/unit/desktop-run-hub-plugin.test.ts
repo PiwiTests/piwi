@@ -436,7 +436,7 @@ describe('the window’s hold on its runs’ hub', () => {
     expect(notes.map((note) => note.split(' | ')[0])).toEqual(['main: A test failed and waits']);
   });
 
-  test('tells the system of a test that waits for a person, once and never for a wait from before it loaded', async () => {
+  test('opens the Runs window and tells the system of a test that waits for a person, once and never for a wait from before it loaded', async () => {
     const aux = await plugin('aux-1');
     aux.runs.value = [running(1, 'tests', 'desktop-9')];
     await settle();
@@ -452,6 +452,8 @@ describe('the window’s hold on its runs’ hub', () => {
     for (const window of [aux, main]) window.person(session('desktop-9'), waiting(now));
     for (const window of [aux, main]) window.person(session('desktop-3'), waiting(new Date(0).toISOString()));
     expect(notes).toEqual(['aux-1: A test waits for you | Type the code sent to the phone']);
+    // One shell bridge stands for every window here: the last loaded's.
+    expect([...aux.invoked, ...main.invoked]).toEqual([['desktop_open_runs_window', undefined]]);
   });
 
   test('after a reload, opens the tray on a stop from before it but does not tell the system again', async () => {

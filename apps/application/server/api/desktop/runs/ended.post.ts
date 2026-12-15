@@ -21,8 +21,9 @@ export default eventHandler(async (event) => {
   if (!process.env.PIWI_DESKTOP_TOKEN) throw apiError({ statusCode: 404, message: 'Desktop build only' });
   await requireAuth(event);
   const body: unknown = await readBody(event).catch(() => null);
+  const ref = typeof body === 'object' && body !== null ? (body as { ref?: unknown }).ref : null;
+  if (typeof ref === 'string') desktopTests().ended(ref);
   const answer = answerRunEnded(await desktopRuns(), body);
   if (answer.status !== 200) throw apiError({ statusCode: answer.status, message: messageOf(answer) });
-  desktopTests().ended((body as { ref: string }).ref);
   return { ok: true };
 });

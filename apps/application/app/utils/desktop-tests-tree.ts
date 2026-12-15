@@ -51,26 +51,36 @@ function attemptResult(attempt: HubAttempt): DesktopTestResult | null {
   return attempt.ok ? 'passed' : 'failed';
 }
 
-/** The key a result is kept by: the project, then a title path's last titles. */
-const resultKey = (project: string, titles: readonly string[]) => `${project}\x1f${titles.join(TITLE_JOINER)}`;
+/** The key a result is kept by: the project, the spec (empty when the attempt names none), then a title path. */
+const resultKey = (project: string, file: string, titles: readonly string[]) =>
+  `${project}\x1f${file}\x1f${titles.join(TITLE_JOINER)}`;
+
+/** A spec's path and each of its tails, longest first: `e2e/tests/a.spec.ts`, `tests/a.spec.ts`, `a.spec.ts`. */
+const fileTails = (file: string) => file.split('/').map((_part, i, parts) => parts.slice(i).join('/'));
 
 /**
- * The last result of each test in the runs the hub holds, by project and title path: an attempt's title path names the
- * test from its spec or its root, so each of its tails is a key, and the latest attempt to end wins.
+ * The last result of each test in the runs the hub holds, by project, spec and title path, the latest attempt to end
+ * winning. An attempt names its spec from the run's folder, which can sit above the config's, so each tail of its path
+ * is a key, by its whole title path; one that names none is kept by each tail of its title path, which names the test
+ * from its spec or its root.
  */
 export function desktopLastResults(runs: Record<string, RunAttempts>): Map<string, DesktopTestResult> {
   const latest = new Map<string, { at: number; result: DesktopTestResult }>();
+  const keep = (key: string, at: number, result: DesktopTestResult) => {
+    const kept = latest.get(key);
+    if (!kept || kept.at <= at) latest.set(key, { at, result });
+  };
   for (const run of Object.values(runs)) {
     for (const attempt of run.attempts) {
       const result = attemptResult(attempt);
       if (!result || attempt.ended === null) continue;
       const at = run.started + attempt.ended;
       const titles = attempt.title.split(TITLE_JOINER);
-      for (let i = 0; i < titles.length; i++) {
-        const key = resultKey(attempt.project, titles.slice(i));
-        const kept = latest.get(key);
-        if (!kept || kept.at <= at) latest.set(key, { at, result });
+      if (attempt.file) {
+        for (const file of fileTails(attempt.file)) keep(resultKey(attempt.project, file, titles), at, result);
+        continue;
       }
+      for (let i = 0; i < titles.length; i++) keep(resultKey(attempt.project, '', titles.slice(i)), at, result);
     }
   }
   return new Map([...latest].map(([key, { result }]) => [key, result]));
@@ -82,7 +92,8 @@ export function desktopTestResult(
   test: DesktopListedTest,
   project: string,
 ): DesktopTestResult | null {
-  return results.get(resultKey(project, [...test.suites.map((s) => s.title), test.title])) ?? null;
+  const titles = [...test.suites.map((s) => s.title), test.title];
+  return results.get(resultKey(project, test.file, titles)) ?? results.get(resultKey(project, '', titles)) ?? null;
 }
 
 /** A listed test in one project as the search reads it. */

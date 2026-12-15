@@ -138,7 +138,8 @@ function inside(folder: string, file: string): boolean {
 export class ImportGraph {
   private readonly fs: ImportGraphFs;
   /** Each module's resolved imports, with the modification time and size they were read at. */
-  private readonly modules = new Map<string, { mtimeMs: number; size: number; imports: string[] }>();
+  /** What was read of each module: its imports, and whether one of its own files did not resolve (`missing`). */
+  private readonly modules = new Map<string, { mtimeMs: number; size: number; imports: string[]; missing: boolean }>();
   /** Each folder's aliases, from its nearest tsconfig; null for none. */
   private readonly aliases = new Map<string, PathAliases | null>();
 
@@ -156,7 +157,10 @@ export class ImportGraph {
     if (/^tsconfig.*\.json$/.test(path.basename(file))) this.aliases.clear();
   }
 
-  /** The files `file` imports, resolved, each once; none for a file that is not one. */
+  /**
+   * The files `file` imports, resolved, each once; none for a file that is not one. A module that imports a file of the
+   * project not there yet is read again each time, so the file counts once it appears.
+   */
   importsOf(file: string): string[] {
     const stat = this.fs.stat(file);
     if (!stat) {
@@ -164,14 +168,17 @@ export class ImportGraph {
       return [];
     }
     const kept = this.modules.get(file);
-    if (kept && kept.mtimeMs === stat.mtimeMs && kept.size === stat.size) return kept.imports;
+    if (kept && !kept.missing && kept.mtimeMs === stat.mtimeMs && kept.size === stat.size) return kept.imports;
     const text = stat.size > MAX_MODULE_BYTES ? null : this.fs.readFile(file);
     const imports = new Set<string>();
+    let missing = false;
     for (const specifier of text ? importSpecifiers(text) : []) {
-      const resolved = this.resolve(specifier, path.dirname(file));
+      const candidates = this.candidatesOf(specifier, path.dirname(file));
+      const resolved = this.resolveCandidates(candidates);
       if (resolved && resolved !== file) imports.add(resolved);
+      else if (!resolved && candidates.length) missing = true;
     }
-    const entry = { mtimeMs: stat.mtimeMs, size: stat.size, imports: [...imports] };
+    const entry = { mtimeMs: stat.mtimeMs, size: stat.size, imports: [...imports], missing };
     this.modules.set(file, entry);
     return entry.imports;
   }
@@ -203,6 +210,11 @@ export class ImportGraph {
 
   /** The file a specifier names from `from`; null for a package, and a file outside the root or in `node_modules`. */
   resolve(specifier: string, from: string): string | null {
+    return this.resolveCandidates(this.candidatesOf(specifier, from));
+  }
+
+  /** The paths a specifier can name from `from`: none for a package. */
+  private candidatesOf(specifier: string, from: string): string[] {
     const candidates: string[] = [];
     if (specifier.startsWith('./') || specifier.startsWith('../') || specifier === '.' || specifier === '..') {
       candidates.push(path.resolve(from, specifier));
@@ -216,6 +228,11 @@ export class ImportGraph {
         for (const target of targets) candidates.push(path.resolve(aliases!.base, target.replace('*', star)));
       }
     }
+    return candidates;
+  }
+
+  /** The first of `candidates` that is a file of the project, outside `node_modules`. */
+  private resolveCandidates(candidates: readonly string[]): string | null {
     for (const candidate of candidates) {
       const file = this.fileOf(candidate);
       if (file && inside(this.root, file) && !file.split(path.sep).includes('node_modules')) return file;

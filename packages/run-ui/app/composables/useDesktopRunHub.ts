@@ -356,6 +356,7 @@ function heard(text: string): void {
         ...heardAt.keys(),
         ...Object.keys(state.laneRefusals).map(desktopLaneRun),
         ...Object.keys(state.tabs),
+        ...Object.keys(state.costs),
       ];
       for (const ref of new Set(kept)) if (!state.sessions[ref]) forgetRun(ref);
       return;
@@ -737,6 +738,7 @@ function close(): void {
     tabs: {},
     inspecting: {},
     inspectRefusals: {},
+    costs: {},
   });
 }
 

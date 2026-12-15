@@ -54,8 +54,9 @@ test("signs in with a code", async ({ page, piwi }) => {
 });
 ```
 
-The [Runs window](./desktop-runs-window) shows that worker large, with the text and **Done**, its tile reads
-`Waits for you`, and the desktop app tells the system when its window is not in front. Assist it there, then let the
+The desktop app opens the [Runs window](./desktop-runs-window), or brings it forward, for a run started anywhere,
+a terminal included. It shows that worker large, with the text and **Done**, its tile reads `Waits for you`, and the
+app tells the system when its window is not in front. Assist it there, then let the
 test go on. The wait ends once `until` shows, on **Done**, or at its `timeout` (10 minutes unless given, `0` for none),
 which fails the test. It is a step named by its text, and its time does not count against the test's timeout.
 

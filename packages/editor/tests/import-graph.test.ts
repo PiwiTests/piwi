@@ -118,6 +118,14 @@ describe('the import graph', () => {
     expect(graph.affected([one, two], [other, shared])).toEqual([one, two]);
   });
 
+  test('reaches a module the spec imported before it was there, once it appears', () => {
+    const spec = write('later/a.spec.ts', "import { help } from './helpers';");
+    const graph = new ImportGraph(path.join(dir, 'later'));
+    expect(relative(graph.reach(spec))).toEqual(['later/a.spec.ts']);
+    const helpers = write('later/helpers.ts', 'export const help = 1;');
+    expect(graph.affected([spec], [helpers])).toEqual([spec]);
+  });
+
   test('stops at an import cycle', () => {
     const spec = write('cycle/a.spec.ts', "import './b';");
     write('cycle/b.ts', "import './c';");

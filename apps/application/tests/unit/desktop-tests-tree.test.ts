@@ -4,6 +4,7 @@ import { compileTestSearch, parseTestSearch } from '#shared/test-search';
 import {
   DESKTOP_TESTS_SEARCH_FIELDS,
   desktopLastResults,
+  desktopTestResult,
   desktopTestRows,
   desktopTestsTree,
   isWatchedNode,
@@ -42,7 +43,7 @@ const SIGNS: DesktopListedTest = {
 const search = (query: string) => compileTestSearch(parseTestSearch(query, DESKTOP_TESTS_SEARCH_FIELDS));
 
 /** One run of the hub, its attempts ending in order. */
-function runOf(...attempts: Array<{ title: string; project: string; ok: boolean; status?: string }>) {
+function runOf(...attempts: Array<{ title: string; project: string; ok: boolean; status?: string; file?: string }>) {
   return {
     started: 1000,
     attempts: attempts.map((a, n) => ({
@@ -57,6 +58,7 @@ function runOf(...attempts: Array<{ title: string; project: string; ok: boolean;
       status: a.status ?? (a.ok ? 'passed' : 'failed'),
       ok: a.ok,
       pausedMs: 0,
+      ...(a.file ? { file: a.file } : {}),
     })),
   };
 }
@@ -106,6 +108,15 @@ describe('the tests tree', () => {
     expect(cart.children[0]!.children.map((p) => p.result)).toEqual(['passed', null]);
     expect(desktopTestsTree([ADDS, PAYS, SIGNS], { results, shown: 'failed' })[0]!.children[0]!.label).toBe('checkout');
     expect(desktopTestsTree([ADDS, PAYS, SIGNS], { results, shown: 'notRun' }).map((n) => n.tests)).toEqual([1, 1]);
+  });
+
+  test('tells two tests of one title apart by the spec their attempt names', () => {
+    const other: DesktopListedTest = { ...ADDS, file: 'tests/other.spec.ts' };
+    const results = desktopLastResults({
+      'desktop-2': runOf({ title: 'adds', project: 'chromium', ok: false, file: 'e2e/tests/other.spec.ts' }),
+    });
+    expect(desktopTestResult(results, other, 'chromium')).toBe('failed');
+    expect(desktopTestResult(results, ADDS, 'chromium')).toBeNull();
   });
 
   test('lists the rows under open nodes, every row while filtering, and tells a watched node', () => {

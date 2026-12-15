@@ -25,7 +25,7 @@
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { desktopRunOf, desktopRunRef, desktopShellIdOf, desktopShownRefs } from '~/utils/desktop-run-view';
 import { desktopStopSaid } from '@piwitests/run-ui/run-view';
-import { isDesktopRunWindow } from '~/utils/desktop-runs-window';
+import { isDesktopRunWindow, openDesktopRunsWindow } from '~/utils/desktop-runs-window';
 
 /** The channel on which the app's windows say which runs their trays own. */
 const OWNERS_CHANNEL = 'piwi-desktop-run-owners';
@@ -156,10 +156,12 @@ export default defineNuxtPlugin(() => {
     }
   });
 
-  // A test that waits for a person calls them as a stop does, unless the window has the focus: the Runs window shows it.
+  // A test that waits for a person opens the Runs window, or brings it forward, which shows the wait whoever started the
+  // run, and calls them as a stop does, unless the window has the focus.
   hub.onPerson((session: HubSession, worker: HubWorker) => {
     const person = worker.person;
     if (!person || Date.parse(person.since) < loadedAt || !tellsSystem(session.ref)) return;
+    void openDesktopRunsWindow();
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     if (!document.hidden && document.hasFocus()) return;
     try {

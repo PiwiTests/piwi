@@ -2,7 +2,7 @@
 /**
  * Desktop shell only: the Runs window's Tests panel. The tests of a project's linked folder, as Playwright lists them
  * (`GET /api/desktop/tests`), as a tree (`desktopTestsTree`): searched as the test lists are (`TestSearchInput`, with
- * `tag:` and `project:`), and shown by their last result in the runs the hub holds. **Run** on a node starts it in
+ * `tag:` and `browser:`), and shown by their last result in the runs the hub holds. **Run** on a node starts it in
  * the main window, holding its failures (`POST /api/desktop/tests/run`); **Run on change** keeps it in watch mode, which runs
  * it again once a file its spec imports changes (`PUT /api/desktop/tests/watch`). The project shown is kept per window
  * (local storage).
@@ -85,7 +85,7 @@ async function loadTests(refresh = false) {
       answer.value = { projectId: id, tests: [], errors: [], error: errorMessage(error), listedAt: null };
     }
   } finally {
-    loading.value = false;
+    if (projectId.value === id) loading.value = false;
   }
 }
 

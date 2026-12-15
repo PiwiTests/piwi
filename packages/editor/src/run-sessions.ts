@@ -3192,6 +3192,8 @@ export class RunSessions {
       pausedMs: 0,
       ...(session.assistedTests.has(test.id) ? { assisted: true as const } : {}),
     };
+    const file = relativeTo(session.root ?? worker.cwd, fileURLToPath(test.uri));
+    if (file && file.length <= MAX_HUB_MESSAGE) attempt.file = file;
     worker.attempt = attempt;
     session.attempts.push(attempt);
     if (session.attempts.length > MAX_HUB_ATTEMPTS) session.attempts.shift();

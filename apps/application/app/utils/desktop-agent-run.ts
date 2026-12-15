@@ -35,7 +35,7 @@ export function desktopAgentRunInput(run: DesktopAgentRun): {
       })),
       title: run.title,
       options: {
-        mode: run.cases.some((c) => c.line !== null) ? 'file-line' : 'file',
+        mode: run.cases.some((c) => c.line !== null || c.titles !== null) ? 'file-line' : 'file',
         runMode: run.headed ? 'headed' : 'normal',
         holdFailures: run.hold,
         repeatEach: 1,

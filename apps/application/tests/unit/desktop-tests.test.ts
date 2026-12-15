@@ -2,13 +2,20 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { EventEmitter } from 'node:events';
-import type { FSWatcher } from 'node:fs';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { desktopAgentRunOf } from '#shared/desktop-agent-runs';
 import { desktopTestsBodyOf, desktopTestsRunTitle, type DesktopRunCase } from '#shared/desktop-tests';
 import { buildLocalRunPlan } from '../../app/utils/local-run-args';
 import { desktopAgentRunInput } from '../../app/utils/desktop-agent-run';
-import { DesktopTests, casesReached, isSuiteChange, type ReachedTest } from '../../server/utils/desktop-tests';
+import {
+  DesktopTests,
+  WATCH_RUN_STALE_MS,
+  casesReached,
+  isSuiteChange,
+  watchTree,
+  type FolderWatcher,
+  type ReachedTest,
+} from '../../server/utils/desktop-tests';
 
 /**
  * The Runs window's Tests panel on the desktop app's server: a linked folder's tests, a run of some of them through the
@@ -34,11 +41,13 @@ const CART: DesktopRunCase = { file: 'tests/cart.spec.ts', line: 3, titles: ['ad
 const LOGIN: DesktopRunCase = { file: 'tests/login.spec.ts', line: null, titles: null, project: null };
 
 /** A tests module over the temporary folder, with a window that answers each run and a watcher the test drives. */
-function harness(reach: Record<string, ReachedTest[]> = {}) {
+function harness(reach: Record<string, ReachedTest[]> = {}, { answerLater = false } = {}) {
   const asked: string[] = [];
   const started: Array<{ title: string; cases: DesktopRunCase[]; hold: boolean }> = [];
-  const watcher = Object.assign(new EventEmitter(), { close: () => (closed.count += 1) }) as unknown as FSWatcher;
-  const closed = { count: 0 };
+  const answers: Array<() => void> = [];
+  const watcher = Object.assign(new EventEmitter(), { close: () => (closed.count += 1) }) as unknown as FolderWatcher &
+    EventEmitter;
+  const closed = { count: 0, watched: 0 };
   let change: (file: string | null) => void = () => {};
   let listed = 0;
   const tests = new DesktopTests({
@@ -49,10 +58,13 @@ function harness(reach: Record<string, ReachedTest[]> = {}) {
     },
     start: async (start) => {
       started.push({ title: start.title, cases: start.cases ?? [], hold: start.hold });
-      return { ref: `desktop-${started.length}` };
+      const ref = `desktop-${started.length}`;
+      if (answerLater) await new Promise<void>((resolve) => answers.push(resolve));
+      return { ref };
     },
     watch: (_folder, listener) => {
       change = listener;
+      closed.watched += 1;
       return watcher;
     },
     reach: async (_projectId, file) => {
@@ -68,6 +80,8 @@ function harness(reach: Record<string, ReachedTest[]> = {}) {
     asked,
     closed,
     change: (file: string | null) => change(file),
+    answer: () => answers.shift()?.(),
+    watcher,
     settled,
     listedCount: () => listed,
   };
@@ -92,6 +106,14 @@ describe('the tests of a linked folder', () => {
       },
     });
     expect(await tests.tests(3)).toMatchObject({ tests: [], error: 'Playwright is not installed' });
+  });
+
+  test('names a case whose spec is no file of the folder, which Playwright would read as a pattern', () => {
+    const { tests } = harness();
+    expect(tests.missingSpec(3, [CART, LOGIN])).toBeNull();
+    expect(tests.missingSpec(3, [CART, { ...LOGIN, file: '.' }])).toBe('.');
+    expect(tests.missingSpec(3, [{ ...LOGIN, file: 'tests' }])).toBe('tests');
+    expect(tests.missingSpec(3, [{ ...LOGIN, file: 'tests/gone.spec.ts' }])).toBe('tests/gone.spec.ts');
   });
 
   test('runs cases in the main window, holding failures, under a title that says what runs', async () => {
@@ -132,18 +154,26 @@ describe('watch mode', () => {
     ]);
   });
 
-  test('narrows a watched describe to the reached tests inside it, in its project', () => {
-    const describe: DesktopRunCase = { file: 'tests/cart.spec.ts', line: 2, titles: ['cart'], project: 'firefox' };
-    expect(
-      casesReached(
-        [describe],
-        [
-          { file: 'tests/cart.spec.ts', titles: ['cart', 'adds'] },
-          { file: 'tests/cart.spec.ts', titles: ['carts', 'adds'] },
-          { file: 'tests/cart.spec.ts', titles: ['cart', 'adds'] },
-        ],
-      ),
-    ).toEqual([{ file: 'tests/cart.spec.ts', line: null, titles: ['cart', 'adds'], project: 'firefox' }]);
+  test('narrows a watched describe to the reached tests the listing puts inside it, each by its line', () => {
+    const describe: DesktopRunCase = { file: 'tests/cart.spec.ts', line: 2, titles: null, project: 'firefox' };
+    const listed = (line: number, suite: string, suiteLine: number) => ({
+      file: 'tests/cart.spec.ts',
+      line,
+      column: 3,
+      title: 'adds',
+      suites: [{ title: suite, line: suiteLine }],
+      projects: ['firefox'],
+      tags: [],
+    });
+    const reached = [
+      { file: 'tests/cart.spec.ts', titles: ['cart', 'adds'] },
+      { file: 'tests/cart.spec.ts', titles: ['carts', 'adds'] },
+      { file: 'tests/cart.spec.ts', titles: ['cart', 'adds'] },
+    ];
+    expect(casesReached([describe], reached, [listed(3, 'cart', 2), listed(8, 'carts', 7)])).toEqual([
+      { file: 'tests/cart.spec.ts', line: 3, titles: ['cart', 'adds'], project: 'firefox' },
+    ]);
+    expect(casesReached([describe], reached)).toEqual([]);
   });
 
   test('gathers the changes made while its run goes on into one run after it ends', async () => {
@@ -163,13 +193,71 @@ describe('watch mode', () => {
 
   test('stops watching the folder once it watches nothing', async () => {
     const h = harness();
-    const heard: number[] = [];
-    h.tests.onWatch((watch) => heard.push(watch.cases.length));
-    h.tests.watch(3, [CART]);
-    h.tests.watch(3, []);
+    expect(h.tests.watch(3, [CART])?.cases).toEqual([CART]);
+    expect(h.tests.watch(3, [])?.cases).toEqual([]);
     expect(h.closed.count).toBe(1);
-    expect(heard).toEqual([1, 0]);
     expect(h.tests.watch(9, [CART])).toBeNull();
+  });
+
+  test('watches again once asked after its watcher failed', () => {
+    const h = harness();
+    h.tests.watch(3, [CART]);
+    h.watcher.emit('error', new Error('ENOSPC'));
+    expect(h.tests.watched(3).error).toContain('ENOSPC');
+    expect(h.tests.watch(3, [CART, LOGIN])).toMatchObject({ cases: [CART, LOGIN], error: null });
+    expect(h.closed.watched).toBe(2);
+  });
+
+  test('hears the end of a run that ended before the window said it started', async () => {
+    const h = harness({}, { answerLater: true });
+    h.tests.watch(3, [CART, LOGIN]);
+    h.change('tests/money.ts');
+    await h.settled();
+    h.tests.ended('desktop-1-unattended');
+    h.answer();
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    h.answer();
+    expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
+  });
+
+  test('stops waiting for a run whose end nobody said, past a while', async () => {
+    const h = harness();
+    h.tests.watch(3, [CART, LOGIN]);
+    h.change('tests/money.ts');
+    await h.settled();
+    const now = Date.now();
+    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + WATCH_RUN_STALE_MS + 1);
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    spy.mockRestore();
+    expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
+  });
+
+  test('watches each folder but the packages and the outputs on Linux, a new one as it appears', async () => {
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-watch-tree-')));
+    fs.mkdirSync(path.join(root, 'src'));
+    fs.mkdirSync(path.join(root, 'node_modules', 'x'), { recursive: true });
+    const heard = new Set<string | null>();
+    const watcher = watchTree(root, (file) => heard.add(file), 'linux');
+    const until = async (file: string) => {
+      for (let i = 0; i < 50 && !heard.has(file); i++) await new Promise((resolve) => setTimeout(resolve, 20));
+    };
+    try {
+      fs.writeFileSync(path.join(root, 'node_modules', 'x', 'index.js'), '1');
+      fs.writeFileSync(path.join(root, 'src', 'total.ts'), '1');
+      await until(path.join('src', 'total.ts'));
+      fs.mkdirSync(path.join(root, 'src', 'cart'));
+      await until(path.join('src', 'cart'));
+      fs.writeFileSync(path.join(root, 'src', 'cart', 'money.ts'), '1');
+      await until(path.join('src', 'cart', 'money.ts'));
+      expect(heard).toContain(path.join('src', 'total.ts'));
+      expect(heard).toContain(path.join('src', 'cart', 'money.ts'));
+      expect([...heard].some((file) => file?.startsWith('node_modules'))).toBe(false);
+    } finally {
+      watcher.close();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   test('leaves out the folders a run writes and the packages', () => {
@@ -198,6 +286,30 @@ describe('a run of the Runs window’s tests, as the window starts it', () => {
     expect(buildLocalRunPlan(input.cases, input.options).map((step) => step.args)).toEqual([
       ['tests/cart.spec.ts:3', '--grep=cart\\.spec\\.ts( @[^ ]+)* adds( @[^ ]+)*($)', '--project=chromium'],
       ['tests/login.spec.ts'],
+    ]);
+  });
+
+  test('runs a test watch mode narrowed by its coverage by its title, the spec named without a line', () => {
+    const narrowed: DesktopRunCase = {
+      file: 'tests/login.spec.ts',
+      line: null,
+      titles: ['login', 'signs in'],
+      project: null,
+    };
+    const run = desktopAgentRunOf({
+      id: 'c'.repeat(32),
+      projectId: 3,
+      file: narrowed.file,
+      line: null,
+      testTitle: narrowed.titles,
+      headed: false,
+      hold: false,
+      title: 'On change: signs in',
+      cases: [narrowed],
+    });
+    const input = desktopAgentRunInput(run!);
+    expect(buildLocalRunPlan(input.cases, input.options).map((step) => step.args)).toEqual([
+      ['tests/login.spec.ts', '--grep=login\\.spec\\.ts( @[^ ]+)* login( @[^ ]+)* signs in( @[^ ]+)*($)'],
     ]);
   });
 
