@@ -15,7 +15,7 @@ import { computePerformanceSummary } from '@piwitests/core/step-analysis';
 import { computeDistinctRunCounts, resolveOverallStatus, serializeRun } from './serializer.js';
 import { answeredRunUrl } from '../support/run-url.js';
 import { requestedRunTarget } from '../config/env.js';
-import { emitRunOutputs, ciBuildUrlFromMetadata, type RunOutput } from '../support/ci-output.js';
+import { emitRunOutputs, ciBuildUrlFromMetadata, type RunOutput, type RunTotals } from '../support/ci-output.js';
 import type { FailureLinks } from '../support/failure-links.js';
 import type { CollectedTestCase, SetupStep, FilterDetails, WireResourceReport, WireRunError } from '../../types.js';
 import type { WireEnvironmentSnapshot, WireShardSplit } from '../../types/wire.js';
@@ -127,6 +127,8 @@ export class RunSubmitter {
   private budget: { ms: number; end: number } | null = null;
   /** Whether the dashboard took the run's results: its `/finish`, or a batch delivery of its results, answered. */
   private resultsTaken = false;
+  /** The run's totals once `submitRun` counted them, for its CI outputs. */
+  private totals: RunTotals | null = null;
 
   /**
    * @param httpClient    HTTP client for auth resolution and the finish call.
@@ -205,6 +207,16 @@ export class RunSubmitter {
     run.timedOutTests = counts.timedOutTests;
     run.skippedTests = counts.skippedTests;
     run.didNotRunTests = counts.didNotRunTests;
+
+    this.totals = {
+      totalTests: counts.totalTests,
+      passedTests: counts.passedTests,
+      failedTests: counts.failedTests + counts.timedOutTests,
+      flakyTests: counts.flakyTests,
+      skippedTests: counts.skippedTests,
+      didNotRunTests: counts.didNotRunTests,
+      durationMs: duration,
+    };
 
     const overallStatus = resolveOverallStatus(result, {
       failedTests: run.failedTests,
@@ -338,6 +350,7 @@ export class RunSubmitter {
       status,
       ciBuildUrl: ciBuildUrlFromMetadata(run.metadata),
       failures: this.failureLinks?.resolve(runId) ?? [],
+      ...(this.totals ? { totals: this.totals } : {}),
     };
   }
 

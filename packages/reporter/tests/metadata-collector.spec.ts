@@ -8,7 +8,10 @@ import {
   resolveRunRef,
   resolveScmBaseBranch,
   resolveScmBranch,
+  resolveScmHeadSha,
   resolveScmPrNumber,
+  repositoryRootPath,
+  collectCiMetadata,
   withoutCredentials,
 } from '../src/internal/collect/metadata-collector.js';
 import { readPlanStamp } from '../src/internal/support/selection-env.js';
@@ -861,5 +864,49 @@ describe('ranProjectNames', () => {
         'webkit',
       ]);
     }
+  });
+});
+
+describe('resolveScmHeadSha', () => {
+  const HEAD = 'a'.repeat(40);
+  const event = (body: unknown) => () => JSON.stringify(body);
+
+  it('reads the pull request head from a GitHub Actions event', () => {
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_PATH: '/tmp/event.json' };
+    expect(resolveScmHeadSha(env, event({ pull_request: { head: { sha: HEAD.toUpperCase() } } }))).toBe(HEAD);
+    expect(resolveScmHeadSha(env, event({ ref: 'refs/heads/main' }))).toBeUndefined();
+    expect(resolveScmHeadSha(env, event({ pull_request: { head: { sha: 'main' } } }))).toBeUndefined();
+    expect(resolveScmHeadSha(env, () => 'not json')).toBeUndefined();
+    expect(resolveScmHeadSha({ GITHUB_ACTIONS: 'true' }, event({}))).toBeUndefined();
+  });
+
+  it('reads a GitLab merge request source commit', () => {
+    expect(resolveScmHeadSha({ GITLAB_CI: 'true', CI_MERGE_REQUEST_SOURCE_BRANCH_SHA: HEAD })).toBe(HEAD);
+    expect(resolveScmHeadSha({ GITLAB_CI: 'true', CI_MERGE_REQUEST_SOURCE_BRANCH_SHA: '' })).toBeUndefined();
+  });
+
+  it('is undefined on any other CI', () => {
+    expect(resolveScmHeadSha({ JENKINS_URL: 'https://ci' })).toBeUndefined();
+  });
+});
+
+describe('repositoryRootPath', () => {
+  it('names the config folder from the repository root, in forward slashes', () => {
+    expect(repositoryRootPath('/repo', '/repo')).toBe('');
+    expect(repositoryRootPath('/repo', '/repo/apps/web')).toBe('apps/web');
+  });
+
+  it('is undefined for a folder outside the repository', () => {
+    expect(repositoryRootPath('/repo', '/elsewhere')).toBeUndefined();
+    expect(repositoryRootPath('/repo/apps', '/repo')).toBeUndefined();
+  });
+});
+
+describe('collectCiMetadata on GitHub Actions', () => {
+  it('records the run attempt and the job', () => {
+    expect(collectCiMetadata({ GITHUB_ACTIONS: 'true', GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'e2e' })).toMatchObject({
+      runAttempt: '2',
+      job: 'e2e',
+    });
   });
 });

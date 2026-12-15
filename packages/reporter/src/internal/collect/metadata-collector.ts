@@ -1,5 +1,7 @@
 import { execSync } from 'node:child_process';
 import type { StdioOptions } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { errorMessage } from '../support/errors.js';
 import type { FullConfig, Suite, TestCase } from '@playwright/test/reporter';
@@ -133,6 +135,54 @@ export function resolveScmPrNumber(env: Env): string | undefined {
   return trimmed && /^\d+$/.test(trimmed) ? trimmed : undefined;
 }
 
+/** A full commit SHA (SHA-1 or SHA-256), in lower case, or undefined for anything else. */
+function fullSha(value: unknown): string | undefined {
+  return typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/i.test(value.trim())
+    ? value.trim().toLowerCase()
+    : undefined;
+}
+
+/**
+ * The head commit of the pull request a build tests, when its checkout is another commit: GitHub's `pull_request`
+ * builds check out a merge commit of the change into its target, whose statuses the pull request never shows, and
+ * GitLab's merged results pipelines do the same. Read from the event payload (`pull_request.head.sha` in
+ * `GITHUB_EVENT_PATH`) and from `CI_MERGE_REQUEST_SOURCE_BRANCH_SHA`; undefined elsewhere.
+ */
+export function resolveScmHeadSha(
+  env: Env,
+  readFile: (file: string) => string = (file) => fs.readFileSync(file, 'utf8'),
+): string | undefined {
+  if (env.GITHUB_ACTIONS) {
+    if (!env.GITHUB_EVENT_PATH) return undefined;
+    try {
+      const event = JSON.parse(readFile(env.GITHUB_EVENT_PATH)) as { pull_request?: { head?: { sha?: unknown } } };
+      return fullSha(event?.pull_request?.head?.sha);
+    } catch {
+      return undefined;
+    }
+  }
+  if (env.GITLAB_CI) return fullSha(env.CI_MERGE_REQUEST_SOURCE_BRANCH_SHA);
+  return undefined;
+}
+
+/**
+ * The folder test paths are stored from (`configDir`), relative to the root of the repository `top` names, in forward
+ * slashes (`''` at the root), so the dashboard can name a spec's file as the repository does. Undefined when the
+ * folder is outside the repository.
+ */
+export function repositoryRootPath(top: string, configDir: string): string | undefined {
+  const real = (dir: string) => {
+    try {
+      return fs.realpathSync(dir);
+    } catch {
+      return dir;
+    }
+  };
+  const relative = path.relative(real(top), real(configDir)).split(path.sep).join('/');
+  if (relative === '..' || relative.startsWith('../') || path.isAbsolute(relative)) return undefined;
+  return relative;
+}
+
 /**
  * Resolve the branch a pull-request build targets — the branch the run's own
  * branch forked from — so the dashboard can fall back to its history when the
@@ -258,6 +308,131 @@ function jenkinsGitBranch(value: string | undefined): string | undefined {
 }
 
 /**
+ * The run's source control facts: its commit, branch, author and remote, where its test paths start in the
+ * repository, the pull request it builds and that request's head commit. Undefined when nothing is known.
+ */
+export function collectScmMetadata(configDir: string, logger: Logger): Record<string, string> | undefined {
+  const scm: Record<string, string> = {};
+  let gitBranch: string | undefined;
+  try {
+    const execOpts: { encoding: 'utf8'; timeout: number; maxBuffer: number; stdio: StdioOptions } = {
+      encoding: 'utf8',
+      timeout: 5000,
+      maxBuffer: 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    };
+    scm.commit = execSync('git rev-parse HEAD', execOpts).trim();
+    gitBranch = execSync('git rev-parse --abbrev-ref HEAD', execOpts).trim();
+    scm.author = execSync('git log -1 --pretty=format:"%an"', execOpts).trim();
+    scm.commitMessage = execSync('git log -1 --pretty=format:"%s"', execOpts).trim();
+    try {
+      scm.remoteUrl = withoutCredentials(execSync('git config --get remote.origin.url', execOpts).trim());
+    } catch {
+      /* optional */
+    }
+    try {
+      const rootPath = repositoryRootPath(execSync('git rev-parse --show-toplevel', execOpts).trim(), configDir);
+      if (rootPath !== undefined) scm.rootPath = rootPath;
+    } catch {
+      /* optional */
+    }
+    try {
+      // Whether the checkout matches its commit: only a clean one can vouch for a commit's code (pass reuse).
+      scm.worktree =
+        execSync('git status --porcelain --untracked-files=normal', execOpts).trim() === '' ? 'clean' : 'dirty';
+    } catch {
+      /* optional */
+    }
+  } catch (error) {
+    logger.debug(`Git info not available: ${errorMessage(error)}`);
+  }
+
+  // Resolve the logical branch (plus the PR number and the branch it targets)
+  // from the operator override and CI provider variables even when git is
+  // unavailable or detached, so a CI pull-request build never records the
+  // literal `HEAD` git reports.
+  const branch = resolveScmBranch(process.env, gitBranch);
+  if (branch) scm.branch = branch;
+  const prNumber = resolveScmPrNumber(process.env);
+  if (prNumber) scm.prNumber = prNumber;
+  const baseBranch = resolveScmBaseBranch(process.env);
+  if (baseBranch) scm.baseBranch = baseBranch;
+  const headSha = resolveScmHeadSha(process.env);
+  if (headSha && headSha !== scm.commit) scm.headSha = headSha;
+
+  return Object.keys(scm).length > 0 ? scm : undefined;
+}
+
+/** The CI job's facts (its provider, run, attempt, job and build page), in the provider order `detectCi` uses. */
+export function collectCiMetadata(env: Env = process.env): Record<string, string | boolean | undefined> | undefined {
+  // Env vars are `string | undefined`; undefined values are dropped on JSON
+  // serialization, so they are collected as-is.
+  const ci: Record<string, string | boolean | undefined> = {};
+
+  if (env.JENKINS_URL) {
+    ci.provider = 'Jenkins';
+    ci.buildNumber = env.BUILD_NUMBER;
+    ci.buildUrl = env.BUILD_URL;
+    ci.jobName = env.JOB_NAME;
+  } else if (env.GITHUB_ACTIONS) {
+    ci.provider = 'GitHub Actions';
+    ci.runId = env.GITHUB_RUN_ID;
+    ci.runNumber = env.GITHUB_RUN_NUMBER;
+    ci.runAttempt = env.GITHUB_RUN_ATTEMPT;
+    ci.workflow = env.GITHUB_WORKFLOW;
+    ci.job = env.GITHUB_JOB;
+    ci.actor = env.GITHUB_ACTOR;
+    ci.repository = env.GITHUB_REPOSITORY;
+    ci.ref = env.GITHUB_REF;
+    ci.sha = env.GITHUB_SHA;
+    ci.serverUrl = env.GITHUB_SERVER_URL;
+    if (ci.serverUrl && ci.repository && ci.runId) {
+      ci.buildUrl = `${ci.serverUrl}/${ci.repository}/actions/runs/${ci.runId}`;
+    }
+  } else if (env.GITLAB_CI) {
+    ci.provider = 'GitLab CI';
+    ci.pipelineId = env.CI_PIPELINE_ID;
+    ci.pipelineUrl = env.CI_PIPELINE_URL;
+    ci.jobId = env.CI_JOB_ID;
+    ci.jobUrl = env.CI_JOB_URL;
+    ci.jobName = env.CI_JOB_NAME;
+  } else if (env.CIRCLECI) {
+    ci.provider = 'CircleCI';
+    ci.buildNumber = env.CIRCLE_BUILD_NUM;
+    ci.buildUrl = env.CIRCLE_BUILD_URL;
+    ci.jobName = env.CIRCLE_JOB;
+    ci.workflow = env.CIRCLE_WORKFLOW_ID;
+  } else if (env.TRAVIS) {
+    ci.provider = 'Travis CI';
+    ci.buildNumber = env.TRAVIS_BUILD_NUMBER;
+    ci.buildUrl = env.TRAVIS_BUILD_WEB_URL;
+    ci.jobNumber = env.TRAVIS_JOB_NUMBER;
+  } else if (env.TF_BUILD) {
+    ci.provider = 'Azure Pipelines';
+    ci.buildNumber = env.BUILD_BUILDNUMBER;
+    ci.buildId = env.BUILD_BUILDID;
+    if (env.SYSTEM_TEAMFOUNDATIONSERVERURI && env.SYSTEM_TEAMPROJECT && env.BUILD_BUILDID) {
+      ci.buildUrl = `${env.SYSTEM_TEAMFOUNDATIONSERVERURI}${env.SYSTEM_TEAMPROJECT}/_build/results?buildId=${env.BUILD_BUILDID}`;
+    }
+    ci.jobName = env.AGENT_JOBNAME;
+  } else if (env.BITBUCKET_BUILD_NUMBER) {
+    ci.provider = 'Bitbucket Pipelines';
+    ci.buildNumber = env.BITBUCKET_BUILD_NUMBER;
+    ci.pipelineId = env.BITBUCKET_PIPELINE_UUID;
+    ci.jobId = env.BITBUCKET_STEP_UUID;
+    ci.repository = env.BITBUCKET_REPO_FULL_NAME;
+    if (env.BITBUCKET_REPO_FULL_NAME) {
+      ci.buildUrl = `https://bitbucket.org/${env.BITBUCKET_REPO_FULL_NAME}/pipelines/results/${env.BITBUCKET_BUILD_NUMBER}`;
+    }
+  } else if (env.CI) {
+    ci.provider = 'Unknown CI';
+    ci.detected = true;
+  }
+
+  return Object.keys(ci).length > 0 ? ci : undefined;
+}
+
+/**
  * Collects CI/CD environment metadata, SCM (git) information, and Playwright
  * config metadata to attach to each test run submission.
  *
@@ -352,13 +527,16 @@ export class MetadataCollector {
     if (options.tags && Array.isArray(options.tags)) metadata.tags = options.tags;
     if (options.customData) metadata.customData = options.customData;
 
+    const suiteName = typeof options.suite === 'string' ? options.suite.trim() : '';
+    if (suiteName) metadata.suite = suiteName;
+
     if (options.collectScmInfo) {
-      const scm = this.collectScmInfo();
+      const scm = collectScmMetadata(configDirFromConfig(config), this.logger);
       if (scm) metadata.scm = scm;
     }
 
     if (options.collectCiInfo) {
-      const ci = this.collectCiInfo();
+      const ci = collectCiMetadata(process.env);
       if (ci) metadata.ci = ci;
     }
 
@@ -470,117 +648,6 @@ export class MetadataCollector {
     }
 
     return { suitePath, suiteConfig };
-  }
-
-  private collectScmInfo(): Record<string, string> | undefined {
-    const scm: Record<string, string> = {};
-    let gitBranch: string | undefined;
-    try {
-      const execOpts: { encoding: 'utf8'; timeout: number; maxBuffer: number; stdio: StdioOptions } = {
-        encoding: 'utf8',
-        timeout: 5000,
-        maxBuffer: 1024 * 1024,
-        stdio: ['ignore', 'pipe', 'ignore'],
-      };
-      scm.commit = execSync('git rev-parse HEAD', execOpts).trim();
-      gitBranch = execSync('git rev-parse --abbrev-ref HEAD', execOpts).trim();
-      scm.author = execSync('git log -1 --pretty=format:"%an"', execOpts).trim();
-      scm.commitMessage = execSync('git log -1 --pretty=format:"%s"', execOpts).trim();
-      try {
-        scm.remoteUrl = withoutCredentials(execSync('git config --get remote.origin.url', execOpts).trim());
-      } catch {
-        /* optional */
-      }
-      try {
-        // Whether the checkout matches its commit: only a clean one can vouch for a commit's code (pass reuse).
-        scm.worktree =
-          execSync('git status --porcelain --untracked-files=normal', execOpts).trim() === '' ? 'clean' : 'dirty';
-      } catch {
-        /* optional */
-      }
-    } catch (error) {
-      this.logger.debug(`Git info not available: ${errorMessage(error)}`);
-    }
-
-    // Resolve the logical branch (plus the PR number and the branch it targets)
-    // from the operator override and CI provider variables even when git is
-    // unavailable or detached, so a CI pull-request build never records the
-    // literal `HEAD` git reports.
-    const branch = resolveScmBranch(process.env, gitBranch);
-    if (branch) scm.branch = branch;
-    const prNumber = resolveScmPrNumber(process.env);
-    if (prNumber) scm.prNumber = prNumber;
-    const baseBranch = resolveScmBaseBranch(process.env);
-    if (baseBranch) scm.baseBranch = baseBranch;
-
-    return Object.keys(scm).length > 0 ? scm : undefined;
-  }
-
-  private collectCiInfo(): Record<string, string | boolean | undefined> | undefined {
-    // Env vars are `string | undefined`; undefined values are dropped on JSON
-    // serialization, so they are collected as-is.
-    const ci: Record<string, string | boolean | undefined> = {};
-    const env = process.env;
-
-    if (env.JENKINS_URL) {
-      ci.provider = 'Jenkins';
-      ci.buildNumber = env.BUILD_NUMBER;
-      ci.buildUrl = env.BUILD_URL;
-      ci.jobName = env.JOB_NAME;
-    } else if (env.GITHUB_ACTIONS) {
-      ci.provider = 'GitHub Actions';
-      ci.runId = env.GITHUB_RUN_ID;
-      ci.runNumber = env.GITHUB_RUN_NUMBER;
-      ci.workflow = env.GITHUB_WORKFLOW;
-      ci.actor = env.GITHUB_ACTOR;
-      ci.repository = env.GITHUB_REPOSITORY;
-      ci.ref = env.GITHUB_REF;
-      ci.sha = env.GITHUB_SHA;
-      ci.serverUrl = env.GITHUB_SERVER_URL;
-      if (ci.serverUrl && ci.repository && ci.runId) {
-        ci.buildUrl = `${ci.serverUrl}/${ci.repository}/actions/runs/${ci.runId}`;
-      }
-    } else if (env.GITLAB_CI) {
-      ci.provider = 'GitLab CI';
-      ci.pipelineId = env.CI_PIPELINE_ID;
-      ci.pipelineUrl = env.CI_PIPELINE_URL;
-      ci.jobId = env.CI_JOB_ID;
-      ci.jobUrl = env.CI_JOB_URL;
-      ci.jobName = env.CI_JOB_NAME;
-    } else if (env.CIRCLECI) {
-      ci.provider = 'CircleCI';
-      ci.buildNumber = env.CIRCLE_BUILD_NUM;
-      ci.buildUrl = env.CIRCLE_BUILD_URL;
-      ci.jobName = env.CIRCLE_JOB;
-      ci.workflow = env.CIRCLE_WORKFLOW_ID;
-    } else if (env.TRAVIS) {
-      ci.provider = 'Travis CI';
-      ci.buildNumber = env.TRAVIS_BUILD_NUMBER;
-      ci.buildUrl = env.TRAVIS_BUILD_WEB_URL;
-      ci.jobNumber = env.TRAVIS_JOB_NUMBER;
-    } else if (env.TF_BUILD) {
-      ci.provider = 'Azure Pipelines';
-      ci.buildNumber = env.BUILD_BUILDNUMBER;
-      ci.buildId = env.BUILD_BUILDID;
-      if (env.SYSTEM_TEAMFOUNDATIONSERVERURI && env.SYSTEM_TEAMPROJECT && env.BUILD_BUILDID) {
-        ci.buildUrl = `${env.SYSTEM_TEAMFOUNDATIONSERVERURI}${env.SYSTEM_TEAMPROJECT}/_build/results?buildId=${env.BUILD_BUILDID}`;
-      }
-      ci.jobName = env.AGENT_JOBNAME;
-    } else if (env.BITBUCKET_BUILD_NUMBER) {
-      ci.provider = 'Bitbucket Pipelines';
-      ci.buildNumber = env.BITBUCKET_BUILD_NUMBER;
-      ci.pipelineId = env.BITBUCKET_PIPELINE_UUID;
-      ci.jobId = env.BITBUCKET_STEP_UUID;
-      ci.repository = env.BITBUCKET_REPO_FULL_NAME;
-      if (env.BITBUCKET_REPO_FULL_NAME) {
-        ci.buildUrl = `https://bitbucket.org/${env.BITBUCKET_REPO_FULL_NAME}/pipelines/results/${env.BITBUCKET_BUILD_NUMBER}`;
-      }
-    } else if (env.CI) {
-      ci.provider = 'Unknown CI';
-      ci.detected = true;
-    }
-
-    return Object.keys(ci).length > 0 ? ci : undefined;
   }
 
   /**

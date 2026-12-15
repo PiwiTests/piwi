@@ -461,6 +461,12 @@ export interface PiwiDashboardOptions {
   /** Optional display label for the test run (e.g. "v2.3.1 release") */
   label?: string;
   /**
+   * The suite this run reports, such as `smoke` or `full`, so the suites of one commit keep apart on its pull
+   * request: each gets its own commit status, check run and comment (`piwi/tests / smoke`, `Piwi / smoke`). Unset
+   * by default: the run reports under the plain names. Can also be set with `PIWI_SUITE`.
+   */
+  suite?: string;
+  /**
    * Keep this run forever: the dashboard's retention never deletes it. Set it
    * for the runs worth keeping, such as release or tag builds. Defaults to
    * `false`. Can also be set with `PIWI_KEEP=true`.
@@ -534,8 +540,8 @@ export interface PiwiDashboardOptions {
 
   // ── Output & diagnostics ───────────────────────────────────────────────────
   /**
-   * Write a JSON file with the submitted run's dashboard URL, id, project id and
-   * status after the run lands, so a CI pipeline can consume it (e.g. feed the
+   * Write a JSON file with the submitted run's dashboard URL, id, project id,
+   * status, test counts and length after the run lands, so a CI pipeline can consume it (e.g. feed the
    * run URL into a custom email step). Any CI can read the file. GitHub Actions
    * step outputs / job summary and GitLab dotenv reports are emitted
    * automatically when running under those systems, regardless of this option.

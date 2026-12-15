@@ -8,6 +8,7 @@ import {
   emitRunOutputs,
   ciBuildUrlFromMetadata,
   SUMMARY_MAX_FAILURES,
+  totalsLine,
   type RunOutput,
 } from '../src/internal/support/ci-output.js';
 import type { FailureLink } from '../src/internal/support/failure-links.js';
@@ -279,5 +280,77 @@ describe('ciBuildUrlFromMetadata', () => {
     expect(ciBuildUrlFromMetadata(undefined)).toBeUndefined();
     expect(ciBuildUrlFromMetadata({})).toBeUndefined();
     expect(ciBuildUrlFromMetadata({ ci: {} })).toBeUndefined();
+  });
+});
+
+describe('emitRunOutputs — the run totals', () => {
+  const totals = {
+    totalTests: 124,
+    passedTests: 118,
+    failedTests: 2,
+    flakyTests: 1,
+    skippedTests: 4,
+    didNotRunTests: 0,
+    durationMs: 252_400.6,
+  };
+  const counted: RunOutput = { ...OUTPUT, status: 'failed', failures: [failure(1), failure(2)], totals };
+
+  it('adds them to the step outputs and the job summary', () => {
+    const outputFile = path.join(tmpDir, 'gh-output');
+    const summaryFile = path.join(tmpDir, 'gh-summary');
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    emitRunOutputs(counted, silentLogger, undefined, {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_OUTPUT: outputFile,
+      GITHUB_STEP_SUMMARY: summaryFile,
+    });
+    const outputs = fs.readFileSync(outputFile, 'utf8');
+    for (const line of [
+      'piwi_total_count=124',
+      'piwi_passed_count=118',
+      'piwi_flaky_count=1',
+      'piwi_skipped_count=4',
+      'piwi_did_not_run_count=0',
+      'piwi_duration_ms=252401',
+    ]) {
+      expect(outputs).toContain(line);
+    }
+    expect(fs.readFileSync(summaryFile, 'utf8')).toContain('118 passed · 2 failed · 1 flaky · 4 skipped · 4m 12s');
+  });
+
+  it('adds them to the dotenv report and the output file', () => {
+    const dotenvFile = path.join(tmpDir, 'piwi.env');
+    const outputFile = path.join(tmpDir, 'piwi-run.json');
+    emitRunOutputs(counted, silentLogger, outputFile, { GITLAB_CI: 'true', PIWI_DOTENV_FILE: dotenvFile });
+    const dotenv = fs.readFileSync(dotenvFile, 'utf8');
+    expect(dotenv).toContain('PIWI_TOTAL_COUNT=124');
+    expect(dotenv).toContain('PIWI_DID_NOT_RUN_COUNT=0');
+    expect(dotenv).toContain('PIWI_DURATION_MS=252401');
+    expect(JSON.parse(fs.readFileSync(outputFile, 'utf8'))).toMatchObject({
+      failedCount: 2,
+      totalCount: 124,
+      passedCount: 118,
+      flakyCount: 1,
+      skippedCount: 4,
+      didNotRunCount: 0,
+      durationMs: 252401,
+    });
+  });
+
+  it('leaves them out of a run it did not count', () => {
+    const outputFile = path.join(tmpDir, 'piwi-run.json');
+    emitRunOutputs(OUTPUT, silentLogger, outputFile, {});
+    expect(JSON.parse(fs.readFileSync(outputFile, 'utf8'))).not.toHaveProperty('totalCount');
+  });
+});
+
+describe('totalsLine', () => {
+  it('counts what happened and names the length', () => {
+    const base = { totalTests: 3, passedTests: 3, failedTests: 0, flakyTests: 0, skippedTests: 0, didNotRunTests: 0 };
+    expect(totalsLine({ ...base, durationMs: 850 })).toBe('3 passed · 0 failed · 850ms');
+    expect(totalsLine({ ...base, didNotRunTests: 2, durationMs: 42_000 })).toBe(
+      '3 passed · 0 failed · 2 did not run · 42s',
+    );
+    expect(totalsLine({ ...base, durationMs: 3_780_000 })).toBe('3 passed · 0 failed · 1h 3m');
   });
 });

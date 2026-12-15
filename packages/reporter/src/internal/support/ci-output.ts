@@ -26,6 +26,52 @@ export interface RunOutput {
   ciBuildUrl?: string | null;
   /** Tests whose final attempt failed, each with its dashboard link. */
   failures: FailureLink[];
+  /** The run's distinct-test counts and length, as this reporter counted them; absent before they are counted. */
+  totals?: RunTotals;
+}
+
+/** A run's distinct-test counts (a timed-out test among the failed) and its length. */
+export interface RunTotals {
+  totalTests: number;
+  passedTests: number;
+  failedTests: number;
+  flakyTests: number;
+  skippedTests: number;
+  didNotRunTests: number;
+  durationMs: number;
+}
+
+/** The totals as CI step outputs and dotenv variables name them, without their prefix. */
+function totalPairs(totals: RunTotals | undefined): Array<[string, string]> {
+  if (!totals) return [];
+  return [
+    ['total_count', String(totals.totalTests)],
+    ['passed_count', String(totals.passedTests)],
+    ['flaky_count', String(totals.flakyTests)],
+    ['skipped_count', String(totals.skippedTests)],
+    ['did_not_run_count', String(totals.didNotRunTests)],
+    ['duration_ms', String(Math.round(totals.durationMs))],
+  ];
+}
+
+/** The totals as one line of a job summary: `118 passed · 2 failed · 1 flaky · 3 skipped · 4m 12s`. */
+export function totalsLine(totals: RunTotals): string {
+  const parts = [`${totals.passedTests} passed`, `${totals.failedTests} failed`];
+  if (totals.flakyTests > 0) parts.push(`${totals.flakyTests} flaky`);
+  if (totals.skippedTests > 0) parts.push(`${totals.skippedTests} skipped`);
+  if (totals.didNotRunTests > 0) parts.push(`${totals.didNotRunTests} did not run`);
+  parts.push(shortDuration(totals.durationMs));
+  return parts.join(' · ');
+}
+
+/** A length as `850ms`, `42s`, `4m 12s` or `1h 3m`. */
+function shortDuration(ms: number): string {
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /** The GitHub job summary lists at most this many failed tests; the rest are counted. */
@@ -37,7 +83,7 @@ export const SUMMARY_MAX_FAILURES = 20;
  * without scraping the reporter's stdout.
  *
  * Layered, best-effort — a failure in any channel is logged and swallowed so it
- * never fails the run:
+ * never fails the run (each channel carries the run's totals once they are counted):
  *  1. Always logs `View run: <url>` for a human reading the CI log.
  *  2. `outputFile` (opt-in): a portable JSON file every CI can read
  *     (`cat piwi-run.json`, Jenkins `readJSON`, etc.).
@@ -96,6 +142,16 @@ function writeOutputFile(file: string, output: RunOutput, logger: Logger): void 
           status: output.status,
           ciBuildUrl: output.ciBuildUrl ?? null,
           failedCount: output.failures.length,
+          ...(output.totals
+            ? {
+                totalCount: output.totals.totalTests,
+                passedCount: output.totals.passedTests,
+                flakyCount: output.totals.flakyTests,
+                skippedCount: output.totals.skippedTests,
+                didNotRunCount: output.totals.didNotRunTests,
+                durationMs: Math.round(output.totals.durationMs),
+              }
+            : {}),
           failures: output.failures,
         },
         null,
@@ -115,6 +171,7 @@ function emitGitHubActions(output: RunOutput, env: NodeJS.ProcessEnv, logger: Lo
     ['piwi_run_id', String(output.runId)],
     ['piwi_run_status', output.status],
     ['piwi_failed_count', String(output.failures.length)],
+    ...totalPairs(output.totals).map(([k, v]): [string, string] => [`piwi_${k}`, v]),
   ];
   if (output.projectId != null) pairs.push(['piwi_project_id', String(output.projectId)]);
 
@@ -136,6 +193,7 @@ function emitGitHubActions(output: RunOutput, env: NodeJS.ProcessEnv, logger: Lo
         '',
         `[View run](${output.runUrl}) — **${output.status}**`,
         '',
+        ...(output.totals ? [totalsLine(output.totals), ''] : []),
         ...summaryFailureLines(output),
       ],
       logger,
@@ -171,6 +229,7 @@ function emitGitLabDotenv(output: RunOutput, env: NodeJS.ProcessEnv, logger: Log
     `PIWI_RUN_ID=${output.runId}`,
     `PIWI_RUN_STATUS=${output.status}`,
     `PIWI_FAILED_COUNT=${output.failures.length}`,
+    ...totalPairs(output.totals).map(([k, v]) => `PIWI_${k.toUpperCase()}=${v}`),
   ];
   if (output.projectId != null) lines.push(`PIWI_PROJECT_ID=${output.projectId}`);
   if (output.ciBuildUrl) lines.push(`PIWI_CI_BUILD_URL=${output.ciBuildUrl}`);
