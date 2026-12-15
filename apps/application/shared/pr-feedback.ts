@@ -19,10 +19,10 @@ import { literalMarkdown, markdownLinkTarget } from '#shared/markdown-text';
 export const PR_FEEDBACK_KEY = 'pr_feedback';
 
 /**
- * The marker of the comment Piwi wrote on a pull request before each project
- * and suite had its own: an HTML comment, so it renders as nothing. A run
- * without a suite adopts a comment carrying it, which then takes the run's own
- * marker ({@link prCommentMarker}).
+ * The marker of a pull-request comment that names neither its project nor its
+ * suite: an HTML comment, so it renders as nothing. A run without a suite
+ * adopts a comment carrying it, which then takes the run's own marker
+ * ({@link prCommentMarker}).
  */
 export const PR_COMMENT_MARKER = '<!-- piwi-dashboard:run-summary -->';
 
@@ -52,8 +52,8 @@ export const MAX_SUITE_LENGTH = 100;
 export function runSuite(metadata: unknown): string | null {
   const raw = (metadata as { suite?: unknown } | null)?.suite;
   if (typeof raw !== 'string') return null;
-  // eslint-disable-next-line no-control-regex
   const suite = raw
+    // eslint-disable-next-line no-control-regex -- control characters become spaces
     .replace(/[\u0000-\u001f\u007f]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
@@ -131,7 +131,7 @@ export const DEFAULT_PR_FEEDBACK: PrFeedbackSettings = {
   maxAnnotations: 50,
 };
 
-/** A setting's stored form, which may still say `onlyOnFailure` for `commentWhen: 'failure'`. */
+/** A setting's stored form: `onlyOnFailure: true` stands for `commentWhen: 'failure'`. */
 export type StoredPrFeedbackSettings = Partial<PrFeedbackSettings> & { onlyOnFailure?: boolean };
 
 /** Merge a partial (possibly untrusted) payload onto the defaults. */
@@ -143,7 +143,10 @@ export function resolvePrFeedbackSettings(input?: StoredPrFeedbackSettings | nul
     : input?.onlyOnFailure === true
       ? 'failure'
       : DEFAULT_PR_FEEDBACK.commentWhen;
-  const max = Number(input?.maxAnnotations);
+  // An emptied number field stores '': it reads as the default, never as 0.
+  const rawMax: unknown = input?.maxAnnotations;
+  const max =
+    typeof rawMax === 'number' ? rawMax : typeof rawMax === 'string' && rawMax.trim() ? Number(rawMax) : Number.NaN;
   return {
     enabled: input?.enabled === true,
     comment: input?.comment !== false,
@@ -1063,14 +1066,16 @@ export function buildCheckRunOutput(input: PrSummaryInput): CheckRunOutput {
 
 /**
  * The conclusion of a check run whose run ended with no verdict to post
- * (`status`, null for a deleted run): `cancelled` for a cancelled or deleted
- * run, `timed_out` for one interrupted for its silence, `neutral` for any
- * other end.
+ * (`status`, null for a deleted run): `neutral` for a passed run, `cancelled`
+ * for a cancelled or deleted one, `timed_out` for one that timed out or was
+ * interrupted for its silence, `failure` for any other end, so a required
+ * check passes only a run that passed.
  */
 export function closingCheckConclusion(status: string | null): CheckConclusion {
+  if (status === 'passed') return 'neutral';
   if (status === 'cancelled' || status === null) return 'cancelled';
-  if (status === 'interrupted') return 'timed_out';
-  return 'neutral';
+  if (status === 'interrupted' || status === 'timedout') return 'timed_out';
+  return 'failure';
 }
 
 /** What a check run's in-progress output says of a run's tally so far. */
@@ -1137,13 +1142,16 @@ export function repositoryFilePath(rootPath: string | null | undefined, filePath
 /**
  * The annotations of a run's check run: one `failure` per failed test, then
  * one `warning` per flaky test when `flaky` is on, each on its spec file's
- * line from the repository's root (`repositoryFilePath`), at most `max`.
+ * line from the repository's root (`repositoryFilePath`), at most `max`. None
+ * for a run that does not say where its test paths start in the repository
+ * (`rootPath` missing): its paths could name the wrong files.
  */
 export function buildCheckAnnotations(
   tests: AnnotatedTest[],
   rootPath: string | null | undefined,
   { max, flaky }: { max: number; flaky: boolean },
 ): CheckAnnotation[] {
+  if (typeof rootPath !== 'string') return [];
   const ordered = [...tests.filter((t) => !t.flaky), ...(flaky ? tests.filter((t) => t.flaky) : [])];
   const annotations: CheckAnnotation[] = [];
   for (const test of ordered) {

@@ -70,7 +70,13 @@ describe('closingCheckConclusion', () => {
     expect(closingCheckConclusion('cancelled')).toBe('cancelled');
     expect(closingCheckConclusion(null)).toBe('cancelled');
     expect(closingCheckConclusion('interrupted')).toBe('timed_out');
+    expect(closingCheckConclusion('timedout')).toBe('timed_out');
     expect(closingCheckConclusion('passed')).toBe('neutral');
+  });
+
+  test('fails a run that failed, or ended any other way, so a required check never passes it', () => {
+    expect(closingCheckConclusion('failed')).toBe('failure');
+    expect(closingCheckConclusion('ended')).toBe('failure');
   });
 });
 
@@ -173,35 +179,36 @@ describe('buildCheckAnnotations', () => {
 
   test('leaves the flaky tests out when asked, and caps the count, failures first', () => {
     const tests = [annotated({ flaky: true }), annotated(), annotated({ title: 'second failure' })];
-    expect(buildCheckAnnotations(tests, null, { max: 50, flaky: false }).map((a) => a.annotation_level)).toEqual([
+    expect(buildCheckAnnotations(tests, '', { max: 50, flaky: false }).map((a) => a.annotation_level)).toEqual([
       'failure',
       'failure',
     ]);
-    expect(buildCheckAnnotations(tests, null, { max: 1, flaky: true }).map((a) => a.title)).toEqual([
+    expect(buildCheckAnnotations(tests, '', { max: 1, flaky: true }).map((a) => a.title)).toEqual([
       'applies the discount code',
     ]);
-    expect(buildCheckAnnotations(tests, null, { max: 0, flaky: true })).toEqual([]);
+    expect(buildCheckAnnotations(tests, '', { max: 0, flaky: true })).toEqual([]);
   });
 
   test('puts a test without a line on the first line, and skips one outside the repository', () => {
     const annotations = buildCheckAnnotations(
       [annotated({ line: null }), annotated({ filePath: '../elsewhere.spec.ts' })],
-      null,
+      '',
       { max: 50, flaky: true },
     );
     expect(annotations).toHaveLength(1);
     expect(annotations[0]!.start_line).toBe(1);
   });
 
+  test('makes none for a run that does not say where its test paths start in the repository', () => {
+    expect(buildCheckAnnotations([annotated()], null, { max: 50, flaky: true })).toEqual([]);
+    expect(buildCheckAnnotations([annotated()], undefined, { max: 50, flaky: true })).toEqual([]);
+  });
+
   test('cuts the title and the message to what GitHub takes', () => {
-    const [annotation] = buildCheckAnnotations(
-      [annotated({ title: 't'.repeat(400), message: 'm'.repeat(9000) })],
-      null,
-      {
-        max: 50,
-        flaky: true,
-      },
-    );
+    const [annotation] = buildCheckAnnotations([annotated({ title: 't'.repeat(400), message: 'm'.repeat(9000) })], '', {
+      max: 50,
+      flaky: true,
+    });
     expect(annotation!.title).toHaveLength(255);
     expect(annotation!.message).toHaveLength(4000);
   });

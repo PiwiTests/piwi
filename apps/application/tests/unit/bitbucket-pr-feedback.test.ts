@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { BitbucketProvider, bitbucketCommentMarker } from '../../server/utils/scm/BitbucketProvider';
+import {
+  BitbucketProvider,
+  bitbucketCommentMarker,
+  bitbucketStatusKey,
+} from '../../server/utils/scm/BitbucketProvider';
 import { PR_COMMENT_MARKER } from '#shared/pr-feedback';
 import { HEAL_BRANCH_VERIFIED_MARKER, HEAL_PR_MARKER } from '#shared/heal-pr';
 
@@ -149,6 +153,19 @@ describe('the commit status', () => {
         },
       },
     ]);
+  });
+
+  test('keys a context longer than Bitbucket’s 40 characters by its start and a hash, and names it whole', async () => {
+    const context = 'piwi/tests/change-coverage / integration-tests';
+    const calls = mockFetch([{}]);
+    await provider().postCommitStatus('4e1f2a9', { ...status, context, state: 'success', ref: null });
+    const body = calls[0]!.body as { key: string; name: string };
+    expect(body.name).toBe(context);
+    expect(body.key).toHaveLength(40);
+    expect(body.key.startsWith('piwi/tests/change-coverage / ')).toBe(true);
+    expect(body.key).toBe(bitbucketStatusKey(context));
+    expect(bitbucketStatusKey('piwi/tests/change-coverage / integration-test')).not.toBe(body.key);
+    expect(bitbucketStatusKey('piwi/tests / smoke')).toBe('piwi/tests / smoke');
   });
 
   test('names no branch when the run reported none', async () => {

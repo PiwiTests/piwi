@@ -7,7 +7,7 @@ interface PrFeedbackResponse {
   /** Without PIWI_SITE_URL the links in a comment would point nowhere. */
   siteUrlConfigured: boolean;
   /** Whether a GitHub App is configured, which alone publishes check runs. */
-  githubApp: { configured: boolean; host: string | null };
+  githubApp: { configured: boolean; host: string | null; unlistedHost: string | null };
 }
 
 const toast = useToast();
@@ -154,7 +154,16 @@ async function resetToDefaults() {
               data-tour="pr-feedback-check-run"
             >
               <UAlert
-                v-if="response && !response.githubApp.configured"
+                v-if="response?.githubApp.unlistedHost"
+                color="neutral"
+                variant="soft"
+                icon="i-lucide-info"
+                title="The GitHub App’s host is not listed"
+                :description="`PIWI_GITHUB_APP_HOST names ${response.githubApp.unlistedHost}, which PIWI_SCM_GITHUB_HOSTS does not list: add it there to publish check runs and post as the App.`"
+                class="mb-3"
+              />
+              <UAlert
+                v-else-if="response && !response.githubApp.configured"
                 color="neutral"
                 variant="soft"
                 icon="i-lucide-info"

@@ -196,6 +196,9 @@ describe('where an SCM credential may be sent', () => {
     expect(scmApiDestination('https://bitbucket.org/acme/shop')).toBe('https://api.bitbucket.org/');
     expect(scmApiDestination('https://gitlab.example.com/acme/shop')).toBe('https://gitlab.example.com/');
     expect(scmApiDestination('https://git.example.com/acme/shop')).toBeNull();
+    // GitHub Enterprise has no credential destination: a GitHub App alone reaches it.
+    expect(scmApiDestination('https://github.example.com/acme/shop')).toBeNull();
+    expect(scmApiDestination('https://acme.ghe.com/acme/shop')).toBeNull();
   });
 
   test('a create of an SCM credential refuses a user or another destination, and drops the CI server switches', async () => {

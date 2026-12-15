@@ -12,7 +12,7 @@ const { distinctRunCountsFromAttempts } = await import('../../shared/utils/test-
 
 let db: ReturnType<typeof drizzle<typeof schema>>;
 
-type Attempt = { testCaseId: number; status: string; retries: number };
+type Attempt = { testCaseId: number; status: string; retries: number; passedAfterFailure?: boolean };
 
 /** A run on `main` holding these attempts, its counters derived from them as ingest derives them. */
 async function runOf(attempts: Attempt[]) {
@@ -35,6 +35,7 @@ async function runOf(attempts: Attempt[]) {
       browserName: row.browserName,
       browser: { projectName: row.browserName },
       repeatEachIndex: 0,
+      passedAfterFailure: row.passedAfterFailure ?? false,
       error: row.status === 'passed' ? null : 'Error: boom',
     })),
   );
@@ -91,5 +92,25 @@ describe('the commit status of a run with a quarantined test', () => {
     ]);
 
     expect((await commitStatus()).state).toBe('success');
+  });
+});
+
+describe('the tests a run’s summary names', () => {
+  test('names a failing test once whatever its retries, and a flaky test only as flaky', async () => {
+    await runOf([
+      { testCaseId: 2, status: 'failed', retries: 0 },
+      { testCaseId: 2, status: 'failed', retries: 1 },
+      { testCaseId: 2, status: 'failed', retries: 2 },
+      { testCaseId: 3, status: 'failed', retries: 0 },
+      { testCaseId: 3, status: 'passed', retries: 1, passedAfterFailure: true },
+    ]);
+
+    const summary = await buildRunPrSummary(db as never, 1, 'https://piwi.example.com');
+    const failures = [...summary!.newRegressions, ...summary!.preExisting];
+    expect(failures.map((failure) => failure.title)).toEqual(['fails X']);
+    expect(summary!.annotatedTests!.map((test) => [test.title, test.flaky])).toEqual([
+      ['fails X', false],
+      ['fails Y', true],
+    ]);
   });
 });

@@ -134,6 +134,11 @@ export class GitHubProvider extends ScmProvider {
     this.api = githubApiBase(this.host);
   }
 
+  /** The repository in module-level cache keys: with its host, unless on github.com. */
+  private get cacheRepo(): string {
+    return this.host === 'github.com' ? this.repoPath : `${this.host}/${this.repoPath}`;
+  }
+
   /** The repository's API URL on its host's API, which the credential's destination must hold. */
   get apiUrl(): string {
     const [owner = '', name = ''] = this.repoPath
@@ -143,9 +148,16 @@ export class GitHubProvider extends ScmProvider {
     return `${this.api}/repos/${owner}/${name}`;
   }
 
-  /** Mark the provider as carrying a GitHub App's installation token (`github-app.ts`): it can publish check runs. */
-  asApp(): this {
+  /** When the GitHub App's token this provider carries is due for renewal (`github-app.ts`), in epoch milliseconds. */
+  appRenewAt = Number.POSITIVE_INFINITY;
+
+  /**
+   * Mark the provider as carrying a GitHub App's installation token (`github-app.ts`), due for renewal at `renewAt`:
+   * it can publish check runs.
+   */
+  asApp(renewAt = Number.POSITIVE_INFINITY): this {
     this.app = true;
+    this.appRenewAt = renewAt;
     return this;
   }
 
@@ -163,7 +175,7 @@ export class GitHubProvider extends ScmProvider {
   }
 
   async listBranches(limit = 100): Promise<string[]> {
-    const key = `${this.keyPrefix}:branches:${this.repoPath}:${limit}`;
+    const key = `${this.keyPrefix}:branches:${this.cacheRepo}:${limit}`;
     const hit = listBranchesCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -179,7 +191,7 @@ export class GitHubProvider extends ScmProvider {
   }
 
   async listCommits(limit = 50, branch?: string): Promise<ScmCommitDetail[]> {
-    const key = `${this.keyPrefix}:${this.repoPath}:${limit}:${branch ?? ''}`;
+    const key = `${this.keyPrefix}:${this.cacheRepo}:${limit}:${branch ?? ''}`;
     const hit = listCommitsCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -224,7 +236,7 @@ export class GitHubProvider extends ScmProvider {
 
   async fetchChanges(fromSha: string, toSha: string): Promise<ScmChanges | null> {
     if (!isValidGitRef(fromSha) || !isValidGitRef(toSha)) return null;
-    const key = `${this.keyPrefix}:${this.repoPath}:${fromSha}:${toSha}`;
+    const key = `${this.keyPrefix}:${this.cacheRepo}:${fromSha}:${toSha}`;
     const hit = fetchChangesCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -254,7 +266,7 @@ export class GitHubProvider extends ScmProvider {
 
   async fetchCommitDiff(sha: string): Promise<ScmChanges | null> {
     if (!isValidGitRef(sha)) return null;
-    const key = `${this.keyPrefix}:${this.repoPath}:${sha}`;
+    const key = `${this.keyPrefix}:${this.cacheRepo}:${sha}`;
     const hit = fetchCommitDiffCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -281,7 +293,7 @@ export class GitHubProvider extends ScmProvider {
 
   async getCommitAuthor(sha: string): Promise<ScmCommitAuthor | null> {
     if (!isValidGitRef(sha)) return null;
-    const key = `${this.keyPrefix}:author:${this.repoPath}:${sha}`;
+    const key = `${this.keyPrefix}:author:${this.cacheRepo}:${sha}`;
     const hit = commitAuthorCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -360,7 +372,7 @@ export class GitHubProvider extends ScmProvider {
   async fetchFileAtRef(path: string, ref: string): Promise<ScmFileContent | null> {
     if (!isValidGitRef(ref)) return null;
     const cleanPath = path.replace(/^\//, '');
-    const key = `${this.keyPrefix}:file:${this.repoPath}:${ref}:${cleanPath}`;
+    const key = `${this.keyPrefix}:file:${this.cacheRepo}:${ref}:${cleanPath}`;
     const hit = fetchFileCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -396,7 +408,7 @@ export class GitHubProvider extends ScmProvider {
 
   async fetchTree(ref: string): Promise<string[] | null> {
     if (!isValidGitRef(ref)) return null;
-    const key = `${this.keyPrefix}:tree:${this.repoPath}:${ref}`;
+    const key = `${this.keyPrefix}:tree:${this.cacheRepo}:${ref}`;
     const hit = fetchTreeCache.get(key);
     if (hit !== undefined) return hit;
 
@@ -451,7 +463,7 @@ export class GitHubProvider extends ScmProvider {
   }
 
   override async getDefaultBranch(): Promise<string | null> {
-    const key = `${this.keyPrefix}:default-branch:${this.repoPath}`;
+    const key = `${this.keyPrefix}:default-branch:${this.cacheRepo}`;
     const cached = defaultBranchCache.get(key);
     if (cached !== undefined) return cached;
     try {

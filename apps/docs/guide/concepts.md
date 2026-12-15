@@ -35,6 +35,12 @@ failed or hit the global timeout; only such runs count in [a project's health](/
 A **requested run** is one a person asked for from the dashboard and ran on their own machine
 ([Run on my machine](/features/run-on-my-machine#a-requested-run-is-yours-alone)).
 
+### Suite of a run
+
+The part of a project's tests a run is, named by the reporter's `suite` option (`smoke`, `full`): the runs of two
+suites keep their own commit status, check run and comment on one pull request
+([Several suites on one pull request](/features/pr-feedback#several-suites-on-one-pull-request)).
+
 ### Test case
 
 The **identity of a test across time**: its project, file, `describe` path and title. It is created and reused as
@@ -489,6 +495,7 @@ on these pages; the others take the name on the right, or are told apart by the 
 | diverged | The dashboard's verdict for a replay that could not play a step | Piwi Picker says *Could not reach the bug*, or *Stopped at step N: the page went another way* for a recording that marks nothing wrong ([Replay a recording](/features/replay-a-bug-report)) |
 | picker | **Piwi Picker**, always with its name, is the browser extension | A tool that turns a click into locators is named by where it works: the dashboard's *snapshot picker* (**Pick from snapshot**, **Open in picker**), the trace viewer's *Pick locator*, the *failure-time picker* in a local run's browser |
 | dashboard | The web app a Piwi instance serves | A saved set of Analytics widgets is an [analytics dashboard](/features/dashboards); a hosting provider's web console is its *console* |
+| suite | The tests a [coverage report](#coverage-report-and-suite) comes from | A run's suite is the reporter's `suite` option ([Suite of a run](#suite-of-a-run)); Playwright's *test suite* is all the tests of a config |
 | report | Always with its kind | *quality report*, *HTML report* of a run, *offline export*, *bug report*, Playwright's *blob report* |
 | test case | A test's identity across time ([Test case](#test-case)) | One attempt of it is an [execution](#execution) |
 | project | A Piwi [project](#project), named by the reporter's `projectName` | A *Playwright project* (a `projects` entry of the config, whose name the `browser` field records) is always called so; the reader's code is their *repository* |

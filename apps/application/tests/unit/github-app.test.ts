@@ -8,6 +8,7 @@ import {
   githubAppJwt,
   githubAppProvider,
   githubAppStatus,
+  renewedAppProvider,
 } from '../../server/utils/scm/github-app';
 import { GitHubProvider, type ScmCheckRun } from '../../server/utils/scm/GitHubProvider';
 import { scmProviderForUrl } from '../../server/utils/scm';
@@ -86,10 +87,18 @@ describe('githubAppConfig', () => {
   });
 
   test('the settings page learns whether an App is configured, and its host, never its id or key', () => {
-    expect(githubAppStatus()).toEqual({ configured: false, host: null });
+    expect(githubAppStatus()).toEqual({ configured: false, host: null, unlistedHost: null });
     process.env.PIWI_GITHUB_APP_ID = '123';
     process.env.PIWI_GITHUB_APP_PRIVATE_KEY = PEM;
-    expect(githubAppStatus()).toEqual({ configured: true, host: 'github.com' });
+    expect(githubAppStatus()).toEqual({ configured: true, host: 'github.com', unlistedHost: null });
+  });
+
+  test('the settings page names an App host PIWI_SCM_GITHUB_HOSTS does not list', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    process.env.PIWI_GITHUB_APP_ID = '123';
+    process.env.PIWI_GITHUB_APP_PRIVATE_KEY = PEM;
+    process.env.PIWI_GITHUB_APP_HOST = 'GitHub.Example.com';
+    expect(githubAppStatus()).toEqual({ configured: false, host: null, unlistedHost: 'github.example.com' });
   });
 });
 
@@ -199,6 +208,43 @@ describe('githubAppProvider', () => {
   test('a provider opened with a credential publishes no check run', () => {
     expect(checkRunPublisher(new GitHubProvider('acme/shop', 'ghp_token'))).toBeNull();
     expect(checkRunPublisher(null)).toBeNull();
+  });
+});
+
+describe('renewedAppProvider', () => {
+  beforeEach(() => {
+    process.env.PIWI_GITHUB_APP_ID = '123';
+    process.env.PIWI_GITHUB_APP_PRIVATE_KEY = PEM;
+  });
+
+  test('gives a provider kept past its renewal time a new token for the same repository', async () => {
+    const { calls, impl } = fakeFetch(installedRoutes(new Date(Date.now() + 3_600_000).toISOString(), 'ghs_new'));
+    vi.stubGlobal('fetch', impl);
+    const kept = new GitHubProvider('acme/shop', 'ghs_old').asApp(Date.now() - 1);
+    const renewed = await renewedAppProvider(kept);
+    expect(renewed).not.toBe(kept);
+    expect(checkRunPublisher(renewed)).toBe(renewed);
+    expect((renewed as GitHubProvider).repoPath).toBe('acme/shop');
+    expect((renewed as GitHubProvider).appRenewAt).toBeGreaterThan(Date.now());
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'POST']);
+  });
+
+  test('keeps a provider whose token is not due, and one opened with a credential', async () => {
+    const { calls, impl } = fakeFetch([]);
+    vi.stubGlobal('fetch', impl);
+    const fresh = new GitHubProvider('acme/shop', 'ghs_token').asApp(Date.now() + 60_000);
+    expect(await renewedAppProvider(fresh)).toBe(fresh);
+    const credential = new GitHubProvider('acme/shop', 'ghp_token');
+    expect(await renewedAppProvider(credential)).toBe(credential);
+    expect(calls).toHaveLength(0);
+  });
+
+  test('keeps the provider when GitHub refuses a new token', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { impl } = fakeFetch([]);
+    vi.stubGlobal('fetch', impl);
+    const kept = new GitHubProvider('acme/shop', 'ghs_old').asApp(Date.now() - 1);
+    expect(await renewedAppProvider(kept)).toBe(kept);
   });
 });
 
@@ -356,5 +402,23 @@ describe('GitHub Enterprise', () => {
     );
     expect(detectScmHost('https://github.example.com/acme/shop')).toBe('github');
     expect(detectScmHost('https://acme.ghe.com/acme/shop')).toBe('github');
+    expect(detectScmHost('https://gitlab.github-corp.example/acme/shop')).toBe('gitlab');
+  });
+
+  test('keeps an Enterprise repository’s cached reads apart from a github.com one of the same name', async () => {
+    const files: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        files.push(String(input));
+        return new Response(JSON.stringify({ default_branch: String(input).includes('corp') ? 'trunk' : 'main' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    expect(await new GitHubProvider('acme/cache-split', null, 'github.corp.example').getDefaultBranch()).toBe('trunk');
+    expect(await new GitHubProvider('acme/cache-split', null).getDefaultBranch()).toBe('main');
+    expect(files).toHaveLength(2);
   });
 });

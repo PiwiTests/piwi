@@ -16,7 +16,7 @@
  * (`analyzeFinishedRunInBackground`); the posting reads its result.
  */
 import { testTextLabel } from '#shared/utils/test-label';
-import { finalAttempts, flakyFinalAttempts } from '#shared/utils/test-counts';
+import { finalAttempts, flakyFinalAttempts, testKey, testOutcomes } from '#shared/utils/test-counts';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import { notPrivateRun } from '#shared/run-eligibility';
 import {
@@ -200,6 +200,24 @@ async function buildFailureEntries(
 }
 
 /**
+ * The tests a check run annotates, once each: the failing ones, then the flaky
+ * ones that did not also fail in another repetition.
+ */
+function annotatedTestsOf<T extends CaseRow>(failing: T[], flaky: T[]): Array<{ row: T; flaky: boolean }> {
+  const seen = new Set<string>();
+  const once = (row: T) => {
+    const key = testKey(row);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+  return [
+    ...failing.filter(once).map((row) => ({ row, flaky: false })),
+    ...flaky.filter(once).map((row) => ({ row, flaky: true })),
+  ];
+}
+
+/**
  * Build the summary for a finished run. Exported so the gate endpoint and the
  * tests can read the same numbers the comment shows.
  */
@@ -261,7 +279,8 @@ export async function buildRunPrSummary(
         ).map((r) => r.id)
       : [],
   );
-  const failingRows = caseRows.filter(
+  // One row per failing test, the attempt that decides its outcome: never its retries, never a flaky test's failed attempt.
+  const failingRows = testOutcomes(caseRows).filter(
     (row) => FAIL_STATUSES.includes(row.status) && !isExpectedFailurePassed(row.status, row.expectedStatus),
   );
   const flakyRows = [...flakyFinalAttempts(caseRows)];
@@ -379,10 +398,7 @@ export async function buildRunPrSummary(
       tags: Array.isArray(row.tags) ? (row.tags as string[]) : null,
       owner: row.owner,
     })),
-    annotatedTests: [
-      ...failingRows.map((row) => annotated(row, false)),
-      ...flakyRows.map((row) => annotated(row, true)),
-    ],
+    annotatedTests: annotatedTestsOf(failingRows, flakyRows).map(({ row, flaky }) => annotated(row, flaky)),
     newClusters: newClusters.map((cluster) => ({
       id: cluster.id,
       signature: cluster.signature,
@@ -577,7 +593,7 @@ async function postFinishedRunFeedback(
           pullRequestNumber,
           marker,
           buildPrComment(summary, marker),
-          // A run without a suite takes over the comment Piwi wrote before each project had its own.
+          // A run without a suite takes over a comment whose marker names no project.
           suite ? undefined : PR_COMMENT_MARKER,
         );
         commentPosted = comment !== null;
@@ -784,8 +800,9 @@ export async function refreshRunPrFeedback(db: DbClient, runId: number): Promise
 }
 
 /**
- * Refresh the feedback of a commit's newest posted run, once its coverage
- * changed. A run whose feedback is still being posted is refreshed when it is.
+ * Refresh the feedback of a commit's newest posted run of each suite, once its
+ * coverage changed. A run whose feedback is still being posted is refreshed
+ * when it is.
  */
 export async function refreshCommitPrFeedback(db: DbClient, projectId: number, commit: string): Promise<void> {
   const runs = await db
@@ -804,25 +821,27 @@ export async function refreshCommitPrFeedback(db: DbClient, projectId: number, c
     }
   }
   if (pending) return;
-  const posted = new Set(
-    (
-      await db
-        .select({ runId: prFeedbackPosts.runId })
-        .from(prFeedbackPosts)
-        .where(
-          and(
-            eq(prFeedbackPosts.projectId, projectId),
-            inArray(
-              prFeedbackPosts.runId,
-              runs.map((r) => r.id),
-            ),
-          ),
-        )
-    ).map((row) => row.runId),
-  );
-  // `runs` is newest first, by start time then id.
-  const newestPosted = runs.find((run) => posted.has(run.id));
-  if (newestPosted) await refreshRunPrFeedback(db, newestPosted.id);
+  const posts = await db
+    .select({ runId: prFeedbackPosts.runId, suite: prFeedbackPosts.suite })
+    .from(prFeedbackPosts)
+    .where(
+      and(
+        eq(prFeedbackPosts.projectId, projectId),
+        inArray(
+          prFeedbackPosts.runId,
+          runs.map((r) => r.id),
+        ),
+      ),
+    );
+  const suiteOf = new Map(posts.map((post) => [post.runId, post.suite ?? '']));
+  // `runs` is newest first, by start time then id: the first posted run of a suite is its newest.
+  const refreshed = new Set<string>();
+  for (const run of runs) {
+    const suite = suiteOf.get(run.id);
+    if (suite === undefined || refreshed.has(suite)) continue;
+    refreshed.add(suite);
+    await refreshRunPrFeedback(db, run.id);
+  }
 }
 
 /**

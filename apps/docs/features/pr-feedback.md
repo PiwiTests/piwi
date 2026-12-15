@@ -95,13 +95,13 @@ reporters: [['@piwitests/reporter', { suite: 'smoke' }]]
 ## Check runs
 
 With a [GitHub App](/guide/github-app) installed on the repository, a run also gets a check run on the pull request's
-**Checks** tab: the comment's summary, and an annotation on each failing test's line of the diff, flaky tests as
-warnings. Its conclusion follows the run: `success`, `failure`, `timed_out` for a run its global timeout ended,
-`cancelled` for an interrupted one. **Report a failing run as neutral** concludes `neutral` instead, so the check
-reports without blocking a merge. A run that ends with no verdict (cancelled, deleted, or interrupted for its silence)
-completes its check run `cancelled` or `timed_out`. **Most annotations** (50 by default, 1,000 at most) caps the
-annotations, failures first. With both on, the pull request lists the status and the check run: turn **Set a commit
-status** off when no branch rule requires the status.
+**Checks** tab: the comment's summary, and an annotation on each failing test's line, flaky tests as warnings, at most
+the number set before **annotations at most, failures first** (50 by default). Its conclusion follows the run:
+`success`, `failure`, `timed_out` for a run its global timeout ended, `cancelled` for an interrupted one; **Report a
+failing run as neutral** concludes `neutral` instead, so the check never blocks a merge. A check run whose final verdict
+cannot be posted completes `cancelled`, `timed_out` or `failure`, and `neutral` only for a passed run. With both on, the
+pull request lists the status and the check run: turn **Set a commit status** off when no branch rule requires the
+status.
 
 ## Turn it on
 

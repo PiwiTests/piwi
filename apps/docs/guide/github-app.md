@@ -38,7 +38,7 @@ credential.
      too, for a platform whose variables hold one line.
 4. Install the App on the repositories Piwi reports on (**Install App** in its settings).
 
-**Settings → Pull requests** then shows the **Check run** group without its warning. Turn on **Publish a check run**.
+**Settings → Pull requests** then shows the **Check run** group without its **No GitHub App is configured** notice. Turn on **Publish a check run**.
 
 ## How Piwi uses it
 

@@ -93,7 +93,7 @@ export async function githubAppInstallationToken(
   repoPath: string,
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
-): Promise<{ token: string } | { token: null; reason: string }> {
+): Promise<{ token: string; renewAt: number } | { token: null; reason: string }> {
   const key = `${config.host}/${repoPath.toLowerCase()}`;
   const cached = tokens.get(key);
   if (cached && cached.renewAt > now()) return cached;
@@ -183,7 +183,22 @@ export async function githubAppProvider(repositoryUrl: string): Promise<GitHubPr
     );
     return null;
   }
-  return new GitHubProvider(repoPath, result.token, host).asApp();
+  return new GitHubProvider(repoPath, result.token, host).asApp(result.renewAt);
+}
+
+/**
+ * The provider with its GitHub App token renewed once due (`githubAppInstallationToken` renews five minutes before
+ * expiry), for a target kept as long as a run lasts: a new provider for the same repository. Any other provider, or
+ * one whose token cannot be renewed, is returned as it is.
+ */
+export async function renewedAppProvider<P>(provider: P, now: () => number = Date.now): Promise<P | GitHubProvider> {
+  const app = checkRunPublisher(provider);
+  if (!app || app.appRenewAt > now()) return provider;
+  const config = githubAppConfig();
+  if (!config || config.host !== app.host) return provider;
+  const result = await githubAppInstallationToken(config, app.repoPath, fetch, now);
+  if (result.token === null) return provider;
+  return new GitHubProvider(app.repoPath, result.token, app.host).asApp(result.renewAt);
 }
 
 /** The provider as a check run publisher: a GitHub provider carrying a GitHub App's token, else null. */
@@ -191,8 +206,19 @@ export function checkRunPublisher(provider: unknown): GitHubProvider | null {
   return provider instanceof GitHubProvider && provider.postsAsApp ? provider : null;
 }
 
+/** What the settings page shows of the GitHub App. */
+export interface GithubAppStatus {
+  configured: boolean;
+  host: string | null;
+  /** The host `PIWI_GITHUB_APP_HOST` names when `PIWI_SCM_GITHUB_HOSTS` does not list it, which keeps the App unused. */
+  unlistedHost: string | null;
+}
+
 /** Whether a GitHub App is configured, and its host, for the settings page: never its id or key. */
-export function githubAppStatus(): { configured: boolean; host: string | null } {
-  const config = githubAppConfig();
-  return { configured: config !== null, host: config?.host ?? null };
+export function githubAppStatus(env: NodeJS.ProcessEnv = process.env): GithubAppStatus {
+  const config = githubAppConfig(env);
+  if (config) return { configured: true, host: config.host, unlistedHost: null };
+  const credentialsSet = !!env.PIWI_GITHUB_APP_ID?.trim() && !!env.PIWI_GITHUB_APP_PRIVATE_KEY?.trim();
+  const named = credentialsSet ? env.PIWI_GITHUB_APP_HOST?.trim().toLowerCase() : '';
+  return { configured: false, host: null, unlistedHost: named || null };
 }

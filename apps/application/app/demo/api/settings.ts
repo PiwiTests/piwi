@@ -97,7 +97,7 @@ export async function apiGetPrFeedback() {
     settings: stored ? resolvePrFeedbackSettings(stored) : { ...DEFAULT_PR_FEEDBACK },
     defaults: DEFAULT_PR_FEEDBACK,
     siteUrlConfigured: false,
-    githubApp: { configured: false, host: null },
+    githubApp: { configured: false, host: null, unlistedHost: null },
   };
 }
 
@@ -116,7 +116,7 @@ export async function apiPutPrFeedback(body: { settings?: StoredPrFeedbackSettin
     settings: stored ? resolvePrFeedbackSettings(stored) : { ...DEFAULT_PR_FEEDBACK },
     defaults: DEFAULT_PR_FEEDBACK,
     siteUrlConfigured: false,
-    githubApp: { configured: false, host: null },
+    githubApp: { configured: false, host: null, unlistedHost: null },
   };
 }
 

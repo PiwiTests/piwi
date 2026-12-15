@@ -6,7 +6,7 @@
  * `postRunPrFeedback` and by the gate's commit status; Setup reads it to mark
  * pull-request feedback active.
  */
-import { and, desc, eq, gt, lt } from 'drizzle-orm';
+import { and, desc, eq, gt, lt, sql, type AnyColumn } from 'drizzle-orm';
 import { prFeedbackPosts } from '../../database/schema';
 import { detectScmHost } from '#shared/scm-urls';
 import type { DbClient } from '../../database';
@@ -175,6 +175,21 @@ export async function recordPrFeedbackPost(db: DbClient, input: PrFeedbackPostIn
     })
     .onConflictDoUpdate({
       target: prFeedbackPosts.runId,
-      set: { prNumber, commentId, statuses, fixes, suite, outcome, checkRunId, updatedAt: now },
+      // A record written since this one was read keeps what it holds wherever this post names nothing.
+      set: {
+        prNumber: heldUnlessNamed(prFeedbackPosts.prNumber),
+        commentId: heldUnlessNamed(prFeedbackPosts.commentId),
+        statuses,
+        fixes: heldUnlessNamed(prFeedbackPosts.fixes),
+        suite: heldUnlessNamed(prFeedbackPosts.suite),
+        outcome: heldUnlessNamed(prFeedbackPosts.outcome),
+        checkRunId: heldUnlessNamed(prFeedbackPosts.checkRunId),
+        updatedAt: now,
+      },
     });
+}
+
+/** In an upsert's update: the value the insert names, else the one the row holds. */
+function heldUnlessNamed(column: AnyColumn) {
+  return sql`coalesce(excluded.${sql.identifier(column.name)}, ${column})`;
 }

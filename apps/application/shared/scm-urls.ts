@@ -49,9 +49,9 @@ export function detectScmHost(repositoryUrl: string | null | undefined): ScmProv
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
     const hostname = canonicalScmHostname(url.hostname);
     if (hostname === 'github.com' || hostname.endsWith('.github.com')) return 'github';
+    if (hostname === 'gitlab.com' || hostname.includes('gitlab')) return 'gitlab';
     // GitHub Enterprise: Cloud with data residency, and a Server whose host name says GitHub.
     if (hostname.endsWith('.ghe.com') || hostname.includes('github')) return 'github';
-    if (hostname === 'gitlab.com' || hostname.includes('gitlab')) return 'gitlab';
     if (hostname === 'bitbucket.org') return 'bitbucket';
   } catch {
     // Not a URL — nothing to link.
@@ -330,11 +330,14 @@ export function githubApiBase(hostname: string): string {
 /**
  * The destination of an SCM credential for a repository's host, its whole
  * API: GitHub's or Bitbucket's, or the GitLab host's (`https://gitlab.com/`,
- * `https://gitlab.example.com/`). Null for a host Piwi has no client for.
+ * `https://gitlab.example.com/`). Null for a host Piwi has no client for,
+ * and for a GitHub Enterprise host, which a GitHub App alone reaches.
  */
 export function scmApiDestination(repositoryUrl: string | null | undefined): string | null {
   const host = detectScmHost(repositoryUrl);
   if (!host) return null;
-  if (host !== 'gitlab') return SCM_API_DESTINATIONS[host];
-  return `https://${canonicalScmHostname(new URL(repositoryUrl!).hostname)}/`;
+  const hostname = canonicalScmHostname(new URL(repositoryUrl!).hostname);
+  if (host === 'gitlab') return `https://${hostname}/`;
+  if (host === 'github' && githubApiBase(hostname) !== SCM_API.github.origin) return null;
+  return SCM_API_DESTINATIONS[host];
 }

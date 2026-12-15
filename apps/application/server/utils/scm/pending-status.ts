@@ -7,7 +7,7 @@ import type { RunMetadata } from '../run-json-types';
 import { getPrFeedbackSettings } from './pr-feedback-settings';
 import { createFeedbackProvider, type FeedbackProvider } from './index';
 import { normalizeGitUrl } from './git-url';
-import { checkRunPublisher } from './github-app';
+import { checkRunPublisher, renewedAppProvider } from './github-app';
 import type { ScmCommitStatus } from './ScmProvider';
 import {
   checkRunProgressOutput,
@@ -212,6 +212,7 @@ export function closingStatusDescription(runId: number, status: string | null): 
 
 /** Post a run's pending status and its check run in progress at `target`: true when either went. */
 async function postPending(target: StatusTarget, progress: RunProgressBroadcast): Promise<boolean> {
+  target.provider = await renewedAppProvider(target.provider);
   let posted = false;
   if (target.context) {
     posted = await target.provider.postCommitStatus(target.commit, {
@@ -255,6 +256,7 @@ export const pendingStatuses = new PendingStatuses({
  * `closingCheckConclusion`.
  */
 export async function postClosingStatus(target: StatusTarget, runId: number, status: string | null): Promise<void> {
+  target.provider = await renewedAppProvider(target.provider);
   const description = closingStatusDescription(runId, status);
   if (target.context) {
     const posted: Omit<ScmCommitStatus, 'ref'> = {
