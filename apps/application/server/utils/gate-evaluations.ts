@@ -132,8 +132,8 @@ export async function recordGateEvaluation(db: DbClient, input: GateEvaluationIn
 }
 
 /**
- * Post the verdict as the `<statusContext>/gate` commit status (with the run's
- * suite), on the pull request's head commit, when the
+ * Post the verdict as the `<statusContext>/gate` commit status (with the scope
+ * of `feedbackNameScope`), on the pull request's head commit, when the
  * project opted in and pull-request feedback posts commit statuses. Returns
  * true when the host accepted it. Best-effort: every failure returns false.
  */

@@ -1,4 +1,4 @@
-import { and, eq, ne } from 'drizzle-orm';
+import { and, eq, isNotNull, ne } from 'drizzle-orm';
 import { getAppSetting } from '../app-settings';
 import {
   DEFAULT_PR_FEEDBACK,
@@ -8,6 +8,7 @@ import {
 } from '#shared/pr-feedback';
 import { projects } from '../../database/schema';
 import type { DbClient } from '../../database';
+import { sameRepository } from './git-url';
 
 /** Read the resolved settings, falling back to the (disabled) defaults. */
 export async function getPrFeedbackSettings(db: DbClient): Promise<PrFeedbackSettings> {
@@ -27,12 +28,12 @@ export async function feedbackNameScope(db: DbClient, projectId: number, suite: 
     .where(eq(projects.id, projectId));
   let shared = false;
   if (project?.repositoryUrl) {
-    const [other] = await db
-      .select({ id: projects.id })
+    const others = await db
+      .select({ repositoryUrl: projects.repositoryUrl })
       .from(projects)
-      .where(and(eq(projects.repositoryUrl, project.repositoryUrl), ne(projects.id, projectId)))
-      .limit(1);
-    shared = other !== undefined;
+      .where(and(isNotNull(projects.repositoryUrl), ne(projects.id, projectId)));
+    shared = others.some((other) => sameRepository(other.repositoryUrl, project.repositoryUrl));
   }
-  return [shared ? project!.name : null, suite].filter(Boolean).join(' / ') || null;
+  const name = shared ? project!.name.replace(/\s+/g, ' ').trim().slice(0, 100) : null;
+  return [name, suite].filter(Boolean).join(' / ') || null;
 }

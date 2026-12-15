@@ -39,6 +39,24 @@ describe('feedbackNameScope', () => {
     expect(await feedbackNameScope(db as never, 1, 'smoke')).toBe('web / smoke');
   });
 
+  test('counts two forms of one repository as the same repository', async () => {
+    await db.insert(schema.projects).values([
+      { id: 1, name: 'web', repositoryUrl: 'https://github.com/Acme/Mono' },
+      { id: 2, name: 'api', repositoryUrl: 'https://github.com:443/acme/mono' },
+    ]);
+    expect(await feedbackNameScope(db as never, 1, null)).toBe('web');
+  });
+
+  test('writes a long project name on one line, at most 100 characters', async () => {
+    await db.insert(schema.projects).values([
+      { id: 1, name: `web\n${'x'.repeat(200)}`, repositoryUrl: MONO },
+      { id: 2, name: 'api', repositoryUrl: MONO },
+    ]);
+    const scope = await feedbackNameScope(db as never, 1, null);
+    expect(scope).toHaveLength(100);
+    expect(scope).toMatch(/^web x+$/);
+  });
+
   test('never counts projects without a repository as sharing one', async () => {
     await db.insert(schema.projects).values([
       { id: 1, name: 'web', repositoryUrl: null },

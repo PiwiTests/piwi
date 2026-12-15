@@ -9,7 +9,8 @@ lang: en-US
 <Needs reporter scm />
 
 The run URL a CI job prints is a link somebody has to click. Piwi can instead post the result onto the pull request
-itself, which is where the person who broke the test already is.
+itself, which is where the person who broke the test already is. To re-run a fixed cluster's tests from the dashboard,
+see [Re-run in CI](./ci-rerun).
 
 ## What gets posted
 
@@ -40,7 +41,7 @@ one flagged as an [environment incident](./environment-incidents):
   run's final status replaces it; a run cancelled, deleted, interrupted or with no result to report ends it with an
   error status that says so. A pending status an instance posted before it restarted is replaced by the run's final
   status alone.
-- **A [check run](#check-runs)**, through a GitHub App only: in progress while the run runs, then its verdict, the
+- **A [check run](/guide/github-app#check-runs)**, through a GitHub App only: in progress while the run runs, then its verdict, the
   comment's summary and an annotation on each failing test's line.
 
 What the comment says, in this order:
@@ -69,7 +70,8 @@ spent on waits and failed attempts. When there is a diff to work with, the comme
 [Uncovered changes](./uncovered-changes): the changed files no test reached and, with
 [combined coverage](./combined-coverage), the changed lines no suite ran, then **Locators this change breaks**: the locators whose label, test id, placeholder or
 translation the diff removes or renames, matched against the base branch's locator index as
-[Locator preflight](./preflight) does. It lists only breaks none of whose tests ran in this run, so it names what the run did not exercise: tests outside
+[Locator preflight](./preflight) does. It lists only breaks none of whose tests ran in this run (a failing one is
+already listed with its failure, a passing one was updated), so it names what the run did not exercise: tests outside
 the selection, on another shard set, or in a nightly suite. Each comes with its call site and, for a rename, the
 rewritten locator.
 
@@ -91,17 +93,6 @@ replacing each other's result.
 ```ts
 reporters: [['@piwitests/reporter', { suite: 'smoke' }]]
 ```
-
-## Check runs
-
-With a [GitHub App](/guide/github-app) installed on the repository, a run also gets a check run on the pull request's
-**Checks** tab: the comment's summary, and an annotation on each failing test's line, flaky tests as warnings, at most
-the number set before **annotations at most, failures first** (50 by default). Its conclusion follows the run:
-`success`, `failure`, `timed_out` for a run its global timeout ended, `cancelled` for an interrupted one; **Report a
-failing run as neutral** concludes `neutral` instead, so the check never blocks a merge. A check run whose final verdict
-cannot be posted completes `cancelled`, `timed_out` or `failure`, and `neutral` only for a passed run. With both on, the
-pull request lists the status and the check run: turn **Set a commit status** off when no branch rule requires the
-status.
 
 ## Turn it on
 

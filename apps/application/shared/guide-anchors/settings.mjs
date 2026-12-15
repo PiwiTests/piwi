@@ -769,7 +769,7 @@ export const SETTINGS_ANCHORS = [
       'The check run settings: publish a check run through the GitHub App, its name, a failing run as neutral, flaky annotations and the most annotations.',
     requires: { capability: 'pr-feedback', permission: 'settings:manage' },
     help: 'settings.pr-feedback-check-run',
-    doc: 'features/pr-feedback#check-runs',
+    doc: 'guide/github-app#check-runs',
     sample: { route: '/settings/pr-feedback' },
   },
   {
