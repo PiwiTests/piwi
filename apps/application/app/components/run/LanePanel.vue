@@ -14,10 +14,11 @@
  * page (the watch's `page`), **Follow the test** goes back, and a closed page or a new worker goes back by itself.
  *
  * Under the image, the layers the view asks of the worker while it shows them (`@piwitests/core/live-layers`): the
- * test's filmstrip (run-ui's `RunLaneFilmstrip`), one image per call that ended, the whole strip coming to a view that opens late, a click showing
- * one larger; the page's events, newest first (console errors, uncaught errors, failed, pending and API requests, what
- * the backend logged under its request); and, opened, the page's text as roles and names, masked by the worker,
- * searched with case and accents ignored, the lines naming the element the shown call targets marked; and, opened,
+ * test's filmstrip (run-ui's `RunLaneFilmstrip`), one image per call that ended, the whole strip coming to a view
+ * that opens late, a click showing one larger; the page's events, newest first (console errors, uncaught errors,
+ * failed, pending and API requests, what the backend logged under its request); and, opened, the page's text as roles
+ * and names, masked by the worker, searched with case and accents ignored, the lines naming the element the shown call
+ * targets marked; and, opened,
  * **Inspect** (`LaneInspect`): the page at each call as a document, the worker sending its snapshots while it is open,
  * and **Open in the trace view**, the trace view of the test so far (`pages/test-runs/[id]/live-trace.vue`).
  * Each is of the test the view shows, and let go with it; Inspect's of the lane's next test, sent before its first

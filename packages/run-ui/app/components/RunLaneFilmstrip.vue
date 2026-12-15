@@ -33,7 +33,7 @@ watch(
 
 const list = useTemplateRef<HTMLElement>('list');
 watch(
-  () => props.shots.length,
+  () => props.shots,
   async () => {
     await nextTick();
     if (list.value && !chosen.value) list.value.scrollLeft = list.value.scrollWidth;

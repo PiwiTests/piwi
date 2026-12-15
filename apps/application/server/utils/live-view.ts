@@ -691,7 +691,7 @@ export class LiveViewRelay {
           if (!tiled || !fits || !link.tileRate.take(1)) {
             counts.frames++;
             counts.bytes += message.image.length;
-            if (tiled && !fits) this.offerTiles(run, link, this.tooLarge(link));
+            if (tiled && !fits) this.offerTiles(run, link, this.tooLarge(link), false);
             return null;
           }
         }
@@ -716,6 +716,7 @@ export class LiveViewRelay {
         if (!link.pagesRate.take(1)) {
           return { status: 429, message: `${MAX_RELAYED_PAGE_LISTS} lists of pages a second at most.` };
         }
+        const tookTile = new Set([...link.viewers].filter((viewer) => takesTile(viewer, link)));
         link.pages = { type: 'pages', ...idOf(link.id), pages: message.pages, test: message.test };
         // A watch whose pinned page closed shows the lane's page again.
         const open = new Set(message.pages.map((page) => page.page));
@@ -726,6 +727,8 @@ export class LiveViewRelay {
             viewer.pending.delete('image');
             unpinned = true;
           }
+          // A watch that shows the lane's page in full now takes its frames in full: its tile's waiting frame goes nowhere.
+          if (tookTile.has(viewer) && !takesTile(viewer, link)) closeTilePacer(viewer, link);
           this.offer(viewer, 'pages', link.pages);
         }
         if (unpinned) {
@@ -1038,8 +1041,7 @@ export class LiveViewRelay {
       // The image of the page it showed goes nowhere; the worker sends the latest of the one it shows now.
       viewer.pending.delete('image');
       // Its tile of the worker, which takes the lane's frames while another page shows in full, waits no more.
-      viewer.tilePacers.get(liveWorkerKey(viewer.link.id))?.close();
-      viewer.tilePacers.delete(liveWorkerKey(viewer.link.id));
+      closeTilePacer(viewer, viewer.link);
       told.add(viewer.link);
       viewer.link.attached = true;
     }
@@ -1639,7 +1641,7 @@ export class LiveViewRelay {
     }
     if (kind !== 'image') return;
     const fits = message.type !== 'frame' || message.image.length <= MAX_LIVE_TILE_FRAME;
-    this.offerTiles(run, link, fits ? message : this.tooLarge(link));
+    this.offerTiles(run, link, message, fits);
   }
 
   /** What a tile of `link` shows in place of an image larger than a tile carries. */
@@ -1649,12 +1651,14 @@ export class LiveViewRelay {
 
   /**
    * Offer `tile` to every watch that takes the lane's frames of `link` as a tile (`takesTile`), each at a tile's pace,
-   * the latest alone waiting.
+   * the latest alone waiting. A tile that does not `fit` shows why no image shows, except to a watch that shows the
+   * worker in full on another page: the lane goes at its full view's size, and its tile keeps the last image that fit.
    */
-  private offerTiles(run: RunLive, link: WorkerLink, tile: LiveViewerMessage): void {
+  private offerTiles(run: RunLive, link: WorkerLink, tile: LiveViewerMessage, fits: boolean): void {
     const key = liveWorkerKey(link.id);
     for (const viewer of run.viewers.values()) {
       if (!takesTile(viewer, link)) continue;
+      if (!fits && link.viewers.has(viewer)) continue;
       let pacer = viewer.tilePacers.get(key);
       if (!pacer) {
         const paced: LatestPacer<LiveViewerMessage> = new LatestPacer<LiveViewerMessage>({
@@ -1669,7 +1673,7 @@ export class LiveViewRelay {
         pacer = paced;
         viewer.tilePacers.set(key, pacer);
       }
-      pacer.offer(tile);
+      pacer.offer(fits ? tile : this.tooLarge(link));
     }
   }
 
@@ -1966,6 +1970,12 @@ export function liveViewKeyOf(event: H3Event): string | null {
 /** Whether `viewer` shows `link` as a tile now: it shows tiles, not this worker in full, and has not hidden its tile. */
 function showsTile(viewer: Viewer, link: WorkerLink): boolean {
   return viewer.tiles && !link.viewers.has(viewer) && !viewer.hidden.has(liveWorkerKey(link.id));
+}
+
+/** Close the watch's tile pacer of `link`, so the frame it holds goes nowhere. */
+function closeTilePacer(viewer: Viewer, link: WorkerLink): void {
+  viewer.tilePacers.get(liveWorkerKey(link.id))?.close();
+  viewer.tilePacers.delete(liveWorkerKey(link.id));
 }
 
 /** The page the lane of `link` shows, as its worker last listed its pages; null when it listed none. */

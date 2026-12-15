@@ -56,7 +56,8 @@ A run takes 16 such pages at a time, whatever each shows, and its workers send 4
 Each page gets 1 MB of images a second at most, the latest of each worker waiting for the next second, and a page that
 reads nothing for 5 seconds is cut off, then connects again. A tile carries no call log, nor the
 [events, text or filmstrip](./live-view-layers) of the full view, and an image of 48 KB at most:
-a worker someone else watches in full at a large size says so in its tile. In a tab hidden for 10 minutes, the page
+a worker someone else watches in full at a large size says so in its tile, and one you watch in full on another of its
+pages keeps the last image that fit. In a tab hidden for 10 minutes, the page
 stops asking for tiles, and asks again as you come back. An older reporter sends its images at 640 by 400 pixels, four a
 second, whatever the view asks; the dashboard passes one a second of them to a tile.
 

@@ -6,8 +6,9 @@
  * the latest lines of Playwright's log of it), **Events** (newest first, a pending request one line whose time grows),
  * **Text** (the page's ARIA text, its secret fields hidden, which **Show the page's text** asks for, then followed,
  * **Take it again** and **Hide the text**) and **Filmstrip** (the strip every lane view shares, `RunLaneFilmstrip`: an
- * image for each call that ended, each a button that shows it larger with its call's title). Everything the hub sends is shown as text, and an image only as a `data:`
- * JPEG whose base64 `takeLaneLayer` checked again, its URL made once for each image.
+ * image for each call that ended, each a button that shows it larger with its call's title). Everything the hub sends
+ * is shown as text, and an image only as a `data:` JPEG whose base64 `takeLaneLayer` checked again, its URL made once
+ * for each image.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { callWait, laneEventSaid, laneTextSource, secondsIn, type LaneFilmEntry } from '@piwitests/run-model/layers';

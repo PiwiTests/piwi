@@ -1258,6 +1258,61 @@ describe('a lane’s pages as tabs', () => {
     }
   });
 
+  test('a watch that shows another page in full keeps its tile of the lane when the lane’s frames are too large', () => {
+    vi.useFakeTimers();
+    try {
+      const { live } = relay();
+      const entry = live.authorize(7, live.mintKey(7, 1))!;
+      const id = { shard: null, worker: 0, slot: 0 };
+      live.connectWorker(entry, id, () => new FakeSink());
+      const sink = new FakeSink();
+      watch(live, 7, id, sink, 2, { tiles: true });
+      live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2'), test: null });
+      const watchId = (sink.sent[0] as { watch: string }).watch;
+      live.changeWatch(7, watchId, 2, { page: 'p2' });
+      const large = new Uint8Array(MAX_LIVE_TILE_FRAME + 1).fill(1);
+      live.receive(7, { ...frame(0, image(1)), slot: 0 });
+      live.receive(7, { ...frame(0, large), slot: 0 });
+      vi.advanceTimersByTime(1000);
+      live.receive(7, { ...frame(0, large), slot: 0 });
+      vi.advanceTimersByTime(1000);
+      const messages = got(sink) as Array<{ type: string; image?: Uint8Array; page?: string }>;
+      expect(messages.filter((m) => m.type === 'refused')).toEqual([]);
+      expect(messages.filter((m) => m.type === 'frame' && m.page === undefined).map((m) => m.image)).toEqual([
+        image(1),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a tile frame that waits goes nowhere once the lane shows the page the watch picked', () => {
+    vi.useFakeTimers();
+    try {
+      const { live } = relay();
+      const entry = live.authorize(7, live.mintKey(7, 1))!;
+      const id = { shard: null, worker: 0, slot: 0 };
+      live.connectWorker(entry, id, () => new FakeSink());
+      const sink = new FakeSink();
+      watch(live, 7, id, sink, 2, { tiles: true });
+      live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2'), test: null });
+      const watchId = (sink.sent[0] as { watch: string }).watch;
+      live.changeWatch(7, watchId, 2, { page: 'p2' });
+      live.receive(7, { ...frame(0, image(1)), slot: 0 });
+      live.receive(7, { ...frame(0, image(2)), slot: 0 });
+      // The lane now shows p2: its frames come in full, and the tile's waiting p1 frame goes nowhere.
+      live.receive(7, { type: 'pages', ...id, pages: pages('p2', 'p1'), test: null });
+      live.receive(7, { ...frame(0, image(3)), slot: 0 });
+      vi.advanceTimersByTime(1000);
+      const lane = (got(sink) as Array<{ type: string; image?: Uint8Array; page?: string }>)
+        .filter((m) => m.type === 'frame' && m.page === undefined)
+        .map((m) => m.image);
+      expect(lane).toEqual([image(1), image(3)]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('takes a worker’s lists of pages and pinned frames within their own rates', () => {
     const { live } = relay();
     const entry = live.authorize(7, live.mintKey(7, 1))!;
