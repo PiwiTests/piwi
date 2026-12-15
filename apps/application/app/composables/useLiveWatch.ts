@@ -31,10 +31,11 @@ export interface LiveTile {
 /** How long Watch all stays on in a hidden tab, which would otherwise keep every worker sending tiles all run. */
 export const LIVE_HIDDEN_CLOSE_MS = 10 * 60_000;
 
-/** What the full view hears of the watch: a message of its worker, its refusal, or how the watch stands. */
+/** What the full view hears of the watch: a message of its worker, its refusal, the tab it shows, or how the watch stands. */
 export type LiveFocusEvent =
   | { kind: 'message'; message: LiveViewerMessage }
   | { kind: 'refused'; status: number | null }
+  | { kind: 'page'; page: string | null }
   | { kind: 'state'; state: LiveWatchState };
 
 /**
@@ -149,6 +150,11 @@ export function useLiveWatch(runId: () => number) {
       if (!focus.value || !sameWorker(focus.value, refused)) return;
       focus.value = null;
       listener?.hear({ kind: 'refused', status });
+    },
+    pageShown(shown) {
+      if (!focus.value) return;
+      page.value = shown;
+      listener?.hear({ kind: 'page', page: shown });
     },
   };
   let live: LiveWatchConnection | null = null;

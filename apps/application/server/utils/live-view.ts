@@ -723,11 +723,16 @@ export class LiveViewRelay {
         for (const viewer of link.viewers) {
           if (viewer.page !== null && !open.has(viewer.page)) {
             viewer.page = null;
+            viewer.pending.delete('image');
             unpinned = true;
           }
           this.offer(viewer, 'pages', link.pages);
         }
-        if (unpinned) this.tell(link);
+        if (unpinned) {
+          // The worker sends the latest image of the lane's page to the watches that showed the closed one.
+          link.attached = true;
+          this.tell(link);
+        }
         return null;
       }
       case 'call-log':
@@ -1027,8 +1032,9 @@ export class LiveViewRelay {
         refused = { status: 404, message: 'This worker is not in the live view of the run.' };
       }
     }
-    if (ask.page !== undefined && ask.page !== viewer.page && viewer.link) {
-      viewer.page = ask.page;
+    const page = ask.page === undefined || !viewer.link ? undefined : this.pickable(viewer.link, viewer, ask.page);
+    if (page !== undefined && page !== viewer.page && viewer.link) {
+      viewer.page = page;
       // The image of the page it showed goes nowhere; the worker sends the latest of the one it shows now.
       viewer.pending.delete('image');
       told.add(viewer.link);
@@ -1577,6 +1583,18 @@ export class LiveViewRelay {
   }
 
   /**
+   * The page a watch of `link` shows when it asks for `page`: a page the worker's latest list names, while the pages
+   * its full views picked stay within `MAX_LANE_PINS`; else the lane's page (null).
+   */
+  private pickable(link: WorkerLink, viewer: Viewer, page: string | null): string | null {
+    if (page === null || !link.pages?.pages.some((listed) => listed.page === page)) return null;
+    const others = new Set(
+      [...link.viewers].flatMap((other) => (other === viewer || other.page === null ? [] : [other.page])),
+    );
+    return others.has(page) || others.size < MAX_LANE_PINS ? page : null;
+  }
+
+  /**
    * A frame of a page the worker's full views pinned (`page`): to the watches that show that page alone, never to a
    * tile; nobody's when none shows it any more, which is not charged to the run.
    */
@@ -1610,9 +1628,11 @@ export class LiveViewRelay {
    * `MAX_LIVE_TILE_FRAME` bytes, else why none shows, at a tile's pace.
    */
   private deliver(run: RunLive, link: WorkerLink, message: LiveViewerMessage, kind: 'image' | 'call-log'): void {
+    // A watch that shows a pinned page takes that page's frames alone (`relayPinned`), the lane's when it picked the
+    // page the lane shows, which the worker streams once.
+    const shown = link.pages?.pages.find((page) => page.shown)?.page ?? null;
     for (const viewer of link.viewers) {
-      // A watch that shows a pinned page takes that page's frames alone (`relayPinned`).
-      if (message.type !== 'frame' || viewer.page === null) this.offer(viewer, kind, message);
+      if (message.type !== 'frame' || viewer.page === null || viewer.page === shown) this.offer(viewer, kind, message);
     }
     if (kind !== 'image') return;
     const fits = message.type !== 'frame' || message.image.length <= MAX_LIVE_TILE_FRAME;
@@ -1844,6 +1864,7 @@ export class LiveViewRelay {
       for (const viewer of followers) {
         link.viewers.delete(viewer);
         viewer.link = null;
+        viewer.page = null;
         // What the viewer has waiting is of the worker that left: it goes no later than the wait.
         this.dropWaiting(viewer);
         viewer.dropped = null;

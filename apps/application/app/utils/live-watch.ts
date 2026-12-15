@@ -83,6 +83,8 @@ export interface LiveWatchEvents {
   state(state: LiveWatchState): void;
   /** The full view asked for could not be shown (`status`, the instance's answer; null for none): the watch stays. */
   focusRefused(focus: LiveWorkerId, status: number | null): void;
+  /** The full view shows `page` in place of the tab asked (the page closed, or its worker streams enough): null for the lane's. */
+  pageShown(page: string | null): void;
   /** Whether the watch's streams bring nothing, not even the instance's heartbeat (`QUIET_MS`). */
   quiet?(quiet: boolean): void;
 }
@@ -488,6 +490,12 @@ export class LiveWatch implements LiveWatchConnection {
             inspect,
             page,
           };
+      // The tab asked is not shown: it is no longer asked, and the page hears which shows.
+      const pageNow = this.shown.page ?? null;
+      if ('page' in body && pageNow !== (ask.page ?? null) && (this.ask.page ?? null) === (ask.page ?? null)) {
+        this.ask = { ...this.ask, page: pageNow };
+        this.events.pageShown(pageNow);
+      }
       // The full view asked is not shown: refused, it is no longer asked, and the page hears why.
       if (!ok && ask.focus && 'focus' in body && !sameAsk(this.shown.focus, ask.focus)) {
         if (sameAsk(this.ask.focus, ask.focus)) this.ask = { ...this.ask, focus: null };

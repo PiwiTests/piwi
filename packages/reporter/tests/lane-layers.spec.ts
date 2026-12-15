@@ -19,6 +19,7 @@ import {
   shownTitle,
   takeLaneText,
 } from '../src/internal/capture/lane-layers.js';
+import { describeLanePages, laneSawPage, laneTestBegan, laneTestEnded } from '../src/internal/capture/lane-feed.js';
 import { followCallLog, listenCalls, trackCalls } from '../src/internal/capture/live-call-log.js';
 import { readServerLogs } from '../src/internal/capture/run-events.js';
 import { playwrightAtLeast } from './_helpers.js';
@@ -133,6 +134,26 @@ describe('the page’s text of a lane', () => {
     expect(text).toMatch(/textbox "Note" \[ref=\w+\]: <hidden>/);
     expect(text).toMatch(/textbox "Memo" \[ref=\w+\]: kept-note/);
     expect(text).toMatch(/textbox "Other" \[ref=\w+\]: <hidden>/);
+  });
+
+  it('hides a value a call typed into a field named for a secret in the addresses of the lane’s pages', async () => {
+    const hooks: Array<Record<string, (...args: unknown[]) => void>> = [];
+    trackCalls({ _instrumentation: { addListener: (listener: (typeof hooks)[number]) => hooks.push(listener) } });
+    layersTestBegan({ id: 'address', began: Date.now(), titleOf: () => null, fixtureCall: () => false, trace: null });
+    hooks[0]!.onApiCallBegin!(
+      {},
+      { method: 'fill', params: { selector: 'internal:label="PIN"i', value: 'opensesame42' } },
+    );
+    const page = await browser.newPage();
+    laneTestBegan('address');
+    laneSawPage(page);
+    await page.goto('data:text/html,<title>pin</title>');
+    await page.evaluate("history.replaceState(null, '', '#q=opensesame42')");
+    const [listed] = describeLanePages();
+    laneTestEnded();
+    await page.close();
+    expect(listed?.url).toContain('#q=');
+    expect(listed?.url).not.toContain('opensesame42');
   });
 
   it('sends no text when a page’s secret fields cannot all be read', async () => {

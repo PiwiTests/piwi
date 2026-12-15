@@ -21,7 +21,7 @@ import { jsonRes, startServer, type FakeServer } from './_helpers.js';
  * instance. A test opens a second page; the instance first asks for the full view without `pins`, as an instance that
  * shows no tabs, and hears no pages; then with `pins: []`, and hears the lane's two pages (`pages`); then pins the page
  * the lane does not show, and takes its frames named for it (`page`) beside the lane's; then pins none again, and its
- * frames stop.
+ * frames stop; then pins the page the lane shows, which streams as the lane's alone.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -57,8 +57,20 @@ interface Posted {
 
 const posts: Posted[] = [];
 const streams: http.ServerResponse[] = [];
-/** When the instance asked without pins, with none, pinned a page, and pinned none again; then the page it pinned. */
-const phases: { bare?: number; listed?: number; pinned?: number; unpinned?: number; end?: number; pin?: string } = {};
+/**
+ * When the instance asked without pins, with none, pinned a page, pinned none again, and pinned the page the lane
+ * shows; then the page it pinned, and the one the lane shows.
+ */
+const phases: {
+  bare?: number;
+  listed?: number;
+  pinned?: number;
+  unpinned?: number;
+  shownPinned?: number;
+  end?: number;
+  pin?: string;
+  shown?: string;
+} = {};
 let done = false;
 let server: FakeServer;
 let exitCode: number | null = null;
@@ -96,12 +108,16 @@ async function onReady(): Promise<void> {
   for (let waited = 0; waited < 5000 && !pagesPosted(phases.listed, Infinity).length; waited += 100) await sleep(100);
   const listed = pagesPosted(phases.listed, Infinity).slice(-1)[0];
   phases.pin = listed?.pages.find((page) => !page.shown)?.page;
+  phases.shown = listed?.pages.find((page) => page.shown)?.page;
   say({ ...VIEW, pins: phases.pin ? [phases.pin] : [] });
   phases.pinned = Date.now();
   await sleep(2500);
   say({ ...VIEW, pins: [] });
   phases.unpinned = Date.now();
   await sleep(2000);
+  say({ ...VIEW, pins: phases.shown ? [phases.shown] : [] });
+  phases.shownPinned = Date.now();
+  await sleep(1500);
   phases.end = Date.now();
   done = true;
 }
@@ -219,7 +235,14 @@ describe('a lane’s pages on the team instance', () => {
     expect(pinned.filter((frame) => frame.page === undefined).length).toBeGreaterThan(1);
     expect(pinned.every((frame) => frame.page === undefined || frame.page === phases.pin)).toBe(true);
     // A frame already on its way as the pin went may still come; none after that.
-    expect(frames(phases.unpinned! + 750, phases.end!).filter((frame) => frame.page)).toEqual([]);
+    expect(frames(phases.unpinned! + 750, phases.shownPinned!).filter((frame) => frame.page)).toEqual([]);
     expect(frames(0, phases.pinned!).filter((frame) => frame.page)).toEqual([]);
+  });
+
+  it('streams a pin of the page the lane shows as the lane’s frames alone', () => {
+    expect(phases.shown).toMatch(/^p\d+$/);
+    const shown = frames(phases.shownPinned!, phases.end!);
+    expect(shown.length).toBeGreaterThan(1);
+    expect(shown.filter((frame) => frame.page)).toEqual([]);
   });
 });

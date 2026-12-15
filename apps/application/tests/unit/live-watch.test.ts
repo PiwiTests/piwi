@@ -50,6 +50,7 @@ function instance() {
   let refuseFocus = false;
   let failure: number | null | undefined;
   let saysLayers = true;
+  let answersPage: ((asked: unknown) => string | null) | null = null;
   let shown: { focus: unknown; tiles: boolean; width: number; height: number; layers?: unknown } = {
     focus: null,
     tiles: false,
@@ -69,6 +70,7 @@ function instance() {
         width: typeof body.width === 'number' ? body.width : shown.width,
         height: typeof body.height === 'number' ? body.height : shown.height,
         ...(saysLayers ? { layers: Array.isArray(body.layers) ? body.layers : (shown.layers ?? []) } : {}),
+        ...(answersPage ? { page: answersPage(body.page) } : {}),
       };
       return focusRefused
         ? new Response(JSON.stringify({ statusCode: 404, data: { errorCode: 'NOT_FOUND', watch: shown } }), {
@@ -110,6 +112,7 @@ function instance() {
     refuseGets: (status: number) => (getStatus = status),
     refuseFocus: (on: boolean) => (refuseFocus = on),
     sayLayers: (on: boolean) => (saysLayers = on),
+    answerPage: (answer: (asked: unknown) => string | null) => (answersPage = answer),
     failPosts: (status: number | null | undefined) => (failure = status),
   };
 }
@@ -120,17 +123,19 @@ function watcher() {
   const states: LiveWatchState[] = [];
   const refused: Array<{ focus: LiveWorkerId; status: number | null }> = [];
   const quiets: boolean[] = [];
+  const pagesShown: Array<string | null> = [];
   const watch = new LiveWatch(
     URL,
     {
       message: (message) => heard.push(message),
       state: (state) => states.push(state),
       focusRefused: (focus, status) => refused.push({ focus, status }),
+      pageShown: (page) => pagesShown.push(page),
       quiet: (quiet) => quiets.push(quiet),
     },
     fake.fetcher,
   );
-  return { ...fake, watch, heard, states, refused, quiets };
+  return { ...fake, watch, heard, states, refused, quiets, pagesShown };
 }
 
 /** Let the stream's reads and the posts go on. */
@@ -315,6 +320,24 @@ describe('the run page’s watch', () => {
     expect(readLiveWatchShown({ watch: { focus: null, tiles: false, width: 640, height: 400 } })).not.toHaveProperty(
       'page',
     );
+    watch.close();
+  });
+
+  test('hears the lane’s page shown in place of a tab the instance would not show, and does not ask for it again', async () => {
+    const { watch, gets, posts, pagesShown, answerPage } = watcher();
+    answerPage((asked) => (asked === 'p3' ? null : ((asked as string | null | undefined) ?? null)));
+    watch.want({ focus: LANE, tiles: false, size: null, layers: [], page: null });
+    await settle();
+    gets[0]!.write(HELLO);
+    await settle();
+    watch.want({ focus: LANE, tiles: false, size: null, layers: [], page: 'p3' });
+    await settle();
+    expect(posts).toEqual([{ watch: WATCH, page: 'p3' }]);
+    expect(pagesShown).toEqual([null]);
+    watch.want({ focus: LANE, tiles: false, size: null, layers: [], page: 'p2' });
+    await settle();
+    expect(posts.at(-1)).toEqual({ watch: WATCH, page: 'p2' });
+    expect(pagesShown).toEqual([null]);
     watch.close();
   });
 

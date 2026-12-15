@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MAX_SNAPSHOT_BYTES, SNAPSHOTS_PER_SECOND } from '@piwitests/core/live-inspect';
+import { MAX_LANE_PINS } from '@piwitests/core/run-view';
 import {
   LIVE_FRAME_FPS,
   LIVE_FRAME_HEIGHT,
@@ -1138,10 +1139,10 @@ describe('a lane’s pages as tabs', () => {
     expect(images(late)).toEqual([image(2)]);
     expect(images(tiles)).toEqual([image(2)]);
 
-    // The pinned page closed: the watch shows the lane's page again, and the worker pins nothing.
+    // The pinned page closed: the watch shows the lane's page again, the worker pinning nothing and resending.
     live.receive(7, { type: 'pages', ...id, pages: pages('p1'), test: 'pays' });
     told();
-    expect(worker.sent.at(-1)).toEqual(view(640, 400, LIVE_FRAME_FPS, true));
+    expect(worker.sent.slice(-2)).toEqual([view(640, 400, LIVE_FRAME_FPS, true), { type: 'resend' }]);
     live.receive(7, { ...frame(0, image(3)), slot: 0 });
     expect(images(picker)).toEqual([image(1), image(3)]);
   });
@@ -1153,14 +1154,52 @@ describe('a lane’s pages as tabs', () => {
     const page = new FakeSink();
     watch(live, 7, { shard: null, worker: 0, slot: 0 }, page, 2);
     const watchId = (page.sent[0] as { watch: string }).watch;
-    live.changeWatch(7, watchId, 2, { page: 'p2' });
+    live.receive(7, { type: 'pages', shard: null, worker: 0, slot: 0, pages: pages('p1', 'p2'), test: null });
+    expect(live.changeWatch(7, watchId, 2, { page: 'p2' }).shown).toMatchObject({ page: 'p2' });
     expect(live.changeWatch(7, watchId, 2, { focus: { shard: null, worker: 1, slot: 1 } }).shown).toMatchObject({
       page: null,
     });
+    const heard = got(page).length;
     const before = live.countsFor(7);
     live.receive(7, { ...frame(0, image(1)), slot: 0, page: 'p2' });
-    expect(got(page)).toEqual([]);
+    expect(got(page).slice(heard)).toEqual([]);
     expect(live.countsFor(7)).toMatchObject({ frames: before.frames + 1 });
+  });
+
+  test('shows the lane’s page for a page the worker does not list, or past the pages its full views may pin', () => {
+    const { live } = relay();
+    const entry = live.authorize(7, live.mintKey(7, 1))!;
+    live.connectWorker(entry, { shard: null, worker: 0, slot: 0 }, () => new FakeSink());
+    const sinks = Array.from({ length: MAX_LANE_PINS + 1 }, () => new FakeSink());
+    sinks.forEach((sink, i) => watch(live, 7, { shard: null, worker: 0, slot: 0 }, sink, i + 2));
+    const ids = sinks.map((sink) => (sink.sent[0] as { watch: string }).watch);
+    const id = { shard: null, worker: 0, slot: 0 };
+    live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2', 'p3', 'p4', 'p5', 'p6'), test: null });
+
+    expect(live.changeWatch(7, ids[0]!, 2, { page: 'p9' }).shown).toMatchObject({ page: null });
+    for (let i = 0; i < MAX_LANE_PINS; i++) {
+      expect(live.changeWatch(7, ids[i]!, i + 2, { page: `p${i + 2}` }).shown).toMatchObject({ page: `p${i + 2}` });
+    }
+    // A fifth page is one too many; a page another watch picked is not.
+    const last = MAX_LANE_PINS;
+    expect(live.changeWatch(7, ids[last]!, last + 2, { page: 'p6' }).shown).toMatchObject({ page: null });
+    expect(live.changeWatch(7, ids[last]!, last + 2, { page: 'p2' }).shown).toMatchObject({ page: 'p2' });
+  });
+
+  test('a watch that picked the page the lane shows takes the lane’s frames', () => {
+    const { live } = relay();
+    const entry = live.authorize(7, live.mintKey(7, 1))!;
+    live.connectWorker(entry, { shard: null, worker: 0, slot: 0 }, () => new FakeSink());
+    const sink = new FakeSink();
+    watch(live, 7, { shard: null, worker: 0, slot: 0 }, sink, 2);
+    const id = { shard: null, worker: 0, slot: 0 };
+    live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2'), test: null });
+    const watchId = (sink.sent[0] as { watch: string }).watch;
+    expect(live.changeWatch(7, watchId, 2, { page: 'p1' }).shown).toMatchObject({ page: 'p1' });
+    live.receive(7, { ...frame(0, image(4)), slot: 0 });
+    expect(got(sink).filter((m) => (m as { type: string }).type === 'frame')).toEqual([
+      expect.objectContaining({ image: image(4) }),
+    ]);
   });
 
   test('takes a worker’s lists of pages and pinned frames within their own rates', () => {

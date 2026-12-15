@@ -141,7 +141,20 @@ const lanePages = shallowRef<LanePage[]>([]);
 let pagesWorker: number | null = null;
 /** The page shown in place of the one the lane shows (a tab); null while the view follows the test. */
 const pickedPage = ref<string | null>(null);
-watch(pickedPage, (page) => props.live.showPage(page));
+/** Whether the image is of the page the lane shows, which the call log's box and point are measured on. */
+const showsLanePage = computed(
+  () => !pickedPage.value || lanePages.value.find((page) => page.shown)?.page === pickedPage.value,
+);
+// A tab picked shows that page's first image as it comes, the image of the page shown before it let go.
+watch(pickedPage, (page) => {
+  props.live.showPage(page);
+  if (ended.value) return;
+  showImage(null);
+  notice.value = WAITING;
+});
+watch(showsLanePage, (lane) => {
+  if (!lane) lastTarget.value = null;
+});
 
 const WAITING = 'Waiting for the first image of the page…';
 /** The oldest a worker's kept tile may be, in ms, for the view to open on it. */
@@ -342,6 +355,10 @@ function hear(event: LiveFocusEvent): void {
   if (ended.value) return;
   if (event.kind === 'refused') return refused();
   if (event.kind === 'message') return onMessage(event.message);
+  if (event.kind === 'page') {
+    pickedPage.value = event.page;
+    return;
+  }
   const state = event.state;
   if (state.kind === 'open') {
     viewOpen = true;
@@ -730,7 +747,7 @@ type Box = { x: number; y: number; width: number; height: number };
  */
 const overlay = computed(() => {
   const shown = currentLog.value;
-  if (!shown?.viewport || ended.value) return null;
+  if (!shown?.viewport || ended.value || !showsLanePage.value) return null;
   const { width, height } = shown.viewport;
   const target = shown.status === 'running' ? (shown.target?.box ?? null) : null;
   let box: Box | null = null;
