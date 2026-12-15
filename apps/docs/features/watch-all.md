@@ -19,7 +19,7 @@ CI run or a run [shared from a developer's machine](./share-live).
 - **The worker**, by its lane (`Worker 2`, as the rows and the Timeline name it), the test it runs and its step, over
   its page.
 - **The page**, as the worker's test sees it: one image a second, 320 pixels wide, the latest alone, and the full
-  view's images for the worker shown in full. A still page shows as the tile opens, then sends none until it changes.
+  view's images for the worker shown in full, or one a second while it shows another of the test's pages. A still page shows as the tile opens, then sends none until it changes.
 - **What its test needs attention for**: where it stands [stopped](./watch-a-run#where-a-test-stopped)
   (`Stopped at a breakpoint`), or **Stuck?** once the dashboard marks it ([Stuck tests](./stuck-tests)).
 
@@ -56,7 +56,8 @@ A run takes 16 such pages at a time, whatever each shows, and its workers send 4
 Each page gets 1 MB of images a second at most, the latest of each worker waiting for the next second, and a page that
 reads nothing for 5 seconds is cut off, then connects again. A tile carries no call log, nor the
 [events, text or filmstrip](./live-view-layers) of the full view, and an image of 48 KB at most:
-a worker someone else watches in full at a large size says so in its tile. In a tab hidden for 10 minutes, the page
+a worker someone else watches in full at a large size says so in its tile, and one you watch in full on another of its
+pages keeps the last image that fit. In a tab hidden for 10 minutes, the page
 stops asking for tiles, and asks again as you come back. An older reporter sends its images at 640 by 400 pixels, four a
 second, whatever the view asks; the dashboard passes one a second of them to a tile.
 

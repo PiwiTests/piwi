@@ -37,7 +37,12 @@ export interface DesktopAgentRun {
   hold: boolean;
   title: string;
   cases?: DesktopRunCase[];
+  /** How many times the run runs each of its `cases` (`--repeat-each`), from 2 to {@link MAX_REPEAT_EACH}; once without. */
+  repeatEach?: number;
 }
+
+/** The most times a run of the window's tests repeats each. */
+export const MAX_REPEAT_EACH = 3;
 
 /** The window's answer to an agent's run: the ref the shell gave it, or why it did not start. */
 export type DesktopAgentRunAnswer = { id: string; ref: string } | { id: string; error: string };
@@ -60,7 +65,7 @@ function titles(value: unknown): value is string[] {
 export function desktopAgentRunOf(value: unknown): DesktopAgentRun | null {
   if (typeof value !== 'object' || value === null) return null;
   const run = value as Record<string, unknown>;
-  const { id, projectId, file, line, testTitle, headed, hold, title, cases } = run;
+  const { id, projectId, file, line, testTitle, headed, hold, title, cases, repeatEach } = run;
   if (typeof id !== 'string' || !AGENT_RUN_ID.test(id)) return null;
   if (!Number.isInteger(projectId) || (projectId as number) < 1) return null;
   if (!text(file) || file.startsWith('-') || !text(title)) return null;
@@ -73,6 +78,12 @@ export function desktopAgentRunOf(value: unknown): DesktopAgentRun | null {
     read = cases.map(desktopRunCaseOf).filter((c): c is DesktopRunCase => c !== null);
     if (read.length !== cases.length) return null;
   }
+  if (
+    repeatEach !== undefined &&
+    (!read || !Number.isInteger(repeatEach) || (repeatEach as number) < 2 || (repeatEach as number) > MAX_REPEAT_EACH)
+  ) {
+    return null;
+  }
   return {
     id,
     projectId: projectId as number,
@@ -83,6 +94,7 @@ export function desktopAgentRunOf(value: unknown): DesktopAgentRun | null {
     hold,
     title,
     ...(read ? { cases: read } : {}),
+    ...(repeatEach === undefined ? {} : { repeatEach: repeatEach as number }),
   };
 }
 

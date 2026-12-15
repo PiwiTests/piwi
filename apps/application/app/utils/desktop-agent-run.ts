@@ -38,7 +38,7 @@ export function desktopAgentRunInput(run: DesktopAgentRun): {
         mode: run.cases.some((c) => c.line !== null || c.titles !== null) ? 'file-line' : 'file',
         runMode: run.headed ? 'headed' : 'normal',
         holdFailures: run.hold,
-        repeatEach: 1,
+        repeatEach: run.repeatEach ?? 1,
       },
     };
   }

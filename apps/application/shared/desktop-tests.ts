@@ -98,12 +98,13 @@ export function desktopRunCaseKey(c: DesktopRunCase): string {
   return JSON.stringify([c.file, c.line, c.titles, c.project]);
 }
 
-/** A run's title in the Local runs tray, from what it runs. */
-export function desktopTestsRunTitle(cases: readonly DesktopRunCase[], watched: boolean): string {
+/** A run's title in the Local runs tray, from what it runs and how many times it runs each (`repeatEach`). */
+export function desktopTestsRunTitle(cases: readonly DesktopRunCase[], watched: boolean, repeatEach = 1): string {
   const first = cases[0];
   const what =
     cases.length === 1 && first
       ? (first.titles?.at(-1) ?? first.file.split('/').pop() ?? first.file)
       : `${cases.length} tests`;
-  return watched ? `On change: ${what}` : `Runs window: ${what}`;
+  const times = repeatEach > 1 ? ` ×${repeatEach}` : '';
+  return watched ? `On change: ${what}${times}` : `Runs window: ${what}${times}`;
 }

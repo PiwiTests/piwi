@@ -12,9 +12,11 @@ import {
   WATCH_RUN_STALE_MS,
   casesReached,
   isSuiteChange,
+  watchOrder,
   watchTree,
   type FolderWatcher,
   type ReachedTest,
+  type TestHistory,
 } from '../../server/utils/desktop-tests';
 
 /**
@@ -41,9 +43,12 @@ const CART: DesktopRunCase = { file: 'tests/cart.spec.ts', line: 3, titles: ['ad
 const LOGIN: DesktopRunCase = { file: 'tests/login.spec.ts', line: null, titles: null, project: null };
 
 /** A tests module over the temporary folder, with a window that answers each run and a watcher the test drives. */
-function harness(reach: Record<string, ReachedTest[]> = {}, { answerLater = false } = {}) {
+function harness(
+  reach: Record<string, ReachedTest[]> = {},
+  { answerLater = false, history = [] as TestHistory[] } = {},
+) {
   const asked: string[] = [];
-  const started: Array<{ title: string; cases: DesktopRunCase[]; hold: boolean }> = [];
+  const started: Array<{ title: string; cases: DesktopRunCase[]; hold: boolean; repeatEach?: number }> = [];
   const answers: Array<() => void> = [];
   const watcher = Object.assign(new EventEmitter(), { close: () => (closed.count += 1) }) as unknown as FolderWatcher &
     EventEmitter;
@@ -57,7 +62,12 @@ function harness(reach: Record<string, ReachedTest[]> = {}, { answerLater = fals
       return { tests: [], errors: [`listing ${listed}`] };
     },
     start: async (start) => {
-      started.push({ title: start.title, cases: start.cases ?? [], hold: start.hold });
+      started.push({
+        title: start.title,
+        cases: start.cases ?? [],
+        hold: start.hold,
+        ...(start.repeatEach ? { repeatEach: start.repeatEach } : {}),
+      });
       const ref = `desktop-${started.length}`;
       if (answerLater) await new Promise<void>((resolve) => answers.push(resolve));
       return { ref };
@@ -71,6 +81,7 @@ function harness(reach: Record<string, ReachedTest[]> = {}, { answerLater = fals
       asked.push(file);
       return reach[file] ?? [];
     },
+    history: async (_projectId, files) => history.filter((t) => files.includes(t.file)),
     settleMs: 10,
   });
   const settled = () => new Promise((resolve) => setTimeout(resolve, 40));
@@ -191,6 +202,61 @@ describe('watch mode', () => {
     expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN, CART]]);
   });
 
+  test('runs the tests that failed last first, then those flaky in their history three times, then the rest', async () => {
+    const SEARCH: DesktopRunCase = { file: 'tests/cart.spec.ts', line: 9, titles: ['searches'], project: 'chromium' };
+    const h = harness(
+      {},
+      {
+        history: [
+          { file: 'tests/login.spec.ts', titles: ['Login', 'signs in'], status: 'failed' },
+          { file: 'tests/cart.spec.ts', titles: ['adds'], status: 'flaky' },
+        ],
+      },
+    );
+    h.tests.watch(3, [CART, SEARCH, LOGIN]);
+    h.change('tests/money.ts');
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    expect(h.started).toEqual([{ title: 'On change: login.spec.ts', cases: [LOGIN], hold: false }]);
+    h.tests.ended('desktop-1-unattended');
+    await h.settled();
+    expect(h.started[1]).toEqual({ title: 'On change: adds ×3', cases: [CART], hold: false, repeatEach: 3 });
+    // A change while the flaky test runs again joins the turn its results give it.
+    h.change('tests/login.spec.ts');
+    await h.settled();
+    h.tests.ended('desktop-2-unattended');
+    await h.settled();
+    h.tests.ended('desktop-3');
+    await h.settled();
+    expect(h.started.slice(2).map((s) => s.cases)).toEqual([[LOGIN], [SEARCH]]);
+  });
+
+  test('gives each case the turn of the tests it holds, a describe by the listing', () => {
+    const DESCRIBE: DesktopRunCase = { file: 'tests/login.spec.ts', line: 2, titles: null, project: null };
+    const history: TestHistory[] = [
+      { file: 'tests/login.spec.ts', titles: ['Login', 'signs in'], status: 'flaky' },
+      { file: 'tests/cart.spec.ts', titles: ['adds'], status: 'failed' },
+      { file: 'tests/cart.spec.ts', titles: ['pays'], status: 'flaky' },
+    ];
+    const listed = [
+      {
+        file: 'tests/login.spec.ts',
+        line: 3,
+        column: 3,
+        title: 'signs in',
+        suites: [{ title: 'Login', line: 2 }],
+        projects: [],
+        tags: [],
+      },
+    ];
+    expect(watchOrder([LOGIN, CART, DESCRIBE], history, listed)).toEqual({
+      failed: [CART],
+      flaky: [LOGIN, DESCRIBE],
+      rest: [],
+    });
+    expect(watchOrder([DESCRIBE], history)).toEqual({ failed: [], flaky: [], rest: [DESCRIBE] });
+  });
+
   test('stops watching the folder once it watches nothing', async () => {
     const h = harness();
     expect(h.tests.watch(3, [CART])?.cases).toEqual([CART]);
@@ -221,17 +287,49 @@ describe('watch mode', () => {
     expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
   });
 
-  test('stops waiting for a run whose end nobody said, past a while', async () => {
+  test('lets the next turn go once its run has gone a while with no end said', async () => {
+    vi.useFakeTimers();
+    try {
+      const h = harness();
+      h.tests.watch(3, [CART, LOGIN]);
+      h.change('tests/money.ts');
+      await vi.advanceTimersByTimeAsync(50);
+      h.change('tests/login.spec.ts');
+      await vi.advanceTimersByTimeAsync(50);
+      expect(h.started.map((s) => s.cases)).toEqual([[CART]]);
+      await vi.advanceTimersByTimeAsync(WATCH_RUN_STALE_MS);
+      expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('keeps the other turns queued when the window refuses a run, for the next change', async () => {
     const h = harness();
-    h.tests.watch(3, [CART, LOGIN]);
-    h.change('tests/money.ts');
+    const refused: string[] = [];
+    const tests = new DesktopTests({
+      folders: () => [{ id: 3, path: dir }],
+      start: async (start) => {
+        refused.push(start.title);
+        return refused.length === 1 ? { refused: 'No window of the desktop app is open.' } : { ref: 'desktop-9' };
+      },
+      watch: (_folder, listener) => {
+        change = listener;
+        return h.watcher;
+      },
+      reach: async () => [],
+      history: async () => [{ file: 'tests/login.spec.ts', titles: ['signs in'], status: 'failed' }],
+      settleMs: 10,
+    });
+    let change: (file: string | null) => void = () => {};
+    tests.watch(3, [CART, LOGIN]);
+    change('tests/money.ts');
+    change('tests/login.spec.ts');
     await h.settled();
-    const now = Date.now();
-    const spy = vi.spyOn(Date, 'now').mockReturnValue(now + WATCH_RUN_STALE_MS + 1);
-    h.change('tests/login.spec.ts');
+    expect(refused).toEqual(['On change: login.spec.ts']);
+    change('tests/money.ts');
     await h.settled();
-    spy.mockRestore();
-    expect(h.started.map((s) => s.cases)).toEqual([[CART], [LOGIN]]);
+    expect(refused).toEqual(['On change: login.spec.ts', 'On change: adds']);
   });
 
   test('watches each folder but the packages and the outputs on Linux, a new one as it appears', async () => {
@@ -287,6 +385,29 @@ describe('a run of the Runs window’s tests, as the window starts it', () => {
       ['tests/cart.spec.ts:3', '--grep=cart\\.spec\\.ts( @[^ ]+)* adds( @[^ ]+)*($)', '--project=chromium'],
       ['tests/login.spec.ts'],
     ]);
+  });
+
+  test('repeats each case when the run says, from 2 to 3 times, and only a run of cases', () => {
+    const base = {
+      id: 'c'.repeat(32),
+      projectId: 3,
+      file: LOGIN.file,
+      line: null,
+      testTitle: null,
+      headed: false,
+      hold: false,
+      title: 'On change: login.spec.ts ×3',
+    };
+    const run = desktopAgentRunOf({ ...base, cases: [LOGIN], repeatEach: 3 });
+    expect(run?.repeatEach).toBe(3);
+    const input = desktopAgentRunInput(run!);
+    expect(buildLocalRunPlan(input.cases, input.options).map((step) => step.args)).toEqual([
+      ['tests/login.spec.ts', '--repeat-each=3', '--retries=0'],
+    ]);
+    for (const repeatEach of [1, 4, 2.5, '3']) {
+      expect(desktopAgentRunOf({ ...base, cases: [LOGIN], repeatEach })).toBeNull();
+    }
+    expect(desktopAgentRunOf({ ...base, repeatEach: 3 })).toBeNull();
   });
 
   test('runs a test watch mode narrowed by its coverage by its title, the spec named without a line', () => {

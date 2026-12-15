@@ -37,10 +37,10 @@ export function subscribeAgentRuns(listener: AgentRunListener): () => void {
 /**
  * Asks the windows to start `start` as a person's run: the ref the shell gave it once the window answers, or why not:
  * no window is open, the window refused it, or it did not answer within `waitMs`. The Runs window's tests name their
- * cases (`cases`), which the window runs in place of the spec.
+ * cases (`cases`), which the window runs in place of the spec, each `repeatEach` times when it says.
  */
 export function askWindowToStart(
-  start: ShellRunStart & { cases?: DesktopRunCase[] },
+  start: ShellRunStart & { cases?: DesktopRunCase[]; repeatEach?: number },
   waitMs = AGENT_RUN_WAIT_MS,
 ): Promise<{ ref: string } | { refused: string }> {
   if (!listeners.size) {

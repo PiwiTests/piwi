@@ -68,7 +68,7 @@ export function recordWatch(page) {
         call = named;
         log.calls.push(named);
       }
-      log.strip = Math.max(log.strip, panel.querySelectorAll('[data-testid="live-filmstrip-shot"]').length);
+      log.strip = Math.max(log.strip, panel.querySelectorAll('[data-testid="lane-film-shot"]').length);
       const said = panel.querySelector('[data-testid="live-status"]')?.textContent.trim() ?? '';
       if (said !== status) {
         status = said;

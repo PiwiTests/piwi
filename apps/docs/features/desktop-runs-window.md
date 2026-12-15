@@ -75,24 +75,8 @@ project, its retry, how it came out and how long it took. A click on a row shows
 
 ## Tests
 
-The **Tests** panel, at the window's left, lists the tests of a folder linked to a project, as the folder's own
-Playwright lists them: a spec file, then its describes, then its tests, and a test's projects when it runs in several.
-With several folders linked, **Project** picks one; **List the tests again** lists them anew. The search box takes the
-[test search](/reference/test-search) language (`file:`, `describe:`, `tag:`, `browser:` for a project), and the
-result filter keeps the tests that failed, passed or have not run in this window. A dot shows each test's last result
-here.
-
-**Run**, on a file, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you start
-there, its failures held.
-
-### Run on change
-
-**Run on change** runs a node again each time its spec file, or a file the spec imports, changes: a relative import,
-or a path alias of the `tsconfig.json` nearest the file, as Playwright reads it. A package from `node_modules` is not
-followed. A changed file of the application, in the linked folder, runs each test under the node whose
-[code reach](./code-reach) ran it, by itself, when your runs record code reach. The changes of a moment make one run, and a change while that run goes on waits for its end, the tests of
-each change gathered into the next run. These runs hold no failures. **Stop all**, under the tree, ends it for the
-folder; it also ends when the app quits.
+The **Tests** panel, at the window's left, lists the tests of a folder linked to a project and runs them, once or
+each time a file they reach changes: [Tests panel in the desktop app](./desktop-tests-panel).
 
 ## The run shown
 
@@ -121,14 +105,13 @@ command. The [CLI reference](/reference/cli#runs) lists its flags.
 - **The desktop app, the editors or `npx piwi runs`.** The editors open it on the runs they start
   ([Every worker at once](./watch-running-test#every-worker-at-once)), without the Tests panel. Piwi Picker's
   [Runs window](./runs-window) and the team instance show one worker at a time.
-- **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
-  a file outside the linked folder, or an application file no recorded run reached does not run the tests again.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older
   than the app's says to update it there. An older reporter's view draws no select list, menu, cursor or tooltip,
   and its tiles show no CPU or memory.
 
 ## Related
 
+- [Tests panel in the desktop app](./desktop-tests-panel): a linked folder's tests, run once or on each change.
 - [Local runs tray](./local-runs-tray): each run the app starts, its output, **Stop** and **Run again**.
 - [Desktop app runs](./desktop-runs): a worker's stops, its page and the code a stop makes.
 - [Watch a local test](./watch-running-test): a test's page live in each of your tools.

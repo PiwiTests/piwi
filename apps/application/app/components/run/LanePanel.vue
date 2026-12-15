@@ -14,10 +14,11 @@
  * page (the watch's `page`), **Follow the test** goes back, and a closed page or a new worker goes back by itself.
  *
  * Under the image, the layers the view asks of the worker while it shows them (`@piwitests/core/live-layers`): the
- * test's filmstrip, one image per call that ended, the whole strip coming to a view that opens late, a click showing
- * one larger; the page's events, newest first (console errors, uncaught errors, failed, pending and API requests, what
- * the backend logged under its request); and, opened, the page's text as roles and names, masked by the worker,
- * searched with case and accents ignored, the lines naming the element the shown call targets marked; and, opened,
+ * test's filmstrip (run-ui's `RunLaneFilmstrip`), one image per call that ended, the whole strip coming to a view
+ * that opens late, a click showing one larger; the page's events, newest first (console errors, uncaught errors,
+ * failed, pending and API requests, what the backend logged under its request); and, opened, the page's text as roles
+ * and names, masked by the worker, searched with case and accents ignored, the lines naming the element the shown call
+ * targets marked; and, opened,
  * **Inspect** (`LaneInspect`): the page at each call as a document, the worker sending its snapshots while it is open,
  * and **Open in the trace view**, the trace view of the test so far (`pages/test-runs/[id]/live-trace.vue`).
  * Each is of the test the view shows, and let go with it; Inspect's of the lane's next test, sent before its first
@@ -83,7 +84,6 @@ import {
   teamInspectSource,
   type InspectHeard,
 } from '~/utils/live-inspect';
-import { CURRENT_ITEM_RING_CLASS } from '@piwitests/run-ui/ui-classes';
 import { stopStoodMs, stopWords, type ShownStop } from '~/utils/stop-words';
 import { ciControlsOffered, ciPauseAskWords, readCiPauseAsk } from '@piwitests/run-model/ci';
 import { englishRunSpeaker } from '@piwitests/run-model/words';
@@ -387,8 +387,14 @@ function refused(): void {
 
 function onMessage(message: LiveViewerMessage): void {
   if (message.type === 'pages') return hearPages(message);
-  // A frame of another page than the one picked was on its way as the pick changed.
-  if (message.type === 'frame' && (message.page ?? null) !== pickedPage.value) return;
+  // A frame of another page than the one shown: on its way as the pick changed, or the lane's, which the watch takes as
+  // its tile while another page is picked. The page the lane shows comes as the lane's frames, picked or not.
+  if (
+    message.type === 'frame' &&
+    !(message.page === undefined ? showsLanePage.value : message.page === pickedPage.value)
+  ) {
+    return;
+  }
   if (message.type === 'frame') {
     // The worker went on to its next test: a view of its lane goes on with it, a view of one test ends.
     if (message.test !== null && message.test !== watchedTest.value && !nextTest(message.test)) {
@@ -709,13 +715,16 @@ const textSource = computed(() => {
       : 'Read from the page as you asked';
   return shown.cut ? `${from}, cut at its first 96 K characters` : from;
 });
-/** The filmstrip shows its latest image as one comes, unless one shows larger. */
-const stripBox = ref<HTMLElement | null>(null);
-watch(strip, async () => {
-  await nextTick();
-  if (stripBox.value && !enlarged.value) stripBox.value.scrollLeft = stripBox.value.scrollWidth;
-});
-const enlargedShot = computed(() => strip.value.find((shot) => shot.thumb.call === enlarged.value) ?? null);
+/** The filmstrip as run-ui's strip shows it (`RunLaneFilmstrip`). */
+const stripShots = computed(() =>
+  strip.value.map((shot) => ({
+    call: shot.thumb.call,
+    title: shot.thumb.title,
+    url: shot.url,
+    width: shot.thumb.width,
+    height: shot.thumb.height,
+  })),
+);
 /** The page's events as the list shows them: each with its words. */
 const eventRows = computed(() =>
   events.value.shown.map((line) => ({
@@ -1096,45 +1105,7 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
             <p class="text-xs text-muted">
               Filmstrip · the page after {{ strip.length }} {{ strip.length === 1 ? 'call' : 'calls' }} of this test
             </p>
-            <ol
-              ref="stripBox"
-              class="flex gap-2 overflow-x-auto pb-1"
-              aria-label="The page after each call of the test"
-            >
-              <li v-for="shot in strip" :key="shot.thumb.call" class="shrink-0">
-                <button
-                  type="button"
-                  class="block overflow-hidden rounded border border-default bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
-                  :class="enlarged === shot.thumb.call ? CURRENT_ITEM_RING_CLASS : ''"
-                  :aria-pressed="enlarged === shot.thumb.call"
-                  :aria-label="`The page after ${shot.thumb.title}`"
-                  :title="shot.thumb.title"
-                  data-testid="live-filmstrip-shot"
-                  @click="enlarged = enlarged === shot.thumb.call ? null : shot.thumb.call"
-                >
-                  <img
-                    :src="shot.url"
-                    alt=""
-                    :width="shot.thumb.width"
-                    :height="shot.thumb.height"
-                    class="h-14 w-auto"
-                  />
-                </button>
-              </li>
-            </ol>
-            <figure v-if="enlargedShot" class="space-y-1" data-testid="live-filmstrip-large">
-              <img
-                :src="enlargedShot.url"
-                :alt="`The page after ${enlargedShot.thumb.title}`"
-                class="w-full max-w-md rounded-md border border-default"
-              />
-              <figcaption class="flex items-start gap-2 text-xs text-muted">
-                <span class="min-w-0 flex-1 break-words"
-                  >After <span class="font-mono">{{ enlargedShot.thumb.title }}</span></span
-                >
-                <UButton size="xs" color="neutral" variant="ghost" label="Close" @click="enlarged = null" />
-              </figcaption>
-            </figure>
+            <RunLaneFilmstrip v-model:chosen="enlarged" :shots="stripShots" />
           </div>
           <UButton
             v-if="ended && canRetry"

@@ -8851,7 +8851,7 @@ const SCENES = [
           });
         }
         await panel
-          .getByTestId('live-filmstrip-shot')
+          .getByTestId('lane-film-shot')
           .nth(thumbs.length - 1)
           .waitFor({ timeout: 30_000 });
         if ((await panel.getByTestId('live-text-section').getAttribute('data-state')) !== 'open') {
@@ -8871,11 +8871,11 @@ const SCENES = [
         await send();
         await settle();
         const sheet = page.getByRole('dialog');
-        await sheet.getByTestId('live-filmstrip-shot').nth(2).click();
+        await sheet.getByTestId('lane-film-shot').nth(2).click();
         await sheet.getByTestId('live-filmstrip').evaluate((node) => node.scrollIntoView({ block: 'start' }));
         await settle();
         await shoot('narrow', { of: '[role="dialog"]', pad: 0 });
-        await sheet.getByTestId('live-filmstrip-shot').nth(2).click();
+        await sheet.getByTestId('lane-film-shot').nth(2).click();
         await sheet.getByTestId('live-text-search').fill('card');
         await sheet.getByTestId('live-text-search').scrollIntoViewIfNeeded();
         await settle();
