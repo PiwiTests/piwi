@@ -9,7 +9,6 @@ import {
 } from '#shared/live-view';
 import { stepLabel } from '@piwitests/core/step-analysis';
 import type { LiveTile } from '~/composables/useLiveWatch';
-import { CURRENT_ITEM_RING_CLASS } from '@piwitests/run-ui/ui-classes';
 import { STATUS_PALETTE } from '@piwitests/run-ui/status-palette';
 import type { AttentionSignal } from '~/utils/live-attention';
 import { liveStepOf, type LiveStepsByWorker } from '~/utils/live-steps';
@@ -17,12 +16,14 @@ import type { LiveWatchState } from '~/utils/live-watch';
 import type { TestCaseResult } from '~~/types/api';
 
 /**
- * **Watch all**: a tile for each worker in the run's live view, its latest image one a second at most, the test its
- * lane runs (as the run's stream sends the lane ready), the step it is on and what its test needs attention for (a
- * stop, a **Stuck?** mark). A click shows the worker in the lane panel, from its running row when the page holds one. A
- * tile scrolled out of sight is named to the watch (`hidden`, `HIDDEN_TILES_MS` after the last change), which sends it
- * no image until it shows again. In the demo, which runs no browser, each running lane's tile names its step in place
- * of its image, and a click shows its call log in the lane panel.
+ * **Watch all**: a tile for each worker in the run's live view, on the tile every grid of workers shares
+ * (`RunWorkerTile`, as the Runs window draws its own): its latest image from the run's watch (`useLiveWatch`), one a
+ * second at most, at the full view's pace for the worker the lane panel shows, the test its lane runs (as the run's
+ * stream sends the lane ready), the step it is on and what its test needs attention for (a stop, a **Stuck?** mark). A
+ * click shows the worker in the lane panel, from its running row when the page holds one. A tile scrolled out of sight
+ * is named to the watch (`hidden`, `HIDDEN_TILES_MS` after the last change), which sends it no image until it shows
+ * again. In the demo, which runs no browser, each running lane's tile names its step in place of its image, and a
+ * click shows its call log in the lane panel.
  */
 const props = defineProps<{
   /** The workers in the run's live view; in the demo, a stand-in of each running lane. */
@@ -204,6 +205,13 @@ function capitalized(text: string): string {
   return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 }
 
+/** What shows over a tile in place of its image: why none shows, or, before the first, what the worker does. */
+function noticeOf(view: TileView): string | null {
+  if (view.tile?.refused) return view.tile.refused;
+  if (view.tile?.url) return null;
+  return props.demo ? (view.step ?? 'Between two steps') : 'Waiting for its first image…';
+}
+
 /** A tile's name as a button: what a click does, then what the tile shows in words. */
 function tileLabel(view: TileView): string {
   const shows = [view.test, view.mark?.text, view.step, view.tile?.refused].filter(Boolean);
@@ -237,45 +245,34 @@ function tileLabel(view: TileView): string {
     <!-- Its padding leaves room for the shown worker's ring inside the scrolling block. -->
     <ul ref="grid" class="grid grid-cols-2 gap-2 p-1 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-6">
       <li v-for="view in views" :key="view.key" class="min-w-0" :data-tile="view.key">
-        <button
-          type="button"
-          class="group block w-full min-w-0 rounded-md border border-default bg-default p-1.5 text-left hover:bg-elevated focus-visible:outline-2 focus-visible:outline-primary"
-          :class="view.focused ? CURRENT_ITEM_RING_CLASS : ''"
-          :aria-pressed="view.focused"
-          :aria-label="tileLabel(view)"
+        <RunWorkerTile
+          :name="capitalized(view.name)"
+          :test="view.test"
+          :label="tileLabel(view)"
+          :title="view.test ?? undefined"
+          :notice="noticeOf(view)"
+          :focused="view.focused"
           :data-worker="view.key"
           data-testid="watch-all-tile"
-          @click="emit('focus', view.worker, view.row)"
+          @focus="emit('focus', view.worker, view.row)"
         >
-          <div class="relative aspect-[16/10] w-full overflow-hidden rounded bg-elevated">
-            <img
-              v-if="view.tile?.url"
-              :src="view.tile.url"
-              :alt="`The page ${view.name} is on`"
-              class="size-full object-contain"
-              :class="view.tile.refused ? 'opacity-40' : ''"
-              data-testid="watch-all-image"
-            />
-            <p
-              v-if="!view.tile?.url || view.tile.refused"
-              class="absolute inset-0 flex items-center justify-center p-2 text-center text-xs text-muted wrap-anywhere"
-            >
-              {{ view.tile?.refused ?? (demo ? (view.step ?? 'Between two steps') : 'Waiting for its first image…') }}
-            </p>
-          </div>
-          <div class="mt-1.5 flex min-w-0 items-baseline gap-2">
-            <span class="shrink-0 text-xs font-semibold text-highlighted">{{ capitalized(view.name) }}</span>
-            <span v-if="view.mark" class="truncate text-xs" :class="view.mark.class" data-testid="watch-all-mark">{{
+          <img
+            v-if="view.tile?.url"
+            :src="view.tile.url"
+            :alt="`The page ${view.name} is on`"
+            class="size-full min-h-0 object-contain"
+            :class="view.tile.refused ? 'opacity-40' : ''"
+            data-testid="watch-all-image"
+          />
+          <template v-if="view.mark" #marks>
+            <span class="shrink-0 text-xs" :class="view.mark.class" data-testid="watch-all-mark">{{
               view.mark.text
             }}</span>
-          </div>
-          <p class="truncate text-xs text-muted" :title="view.test ?? undefined">
-            {{ view.test ?? 'Between two tests' }}
-          </p>
-          <p v-if="view.step && !demo" class="truncate font-mono text-xs text-muted" :title="view.step">
-            {{ view.step }}
-          </p>
-        </button>
+          </template>
+          <template v-if="view.step && !demo" #detail>
+            <span class="block truncate font-mono text-xs text-muted" :title="view.step">{{ view.step }}</span>
+          </template>
+        </RunWorkerTile>
       </li>
     </ul>
   </section>
