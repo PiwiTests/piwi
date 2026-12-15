@@ -1165,10 +1165,6 @@ export function buildCheckAnnotations(
 }
 
 /**
- * Build the informational commit status for change coverage. Warn-only in this
- * release, so the state is always `success` — it reports, it never blocks.
- */
-/**
  * Where the change-coverage status leads: the Coverage tab on the pull request's
  * gaps, when its change raised some and they carry its number; else the run.
  */
@@ -1184,6 +1180,7 @@ function gapsOfPullRequestUrl(origin: string, cc: PrChangeCoverage): string {
   return `${origin}/projects/${cc.projectId}?tab=coverage&gapPr=${cc.prNumber}`;
 }
 
+/** The informational commit status for change coverage: always `success`, since it reports and never blocks. */
 export function buildChangeCoverageStatus(cc: PrChangeCoverage, targetUrl: string, context: string): CommitStatusInput {
   const parts: string[] = [];
   if (cc.fileReach && cc.totalFiles > 0) {
