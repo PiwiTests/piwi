@@ -13,7 +13,8 @@ import { desktopArgsAttended, desktopRunRef } from '~/utils/desktop-run-view';
 
 /**
  * What the tray's `startRun` takes for an agent's run: one case, the spec or the tests at its line, narrowed to the
- * test by its full title when the agent named one (`sharedLine`, which makes the run add it).
+ * test by its full title when the agent named one (`sharedLine`, which makes the run add it); for the Runs window's
+ * tests, a case each, in its project alone when it names one.
  */
 export function desktopAgentRunInput(run: DesktopAgentRun): {
   projectId: number;
@@ -21,6 +22,26 @@ export function desktopAgentRunInput(run: DesktopAgentRun): {
   title: string;
   options: LocalRunOptions;
 } {
+  if (run.cases) {
+    return {
+      projectId: run.projectId,
+      cases: run.cases.map((c) => ({
+        filePath: c.file,
+        title: c.titles?.at(-1) ?? '',
+        suitePath: c.titles ? c.titles.slice(0, -1) : null,
+        line: c.line,
+        projectName: c.project,
+        ...(c.titles ? { sharedLine: true } : {}),
+      })),
+      title: run.title,
+      options: {
+        mode: run.cases.some((c) => c.line !== null || c.titles !== null) ? 'file-line' : 'file',
+        runMode: run.headed ? 'headed' : 'normal',
+        holdFailures: run.hold,
+        repeatEach: 1,
+      },
+    };
+  }
   return {
     projectId: run.projectId,
     cases: [

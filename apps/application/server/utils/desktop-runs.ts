@@ -143,6 +143,8 @@ export class DesktopRuns extends ShellRuns<DesktopInspectEvent> {
       folderPrefix: RUN_CHANNEL_FOLDER_PREFIX,
       picksToken: desktopPicksToken,
       peers: () => readLiveHubs(desktop.editorsDir ?? editorsDir()),
+      // The Runs window brings a test that waits for a person forward, and its Done lets it go on.
+      showsPerson: true,
     });
     this.editorsFolder = desktop.editorsDir ?? editorsDir();
     this.inspects = new DesktopInspects({

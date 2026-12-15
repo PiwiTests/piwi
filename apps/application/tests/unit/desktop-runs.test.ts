@@ -527,6 +527,7 @@ describe('the hub Piwi Picker reaches', () => {
           'pace',
           'attempts',
           'assist',
+          'cost',
         ],
       },
     ]);
@@ -660,6 +661,8 @@ describe('the hub Piwi Picker reaches', () => {
         'pace',
         'attempts',
         'assist',
+        'cost',
+        'person',
       ],
     });
     // Its keepalive, and its closed set of commands.
@@ -904,6 +907,37 @@ describe('the window', () => {
     await waitFor(() => attemptOf(after.events));
     before.close();
     after.close();
+    worker.socket.destroy();
+  });
+
+  it('hears what each worker of a run costs, by its lane, as the run’s process measures it', async () => {
+    const window = await openWindow();
+    const worker = new Worker(folder).attach('desktop-24');
+    worker.begin();
+    await waitFor(() => runs.sessions.current().some((s) => s.ref === 'desktop-24'));
+    const main = net.connect(channel.path);
+    const say = (message: Record<string, unknown>) => main.write(`${JSON.stringify(message)}\n`);
+    say({
+      type: 'run-begin',
+      token: channel.token,
+      ref: 'desktop-24',
+      cwd: folder,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.70.0',
+      total: 1,
+      workers: 1,
+      shard: null,
+    });
+    say({ type: 'run-cost', memory: 'pss', workers: [{ pid: process.pid, cpu: 0.5, memoryBytes: 300_000_000 }] });
+    expect(await waitFor(() => window.events.find((e) => e.type === 'cost' && e.ref === 'desktop-24'))).toEqual({
+      type: 'cost',
+      ref: 'desktop-24',
+      memory: 'pss',
+      lanes: [{ lane: 0, cpu: 0.5, memoryBytes: 300_000_000 }],
+    });
+    main.destroy();
+    window.close();
     worker.socket.destroy();
   });
 

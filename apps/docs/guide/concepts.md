@@ -203,6 +203,12 @@ from its page on the team instance ([Share a local run live](/features/share-liv
 [live view](/features/live-view), every worker at once with [Watch all](/features/watch-all), and a running page read
 as a document with [Inspect](/features/live-inspect). What each sends and keeps is on those pages.
 
+### Run on change
+
+**A node of the desktop app's Tests panel that runs again each time its spec file, a file the spec imports, or an
+application file its code reach ran, changes.** It is a Runs window's watch mode; **Watch** keeps its own meaning, a worker's page live. What it follows
+and how it gathers changes: [Run on change](/features/desktop-runs-window#run-on-change).
+
 ### Trace so far
 
 **A running test's trace up to now, opened in Playwright's trace viewer** on the machine the run runs on, with **Open

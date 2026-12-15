@@ -78,6 +78,14 @@ Add the [`@piwitests/reporter`](https://www.npmjs.com/package/@piwitests/reporte
 Playwright project and point it at this server — see the
 [getting started guide](https://piwitests.dev/guide/getting-started).
 
+## The Runs window on a suite
+
+`npx @piwitests/reporter runs`, in a Playwright project, runs its suite once in the
+[Runs window](https://piwitests.dev/features/desktop-runs-window#without-the-desktop-app): every worker's page live
+and the run's timeline. That command loads this package's `runs` module from the project, or fetches this package
+with `npx` after asking; `piwi-server runs` is the form it runs then. The server it starts reads none of the shell's
+`PIWI_*` settings, and nothing is kept after the command ends.
+
 ## License
 
 [FSL-1.1-MIT](LICENSE) (fair source): free to use, self-host and modify, at work too. It rules out offering Piwi, or a

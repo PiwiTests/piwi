@@ -450,7 +450,19 @@ describe('the lane view of a worker', () => {
     ]);
     const attach = heard.find(({ message: m }) => m.type === 'run-attach')?.message;
     expect(attach).toMatchObject({
-      features: ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes', 'pages', 'pace', 'assist'],
+      features: [
+        'view-lane',
+        'give-up',
+        'front',
+        'layers',
+        'trace',
+        'positions',
+        'bytes',
+        'pages',
+        'pace',
+        'assist',
+        'person',
+      ],
     });
   });
 

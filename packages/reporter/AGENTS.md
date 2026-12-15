@@ -87,6 +87,9 @@ responsibilities.
      labels hidden as titles are; `tests/view-overlays.spec.ts`); and every call's and stop's title a worker sends
      goes through `shownTitle` (`lane-layers.ts`: `hideTypedText`, `hideSecretsInText`, then `hideKnownValues` with
      the values the attempt knows as it is sent) ([each message and its test](ARCHITECTURE.md#side-effects), under **The editor's run connection**);
+   - while `piwi.waitForPerson` waits, the `person` message on that run connection, its text through
+     `hideSecretsInText` and `hideKnownValues`, the test's timeout held; in CI, or where the hub shows no wait, it fails
+     the test at once (`internal/capture/wait-for-person.ts`, `tests/wait-for-person.spec.ts`);
    - with `PIWI_LIVE_VIEW` (set in `onBegin`; outside CI, `none:<why>` for a run without one), each worker's event
      stream to the instance (`internal/capture/live-view.ts`, framed as `@piwitests/core/live-view`): opened in the
      background in a CI run, and outside CI only while the run channel shares the run (**Share live**) or, for a run no
@@ -217,9 +220,11 @@ responsibilities.
   `balanceShards: 'strict'` and a base URL that does not answer ask), and its `TestRun` answers only during the call
   (`readSuiteModes` in `internal/collect/metadata-collector.ts` keeps what it read; `tests/suite-modes-run.spec.ts`,
   `tests/base-url-check-run.spec.ts`).
-- **`@piwitests/shards` is FSL: never import it nor bundle it.** `internal/support/shard-timings.ts` loads it from the
-  user's project at run time (`createRequire` from the config's folder) and checks its `SHARDS_API`; the split itself
-  stays in that package (`tests/shard-timings.spec.ts`, `tests/shard-timings-run.spec.ts`).
+- **`@piwitests/shards` and `@piwitests/server` are FSL: never import them nor bundle them.** `internal/support/shard-timings.ts`
+  loads the first from the user's project at run time (`createRequire` from the config's folder) and checks its
+  `SHARDS_API`, the split itself staying in that package (`tests/shard-timings.spec.ts`,
+  `tests/shard-timings-run.spec.ts`); `cli/runs.ts` loads `@piwitests/server/runs` the same way and checks its
+  `RUNS_API`, the hub and the window staying there (`tests/runs-cli.spec.ts`).
 - **A shard that cannot read its pass reuse plan runs the whole suite** (`skipSharding` in `runWithoutPlan`,
   `public/reporter.ts`): Playwright splits a suite holding skipped tests apart from one without, so a shard that skipped
   none of the plan's tests would not line up with the others (`tests/preprocess-edits-run.spec.ts`).

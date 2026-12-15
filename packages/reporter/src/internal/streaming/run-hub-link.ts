@@ -4,12 +4,14 @@ import { stripAnsi } from '@piwitests/core/error-parse';
 import { lineReader, parseRecordChannel } from '@piwitests/core/ide-recorder';
 import { hideSecretsInText } from '@piwitests/core/mask';
 import {
+  MAX_RUN_COST_WORKERS,
   MAX_RUN_FAILURE_TEXT,
   RUN_CHANNEL_ENV,
   TERMINAL_REF_PREFIX,
   endedAtStopIn,
   parseHubToMain,
   readRunPage,
+  type RunCost,
   type RunCounts,
   type RunMainToHub,
 } from '@piwitests/core/run-channel';
@@ -22,8 +24,9 @@ import { runChannelRef, startedByTestRunner } from '../config/hub.js';
  * before and between its workers: how many tests the run holds (`run-begin`), how many ended for good and how
  * (`run-progress`, four times a second at most, the latest counts alone), its page on the instance once it is known
  * (`run-page`, again when the stream opens another run than the global setup's), and how the run ended, with its first
- * failure's title and error line through `hideSecretsInText` (`run-end`), and a teammate's ask to watch the run
- * (`run-ask`). Each test counts once, by the outcome of its latest attempt: a serial group's retry counts its tests
+ * failure's title and error line through `hideSecretsInText` (`run-end`), a teammate's ask to watch the run
+ * (`run-ask`), and what each worker process and its browsers cost the machine, once a second while the run sampler
+ * reads them and the cost changed (`run-cost`). Each test counts once, by the outcome of its latest attempt: a serial group's retry counts its tests
  * again in place of their earlier outcome. A skipped test whose latest attempt was ended at a stop (End the test,
  * `ENDED_AT_STOP_REASON`) counts in `endedAtStop` too. Of what the hub says it reads the developer's answer to an ask
  * (`ask-answer`, `onAskAnswer`) alone, and it never waits on the hub but `CLOSE_MS` at the end, the connection held open
@@ -52,6 +55,8 @@ export function countedOutcome(test: TestCase, result: TestResult): Counted | nu
 
 /** The least time between two `run-progress` lines. */
 const PROGRESS_MS = 250;
+/** How often the hub hears what each worker costs. */
+const COST_MS = 1000;
 /** How long `onEnd` waits for the connection to close once it said how the run ended. */
 const CLOSE_MS = 500;
 
@@ -66,6 +71,7 @@ export class RunHubLink {
     { as: Counted; ended: boolean; failure: { title: string; error: string | null } | null }
   >();
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private costTimer: ReturnType<typeof setInterval> | null = null;
   private sentAt = -Infinity;
   /** Called with the developer's answer to an ask to watch, as the hub says it. */
   onAskAnswer: ((answer: LiveAskAnswer) => void) | null = null;
@@ -167,10 +173,36 @@ export class RunHubLink {
     return true;
   }
 
+  /**
+   * Each worker's cost as `read` gives it, once a second until the run ended (`run-cost`): the hub hears a cost that
+   * names a worker and differs from the last it heard.
+   */
+  followCost(read: () => RunCost): void {
+    if (this.costTimer || this.ended) return;
+    let last = '';
+    this.costTimer = setInterval(() => {
+      let cost: RunCost;
+      try {
+        cost = read();
+      } catch {
+        return;
+      }
+      const workers = cost.workers.slice(0, MAX_RUN_COST_WORKERS);
+      if (!workers.length) return;
+      const line = JSON.stringify(workers);
+      if (line === last) return;
+      last = line;
+      this.send({ type: 'run-cost', memory: cost.memory, workers });
+    }, COST_MS);
+    this.costTimer.unref?.();
+  }
+
   /** The run ended (`status`, Playwright's): the hub hears how, and the connection closes, `CLOSE_MS` at most. */
   async end(status: string): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.costTimer) clearInterval(this.costTimer);
+    this.costTimer = null;
     this.ended = true;
     const socket = this.socket;
     if (!socket) return;

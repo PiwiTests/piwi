@@ -254,6 +254,19 @@ let shown = new Set<RunHold>();
 let host: string | null = null;
 /** Whether the service reads images as run records (`bytes`): each frame then goes so. */
 let bytesOn = false;
+/** Whether the service shows a test that waits for a person (`person`): `waitForPerson` waits only then. */
+let personShown = false;
+
+/** A running test's wait for a person: the test, and how its answer settles. */
+interface PersonWait {
+  testId: string;
+  settle(answer: PersonAnswer): void;
+}
+
+/** The running test's wait for a person; null while it waits for none. */
+let personWait: PersonWait | null = null;
+/** Who waits to hear whether the service shows a wait for a person, as it says so or the connection closes. */
+const personHeard = new Set<() => void>();
 let stops = 0;
 let held: HeldStop | null = null;
 /** The outline of a locator's matches in a stopped page, and the stop it belongs to. */
@@ -440,6 +453,7 @@ export async function openRunChannel(
   layersAsked = new Set();
   host = null;
   bytesOn = false;
+  personShown = false;
   pinsAsked = [];
   pagesTold = null;
   unhearPages?.();
@@ -464,6 +478,8 @@ export async function openRunChannel(
     if (view) void stopView();
     if (laneView) void stopLaneView();
     void endAssist();
+    personWait?.settle('closed');
+    for (const heard of personHeard) heard();
     if (!held || held.bar) return;
     // A stop no bar can answer goes on: nobody else can.
     console.log(`[piwi] The connection to ${runHost()} closed: the test goes on.`);
@@ -581,6 +597,59 @@ export function closeRunChannel(): void {
 /** Whether the worker's run connection is open. */
 export function runChannelOpen(): boolean {
   return !!socket && !socket.destroyed;
+}
+
+/** Whether the service the run connection reaches shows a test that waits for a person (`person`), while it is open. */
+export function personWaitShown(): boolean {
+  return runChannelOpen() && personShown;
+}
+
+/**
+ * Whether the service shows a test that waits for a person, given `ms` to say so after the run connection opened: it
+ * says it right after the worker attaches, which a worker's first test can start before. False at once without a run
+ * connection.
+ */
+export function personWaitShownSoon(ms: number): Promise<boolean> {
+  if (personWaitShown() || !runChannelOpen()) return Promise.resolve(personWaitShown());
+  return new Promise((resolve) => {
+    const heard = (): void => {
+      clearTimeout(timer);
+      personHeard.delete(heard);
+      resolve(personWaitShown());
+    };
+    const timer = setTimeout(heard, ms);
+    personHeard.add(heard);
+  });
+}
+
+/** How a wait for a person ended for the worker: the person said Done, or the run connection closed. */
+export type PersonAnswer = 'done' | 'closed';
+
+/**
+ * Tell the service that the running test `testId` waits for a person to do `text`, its credentials hidden already:
+ * `answer` settles as the person says Done or the run connection closes, and `end` tells the service the wait is over,
+ * whoever ended it. One wait at a time: a second one while the first waits fails.
+ */
+export function waitOnPerson(testId: string, text: string): { answer: Promise<PersonAnswer>; end(): void } {
+  if (personWait) throw new Error('waitForPerson waits for one thing at a time: await the wait before the next.');
+  let settle!: (answer: PersonAnswer) => void;
+  const answer = new Promise<PersonAnswer>((resolve) => (settle = resolve));
+  const wait: PersonWait = {
+    testId,
+    settle: (said) => {
+      if (personWait === wait) personWait = null;
+      settle(said);
+    },
+  };
+  personWait = wait;
+  tellHub({ type: 'person', testId, text });
+  return {
+    answer,
+    end() {
+      if (personWait === wait) personWait = null;
+      tellHub({ type: 'person', testId, text: null });
+    },
+  };
 }
 
 /** Send the editor a frame: as a run record once the service reads them (`bytes`), else as a line, in base64. */
@@ -1601,6 +1670,13 @@ function onMessage(message: HubToRun | UnknownMessage | null): void {
       return;
     case 'bytes':
       bytesOn = true;
+      return;
+    case 'person':
+      personShown = true;
+      for (const heard of personHeard) heard();
+      return;
+    case 'person-done':
+      if (personWait?.testId === message.testId) personWait.settle('done');
       return;
     case 'events':
       eventsOn = message.on;

@@ -14,6 +14,7 @@ import {
   type ProcessRole,
 } from '../support/system-readers.js';
 import type { SeriesPoint, WireRunProfile } from '@piwitests/core/wire';
+import type { RunWorkerCost } from '@piwitests/core/run-channel';
 
 /**
  * The run sampler: what the run cost the machine, read from the operating
@@ -242,6 +243,8 @@ export class RunSampler {
   private memoryPoints: SeriesPoint[] = [];
   /** Each worker process's tree, by the worker's process key. */
   private workerTrees = new Map<string, WorkerTree>();
+  /** Each worker process of the last reading, with its cores since the reading before and its latest memory. */
+  private liveCosts: RunWorkerCost[] = [];
   /** When the workers' CPU was last read, for the cores they used since. */
   private workersReadAt: number | null = null;
   private pressureStart: { cpu: number | null; memory: number | null } = { cpu: null, memory: null };
@@ -312,6 +315,15 @@ export class RunSampler {
       this.capacityBytes = machine.memoryLimitBytes ?? machine.memoryBytes;
     }
     return { capacityBytes: this.capacityBytes || null, kind: this.memoryKind };
+  }
+
+  /**
+   * What each worker process of the last reading and the processes under it cost: the cores they used since the reading
+   * before, and the memory they held at the last reading that read it (null before one did). A worker that exited is
+   * left out.
+   */
+  liveWorkers(): RunWorkerCost[] {
+    return this.liveCosts.map((cost) => ({ ...cost }));
   }
 
   /** The series read so far, each point at the time it was read. */
@@ -422,6 +434,7 @@ export class RunSampler {
     at: number,
   ): void {
     const elapsed = this.workersReadAt === null ? 0 : at - this.workersReadAt;
+    const live: RunWorkerCost[] = [];
     for (const { key, pid } of new Map([...workers.values()].map((w) => [w.key, w])).values()) {
       let tree = this.workerTrees.get(key);
       if (!tree) {
@@ -434,7 +447,11 @@ export class RunSampler {
       }
       const bytes = bytesByWorker?.get(key);
       if (bytes !== undefined) tree.memoryBytes = pushTimed(tree.memoryBytes, [at, bytes], Math.max);
+      const cores = tree.cpuCores[tree.cpuCores.length - 1];
+      const memory = tree.memoryBytes[tree.memoryBytes.length - 1];
+      live.push({ pid, cpu: cores ? cores[1] : 0, memoryBytes: bytes ?? (memory ? memory[1] : null) });
     }
+    this.liveCosts = live;
     this.workersReadAt = at;
   }
 

@@ -25,6 +25,7 @@ export { piwiAiFixtures, extendPiwiAi } from './internal/ai/ai-fixtures.js';
 
 // ── Public types ─────────────────────────────────────────────────────────────
 export type { PiwiFixtures, PiwiWorkerFixtures } from './internal/capture/capture-fixtures.js';
+export type { PiwiTools, WaitForPersonOptions } from './internal/capture/wait-for-person.js';
 export type { PiwiAi, AiMode, AiOnMiss } from './internal/ai/ai-fixtures.js';
 export type { PiwiDashboardOptions, PlaywrightTestConfig } from './public/options.js';
 export type { ResolveSelectionResult, ResolveSelectionOptions } from './public/selection.js';

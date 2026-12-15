@@ -1,6 +1,6 @@
 ---
 title: Piwi CLI
-description: "Every command and flag of the piwi CLI that ships with @piwitests/reporter: init, skills, gate, report, coverage, select, run, plan, rerun, shards, probe, flake, ai, codegen, preflight, bug and mcp."
+description: "Every command and flag of the piwi CLI that ships with @piwitests/reporter: init, skills, gate, report, coverage, select, run, plan, rerun, shards, probe, flake, ai, codegen, preflight, bug, mcp and runs."
 lang: en-US
 ---
 
@@ -37,6 +37,7 @@ npx @piwitests/reporter <command> [options]
 | [`preflight`](#preflight) | List the test locators your change breaks, and fix them |
 | [`bug`](#bug) | Write a bug report's failing test into the project and run it once |
 | [`mcp`](#mcp) | Serve the run tools of this machine's editors and desktop app to a coding agent, over stdio |
+| [`runs`](#runs) | Run the suite once in the [Runs window](/features/desktop-runs-window), every worker live, with nothing else installed |
 
 The commands that talk to a dashboard, all but `ai resolve`, find it in their flags first, then in the environment: `PIWI_DASHBOARD_URL` (dashboard URL), `PIWI_API_KEY` (API key) and `PIWI_PROJECT_NAME` (project), then in the project's `.env` (the one `init` writes), then in the running [desktop app](/features/desktop). `bug`, `codegen` and `preflight` read the `.env` of the Playwright config's folder (the nearest one within the repository), the working directory and the repository root, in that order: the URL comes from the first of them that names one, with that file's API key or none, and the project from the first that sets one. A key in a `.env` that names no URL is never sent to another file's URL. The other commands read the working directory's `.env`. An empty variable counts as unset. `PIWI_DESKTOP_APP` places the desktop app with the reporter's three modes: `off` never uses it, `prefer` uses it before the environment and the `.env` outside CI (a `--server-url` flag still wins), and `fallback`, the default, uses it only when no flag, variable or `.env` names a URL or an API key. The command line reads the mode from `PIWI_DESKTOP_APP` only, not from the `desktopApp` option of the Playwright config that `init --desktop-app` writes: set `PIWI_DESKTOP_APP=prefer` in the environment to get the same behavior from the commands. `ai resolve` reads `PIWI_DASHBOARD_URL` and `PIWI_API_KEY` from the environment only.
 
@@ -569,6 +570,29 @@ claude mcp add --scope user piwi-runs -- cmd /c npx -y @piwitests/reporter@lates
 | Flag | Description |
 |---|---|
 | `-h`, `--help` | Show help |
+
+## `runs`
+
+Run the suite once in the [Runs window](/features/desktop-runs-window#without-the-desktop-app): every worker's page
+live, the run's timeline and each worker's CPU and memory, in a project that installs nothing of Piwi. The window and
+its server are `@piwitests/server`'s. The command loads it from the project, and when the project does not install
+it, asks in a terminal before fetching it with `npx` at the reporter's version; outside a terminal it prints that
+command and exits with `1`. It runs `playwright test` once, with every other argument passed through, on a copy of
+the config written beside it for the length of the command. The copy loads the reporter and its capture fixtures by
+path, so nothing goes in `package.json`. The window is an app window of the project's Playwright Chromium (install it
+with `npx playwright install chromium`); it stays open after the run until you close it or press Ctrl+C.
+
+```bash
+npx @piwitests/reporter runs --project chromium
+```
+
+| Flag | Description |
+|---|---|
+| `-c`, `--config <file>` | The Playwright config, or its folder (default: `playwright.config.*` in the working directory) |
+| `-h`, `--help` | Show help |
+
+**Exit codes:** the run's own exit code · `1` the server is not installed and no terminal could ask, or the server,
+the window or Playwright did not start.
 
 ## Related
 

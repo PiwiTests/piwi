@@ -1394,6 +1394,53 @@ const REPRO_SCENE_STEPS = (() => {
  *                 so the hint never lands in an illustration by chance
  */
 /**
+ * Answers the Runs window's Tests panel for a scene: one linked project, `acme-checkout`, its tests as Playwright lists
+ * them, and one watched test (`/api/desktop/tests/*`, which the desktop server alone serves).
+ */
+async function routeDesktopTests(page) {
+  const projectId = 1;
+  const test = (file, line, title, suites = [], tags = []) => ({
+    file,
+    line,
+    column: 3,
+    title,
+    suites,
+    projects: ['chromium'],
+    tags,
+  });
+  const tests = [
+    test('tests/account.spec.ts', 4, 'signs in with a password', [], ['@smoke']),
+    test('tests/account.spec.ts', 18, 'resets a forgotten password'),
+    test('tests/account.spec.ts', 31, 'signs out'),
+    test('tests/account.spec.ts', 40, 'edits the profile'),
+    test('tests/cart.spec.ts', 5, 'adds an item', [], ['@smoke']),
+    test('tests/cart.spec.ts', 16, 'keeps items after a reload'),
+    test('tests/cart.spec.ts', 27, 'removes an item'),
+    test('tests/cart.spec.ts', 36, 'empties the cart'),
+    test('tests/checkout.spec.ts', 10, 'pays with a saved card', [{ title: 'checkout', line: 8 }]),
+    test('tests/checkout.spec.ts', 22, 'applies a coupon', [{ title: 'checkout', line: 8 }]),
+    test('tests/checkout.spec.ts', 34, 'shows the total', [{ title: 'checkout', line: 8 }]),
+    test('tests/search.spec.ts', 6, 'finds a mug'),
+  ];
+  const watched = [
+    { file: 'tests/checkout.spec.ts', line: 10, titles: ['checkout', 'pays with a saved card'], project: null },
+  ];
+  const json = (body) => ({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route('**/api/desktop/tests/projects', (route) =>
+    route.fulfill(json({ projects: [{ projectId, name: 'checkout-web', folderName: 'acme-checkout' }] })),
+  );
+  await page.route('**/api/desktop/tests/watch**', (route) =>
+    route.fulfill(json({ projectId, cases: watched, error: null })),
+  );
+  await page.route('**/api/desktop/tests?**', (route) =>
+    route.fulfill(json({ projectId, tests, errors: [], error: null, listedAt: new Date().toISOString() })),
+  );
+  await page.addInitScript(() => {
+    localStorage.setItem('piwi-runs-window-tests-project', '1');
+  });
+}
+
+/**
  * The bundled server's hub of the runs the desktop shell starts, played in the page for a desktop scene: its stream
  * (`/api/desktop/runs/events`) is a body of the scene's, which `window.__hub.send` speaks on, each message a line and
  * each frame a run record of its message and the bytes of its base64 `data`, as the server writes them; every other
@@ -9445,7 +9492,7 @@ const SCENES = [
   {
     name: 'desktop-runs-window',
     description:
-      'Runs window (desktop app): a run of four workers as tiles, each page live, the run’s timeline under them; then one worker large on a click, the others beside it; then at the window’s smallest width',
+      'Runs window (desktop app): a run of four workers as tiles, each page live with its worker’s CPU and memory, the run’s timeline under them, the linked folder’s Tests panel beside them with a test that runs on change; then one worker large on a click, the others beside it; then at the window’s smallest width',
     tags: ['desktop', 'docs'],
     out: 'docs',
     colorScheme: 'light',
@@ -9471,6 +9518,7 @@ const SCENES = [
         return data;
       })();
       await playDesktopRunHub(page, () => ({}));
+      await routeDesktopTests(page);
       await goto('/desktop/runs');
       await page.waitForFunction(() => window.__hub?.open() === 1);
       const root = '/home/dev/code/acme-checkout';
@@ -9539,6 +9587,17 @@ const SCENES = [
       }
       const running = [42, 38, 67, 59];
       for (const [lane, title] of tests.entries()) await attempt(lane, title.join(' › '), running[lane], null, null);
+      // What each worker and its browsers cost now, as the run's process measures it.
+      await page.evaluate((event) => window.__hub.send(event), {
+        type: 'cost',
+        ref: 'desktop-41',
+        memory: 'pss',
+        lanes: [0.62, 0.48, 0.91, 0.37].map((cpu, lane) => ({
+          lane,
+          cpu,
+          memoryBytes: [412, 356, 538, 301][lane] * 1024 * 1024,
+        })),
+      });
       const frame = (lane) =>
         page.evaluate((event) => window.__hub.send(event), {
           type: 'lane-frame',
@@ -9555,6 +9614,11 @@ const SCENES = [
       await tiles.nth(3).waitFor();
       for (const lane of [0, 1, 2, 3]) await frame(lane);
       for (const lane of [0, 1, 2, 3]) await tiles.nth(lane).locator('img').waitFor();
+      const testsPanel = page.getByTestId('runs-window-tests');
+      await testsPanel.getByRole('button', { name: 'Open tests/checkout.spec.ts' }).click();
+      await testsPanel.getByRole('button', { name: 'Open checkout' }).click();
+      await testsPanel.getByRole('button', { name: 'Open tests/cart.spec.ts' }).click();
+      await testsPanel.getByTestId('runs-window-tests-watching').waitFor();
       await settle();
       await shoot('');
 

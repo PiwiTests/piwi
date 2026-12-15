@@ -15,6 +15,7 @@ import type {
   HubLaneFrameMessage,
   HubLaneFrameRefusal,
   HubAttemptMessage,
+  HubCostMessage,
   HubLaneLayerMessage,
   HubSessionMessage,
 } from '@piwitests/core/run-hub';
@@ -88,6 +89,8 @@ export type DesktopRunEvent =
   | HubLaneLayerMessage
   /** An attempt of a run's test as it begins and as it ends, and each run's attempts so far as the stream opens. */
   | HubAttemptMessage
+  /** What each lane of a run costs the machine, once a second while its run's process measures it. */
+  | HubCostMessage
   /** What each code made at a stop came to, whichever surface started it: its sentence. */
   | HubCodeMessage
   /** The code itself, made at a stop of a run, for the window to copy; the latest ones again as the stream opens. */

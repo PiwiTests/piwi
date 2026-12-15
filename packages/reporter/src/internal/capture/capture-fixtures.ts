@@ -144,6 +144,7 @@ import {
   type PauseState,
   type StopReason,
 } from './pause-at.js';
+import { piwiTools, type PiwiTools } from './wait-for-person.js';
 import { locatorOn } from './chain-locator.js';
 import { pickAtPoint } from './pick-at.js';
 import { actOnRef, readSnapshot, refLocators } from './agent-page.js';
@@ -450,6 +451,8 @@ interface CaptureSink {
   // The stops shown, with the pause bar or in the editor, for the `piwi-pauses` attachment: each listed as it shows,
   // its duration set as it ends.
   stops: PauseRecord[];
+  // How long the test waited for a person (`piwi.waitForPerson`), in ms: the run channel counts it as time stood stopped.
+  personMs: number;
   // The stops shown now, by the handle that ends each when the test ends under it.
   shownStops: Map<AbortController, ShownStop>;
   // The attempt's failure was held already (`holdFailure`): it is held once.
@@ -542,6 +545,7 @@ function createSink(): CaptureSink {
     endedFromPiwi: null,
     locatorCalls: new Map(),
     stops: [],
+    personMs: 0,
     shownStops: new Map(),
     failureHeld: false,
     frozenAt: null,
@@ -4199,15 +4203,18 @@ async function flushSink(sink: CaptureSink, testInfo: TestInfo): Promise<void> {
 }
 
 /**
- * The fixtures `piwiFixtures` / `extendPiwiFixtures` contribute. The single
- * added fixture is `piwiCapture`: an auto, test-scoped teardown hook that
- * attaches the collected `piwi-*` data. Its name is **reserved** — a user
- * fixture of the same name replaces the capture teardown and silently disables
- * all capture. Exported so `piwiFixtures` and the extended `test` carry it in
- * their types (and a collision surfaces to the type checker).
+ * The fixtures `piwiFixtures` / `extendPiwiFixtures` contribute. `piwiCapture`
+ * is an auto, test-scoped teardown hook that attaches the collected `piwi-*`
+ * data. Its name is **reserved** — a user fixture of the same name replaces the
+ * capture teardown and silently disables all capture. `piwi` holds Piwi's own
+ * calls for the test ({@link PiwiTools}: `piwi.waitForPerson`), set up only
+ * for a test that asks for it. Exported so `piwiFixtures` and the extended
+ * `test` carry them in their types (and a collision surfaces to the type
+ * checker).
  */
 export interface PiwiFixtures {
   piwiCapture: void;
+  piwi: PiwiTools;
 }
 
 /** A pause the editor asked between tests: the next test stops at its first call. */
@@ -4380,7 +4387,7 @@ function testEnd(sink: CaptureSink, testInfo: TestInfo): RunToHub {
     type: 'test-end',
     testId: testInfo.testId,
     status: testInfo.status ?? 'passed',
-    pausedMs: sink.stops.reduce((sum, stop) => sum + stop.duration, 0),
+    pausedMs: sink.stops.reduce((sum, stop) => sum + stop.duration, 0) + sink.personMs,
     expectedStatus: testInfo.expectedStatus,
   };
 }
@@ -4499,6 +4506,26 @@ export const piwiFixtures: Fixtures<
     // on it.
     const context = pageContext(page);
     if (context && isReusedContext(context)) await stopSinkCodeReach(sink, { page, context });
+  },
+
+  // Test-scoped, for a test that asks for it: Piwi's own calls (`waitForPerson`), whose wait counts as time the test
+  // stood stopped and gives up as Piwi ends the test or as the test ends.
+  // oxlint-disable-next-line no-empty-pattern
+  piwi: async ({}, use: UseFn<PiwiTools>, testInfo: TestInfo) => {
+    const { tools, end } = piwiTools(testInfo, () => {
+      const sink = currentSink?.testInfo === testInfo ? currentSink : null;
+      return {
+        waited: (ms) => {
+          if (sink) sink.personMs += ms;
+        },
+        signal: sink?.end.signal ?? null,
+      };
+    });
+    try {
+      await use(tools);
+    } finally {
+      await end();
+    }
   },
 
   // Auto, test-scoped: open a capture sink for the running test and flush it

@@ -1,8 +1,11 @@
+import { desktopRunCaseOf, MAX_RUN_CASES, type DesktopRunCase } from './desktop-tests';
+
 /**
- * Desktop build: a run an agent asks the desktop app to start (`run_start` on `/mcp`), which the server hands its
- * window on the desktop event stream (`agent-run`), and the window's answer once the shell started it, or why not
- * (`POST /api/desktop/runs/agent-started`). The server checked the spec and built what the run is
- * (`ShellRunStart` of `@piwitests/editor/shell-runs`); the window starts it as a person's run of that spec.
+ * Desktop build: a run an agent asks the desktop app to start (`run_start` on `/mcp`), or one of the Runs window's
+ * tests (`cases`, `desktop-tests.ts`), which the server hands its window on the desktop event stream (`agent-run`),
+ * and the window's answer once the shell started it, or why not (`POST /api/desktop/runs/agent-started`). The server
+ * checked the spec and built what the run is (`ShellRunStart` of `@piwitests/editor/shell-runs`); the window starts it
+ * as a person's run of that spec.
  */
 
 /** The id the server names an agent's run by until the window answers: 32 lowercase hex characters. */
@@ -21,7 +24,8 @@ const MAX_TITLES = 64;
  * What the window starts for an agent: the project whose linked folder holds the spec, the spec relative to that
  * folder, the line of the tests to run (from 1; the whole spec when null), the test's `describe` titles and title when
  * the agent named one (the run takes that test alone), whether the browser shows, whether a failure waits at its line
- * (**Hold failures**), and the run's title in the tray ("Started by Claude Code").
+ * (**Hold failures**), and the run's title in the tray ("Started by Claude Code"). A run of the Runs window's tests
+ * names them in `cases`, which the window runs in place of `file`, `line` and `testTitle`.
  */
 export interface DesktopAgentRun {
   id: string;
@@ -32,6 +36,7 @@ export interface DesktopAgentRun {
   headed: boolean;
   hold: boolean;
   title: string;
+  cases?: DesktopRunCase[];
 }
 
 /** The window's answer to an agent's run: the ref the shell gave it, or why it did not start. */
@@ -55,13 +60,19 @@ function titles(value: unknown): value is string[] {
 export function desktopAgentRunOf(value: unknown): DesktopAgentRun | null {
   if (typeof value !== 'object' || value === null) return null;
   const run = value as Record<string, unknown>;
-  const { id, projectId, file, line, testTitle, headed, hold, title } = run;
+  const { id, projectId, file, line, testTitle, headed, hold, title, cases } = run;
   if (typeof id !== 'string' || !AGENT_RUN_ID.test(id)) return null;
   if (!Number.isInteger(projectId) || (projectId as number) < 1) return null;
   if (!text(file) || file.startsWith('-') || !text(title)) return null;
   if (line !== null && (!Number.isInteger(line) || (line as number) < 1)) return null;
   if (testTitle !== null && !titles(testTitle)) return null;
   if (typeof headed !== 'boolean' || typeof hold !== 'boolean') return null;
+  let read: DesktopRunCase[] | undefined;
+  if (cases !== undefined) {
+    if (!Array.isArray(cases) || !cases.length || cases.length > MAX_RUN_CASES) return null;
+    read = cases.map(desktopRunCaseOf).filter((c): c is DesktopRunCase => c !== null);
+    if (read.length !== cases.length) return null;
+  }
   return {
     id,
     projectId: projectId as number,
@@ -71,6 +82,7 @@ export function desktopAgentRunOf(value: unknown): DesktopAgentRun | null {
     headed,
     hold,
     title,
+    ...(read ? { cases: read } : {}),
   };
 }
 

@@ -314,6 +314,50 @@ describe('a lane watched in the run sessions', () => {
   });
 });
 
+describe('a test that waits for a person in the run sessions', () => {
+  const latest = (sent: RunSession[]) => sent[sent.length - 1]?.workers.find((w) => w.worker === 0);
+
+  test('tells a worker that a host shows the wait, keeps the wait while its test waits, and ends it on Done', async () => {
+    const { sessions, sent, join } = harness(2000, 40, { showsPerson: true });
+    const w = join(0, 0, ['view-lane', 'person']);
+    const old = join(1, 1);
+    expect(sessions.showsPerson).toBe(true);
+    expect(w.heard()).toContainEqual({ type: 'person' });
+    expect(old.heard()).not.toContainEqual({ type: 'person' });
+    expect(sessions.personDone({ ref: 'ed-1', lane: 0 })).toEqual({
+      ok: false,
+      message: 'No test waits for a person here.',
+    });
+    // A wait said for a test the worker does not run is not its test's.
+    w.read({ type: 'person', testId: 'another', text: 'Type the code' });
+    w.read({ type: 'person', testId: 't0', text: 'Type the code' });
+    const waiting = await waitFor(() => latest(sent)?.person);
+    expect(waiting.text).toBe('Type the code');
+    expect(Number.isNaN(Date.parse(waiting.since))).toBe(false);
+    expect(sessions.personDone({ ref: 'ed-1', lane: 0 })).toEqual({ ok: true, message: '' });
+    expect(w.heard()).toContainEqual({ type: 'person-done', testId: 't0' });
+    w.read({ type: 'person', testId: 't0', text: null });
+    await waitFor(() => (latest(sent) && !latest(sent)!.person ? true : undefined));
+    // A test that ends while it waits waits no more.
+    w.read({ type: 'person', testId: 't0', text: 'Approve on the phone' });
+    await waitFor(() => latest(sent)?.person);
+    w.read({ type: 'test-end', testId: 't0', status: 'passed', pausedMs: 0 });
+    await waitFor(() => (latest(sent) && !latest(sent)!.person ? true : undefined));
+  });
+
+  test('tells no worker at a host that shows no wait, nor in a run nobody attends', async () => {
+    const plain = harness();
+    const w = plain.join(0, 0, ['view-lane', 'person']);
+    expect(plain.sessions.showsPerson).toBe(false);
+    expect(w.heard()).not.toContainEqual({ type: 'person' });
+    w.read({ type: 'person', testId: 't0', text: 'Type the code' });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(latest(plain.sent)).not.toHaveProperty('person');
+    const unattended = harness(2000, 40, { showsPerson: true, holdsFailures: () => false });
+    expect(unattended.join(0, 0, ['view-lane', 'person']).heard()).not.toContainEqual({ type: 'person' });
+  });
+});
+
 describe('a running test assisted in the run sessions', () => {
   /** The worker answers the latest request of `what` it heard, with `value`. */
   async function answer(

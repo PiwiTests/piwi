@@ -25,6 +25,7 @@
  */
 import type { EditorDiscovery, HubAddress } from './editor-discovery';
 import {
+  MAX_PERSON_TEXT,
   MAX_RUN_FAILURE_TEXT,
   MAX_STOP_ERROR,
   endedAtStopWithin,
@@ -107,10 +108,12 @@ export const MAX_HUB_ATTEMPTS = 2000;
  * session's `started`), and shares each run of its editor window live until the person stops (`share-window`: `share`
  * with `scope: 'window'`, its state the message `share-window`), and lets one connection assist a watched lane's running
  * test, its input reaching the page while the test runs (`assist`: the command `assist`, `input` without a stop, a
- * worker's `assistant`). A reader keeps
- * those it knows; a hub that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop`
- * out, one whose host cannot start the trace viewer leaves `trace` out, and one whose host is no editor window leaves
- * `share-window` out.
+ * worker's `assistant`), and shows a test that waits for a person, which a connection lets go on (`person`: a
+ * worker's `person`, the command `person-done`), and tells what each lane's worker and its browsers cost the machine,
+ * once a second while the run's process measures it (`cost`: the message `cost`). A reader keeps those it knows; a hub
+ * that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop` out, one whose host cannot start the trace viewer leaves
+ * `trace` out, one whose host is no editor window leaves `share-window` out, and one whose host shows no wait for a
+ * person lists no `person`.
  */
 export type HubFeature =
   | 'peers'
@@ -124,7 +127,9 @@ export type HubFeature =
   | 'pace'
   | 'attempts'
   | 'assist'
-  | 'share-window';
+  | 'share-window'
+  | 'person'
+  | 'cost';
 
 /** The features of a hub of this version whose host can stop its runs and start the trace viewer. */
 export const HUB_FEATURES: readonly HubFeature[] = [
@@ -139,10 +144,14 @@ export const HUB_FEATURES: readonly HubFeature[] = [
   'pace',
   'attempts',
   'assist',
+  'cost',
 ];
 
-/** The features a reader of this version knows: `HUB_FEATURES`, and `share-window`, an editor window's alone. */
-const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window'];
+/**
+ * The features a reader of this version knows: `HUB_FEATURES`, `share-window`, an editor window's alone, and `person`,
+ * a host's that shows a wait for a person.
+ */
+const KNOWN_FEATURES: readonly HubFeature[] = [...HUB_FEATURES, 'share-window', 'person'];
 
 /**
  * Whether a hub with the `stop` feature can stop a run: one still live that its host started, never one whose own
@@ -386,6 +395,17 @@ export interface HubWorker {
    * `assist`.
    */
   assistant?: HubPresence;
+  /**
+   * Its running test waits for a person (`waitForPerson`), at a hub whose features list `person`: what they are asked
+   * to do, and when the wait began by the hub's clock. The command `person-done` ends it. Absent otherwise.
+   */
+  person?: HubPerson;
+}
+
+/** A test's wait for a person: what they are asked to do, and when it began (ISO 8601). */
+export interface HubPerson {
+  text: string;
+  since: string;
 }
 
 /**
@@ -656,7 +676,13 @@ export type HubCommand =
    * to every viewer (the worker's `assistant`), and the attempt is marked as assisted. Refused for a worker whose
    * `intents` lack `assist`, while another connection assists it, and at a stop, whose own input plays there.
    */
-  | { type: 'assist'; id: number; ref: string; lane: number; on: boolean };
+  | { type: 'assist'; id: number; ref: string; lane: number; on: boolean }
+  /**
+   * End the wait for a person of the running test of the lane `lane` (Playwright's `parallelIndex`) of a run
+   * (**Done**), at a hub whose features list `person`: its `waitForPerson` returns and the test goes on. Refused while
+   * no test of that lane waits.
+   */
+  | { type: 'person-done'; id: number; ref: string; lane: number };
 
 /** What `parseHubCommand` reads: a command, or one answered as refused. */
 export type ParsedHubCommand =
@@ -862,8 +888,9 @@ export interface HubShareWindowMessage {
  * without projects); when it began and ended by the hub's clock, in ms since the epoch (`ended` null while it runs);
  * Playwright's status once it ended (`passed`, `failed`, `timedOut`, `skipped`, `interrupted` for a worker that left
  * first), and whether that is the status it was expected to end with (`ok`), both null while it runs; how long it
- * stood at stops (`pausedMs`); and whether a person assisted it or an earlier attempt of its test (`assisted`), so its
- * result never reads as flaky.
+ * stood at stops (`pausedMs`); whether a person assisted it or an earlier attempt of its test (`assisted`), so its
+ * result never reads as flaky; and its spec relative to the run's folder, with forward slashes (`file`, absent for one
+ * outside it, cut to `MAX_HUB_MESSAGE`).
  */
 export interface HubAttempt {
   n: number;
@@ -878,6 +905,7 @@ export interface HubAttempt {
   ok: boolean | null;
   pausedMs: number;
   assisted?: true;
+  file?: string;
 }
 
 /**
@@ -894,6 +922,32 @@ export interface HubAttemptMessage {
   attempt: HubAttempt;
 }
 
+/**
+ * What a lane's worker process and the processes under it (its browsers) cost the machine, as its run's process last
+ * read it: the lane (Playwright's `parallelIndex`), the CPU they used in cores, and the memory they hold in bytes (null
+ * before it was read).
+ */
+export interface HubLaneCost {
+  lane: number;
+  cpu: number;
+  memoryBytes: number | null;
+}
+
+/**
+ * What each lane of a run (`ref`) costs, sent by a hub whose features list `cost` to each subscribed connection once a
+ * second while the run's process measures it, and how memory is measured (`pss` on Linux, `rss` elsewhere). A lane
+ * left out has no cost read for it.
+ */
+export interface HubCostMessage {
+  type: 'cost';
+  ref: string;
+  memory: 'pss' | 'rss' | null;
+  lanes: HubLaneCost[];
+}
+
+/** The most lanes a `cost` names. */
+export const MAX_HUB_COST_LANES = 256;
+
 /** What the hub sends. */
 export type HubMessage =
   | HubWelcome
@@ -908,6 +962,7 @@ export type HubMessage =
   | HubPeersMessage
   | HubShareWindowMessage
   | HubAttemptMessage
+  | HubCostMessage
   | { type: 'keepalive' };
 
 /** A live hub, as the Send to editor endpoint's `GET …/live` lists it. */
@@ -1113,6 +1168,12 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
     return typeof value.on === 'boolean'
       ? { type: 'assist', id, ref: value.ref, lane: value.lane, on: value.on }
       : invalid('assist needs on: true to assist the test, false to give it back.');
+  }
+  if (value.type === 'person-done') {
+    if (typeof value.ref !== 'string' || !REF.test(value.ref)) return invalid('The command needs the ref of a run.');
+    return isInt(value.lane, 0)
+      ? { type: 'person-done', id, ref: value.ref, lane: value.lane }
+      : invalid('person-done needs the lane: a parallelIndex, from 0.');
   }
   if (value.type === 'openTrace') {
     if (typeof value.ref !== 'string' || !REF.test(value.ref)) return invalid('The command needs the ref of a run.');
@@ -1434,7 +1495,17 @@ function readWorker(value: unknown): HubWorker | null {
     ...(value.assistant === undefined || !readPresence(value.assistant)
       ? {}
       : { assistant: readPresence(value.assistant)! }),
+    ...(readPerson(value.person) ? { person: readPerson(value.person)! } : {}),
   };
+}
+
+/** A worker's wait for a person, field by field; null when it is not one. */
+function readPerson(value: unknown): HubPerson | null {
+  if (!isObject(value)) return null;
+  const { text, since } = value;
+  if (typeof text !== 'string' || !text || text.length > MAX_PERSON_TEXT) return null;
+  if (typeof since !== 'string' || since.length > 64 || Number.isNaN(Date.parse(since))) return null;
+  return { text, since };
 }
 
 /** The call a pausing worker waits in, field by field; null when it is not one. */
@@ -1487,7 +1558,7 @@ function readSession(value: unknown): HubSession | null {
 /** An attempt of a run's test, field by field; null when it is not one. */
 function readAttempt(value: unknown): HubAttempt | null {
   if (!isObject(value)) return null;
-  const { n, lane, test, retry, title, project, began, ended, status, ok, pausedMs, assisted } = value;
+  const { n, lane, test, retry, title, project, began, ended, status, ok, pausedMs, assisted, file } = value;
   if (![n, lane, retry, pausedMs].every((v) => isInt(v, 0)) || !isInt(began, 0, Number.MAX_SAFE_INTEGER)) return null;
   if (str(test, 256) === null || str(title, MAX_HUB_MESSAGE) === null || str(project, 200) === null) return null;
   const done = ended !== null;
@@ -1506,6 +1577,7 @@ function readAttempt(value: unknown): HubAttempt | null {
     ok: ok as boolean | null,
     pausedMs: pausedMs as number,
     ...(assisted === true ? { assisted: true as const } : {}),
+    ...(str(file, MAX_HUB_MESSAGE) ? { file: file as string } : {}),
   };
 }
 
@@ -1643,6 +1715,21 @@ export function parseHubMessage(text: string): HubMessage | null {
         isInt(value.started, 0, Number.MAX_SAFE_INTEGER)
         ? { type: 'attempt', ref: value.ref, started: value.started, attempt }
         : null;
+    }
+    case 'cost': {
+      const { memory, lanes } = value;
+      if (typeof value.ref !== 'string' || !REF.test(value.ref)) return null;
+      if (memory !== 'pss' && memory !== 'rss' && memory !== null) return null;
+      if (!Array.isArray(lanes) || lanes.length > MAX_HUB_COST_LANES) return null;
+      const read: HubLaneCost[] = [];
+      for (const lane of lanes) {
+        if (!isObject(lane) || !isInt(lane.lane, 0)) return null;
+        const { cpu, memoryBytes } = lane;
+        if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0 || cpu > 4096) return null;
+        if (memoryBytes !== null && !isInt(memoryBytes, 0, Number.MAX_SAFE_INTEGER)) return null;
+        read.push({ lane: lane.lane, cpu, memoryBytes });
+      }
+      return { type: 'cost', ref: value.ref, memory, lanes: read };
     }
     case 'keepalive':
       return { type: 'keepalive' };

@@ -1351,6 +1351,14 @@ data class RunWorker(
      * null while it shows its test's. The service lets go of it as the page closes or another worker takes the slot.
      */
     val pinned: String? = null,
+    /** Its running test waits for a person, at a host that shows such a wait (the desktop app); null otherwise. */
+    val person: RunPerson? = null,
+)
+
+/** A test's wait for a person: what they are asked to do, and when it began (ISO 8601). */
+data class RunPerson(
+    val text: String = "",
+    val since: String = "",
 )
 
 /**

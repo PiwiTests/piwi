@@ -26,6 +26,8 @@
     "./desktop-page": "./src/desktop-page.ts",
     "./run-target-view": "./src/run-target-view.ts",
     "./shell-runs": "./src/shell-runs.ts",
+    "./json-listing": "./src/json-listing.ts",
+    "./import-graph": "./src/import-graph.ts",
     "./shell-runs-routes": "./src/shell-runs-routes.ts",
     "./shell-run-events": "./src/shell-run-events.ts",
     "./shell-runs-http": "./src/shell-runs-http.ts",

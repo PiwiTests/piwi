@@ -228,16 +228,21 @@ export interface ShellRunsOptions {
    * trace and refuses `openTrace`.
    */
   traceDisplay?: () => boolean;
+  /**
+   * Whether the host's windows show a test that waits for a person and let one end the wait (`showsPerson` of the run
+   * sessions): the desktop app's. False by default.
+   */
+  showsPerson?: boolean;
 }
 
 /**
  * Whether the hub's message to a window goes on to its stream: the runs, what each code came to, the frames of the
- * stops (`frame`) and the lanes (`lane-frame`) it watches, the layers of those lanes it asked for (`lane-layer`), and
- * the runs' attempts for their timeline (`attempt`). A joined peer hears no `welcome`, and its answers come back to the
- * command that asked.
+ * stops (`frame`) and the lanes (`lane-frame`) it watches, the layers of those lanes it asked for (`lane-layer`), the
+ * runs' attempts for their timeline (`attempt`) and what each lane costs (`cost`). A joined peer hears no `welcome`,
+ * and its answers come back to the command that asked.
  */
 function relayed(message: HubMessage): message is Extract<HubMessage, DesktopRunEvent> {
-  return ['session', 'code', 'frame', 'lane-frame', 'lane-layer', 'attempt'].includes(message.type);
+  return ['session', 'code', 'frame', 'lane-frame', 'lane-layer', 'attempt', 'cost'].includes(message.type);
 }
 
 /** Whether a process listens on the Unix socket `file`: false only when the connection is refused. */
@@ -440,6 +445,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
         },
         presenceChanged: (session) => this.hub?.push(session),
         attempt: (ref, started, attempt) => this.hub?.attempt(ref, started, attempt),
+        cost: (ref, memory, lanes) => this.hub?.cost(ref, memory, lanes),
         // The window's stream and Piwi Picker's subscribed connections are the hub's peers alike.
         answersStops: () => !!this.hub?.answersStops(),
         notice: (root, severity, message) => this.notice(root, severity, message),
@@ -478,6 +484,7 @@ export class ShellRuns<HostEvent extends { type: string } = never> {
         // what a window and Playwright need, the trace's path staying in the host.
         traceViewer: options.traceViewer ?? startTraceViewer,
         ...(options.traceDisplay ? { traceDisplay: options.traceDisplay } : {}),
+        showsPerson: !!options.showsPerson,
       },
       words.picked,
     );

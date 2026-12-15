@@ -1,0 +1,482 @@
+/**
+ * Desktop build: the tests of the folders linked to projects, for the Runs window's Tests panel, and watch mode.
+ *  - **The listing** is Playwright's own, run in the linked folder with its Playwright and Node, one listing per folder
+ *    at a time (`listFolderTests` of `@piwitests/editor/json-listing`), kept until the window asks again.
+ *  - **A run** of some of its tests starts in the main window as a person's run, as an agent's does
+ *    (`askWindowToStart`): the window holds the Local runs tray and the shell. A run asked from the panel holds its
+ *    failures, one watch mode starts does not.
+ *  - **Watch mode**: the tests a project watches run again once a file their spec reaches through its imports changes
+ *    (`ImportGraph` of `@piwitests/editor/import-graph`), the changes of a moment gathered (`WATCH_SETTLE_MS`). While a
+ *    run watch mode started still runs, the next waits for its end, the tests of every change gathered into one run.
+ *    A changed file of the application runs again the watched tests whose coverage reached it, from the project's
+ *    code reach (`getCodeReachForFile`), each test alone.
+ *    The folder is watched while it has a watched test, its `node_modules`, `.git` and Playwright's outputs left out
+ *    (on Linux, where a recursive watch watches every folder below, a watch of each other folder, `watchTree`).
+ */
+import { EventEmitter } from 'node:events';
+import { readdirSync, statSync, watch as watchFolder, type Dirent } from 'node:fs';
+import * as path from 'node:path';
+import { sameFilePath } from '@piwitests/core/locator-break';
+import { ImportGraph } from '@piwitests/editor/import-graph';
+import { listFolderTests } from '@piwitests/editor/json-listing';
+import {
+  MAX_RUN_CASES,
+  desktopRunCaseKey,
+  desktopTestsRunTitle,
+  type DesktopListedTest,
+  type DesktopRunCase,
+  type DesktopTestsAnswer,
+  type DesktopTestsWatch,
+} from '#shared/desktop-tests';
+import { UNATTENDED_RUN_SUFFIX } from '#shared/desktop-runs';
+import { askWindowToStart } from './desktop-agent-runs';
+import { desktopLinkedFolders } from './desktop-links';
+
+/** How long changes settle before watch mode runs the tests they reach, in milliseconds. */
+export const WATCH_SETTLE_MS = 400;
+
+/** The changed files of one moment watch mode asks the coverage map about, at most. */
+const MAX_REACH_FILES = 50;
+
+/** The files the coverage map can name: the application's code and style sheets. */
+const REACH_FILE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|css|scss|sass|less)$/i;
+
+/**
+ * How long watch mode waits for the end of a run it started before it starts the next, in milliseconds: the window
+ * that says a run ended can close or reload before it does.
+ */
+export const WATCH_RUN_STALE_MS = 30 * 60_000;
+
+/** The refs of the runs that ended lately, which a run watch mode is still starting can be. */
+const ENDED_KEPT = 50;
+
+/** The folders a change in is never a change of the suite. */
+const IGNORED_FOLDERS = new Set(['node_modules', '.git', 'test-results', 'playwright-report', 'blob-report', '.piwi']);
+
+/** What watch mode needs of a folder's watcher. */
+export interface FolderWatcher {
+  close(): void;
+  on(event: 'error', listener: (error: Error) => void): unknown;
+}
+
+/** What a project's watch holds. */
+interface ProjectWatch {
+  folder: string;
+  cases: DesktopRunCase[];
+  watcher: FolderWatcher | null;
+  graph: ImportGraph;
+  /** The files changed since the last run, absolute. */
+  changed: Set<string>;
+  timer: ReturnType<typeof setTimeout> | null;
+  /** The ref of the run watch mode started that still runs, `starting` while the window starts it; null for none. */
+  running: string | null;
+  /** When that run was asked for (ms since the epoch). */
+  runningSince: number;
+  /** The cases to run once it ends. */
+  queued: Map<string, DesktopRunCase>;
+  error: string | null;
+}
+
+/** A test whose coverage reached a file: its spec and its title path, describes first. */
+export interface ReachedTest {
+  file: string;
+  titles: string[];
+}
+
+/** The tests of the project's coverage map that reached `file`, a path relative to the linked folder. */
+async function coverageReach(projectId: number, file: string): Promise<ReachedTest[]> {
+  const [{ getDatabase }, { getCodeReachForFile }] = await Promise.all([import('../database'), import('./code-reach')]);
+  const { tests } = await getCodeReachForFile(await getDatabase(), projectId, file);
+  return tests.map((t) => ({ file: t.file, titles: [...t.suite, t.title] }));
+}
+
+const sameTitles = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((title, i) => b[i] === title);
+
+/**
+ * The watched cases narrowed to the reached tests they hold: one case a test, its spec as the case names it, by its
+ * titles and, from the folder's listing (`listed`), its line, in the case's project. A case of a test holds the tests
+ * of its titles; one of a `describe` block (a line, no titles), the listed tests at or inside its line, and none
+ * without a listing that says so; one of a spec, every test of the spec.
+ */
+export function casesReached(
+  cases: readonly DesktopRunCase[],
+  reached: readonly ReachedTest[],
+  listed: readonly DesktopListedTest[] = [],
+): DesktopRunCase[] {
+  const out = new Map<string, DesktopRunCase>();
+  for (const c of cases) {
+    for (const t of reached) {
+      if (!t.titles.length || !sameFilePath(c.file, t.file)) continue;
+      if (c.titles && !c.titles.every((title, i) => t.titles[i] === title)) continue;
+      const test = listed.find(
+        (l) => sameFilePath(l.file, c.file) && sameTitles([...l.suites.map((s) => s.title), l.title], t.titles),
+      );
+      if (
+        !c.titles &&
+        c.line !== null &&
+        !(test && (test.line === c.line || test.suites.some((s) => s.line === c.line)))
+      ) {
+        continue;
+      }
+      const narrowed: DesktopRunCase = { file: c.file, line: test?.line ?? null, titles: t.titles, project: c.project };
+      out.set(desktopRunCaseKey(narrowed), narrowed);
+    }
+  }
+  return [...out.values()];
+}
+
+/** What the tests module reaches outside: the linked folders, the window, the folder watcher, the coverage map. */
+export interface DesktopTestsOptions {
+  folders?: () => Array<{ id: number; path: string }>;
+  list?: typeof listFolderTests;
+  start?: typeof askWindowToStart;
+  watch?: (folder: string, listener: (file: string | null) => void) => FolderWatcher;
+  reach?: (projectId: number, file: string) => Promise<ReachedTest[]>;
+  settleMs?: number;
+  log?: (message: string) => void;
+}
+
+/** Whether `file` is `folder` or below it. */
+function inside(folder: string, file: string): boolean {
+  const relative = path.relative(folder, file);
+  return !relative.startsWith('..') && !path.isAbsolute(relative);
+}
+
+/** The ref of a run as the shell names it, without its unattended mark. */
+const plainRef = (ref: string) =>
+  ref.endsWith(UNATTENDED_RUN_SUFFIX) ? ref.slice(0, -UNATTENDED_RUN_SUFFIX.length) : ref;
+
+/** Whether a change of `file` (relative to the watched folder) can change the suite. */
+export function isSuiteChange(file: string): boolean {
+  return !file.split(/[\\/]/).some((part) => IGNORED_FOLDERS.has(part));
+}
+
+/**
+ * Watches `folder` and every folder below but those of `IGNORED_FOLDERS`, a new one as it appears; `listener` hears
+ * each change, its file relative to `folder` (null when the system names none). Off Linux a recursive watch; on Linux,
+ * whose recursive watch watches every folder below, a watch of each folder. A folder that cannot be watched is left out,
+ * but for `folder` itself and the system's limit on watches (`ENOSPC`), which throw.
+ */
+export function watchTree(
+  folder: string,
+  listener: (file: string | null) => void,
+  platform: NodeJS.Platform = process.platform,
+): FolderWatcher {
+  if (platform !== 'linux') {
+    return watchFolder(folder, { recursive: true }, (_event, file) => listener(file ? String(file) : null));
+  }
+  const errors = new EventEmitter();
+  const watchers = new Map<string, ReturnType<typeof watchFolder>>();
+  const addTree = (dir: string): void => {
+    if (watchers.has(dir)) return;
+    let watcher: ReturnType<typeof watchFolder>;
+    try {
+      watcher = watchFolder(dir, (_event, name) => {
+        if (!name) return listener(null);
+        const file = path.join(dir, String(name));
+        const relative = path.relative(folder, file);
+        if (!isSuiteChange(relative)) return;
+        try {
+          if (statSync(file).isDirectory()) addTree(file);
+        } catch {
+          // Gone already.
+        }
+        listener(relative);
+      });
+    } catch (error) {
+      if (dir === folder || (error as NodeJS.ErrnoException).code === 'ENOSPC') throw error;
+      return;
+    }
+    watcher.on('error', (error) => {
+      if (dir === folder) {
+        errors.emit('error', error);
+        return;
+      }
+      watcher.close();
+      watchers.delete(dir);
+    });
+    watchers.set(dir, watcher);
+    let entries: Dirent[] = [];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      if (entry.isDirectory() && !IGNORED_FOLDERS.has(entry.name)) addTree(path.join(dir, entry.name));
+    }
+  };
+  try {
+    addTree(folder);
+  } catch (error) {
+    for (const watcher of watchers.values()) watcher.close();
+    throw error;
+  }
+  return {
+    close: () => {
+      for (const watcher of watchers.values()) watcher.close();
+      watchers.clear();
+    },
+    on: (event, handler) => errors.on(event, handler),
+  };
+}
+
+export class DesktopTests {
+  private readonly listings = new Map<number, { folder: string; answer: DesktopTestsAnswer }>();
+  private readonly listing = new Map<number, Promise<DesktopTestsAnswer>>();
+  private readonly watches = new Map<number, ProjectWatch>();
+  private readonly endedRefs = new Set<string>();
+
+  constructor(private readonly options: DesktopTestsOptions = {}) {}
+
+  /** The folder linked to a project; null for none. */
+  folderOf(projectId: number): string | null {
+    const folders = this.options.folders?.() ?? desktopLinkedFolders();
+    return folders.find((f) => f.id === projectId)?.path ?? null;
+  }
+
+  /** The project's tests as last listed, listed first when never, or again with `refresh`. */
+  async tests(projectId: number, { refresh = false } = {}): Promise<DesktopTestsAnswer | null> {
+    const folder = this.folderOf(projectId);
+    if (!folder) return null;
+    const kept = this.listings.get(projectId);
+    if (kept && kept.folder === folder && !refresh) return kept.answer;
+    let running = this.listing.get(projectId);
+    if (!running) {
+      running = this.listFolder(projectId, folder).finally(() => this.listing.delete(projectId));
+      this.listing.set(projectId, running);
+    }
+    return running;
+  }
+
+  private async listFolder(projectId: number, folder: string): Promise<DesktopTestsAnswer> {
+    const listedAt = new Date().toISOString();
+    let answer: DesktopTestsAnswer;
+    try {
+      const { tests, errors } = await (this.options.list ?? listFolderTests)(folder);
+      answer = { projectId, tests, errors, error: null, listedAt };
+    } catch (error) {
+      answer = {
+        projectId,
+        tests: [],
+        errors: [],
+        error: error instanceof Error ? error.message : String(error),
+        listedAt,
+      };
+    }
+    this.listings.set(projectId, { folder, answer });
+    return answer;
+  }
+
+  /**
+   * The first spec of `cases` that is no file of the project's linked folder, which Playwright would read as a pattern
+   * of other specs; null when each is one.
+   */
+  missingSpec(projectId: number, cases: readonly DesktopRunCase[]): string | null {
+    const folder = this.folderOf(projectId);
+    if (!folder) return null;
+    for (const c of cases) {
+      const file = path.resolve(folder, c.file);
+      if (!inside(folder, file)) return c.file;
+      try {
+        if (!statSync(file).isFile()) return c.file;
+      } catch {
+        return c.file;
+      }
+    }
+    return null;
+  }
+
+  /** Starts a run of `cases` in the main window: the ref the shell gave it, or why it did not start. */
+  run(projectId: number, cases: DesktopRunCase[], { watched = false } = {}) {
+    const first = cases[0]!;
+    return (this.options.start ?? askWindowToStart)({
+      projectId,
+      file: first.file,
+      line: first.line,
+      testTitle: first.titles,
+      headed: false,
+      hold: !watched,
+      title: desktopTestsRunTitle(cases, watched),
+      cases,
+    });
+  }
+
+  /** What a project watches. */
+  watched(projectId: number): DesktopTestsWatch {
+    const watch = this.watches.get(projectId);
+    return { projectId, cases: watch ? [...watch.cases] : [], error: watch?.error ?? null };
+  }
+
+  /**
+   * Watches `cases` of a project in place of what it watched: none stops watching its folder. A watch whose watcher
+   * failed watches again. Null without a folder.
+   */
+  watch(projectId: number, cases: DesktopRunCase[]): DesktopTestsWatch | null {
+    const folder = this.folderOf(projectId);
+    if (!folder) return null;
+    const unique = [...new Map(cases.map((c) => [desktopRunCaseKey(c), c])).values()];
+    let watch = this.watches.get(projectId);
+    if (!unique.length) {
+      if (watch) this.stopWatching(projectId, watch);
+      return this.watched(projectId);
+    }
+    if (watch && watch.folder !== folder) {
+      this.stopWatching(projectId, watch);
+      watch = undefined;
+    }
+    if (!watch) {
+      watch = {
+        folder,
+        cases: [],
+        watcher: null,
+        graph: new ImportGraph(folder),
+        changed: new Set(),
+        timer: null,
+        running: null,
+        runningSince: 0,
+        queued: new Map(),
+        error: null,
+      };
+      this.watches.set(projectId, watch);
+      this.startWatcher(projectId, watch);
+    } else if (!watch.watcher) {
+      watch.error = null;
+      this.startWatcher(projectId, watch);
+    }
+    watch.cases = unique;
+    return this.watched(projectId);
+  }
+
+  /** A run the shell started ended: the run watch mode waited for lets the next one go. */
+  ended(ref: string): void {
+    const plain = plainRef(ref);
+    this.endedRefs.add(plain);
+    if (this.endedRefs.size > ENDED_KEPT) this.endedRefs.delete(this.endedRefs.values().next().value!);
+    for (const [projectId, watch] of this.watches) {
+      if (watch.running && plainRef(watch.running) === plain) this.runEnded(projectId, watch);
+    }
+  }
+
+  /** Stops every watch: the server stops. */
+  close(): void {
+    for (const [projectId, watch] of [...this.watches]) this.stopWatching(projectId, watch);
+  }
+
+  /** The run watch mode waited for ended: the changes gathered meanwhile run. */
+  private runEnded(projectId: number, watch: ProjectWatch) {
+    watch.running = null;
+    if (!watch.queued.size) return;
+    const cases = [...watch.queued.values()];
+    watch.queued.clear();
+    void this.startWatched(projectId, watch, cases);
+  }
+
+  private startWatcher(projectId: number, watch: ProjectWatch) {
+    try {
+      watch.watcher = (this.options.watch ?? watchTree)(watch.folder, (file) => {
+        if (file && !isSuiteChange(file)) return;
+        if (file) watch.changed.add(path.resolve(watch.folder, file));
+        if (watch.timer) clearTimeout(watch.timer);
+        watch.timer = setTimeout(() => void this.settle(projectId, watch), this.options.settleMs ?? WATCH_SETTLE_MS);
+        watch.timer.unref?.();
+      });
+      watch.watcher.on?.('error', (error: Error) => this.watchFailed(projectId, watch, error));
+    } catch (error) {
+      this.watchFailed(projectId, watch, error);
+    }
+  }
+
+  private watchFailed(projectId: number, watch: ProjectWatch, error: unknown) {
+    watch.watcher?.close();
+    watch.watcher = null;
+    watch.error = `Piwi cannot watch ${watch.folder}: ${error instanceof Error ? error.message : String(error)}`;
+    this.options.log?.(watch.error);
+  }
+
+  private stopWatching(projectId: number, watch: ProjectWatch) {
+    watch.watcher?.close();
+    if (watch.timer) clearTimeout(watch.timer);
+    this.watches.delete(projectId);
+  }
+
+  /**
+   * The changes settled: runs the watched tests whose spec reaches one, and those whose coverage reached one, or queues
+   * them behind the run going on.
+   */
+  private async settle(projectId: number, watch: ProjectWatch) {
+    watch.timer = null;
+    if (this.watches.get(projectId) !== watch) return;
+    const changed = [...watch.changed];
+    watch.changed.clear();
+    if (!changed.length) return;
+    const specs = [...new Set(watch.cases.map((c) => path.resolve(watch.folder, c.file)))];
+    const affected = new Set(watch.graph.affected(specs, changed));
+    const whole = watch.cases.filter((c) => affected.has(path.resolve(watch.folder, c.file)));
+    const rest = watch.cases.filter((c) => !whole.includes(c));
+    const reached = rest.length
+      ? casesReached(
+          rest,
+          await this.reachedBy(projectId, watch, changed),
+          this.listings.get(projectId)?.answer.tests ?? [],
+        )
+      : [];
+    if (this.watches.get(projectId) !== watch) return;
+    const cases = [...whole, ...reached].slice(0, MAX_RUN_CASES);
+    if (!cases.length) return;
+    if (watch.running && Date.now() - watch.runningSince > WATCH_RUN_STALE_MS) watch.running = null;
+    if (watch.running) {
+      for (const c of cases) watch.queued.set(desktopRunCaseKey(c), c);
+      return;
+    }
+    void this.startWatched(projectId, watch, cases);
+  }
+
+  /** The tests the coverage map says reached the changed files of the application; none when it cannot say. */
+  private async reachedBy(projectId: number, watch: ProjectWatch, changed: readonly string[]): Promise<ReachedTest[]> {
+    const files = changed
+      .filter((file) => REACH_FILE.test(file))
+      .map((file) => path.relative(watch.folder, file).split(path.sep).join('/'))
+      .filter((file) => file && !file.startsWith('..'))
+      .slice(0, MAX_REACH_FILES);
+    const reach = this.options.reach ?? coverageReach;
+    const out: ReachedTest[] = [];
+    for (const file of files) {
+      try {
+        out.push(...(await reach(projectId, file)));
+      } catch (error) {
+        this.options.log?.(`The coverage map could not say which tests reached ${file}: ${String(error)}`);
+      }
+    }
+    return out;
+  }
+
+  private async startWatched(projectId: number, watch: ProjectWatch, cases: DesktopRunCase[]) {
+    watch.running = 'starting';
+    watch.runningSince = Date.now();
+    const answer = await this.run(projectId, cases, { watched: true });
+    if (this.watches.get(projectId) !== watch) return;
+    if ('ref' in answer) {
+      watch.running = answer.ref;
+      if (this.endedRefs.has(plainRef(answer.ref))) this.runEnded(projectId, watch);
+      return;
+    }
+    watch.running = null;
+    this.options.log?.(`Watch mode did not start a run: ${answer.refused}`);
+  }
+}
+
+let shared: DesktopTests | null = null;
+
+/** This server's tests module. */
+export function desktopTests(): DesktopTests {
+  shared ??= new DesktopTests({ log: (message) => console.warn(`[desktop-tests] ${message}`) });
+  return shared;
+}
+
+/** Stops every watch of this server's tests module, if it has one: the server stops. */
+export function closeDesktopTests(): void {
+  shared?.close();
+  shared = null;
+}

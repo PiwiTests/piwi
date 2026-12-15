@@ -313,6 +313,25 @@ async function setAssist(on: boolean): Promise<void> {
   }
 }
 
+// ── A wait for a person ───────────────────────────────────────────────────────────────────────────────────────────
+
+/** What the lane's running test waits for a person to do (`piwi.waitForPerson`); null while it waits for none. */
+const personText = computed(() => props.worker.person?.text ?? null);
+/** Done waits for the hub's answer: the button waits with it. */
+const personAsking = ref(false);
+
+/** Tells the waiting test the person did what it asks: it goes on. */
+async function personDone(): Promise<void> {
+  if (personAsking.value) return;
+  personAsking.value = true;
+  try {
+    const answer = await hub.command({ type: 'person-done', ref: runRef.value, lane: lane.value });
+    if (!answer.ok) emit('said', answer, {});
+  } finally {
+    personAsking.value = false;
+  }
+}
+
 // ── Watch ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 const interactButton = ref<{ $el: HTMLElement } | null>(null);
@@ -622,6 +641,25 @@ const note = computed((): { icon?: string; text: string } | null => {
       <UIcon v-if="note.icon" :name="note.icon" class="size-3.5 shrink-0" aria-hidden="true" />
       {{ note.text }}
     </p>
+    <div
+      v-if="personText"
+      class="flex items-center gap-2 border-t border-default px-2.5 py-1.5"
+      role="status"
+      data-testid="desktop-lane-person"
+    >
+      <UIcon name="i-lucide-user-round" class="size-4 shrink-0 text-highlighted" aria-hidden="true" />
+      <p class="min-w-0 flex-1 text-sm text-highlighted">{{ t('runui_personWaits', { text: personText }) }}</p>
+      <UButton
+        size="xs"
+        color="primary"
+        :title="t('runui_personDoneTitle')"
+        :aria-disabled="personAsking || undefined"
+        data-testid="desktop-lane-person-done"
+        @click="personDone"
+      >
+        {{ t('runui_personDone') }}
+      </UButton>
+    </div>
     <p
       v-if="assistantLine"
       class="flex items-center gap-1.5 border-t border-default px-2.5 py-1.5 text-xs text-muted"

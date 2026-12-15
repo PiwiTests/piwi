@@ -205,8 +205,9 @@ export type RunTake = RunIntent | RunQuery | RunViewTake | RunAgentTake | RunCon
  * record once the service says it reads them (`bytes`: the message `bytes`, `encodeRunRecord`); and, while its lane
  * view is on, list the pages of its lane and show the ones its viewers pin (`pages`: the messages `lane-pages` and
  * `pins`, a `lane-frame`'s `page` and `pinned`); send each page's frames at the pace and size its viewers ask
- * (`pace`: the message `pace`); and take a person's input on its running test's page while the service lets one assist
- * it (`assist`: the requests `assist` and `assist-input`), marking that attempt as assisted.
+ * (`pace`: the message `pace`); take a person's input on its running test's page while the service lets one assist
+ * it (`assist`: the requests `assist` and `assist-input`), marking that attempt as assisted; and say while its running
+ * test waits for a person (`person`: its `person` messages, the messages `person` and `person-done`).
  */
 export type RunFeature =
   | 'view-lane'
@@ -218,7 +219,8 @@ export type RunFeature =
   | 'bytes'
   | 'pages'
   | 'pace'
-  | 'assist';
+  | 'assist'
+  | 'person';
 
 /** Everything a worker does beyond `takes`: a worker of an older reporter lists fewer, or none. */
 export const RUN_FEATURES: readonly RunFeature[] = [
@@ -232,7 +234,11 @@ export const RUN_FEATURES: readonly RunFeature[] = [
   'pages',
   'pace',
   'assist',
+  'person',
 ];
+
+/** The longest text a `person` carries, in characters: a longer one is cut. */
+export const MAX_PERSON_TEXT = 300;
 
 /** The longest test id `assist` and `assist-input` name: Playwright's ids are far shorter. */
 const MAX_ASSIST_TEST_ID = 256;
@@ -678,6 +684,12 @@ export type RunToHub =
    * with (Playwright's `expectedStatus`: `failed` for a `test.fail()` test), which an older reporter does not send.
    */
   | { type: 'test-end'; testId: string; status: string; pausedMs: number; expectedStatus?: string }
+  /**
+   * The running test `testId` waits for a person (`waitForPerson`), to a service that said it shows such a wait
+   * (`person`): what the person is asked to do, at most `MAX_PERSON_TEXT` characters, through `hideSecretsInText`; and a
+   * null `text` once the wait ends, whoever ended it.
+   */
+  | { type: 'person'; testId: string; text: string | null }
   /** The answer to a `request`: an image of the stopped page, null when there is none. */
   | { type: 'answer'; request: number; what: 'image'; value: PausedImage | null }
   /** The answer to an intent's `request`: whether it started in the test's window, or why not. */
@@ -796,6 +808,16 @@ export type HubToRun =
    * `frame` and `lane-frame` that carries an image as a run record (`encodeRunRecord`).
    */
   | { type: 'bytes' }
+  /**
+   * The service shows a test that waits for a person and lets one help it, to a worker that lists `person` in
+   * `features`: from then on its tests' `waitForPerson` waits, said with `person`, where it fails at once otherwise.
+   */
+  | { type: 'person' }
+  /**
+   * The person says the wait of the test `testId` is over (**Done**), to a worker that lists `person`: its
+   * `waitForPerson` returns. A worker running another test, or no wait, leaves it as it is.
+   */
+  | { type: 'person-done'; testId: string }
   /**
    * The pages of the lane its viewers pin (`LanePage.page`, at most `MAX_LANE_PINS`), to a worker that lists `pages` in
    * `features`, while its lane view is on: each shown as its own, beside the page the lane shows, its frames going as
@@ -1308,6 +1330,13 @@ export function parseRunToHub(line: string): RunToHub | null {
       // An expected status it cannot read is left out: the status alone tells then.
       return { type: 'test-end', testId, status, pausedMs, ...(isStatus(expectedStatus) ? { expectedStatus } : {}) };
     }
+    case 'person': {
+      const { testId, text } = value;
+      if (typeof testId !== 'string' || !testId || testId.length > MAX_ASSIST_TEST_ID) return null;
+      if (text === null) return { type: 'person', testId, text: null };
+      if (typeof text !== 'string' || !text.trim()) return null;
+      return { type: 'person', testId, text: text.slice(0, MAX_PERSON_TEXT) };
+    }
     case 'answer': {
       const { request, what, value: answered } = value;
       if (!isInt(request, 1)) return null;
@@ -1641,6 +1670,14 @@ export function parseHubToRun(line: string): HubToRun | UnknownMessage | null {
     }
     case 'bytes':
       return { type: 'bytes' };
+    case 'person':
+      return { type: 'person' };
+    case 'person-done': {
+      const { testId } = value;
+      return typeof testId === 'string' && testId && testId.length <= MAX_ASSIST_TEST_ID
+        ? { type: 'person-done', testId }
+        : null;
+    }
     case 'pace': {
       const lane = readLanePace(value.lane);
       const { pins } = value;
@@ -1885,6 +1922,42 @@ export function isPageOfInstance(url: string, instances: Iterable<string | null 
 /** The longest title and error a `run-end`'s first failure carries, in characters: a longer one is cut. */
 export const MAX_RUN_FAILURE_TEXT = 500;
 
+/** The most workers a `run-cost` names. */
+export const MAX_RUN_COST_WORKERS = 256;
+
+/**
+ * What a worker process of the run and the processes under it (its browsers) cost the machine, as the run's process
+ * last read it: the CPU they used, in cores (1 for one core busy the whole second), and the memory they hold, in bytes,
+ * as the run measures it (`RunCost.memory`), null before it was read.
+ */
+export interface RunWorkerCost {
+  pid: number;
+  cpu: number;
+  memoryBytes: number | null;
+}
+
+/** Each worker's cost, and how the run's process measures memory: PSS on Linux, resident memory elsewhere. */
+export interface RunCost {
+  memory: 'pss' | 'rss' | null;
+  workers: RunWorkerCost[];
+}
+
+/** A `run-cost`'s cost, field by field; null when it is not one. */
+export function readRunCost(value: Record<string, unknown>): RunCost | null {
+  const { memory, workers } = value;
+  if (memory !== 'pss' && memory !== 'rss' && memory !== null) return null;
+  if (!Array.isArray(workers) || workers.length > MAX_RUN_COST_WORKERS) return null;
+  const read: RunWorkerCost[] = [];
+  for (const worker of workers) {
+    if (!isObject(worker) || !isInt(worker.pid, 0)) return null;
+    const { cpu, memoryBytes } = worker;
+    if (typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0 || cpu > 4096) return null;
+    if (memoryBytes !== null && !isInt(memoryBytes, 0)) return null;
+    read.push({ pid: worker.pid, cpu, memoryBytes });
+  }
+  return { memory, workers: read };
+}
+
 /**
  * What the run's own process (the reporter in Playwright's runner) sends the hub, on a connection of its own to the
  * socket its workers reach (`PIWI_RUN_CHANNEL`), from its `onBegin` to its `onEnd`. `run-begin` is its first line: the
@@ -1895,7 +1968,8 @@ export const MAX_RUN_FAILURE_TEXT = 500;
  * knows it (at its start from the global setup, else as its stream opens), and again when the stream opens another
  * run than the global setup's: the hub keeps the last.
  * `run-progress` follows each test that ended for good, at most four times a
- * second; `run-end` says how the run ended, its counts, and its first failure (the test's title and the first line of
+ * second; `run-cost` says what each worker process and its browsers cost the machine, once a second while the run's
+ * process measures it, by process id (`RunCost`): a hub that predates it leaves the line unread; `run-end` says how the run ended, its counts, and its first failure (the test's title and the first line of
  * its error, each through `hideSecretsInText`; null for none), before the connection closes. A hub that predates them
  * closes the connection at its first line, and the run goes on as without it.
  */
@@ -1917,6 +1991,7 @@ export type RunMainToHub =
   /** A teammate asks to watch the run (`LiveAsk`): the hub's tool asks the developer. */
   | ({ type: 'run-ask' } & LiveAsk)
   | ({ type: 'run-progress' } & RunCounts)
+  | ({ type: 'run-cost' } & RunCost)
   | ({
       type: 'run-end';
       status: RunEndStatus;
@@ -1989,6 +2064,10 @@ export function parseRunMainToHub(line: string): RunMainToHub | null {
     case 'run-progress': {
       const counts = readCounts(value);
       return counts ? { type: 'run-progress', ...counts } : null;
+    }
+    case 'run-cost': {
+      const cost = readRunCost(value);
+      return cost ? { type: 'run-cost', ...cost } : null;
     }
     case 'run-end': {
       const counts = readCounts(value);

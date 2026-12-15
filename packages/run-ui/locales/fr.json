@@ -909,6 +909,28 @@
       }
     }
   },
+  "runui_personWaits": {
+    "message": "Vous attend : $text$",
+    "description": "Line under a watched worker's page while its running test waits for a person (piwi.waitForPerson): what the test asks them to do, in the words of its code. $text$ is that text.",
+    "placeholders": {
+      "text": {
+        "content": "$1",
+        "example": "Type the code sent to the phone"
+      }
+    }
+  },
+  "runui_personDone": {
+    "message": "Terminé",
+    "description": "Button beside runui_personWaits: tells the waiting test the person did what it asks, and the test goes on. A button: keep it short."
+  },
+  "runui_personDoneTitle": {
+    "message": "Dites au test que vous avez fait ce qu’il demande : il reprend. Il reprend aussi dès que ce qu’il attend s’affiche.",
+    "description": "Tooltip of the Done button (runui_personDone): what it does, and that the test also goes on by itself once what it waits for shows."
+  },
+  "runui_personTile": {
+    "message": "Vous attend",
+    "description": "Mark in a worker's tile of the Runs window while its running test waits for a person (runui_personWaits). Keep it short."
+  },
   "runui_lanePages": {
     "message": "Pages du test"
   },
@@ -1392,6 +1414,55 @@
   "runui_tileIdle": {
     "message": "En attente du prochain test",
     "description": "In a worker's tile of the Runs window, while the worker runs no test."
+  },
+  "runui_tileCost": {
+    "message": "$cpu$ % CPU · $memory$",
+    "placeholders": {
+      "cpu": {
+        "content": "$1",
+        "example": "45"
+      },
+      "memory": {
+        "content": "$2",
+        "example": "312 MB"
+      }
+    }
+  },
+  "runui_tileCostCpu": {
+    "message": "$cpu$ % CPU",
+    "placeholders": {
+      "cpu": {
+        "content": "$1",
+        "example": "45"
+      }
+    }
+  },
+  "runui_tileCostTitle": {
+    "message": "$cost$, utilisés par ce worker et ses navigateurs en ce moment",
+    "placeholders": {
+      "cost": {
+        "content": "$1",
+        "example": "45% CPU · 312 MB"
+      }
+    }
+  },
+  "runui_megabytes": {
+    "message": "$amount$ Mo",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "312"
+      }
+    }
+  },
+  "runui_gigabytes": {
+    "message": "$amount$ Go",
+    "placeholders": {
+      "amount": {
+        "content": "$1",
+        "example": "1.2"
+      }
+    }
   },
   "runui_tileNoFrame": {
     "message": "En attente de la page",

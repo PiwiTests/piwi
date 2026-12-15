@@ -960,6 +960,8 @@ export class PiwiDashboardReporter {
       try {
         this.sampler = new RunSampler({ outputDirs: (config.projects ?? []).map((project) => project.outputDir) });
         this.sampler.start();
+        const sampler = this.sampler;
+        this.hubLink?.followCost(() => ({ memory: sampler.liveMemory().kind, workers: sampler.liveWorkers() }));
       } catch (error) {
         this.sampler = null;
         this.logger.debug(`Run sampler not started: ${errorMessage(error)}`);
