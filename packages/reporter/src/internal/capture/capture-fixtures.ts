@@ -4509,20 +4509,23 @@ export const piwiFixtures: Fixtures<
   },
 
   // Test-scoped, for a test that asks for it: Piwi's own calls (`waitForPerson`), whose wait counts as time the test
-  // stood stopped and gives up as Piwi ends the test.
+  // stood stopped and gives up as Piwi ends the test or as the test ends.
   // oxlint-disable-next-line no-empty-pattern
   piwi: async ({}, use: UseFn<PiwiTools>, testInfo: TestInfo) => {
-    await use(
-      piwiTools(testInfo, () => {
-        const sink = currentSink?.testInfo === testInfo ? currentSink : null;
-        return {
-          waited: (ms) => {
-            if (sink) sink.personMs += ms;
-          },
-          signal: sink?.end.signal ?? null,
-        };
-      }),
-    );
+    const { tools, end } = piwiTools(testInfo, () => {
+      const sink = currentSink?.testInfo === testInfo ? currentSink : null;
+      return {
+        waited: (ms) => {
+          if (sink) sink.personMs += ms;
+        },
+        signal: sink?.end.signal ?? null,
+      };
+    });
+    try {
+      await use(tools);
+    } finally {
+      await end();
+    }
   },
 
   // Auto, test-scoped: open a capture sink for the running test and flush it

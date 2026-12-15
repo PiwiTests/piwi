@@ -87,9 +87,31 @@ export function npxRunsArgs(version: string, entry: string, args: readonly strin
   return ['--yes', spec, 'runs', '--reporter-entry', entry, ...args];
 }
 
-/** A word of a command shown to copy: quoted when the shell would split or expand it. */
-function shown(word: string): string {
+/**
+ * A word of a command shown to copy: quoted when the shell would split or expand it, for a POSIX shell, or for
+ * PowerShell and cmd on Windows, which take it in double quotes as it is.
+ */
+export function shown(word: string, platform: NodeJS.Platform = process.platform): string {
+  if (platform === 'win32') return /^[\w@+=:,./\\-]+$/.test(word) ? word : `"${word}"`;
   return /^[\w@%+=:,./-]+$/.test(word) ? word : `"${word.replace(/(["\\$`])/g, '\\$1')}"`;
+}
+
+/**
+ * The npm command-line script that runs npx, beside the npm running this command or the Node running it; null when
+ * none is there. Node runs it with the arguments as they are, where a shell would read them again.
+ */
+export function npxScript(
+  env: NodeJS.ProcessEnv = process.env,
+  nodePath: string = process.execPath,
+  exists: (file: string) => boolean = fs.existsSync,
+): string | null {
+  const nodeDir = path.dirname(nodePath);
+  const candidates = [
+    env.npm_execpath ? path.join(path.dirname(env.npm_execpath), 'npx-cli.js') : null,
+    path.join(nodeDir, 'node_modules', 'npm', 'bin', 'npx-cli.js'),
+    path.join(nodeDir, '..', 'lib', 'node_modules', 'npm', 'bin', 'npx-cli.js'),
+  ];
+  return candidates.find((file): file is string => !!file && exists(file)) ?? null;
 }
 
 function ask(question: string): Promise<boolean> {
@@ -102,14 +124,16 @@ function ask(question: string): Promise<boolean> {
   });
 }
 
-function runNpx(args: string[]): Promise<number> {
-  const windows = process.platform === 'win32';
+function runNpx(args: string[]): Promise<number> | null {
+  const script = npxScript();
+  const command: [string, string[]] | null = script
+    ? [process.execPath, [script, ...args]]
+    : process.platform === 'win32'
+      ? null
+      : ['npx', args];
+  if (!command) return null;
   return new Promise((resolve) => {
-    // On Windows npx is a .cmd script, which only a shell runs.
-    const child = spawn(windows ? 'npx.cmd' : 'npx', windows ? args.map(shown) : args, {
-      stdio: 'inherit',
-      shell: windows,
-    });
+    const child = spawn(command[0], command[1], { stdio: 'inherit' });
     child.on('error', (error) => {
       console.error(`piwi runs: npx did not start: ${error.message}`);
       resolve(1);
@@ -136,12 +160,15 @@ export async function runRuns(argv: string[]): Promise<number> {
   if (module) return module.runs({ cwd, args: argv, reporter: reporter.entry });
 
   const npxArgs = npxRunsArgs(reporter.version, reporter.entry, argv);
-  const command = ['npx', ...npxArgs].map(shown).join(' ');
+  const command = ['npx', ...npxArgs].map((word) => shown(word)).join(' ');
   console.log(`The Runs window is in ${RUNS_PACKAGE}, which this project does not install.`);
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.log(`Fetch it and open the window with:\n\n  ${command}\n`);
     return 1;
   }
   if (!(await ask(`Fetch it with npx and open the window? (${command}) [Y/n] `))) return 1;
-  return runNpx(npxArgs);
+  const ran = runNpx(npxArgs);
+  if (ran) return ran;
+  console.log(`npx is not beside this Node: open the window with\n\n  ${command}\n`);
+  return 1;
 }

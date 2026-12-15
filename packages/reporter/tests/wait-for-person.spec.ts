@@ -12,7 +12,8 @@ import { startServer, type FakeServer, withoutCi } from './_helpers.js';
 /**
  * `piwi.waitForPerson`, in real Playwright runs through the built package. A fake service on the socket the run names
  * says it shows a wait for a person (`person`): one test waits until the service says Done, one until its `until`
- * shows past the test's own timeout, which the wait holds, one past its own timeout, which fails it; each wait is a
+ * shows past the test's own timeout, which the wait holds, one past its own timeout, which fails it, and one the test
+ * never awaits ends with the test, the next test's wait going on as usual; each wait is a
  * step named by its text, said to the service with its credentials hidden, and counted as time stood stopped. Under CI
  * the same call fails at once with its text.
  */
@@ -38,6 +39,10 @@ test('until', async ({ page, piwi }) => {
   await page.goto('${base}/');
   await piwi.waitForPerson('Type the code sent to the phone', { until: page.getByText('Signed in') });
   await expect(page.locator('h1')).toHaveText('Signed in');
+});
+test('forgotten', async ({ piwi }) => {
+  void piwi.waitForPerson('Forgotten wait').catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 300));
 });
 test('late', async ({ piwi }) => {
   await piwi.waitForPerson('Paste Bearer abcdefghijklmnop1234 in the field', { timeout: 1000 });
@@ -181,9 +186,10 @@ describe('piwi.waitForPerson', () => {
     ).toEqual([
       ['done', 'passed'],
       ['until', 'passed'],
+      ['forgotten', 'passed'],
       ['late', 'failed'],
     ]);
-    expect(tests[2]?.error).toContain(
+    expect(tests[3]?.error).toContain(
       'Nobody ended the wait for a person within 1 s: Paste Bearer abcdefghijklmnop1234 in the field',
     );
   });
@@ -199,6 +205,8 @@ describe('piwi.waitForPerson', () => {
       'Approve the login on the phone',
       null,
       'Type the code sent to the phone',
+      null,
+      'Forgotten wait',
       null,
       'Paste <hidden> in the field',
       null,

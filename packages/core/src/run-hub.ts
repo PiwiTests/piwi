@@ -110,8 +110,8 @@ export const MAX_HUB_ATTEMPTS = 2000;
  * test, its input reaching the page while the test runs (`assist`: the command `assist`, `input` without a stop, a
  * worker's `assistant`), and shows a test that waits for a person, which a connection lets go on (`person`: a
  * worker's `person`, the command `person-done`), and tells what each lane's worker and its browsers cost the machine,
-once a second while the run's process measures it (`cost`: the message `cost`). A reader keeps those it knows; a hub that predates the list does none
- * of them, a hub whose host cannot stop its runs leaves `stop` out, one whose host cannot start the trace viewer leaves
+ * once a second while the run's process measures it (`cost`: the message `cost`). A reader keeps those it knows; a hub
+ * that predates the list does none of them, a hub whose host cannot stop its runs leaves `stop` out, one whose host cannot start the trace viewer leaves
  * `trace` out, one whose host is no editor window leaves `share-window` out, and one whose host shows no wait for a
  * person lists no `person`.
  */

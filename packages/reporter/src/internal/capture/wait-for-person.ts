@@ -44,6 +44,15 @@ export interface PersonWaitHooks {
   signal: AbortSignal | null;
 }
 
+/**
+ * The `piwi` fixture's calls for one test, and `end`, which ends a wait still going on as the test's fixture ends and
+ * resolves once it gave up.
+ */
+export interface PiwiToolsOfTest {
+  tools: PiwiTools;
+  end(): Promise<void>;
+}
+
 /** Why nobody can help a test that waits for a person in this run; null when a Runs window shows the wait. */
 export async function nobodyHelps(env: NodeJS.ProcessEnv = process.env): Promise<string | null> {
   if (detectCi(env)) return 'The test waits for a person, and nobody can help it in CI';
@@ -56,10 +65,35 @@ export async function nobodyHelps(env: NodeJS.ProcessEnv = process.env): Promise
   return null;
 }
 
-/** The `piwi` fixture's calls for the test `testInfo`. */
-export function piwiTools(testInfo: TestInfo, hooks: () => PersonWaitHooks): PiwiTools {
+/**
+ * The `piwi` fixture's calls for the test `testInfo`. A wait the test did not await ends with the fixture (`end`), so
+ * neither its held timeout nor the wait the service shows outlives the test.
+ */
+export function piwiTools(testInfo: TestInfo, hooks: () => PersonWaitHooks): PiwiToolsOfTest {
+  const over = new AbortController();
+  const going = new Set<Promise<void>>();
+  const testHooks = (): PersonWaitHooks => {
+    const { waited, signal } = hooks();
+    return { waited, signal: signal ? AbortSignal.any([signal, over.signal]) : over.signal };
+  };
   return {
-    waitForPerson: (text, options) => waitForPerson(testInfo, text, options ?? {}, hooks()),
+    tools: {
+      waitForPerson: (text, options) => {
+        if (over.signal.aborted) return Promise.reject(new Error('waitForPerson runs only while its test does.'));
+        const wait = waitForPerson(testInfo, text, options ?? {}, testHooks());
+        const settled = wait.then(
+          () => undefined,
+          () => undefined,
+        );
+        going.add(settled);
+        void settled.then(() => going.delete(settled));
+        return wait;
+      },
+    },
+    end: async () => {
+      over.abort(new Error('The test ended while it waited for a person.'));
+      await Promise.all(going);
+    },
   };
 }
 

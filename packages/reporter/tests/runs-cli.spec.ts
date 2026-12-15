@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { RUNS_API, loadRunsModule, npxRunsArgs, reporterPackage } from '../src/cli/runs.js';
+import { RUNS_API, loadRunsModule, npxRunsArgs, npxScript, reporterPackage, shown } from '../src/cli/runs.js';
 
 const folders: string[] = [];
 
@@ -68,5 +68,30 @@ describe('reporterPackage', () => {
     const own = reporterPackage(path.join(import.meta.dirname, '..', 'src', 'cli'));
     expect(own.entry).toBe(path.join(path.resolve(import.meta.dirname, '..'), 'dist', 'index.js'));
     expect(own.version).toMatch(/^\d+\.\d+\.\d+/);
+  });
+});
+
+describe('shown', () => {
+  it('quotes a word for a POSIX shell, escaping what it would expand', () => {
+    expect(shown('--grep', 'linux')).toBe('--grep');
+    expect(shown('checkout$', 'linux')).toBe('"checkout\\$"');
+    expect(shown('C:\\a b', 'linux')).toBe('"C:\\\\a b"');
+  });
+
+  it('quotes a word for PowerShell and cmd as it is, a Windows path left whole', () => {
+    expect(shown('C:\\Users\\me\\dist\\index.js', 'win32')).toBe('C:\\Users\\me\\dist\\index.js');
+    expect(shown('checkout$', 'win32')).toBe('"checkout$"');
+    expect(shown('a\\.b c', 'win32')).toBe('"a\\.b c"');
+  });
+});
+
+describe('npxScript', () => {
+  it('runs npx through the npm running the command, else the one beside Node', () => {
+    const npm = path.join('/opt', 'npm', 'bin', 'npm-cli.js');
+    const node = path.join('/opt', 'node', 'bin', 'node');
+    const beside = path.join('/opt', 'node', 'lib', 'node_modules', 'npm', 'bin', 'npx-cli.js');
+    expect(npxScript({ npm_execpath: npm }, node, () => true)).toBe(path.join('/opt', 'npm', 'bin', 'npx-cli.js'));
+    expect(npxScript({}, node, (file) => file === beside)).toBe(beside);
+    expect(npxScript({}, node, () => false)).toBeNull();
   });
 });
