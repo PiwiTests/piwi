@@ -292,7 +292,19 @@ describe('the worker’s run connection', () => {
           'share',
         ],
         holds: ['failure'],
-        features: ['view-lane', 'give-up', 'front', 'layers', 'trace', 'positions', 'bytes', 'pages', 'pace', 'assist'],
+        features: [
+          'view-lane',
+          'give-up',
+          'front',
+          'layers',
+          'trace',
+          'positions',
+          'bytes',
+          'pages',
+          'pace',
+          'assist',
+          'person',
+        ],
       });
       const answers: string[] = [];
       const held = holdStop(STOP, (answer) => void answers.push(answer));
