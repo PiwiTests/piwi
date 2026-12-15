@@ -14,7 +14,7 @@ in a sharded run, each shard's job writes its shard's share, beside the run URL 
 
 ## GitHub Actions step outputs
 
-Written to `GITHUB_OUTPUT` of the step that runs Playwright: read them as `${{ steps.<id>.outputs.<name> }}`.
+Written to `GITHUB_OUTPUT` of the step that runs Playwright: read them as <code v-pre>${{ steps.&lt;id&gt;.outputs.&lt;name&gt; }}</code>.
 
 | Output | Value |
 |---|---|
