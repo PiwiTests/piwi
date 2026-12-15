@@ -70,6 +70,7 @@ import { MAX_LIVE_TRACE_DATA, readLiveTraceLines, type LiveTraceLinesAt } from '
 import { tryParseLocatorChain } from './locator-chain';
 import { hideSecretsInText, hideTypedText, hideSecretsInLog } from './mask';
 import type { StopReason } from './run-channel';
+import { MAX_LANE_PINS, isLanePageId, readLanePages, type LanePage } from './run-view';
 
 /** The variable that names the instance's live view endpoint of the run and its key, for the workers. */
 export const LIVE_VIEW_ENV = 'PIWI_LIVE_VIEW';
@@ -404,7 +405,10 @@ export function parseLiveMasks(value: unknown): string[] | null {
  * `view`'s `inspect` says a full view has Inspect open (`@piwitests/core/live-inspect`), false from an instance that
  * does not say it, its `trace` that the instance takes the test's trace lines with the snapshots
  * (`@piwitests/core/live-trace`), false without Inspect or from an instance that does not say it, and its `controller` that one of the full views is a person who may control the project's runs
- * (`run:control`), absent otherwise. To a worker that said it can hold (`LIVE_HOLD_FEATURE`), the instance says as the
+ * (`run:control`), absent otherwise. `view`'s `pins` are the pages of the lane its full views picked beside the one the
+ * lane shows (`LanePage.page`, `MAX_LANE_PINS` at most, none for an empty list), absent from an instance that shows no
+ * tabs: a worker told `pins` posts the lane's open pages while a full view is on (`pages`), and the frames of each pinned
+ * page beside the lane's, each naming its page (`page`). To a worker that said it can hold (`LIVE_HOLD_FEATURE`), the instance says as the
  * stream opens, and as a project admin changes it, how long the project holds a failing CI test for its controllers
  * (`hold`, in ms, `MAX_LIVE_HOLD_MINUTES` at most, null while the setting is off), and asks it to end such a hold
  * (`let-go`, **Let it go**). To a worker that said it can pause too (`LIVE_PAUSE_FEATURE`), `hold` says whether the
@@ -426,6 +430,7 @@ export type InstanceToWorker =
       inspect: boolean;
       trace: boolean;
       controller?: true;
+      pins?: string[];
     }
   | { type: 'resend' }
   | { type: 'text' }
@@ -471,12 +476,19 @@ export type WorkerToInstance =
   /** The page's text, while a viewer asked for `text`, or why none goes. */
   | (LiveWorkerId & { type: 'text'; text: LaneText; test: string | null })
   | (LiveWorkerId & { type: 'text'; refused: string; test: string | null })
+  /** The lane's open pages, the one it shows among them, while a full view is on and the instance said `pins`. */
+  | (LiveWorkerId & { type: 'pages'; pages: LanePage[]; test: string | null })
   /**
    * A CI worker took a controller's **Pause**, which waits for its test's next call (`waiting`), or dropped the one it
    * took or was asked, saying why (`why`).
    */
   | (LiveWorkerId & { type: 'pause-asked'; waiting: true })
   | (LiveWorkerId & { type: 'pause-asked'; waiting: false; why: string });
+
+/** The pages a `view` pins, each a page's id (`isLanePageId`) once, `MAX_LANE_PINS` at most. */
+function readPins(value: unknown[]): string[] {
+  return [...new Set(value.filter(isLanePageId))].slice(0, MAX_LANE_PINS);
+}
 
 /** The longest reason a worker gives for a Pause it dropped. */
 export const MAX_PAUSE_DROPPED_WHY = 300;
@@ -725,8 +737,14 @@ export function readWorkerToInstance(value: unknown): WorkerToInstance | string 
       const text = readLaneText(value.text);
       return text ? { type: 'text', ...id, text, test } : 'A text names its source, its text and when it was taken.';
     }
+    case 'pages': {
+      const pages = readLanePages(value.pages);
+      return pages
+        ? { type: 'pages', ...id, pages, test: readLiveTestTitle(value.test) }
+        : 'The pages are a list of the lane’s pages.';
+    }
     default:
-      return 'The message is of a type other than frame, stop, call-log, ended, unshared, page-event or text.';
+      return 'The message is of a type other than frame, stop, call-log, ended, unshared, page-event, text or pages.';
   }
 }
 
@@ -748,8 +766,18 @@ export function parseInstanceToWorker(data: string): InstanceToWorker | null {
     const inspect = value.inspect === true;
     const trace = inspect && value.trace === true;
     const fps = Math.min(LIVE_FRAME_FPS, value.fps);
-    const view = { type: 'view' as const, ...size, fps, full, layers, inspect, trace };
-    return value.controller === true && full ? { ...view, controller: true } : view;
+    const view: Extract<InstanceToWorker, { type: 'view' }> = {
+      type: 'view',
+      ...size,
+      fps,
+      full,
+      layers,
+      inspect,
+      trace,
+    };
+    if (value.controller === true && full) view.controller = true;
+    if (Array.isArray(value.pins)) view.pins = full ? readPins(value.pins) : [];
+    return view;
   }
   if (value.type === 'resend') return { type: 'resend' };
   if (value.type === 'text') return { type: 'text' };
@@ -942,19 +970,23 @@ function isJpeg(bytes: Uint8Array): boolean {
   return bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
 }
 
-/** A frame of a worker's test page as the instance reads it, from either form a worker posts: its JPEG's bytes. */
+/**
+ * A frame of a worker's test page as the instance reads it, from either form a worker posts: its JPEG's bytes, and the
+ * pinned page it shows (`page`), absent for the page the lane shows.
+ */
 export type LiveWorkerFrame = LiveWorkerId & {
   type: 'frame';
   image: Uint8Array;
   call: LiveCall | null;
   test: string | null;
   at?: number;
+  page?: string;
 };
 
 /** The header of a frame a worker posts as a live message (`LIVE_FRAME_TYPE`); its JPEG is the message's data. */
 export function liveFrameHeader(
   id: LiveWorkerId,
-  frame: { call: LiveCall | null; test: string | null; at?: number },
+  frame: { call: LiveCall | null; test: string | null; at?: number; page?: string },
 ): Record<string, unknown> {
   return {
     type: 'frame',
@@ -962,6 +994,7 @@ export function liveFrameHeader(
     call: frame.call,
     test: frame.test,
     ...(frame.at !== undefined && Number.isFinite(frame.at) ? { at: Math.round(frame.at) } : {}),
+    ...(frame.page !== undefined ? { page: frame.page } : {}),
   };
 }
 
@@ -979,7 +1012,9 @@ export function readLiveWorkerFrame(message: LiveMessage): LiveWorkerFrame | str
   }
   const call = header.call === null || header.call === undefined ? null : readLiveCall(header.call);
   const frame: LiveWorkerFrame = { type: 'frame', ...id, image: data, call, test: readLiveTestTitle(header.test) };
-  return isEpochMs(header.at) ? { ...frame, at: Math.round(header.at) } : frame;
+  if (isEpochMs(header.at)) frame.at = Math.round(header.at);
+  if (isLanePageId(header.page)) frame.page = header.page;
+  return frame;
 }
 
 /** An image of a worker's test filmstrip as the instance reads it: its fields, and its JPEG's bytes. */
@@ -1130,9 +1165,19 @@ export type LiveViewerMessage =
   /**
    * A frame of a worker's test page, its JPEG's bytes, the call it was taken at, the title of its test and, from a
    * reporter that says it, when the page looked so, in epoch milliseconds (`at`): the browser's paint time, at most
-   * the worker's clock. A tile's frames come `LIVE_TILE_FPS` a second at most.
+   * the worker's clock, and the page of the lane it shows (`page`) when the watch picked one the lane does not show. A
+   * tile's frames come `LIVE_TILE_FPS` a second at most.
    */
-  | (LiveWorkerId & { type: 'frame'; image: Uint8Array; call: LiveCall | null; test: string | null; at?: number })
+  | (LiveWorkerId & {
+      type: 'frame';
+      image: Uint8Array;
+      call: LiveCall | null;
+      test: string | null;
+      at?: number;
+      page?: string;
+    })
+  /** The open pages of the focused worker's lane, the one it shows among them, from a reporter that lists them. */
+  | (LiveWorkerId & { type: 'pages'; pages: LanePage[]; test: string | null })
   /** The call the focused worker's test is in, as Playwright logs it, in a CI run, and the title of its test. */
   | (LiveWorkerId & { type: 'call-log'; log: LiveCallLog; test: string | null })
   /** Why no frame of the worker shows now. */
@@ -1231,14 +1276,20 @@ export function readLiveViewerMessage(message: LiveMessage): LiveViewerMessage |
   switch (value.type) {
     case 'frame': {
       if (!message.data || !isJpeg(message.data)) return null;
-      const frame = {
-        type: 'frame' as const,
+      const frame: Extract<LiveViewerMessage, { type: 'frame' }> = {
+        type: 'frame',
         ...id,
         image: message.data,
         call: value.call ? readLiveCall(value.call) : null,
         test: readLiveTestTitle(value.test),
       };
-      return isEpochMs(value.at) ? { ...frame, at: value.at } : frame;
+      if (isEpochMs(value.at)) frame.at = value.at;
+      if (isLanePageId(value.page)) frame.page = value.page;
+      return frame;
+    }
+    case 'pages': {
+      const pages = readLanePages(value.pages);
+      return pages ? { type: 'pages', ...id, pages, test: readLiveTestTitle(value.test) } : null;
     }
     case 'call-log': {
       const log = readLiveCallLog(value.log);

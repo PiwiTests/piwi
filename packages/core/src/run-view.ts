@@ -8,6 +8,8 @@
  * code: a key is one of Playwright's key names, a text is inserted as typed text.
  */
 
+import { hideSecretsInUrl } from './mask';
+
 /** The largest frame a view asks for, in pixels: a larger viewport is scaled down to fit. */
 export const MAX_VIEW_WIDTH = 1280;
 export const MAX_VIEW_HEIGHT = 800;
@@ -667,4 +669,54 @@ export class FrameAcks {
     clearTimeout(held.timer);
     held.resolve();
   }
+}
+
+/** The most pages a `lane-pages` lists, the page shown always among them. */
+export const MAX_LANE_PAGES = 16;
+
+/** The most pages of a lane its viewers pin at once (`pins`). */
+export const MAX_LANE_PINS = 4;
+
+/** The longest address of a page a `lane-pages` carries, its credentials hidden. */
+export const MAX_LANE_PAGE_URL = 2048;
+
+/** A page of a lane, as `lane-pages` lists it and a `lane-frame` names it (`page`): `p` and a number of the worker's. */
+export function isLanePageId(value: unknown): value is string {
+  return typeof value === 'string' && /^p[1-9]\d{0,8}$/.test(value);
+}
+
+/**
+ * An open page of a worker's lane: its id (`isLanePageId`), its address with its credentials hidden (at most
+ * `MAX_LANE_PAGE_URL` characters), its viewport (null for a page without one), and whether the lane shows it now.
+ */
+export interface LanePage {
+  page: string;
+  url: string;
+  width: number | null;
+  height: number | null;
+  shown: boolean;
+}
+
+/** The pages of a `lane-pages`, each checked, its address cut and its credentials hidden again; null when not a list. */
+export function readLanePages(value: unknown): LanePage[] | null {
+  if (!Array.isArray(value)) return null;
+  const pages: LanePage[] = [];
+  const seen = new Set<string>();
+  for (const entry of value.slice(0, MAX_LANE_PAGES)) {
+    if (!isObject(entry) || !isLanePageId(entry.page) || seen.has(entry.page)) continue;
+    const { page, url, width, height, shown } = entry;
+    if (typeof url !== 'string' || typeof shown !== 'boolean') continue;
+    const viewport =
+      width === null && height === null ? null : isViewSize(width, height) ? { width, height } : undefined;
+    if (viewport === undefined) continue;
+    seen.add(page);
+    pages.push({
+      page,
+      url: hideSecretsInUrl(url.slice(0, MAX_LANE_PAGE_URL)),
+      width: (viewport?.width as number | undefined) ?? null,
+      height: (viewport?.height as number | undefined) ?? null,
+      shown,
+    });
+  }
+  return pages;
 }
