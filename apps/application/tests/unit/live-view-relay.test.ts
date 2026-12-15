@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { MAX_SNAPSHOT_BYTES, SNAPSHOTS_PER_SECOND } from '@piwitests/core/live-inspect';
+import { MAX_LANE_PINS } from '@piwitests/core/run-view';
 import {
   LIVE_FRAME_FPS,
   LIVE_FRAME_HEIGHT,
@@ -25,6 +26,8 @@ import {
   MAX_LIVE_WORKERS_PER_RUN,
   MAX_LIVE_TILE_FRAME,
   MAX_RELAYED_FPS,
+  MAX_RELAYED_PAGE_LISTS,
+  MAX_RELAYED_PINNED_FPS,
   MAX_INSPECT_BYTES_PER_RUN,
   MAX_RELAYED_PAGE_EVENTS,
   MAX_RELAYED_RESOURCE_BYTES,
@@ -67,8 +70,19 @@ afterEach(() => {
 /** Let the tellings of what each worker's watches ask go: they go `TELL_MS` apart at most. */
 const told = () => vi.advanceTimersByTime(TELL_MS);
 
-/** What the instance asks of a worker's images, the layers its full views ask beside them, and whether one inspects. */
-const view = (width: number, height: number, fps: number, full: boolean, layers: string[] = [], inspect = false) => ({
+/**
+ * What the instance asks of a worker's images, the layers its full views ask beside them, whether one inspects, and the
+ * pages of the lane they pinned.
+ */
+const view = (
+  width: number,
+  height: number,
+  fps: number,
+  full: boolean,
+  layers: string[] = [],
+  inspect = false,
+  pins: string[] = [],
+) => ({
   type: 'view',
   width,
   height,
@@ -77,6 +91,7 @@ const view = (width: number, height: number, fps: number, full: boolean, layers:
   layers,
   inspect,
   trace: inspect,
+  pins,
 });
 
 /** A stream as a test reads it: what was sent, whether it is backed up, and its close. */
@@ -1070,6 +1085,141 @@ describe('the relay', () => {
   });
 });
 
+describe('a lane’s pages as tabs', () => {
+  const pages = (shown: string, ...others: string[]) =>
+    [shown, ...others].map((page) => ({
+      page,
+      url: `https://shop.test/${page}`,
+      width: 1280,
+      height: 720,
+      shown: page === shown,
+    }));
+
+  test('a full view hears the lane’s pages, picks one, and takes that page’s frames alone, the worker streaming it', () => {
+    const { live } = relay();
+    const entry = live.authorize(7, live.mintKey(7, 1))!;
+    const worker = new FakeSink();
+    live.connectWorker(entry, { shard: null, worker: 0, slot: 0 }, () => worker);
+    const [lane, picker, tiles] = [new FakeSink(), new FakeSink(), new FakeSink()];
+    watch(live, 7, { shard: null, worker: 0, slot: 0 }, lane);
+    watch(live, 7, { shard: null, worker: 0, slot: 0 }, picker, 2);
+    watch(live, 7, null, tiles, 3, { tiles: true });
+    told();
+    expect(worker.sent).toContainEqual(view(640, 400, LIVE_FRAME_FPS, true));
+
+    // The lane's pages reach both full views, and a watch that comes later.
+    const id = { shard: null, worker: 0, slot: 0 };
+    expect(live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2'), test: 'pays' })).toBeNull();
+    const listed = { type: 'pages', ...id, pages: pages('p1', 'p2'), test: 'pays' };
+    expect(got(lane)).toEqual([listed]);
+    expect(got(picker)).toEqual([listed]);
+    const late = new FakeSink();
+    watch(live, 7, { shard: null, worker: 0, slot: 0 }, late, 4);
+    expect(got(late)).toEqual([listed]);
+    told();
+
+    // A pick of the second page: the worker is asked to pin it, and resends its latest images.
+    const watchId = (picker.sent[0] as { watch: string }).watch;
+    expect(live.changeWatch(7, watchId, 2, { page: 'p2' }).shown).toMatchObject({ page: 'p2' });
+    told();
+    expect(worker.sent.slice(-2)).toEqual([
+      view(640, 400, LIVE_FRAME_FPS, true, [], false, ['p2']),
+      { type: 'resend' },
+    ]);
+
+    // The pinned page's frames go to the watch that picked it alone; the lane's to the others and the tiles.
+    const pinned = { ...frame(0, image(1)), slot: 0, page: 'p2' };
+    live.receive(7, pinned);
+    live.receive(7, { ...frame(0, image(2)), slot: 0 });
+    const images = (sink: FakeSink) =>
+      got(sink).flatMap((m) => ((m as { type: string }).type === 'frame' ? [(m as { image: Uint8Array }).image] : []));
+    expect(images(picker)).toEqual([image(1)]);
+    expect(got(picker).at(-1)).toMatchObject({ type: 'frame', page: 'p2' });
+    expect(images(lane)).toEqual([image(2)]);
+    expect(images(late)).toEqual([image(2)]);
+    expect(images(tiles)).toEqual([image(2)]);
+
+    // The pinned page closed: the watch shows the lane's page again, the worker pinning nothing and resending.
+    live.receive(7, { type: 'pages', ...id, pages: pages('p1'), test: 'pays' });
+    told();
+    expect(worker.sent.slice(-2)).toEqual([view(640, 400, LIVE_FRAME_FPS, true), { type: 'resend' }]);
+    live.receive(7, { ...frame(0, image(3)), slot: 0 });
+    expect(images(picker)).toEqual([image(1), image(3)]);
+  });
+
+  test('a new focus starts on the lane’s page, and a pinned page nobody shows is not charged to the run', () => {
+    const { live } = relay();
+    const entry = live.authorize(7, live.mintKey(7, 1))!;
+    for (const worker of [0, 1]) live.connectWorker(entry, { shard: null, worker, slot: worker }, () => new FakeSink());
+    const page = new FakeSink();
+    watch(live, 7, { shard: null, worker: 0, slot: 0 }, page, 2);
+    const watchId = (page.sent[0] as { watch: string }).watch;
+    live.receive(7, { type: 'pages', shard: null, worker: 0, slot: 0, pages: pages('p1', 'p2'), test: null });
+    expect(live.changeWatch(7, watchId, 2, { page: 'p2' }).shown).toMatchObject({ page: 'p2' });
+    expect(live.changeWatch(7, watchId, 2, { focus: { shard: null, worker: 1, slot: 1 } }).shown).toMatchObject({
+      page: null,
+    });
+    const heard = got(page).length;
+    const before = live.countsFor(7);
+    live.receive(7, { ...frame(0, image(1)), slot: 0, page: 'p2' });
+    expect(got(page).slice(heard)).toEqual([]);
+    expect(live.countsFor(7)).toMatchObject({ frames: before.frames + 1 });
+  });
+
+  test('shows the lane’s page for a page the worker does not list, or past the pages its full views may pin', () => {
+    const { live } = relay();
+    const entry = live.authorize(7, live.mintKey(7, 1))!;
+    live.connectWorker(entry, { shard: null, worker: 0, slot: 0 }, () => new FakeSink());
+    const sinks = Array.from({ length: MAX_LANE_PINS + 1 }, () => new FakeSink());
+    sinks.forEach((sink, i) => watch(live, 7, { shard: null, worker: 0, slot: 0 }, sink, i + 2));
+    const ids = sinks.map((sink) => (sink.sent[0] as { watch: string }).watch);
+    const id = { shard: null, worker: 0, slot: 0 };
+    live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2', 'p3', 'p4', 'p5', 'p6'), test: null });
+
+    expect(live.changeWatch(7, ids[0]!, 2, { page: 'p9' }).shown).toMatchObject({ page: null });
+    for (let i = 0; i < MAX_LANE_PINS; i++) {
+      expect(live.changeWatch(7, ids[i]!, i + 2, { page: `p${i + 2}` }).shown).toMatchObject({ page: `p${i + 2}` });
+    }
+    // A fifth page is one too many; a page another watch picked is not.
+    const last = MAX_LANE_PINS;
+    expect(live.changeWatch(7, ids[last]!, last + 2, { page: 'p6' }).shown).toMatchObject({ page: null });
+    expect(live.changeWatch(7, ids[last]!, last + 2, { page: 'p2' }).shown).toMatchObject({ page: 'p2' });
+  });
+
+  test('a watch that picked the page the lane shows takes the lane’s frames', () => {
+    const { live } = relay();
+    const entry = live.authorize(7, live.mintKey(7, 1))!;
+    live.connectWorker(entry, { shard: null, worker: 0, slot: 0 }, () => new FakeSink());
+    const sink = new FakeSink();
+    watch(live, 7, { shard: null, worker: 0, slot: 0 }, sink, 2);
+    const id = { shard: null, worker: 0, slot: 0 };
+    live.receive(7, { type: 'pages', ...id, pages: pages('p1', 'p2'), test: null });
+    const watchId = (sink.sent[0] as { watch: string }).watch;
+    expect(live.changeWatch(7, watchId, 2, { page: 'p1' }).shown).toMatchObject({ page: 'p1' });
+    live.receive(7, { ...frame(0, image(4)), slot: 0 });
+    expect(got(sink).filter((m) => (m as { type: string }).type === 'frame')).toEqual([
+      expect.objectContaining({ image: image(4) }),
+    ]);
+  });
+
+  test('takes a worker’s lists of pages and pinned frames within their own rates', () => {
+    const { live } = relay();
+    const entry = live.authorize(7, live.mintKey(7, 1))!;
+    live.connectWorker(entry, { shard: null, worker: 0 }, () => new FakeSink());
+    const id = { shard: null, worker: 0 };
+    for (let i = 0; i < MAX_RELAYED_PAGE_LISTS; i++) {
+      expect(live.receive(7, { type: 'pages', ...id, pages: pages('p1'), test: null })).toBeNull();
+    }
+    expect(live.receive(7, { type: 'pages', ...id, pages: pages('p1'), test: null })).toMatchObject({ status: 429 });
+    for (let i = 0; i < MAX_RELAYED_PINNED_FPS; i++) {
+      expect(live.receive(7, { ...frame(0, image(1)), page: 'p2' })).toBeNull();
+    }
+    expect(live.receive(7, { ...frame(0, image(1)), page: 'p2' })).toMatchObject({ status: 429 });
+    // The lane's frames keep their own rate.
+    expect(live.receive(7, frame(0, image(1)))).toBeNull();
+  });
+});
+
 describe('watch all', () => {
   test('shows every worker’s latest image as a tile, one a second, and the worker in full at its own pace', () => {
     vi.useFakeTimers();
@@ -1217,6 +1367,7 @@ describe('watch all', () => {
         layers: [],
         inspect: false,
         hidden: [],
+        page: null,
       },
     });
     told();
@@ -1248,6 +1399,7 @@ describe('watch all', () => {
       layers: [],
       inspect: false,
       hidden: [],
+      page: null,
     });
     told();
     expect(workers[1]!.sent.at(-1)).toEqual(view(LIVE_TILE_WIDTH, LIVE_TILE_HEIGHT, LIVE_TILE_FPS, false));
@@ -1295,7 +1447,7 @@ describe('watch all', () => {
       }),
     ).toEqual({
       refused: { status: 404, message: 'This worker is not in the live view of the run.' },
-      shown: { focus: null, tiles: true, width: 800, height: 500, layers: [], inspect: false, hidden: [] },
+      shown: { focus: null, tiles: true, width: 800, height: 500, layers: [], inspect: false, hidden: [], page: null },
     });
     // The worker shown before takes a tile now, for the same watch.
     told();
@@ -1371,6 +1523,7 @@ describe('watch all', () => {
         layers: [],
         inspect: false,
         hidden: [],
+        page: null,
       },
     };
     expect(live.changeWatch(7, id, null, { focus: { shard: null, worker: 0, slot: 0 } })).toEqual(waiting);

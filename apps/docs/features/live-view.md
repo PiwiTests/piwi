@@ -42,9 +42,15 @@ On the run page's **Tests** tab, **Watch** at the end of a running test's row op
 the page (a sheet on a smaller screen): the test's page as the browser paints it, under it the call the image was
 taken at (`Click getByRole('button', { name: 'Pay' }) · checkout.spec.ts:30`). A still page shows as the view opens,
 then sends no new image, so the caption names the step the test began since. Widen the panel or open it full
-screen; a click on the image zooms.
+screen; a click on the image zooms. A test with more than one page open (a popup, a new tab) shows them as tabs over
+the image: pick one to watch it in place of the page the test shows, **Follow the test** to go back.
 Under it, the page's [events, text and filmstrip](./live-view-layers) and [Inspect](./live-inspect); [Watch all](./watch-all)
 shows every worker at once.
+
+<figure>
+  <img src="/screenshots/run-live-view-pages.png" alt="A worker's live view with the test's two pages as tabs, the card issuer's popup picked">
+  <figcaption>A test's popup picked as a tab, shown in place of the checkout.</figcaption>
+</figure>
 
 The view follows that call: how long it has run (while its test stands at a [stop](./watch-a-run#where-a-test-stopped),
 the stop in its row's words, **Paused**), Playwright's log of it as a failed call's error prints it, and while it

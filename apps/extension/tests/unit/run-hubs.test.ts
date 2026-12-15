@@ -828,24 +828,28 @@ describe('a hub’s connection', () => {
     const ask = socket.sent.find((m) => m.type === 'runs-page')!;
     expect(ask).toEqual({ type: 'runs-page', id: ask.id });
     socket.hear({ type: 'answer', id: ask.id, ok: true, message: 'A pass to the Runs window.', pass: PASS });
-    const url = new URL((await asked)!);
+    const url = new URL((await asked) as string);
     expect(`${url.origin}${url.pathname}`).toBe(`http://${new URL(HUB.url).host}/runs/`);
     expect(url.searchParams.get('ref')).toBe('r 1');
     expect(url.hash).toBe(`#pass=${PASS}`);
     expect(url.toString()).not.toContain(HUB.token);
-    // A hub that gives no pass opens nothing.
+    // A hub that gives no pass opens nothing, and its own sentence says why.
     const refused = hubs.runsPage(HUB.url, null);
     await until(() => socket.sent.filter((m) => m.type === 'runs-page').length === 2);
     const second = socket.sent.filter((m) => m.type === 'runs-page')[1]!;
     socket.hear({ type: 'answer', id: second.id, ok: false, message: 'This hub serves no Runs window.' });
-    expect(await refused).toBeNull();
-    expect(await hubs.runsPage('ws://127.0.0.1:9/piwi/hub', 'r1')).toBeNull();
+    expect(await refused).toEqual({ ok: false, message: 'This hub serves no Runs window.' });
+    expect(await hubs.runsPage('ws://127.0.0.1:9/piwi/hub', 'r1')).toEqual({
+      ok: false,
+      message: '',
+      failure: 'offline',
+    });
     // A hub that does not list it serves no page, and is not asked.
     const { hubs: older, sockets: olderSockets } = setup();
     await older.find();
     await welcome(olderSockets[0]!, [session([STOPPED])]);
     expect(older.state().hubs[0]).toMatchObject({ runsWindow: false });
-    expect(await older.runsPage(HUB.url, 'r1')).toBeNull();
+    expect(await older.runsPage(HUB.url, 'r1')).toEqual({ ok: false, message: '', failure: 'offline' });
     expect(olderSockets[0]!.sent.some((m) => m.type === 'runs-page')).toBe(false);
   });
 
@@ -857,7 +861,7 @@ describe('a hub’s connection', () => {
     await hubs.find();
     await until(() => sockets.length === 1);
     await welcome(sockets[0]!, [session([RUNNING], { ref: 'desktop-7' })], 20_000, ['runs-window']);
-    expect(await hubs.runsPage(DESKTOP_HUB.url, 'desktop-7')).toBeNull();
+    expect(await hubs.runsPage(DESKTOP_HUB.url, 'desktop-7')).toEqual({ ok: false, message: '', failure: 'offline' });
     expect(sockets[0]!.sent.some((m) => m.type === 'runs-page')).toBe(false);
   });
 

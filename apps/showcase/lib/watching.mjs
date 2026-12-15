@@ -46,7 +46,11 @@ export function recordWatch(page) {
         const worker = tile.dataset.worker;
         const seen = (log.tiles[worker] ??= []);
         if (image?.src && seen.at(-1)?.src !== image.src) {
-          seen.push({ t: Date.now(), src: image.src, label: tile.getAttribute('aria-label') ?? '' });
+          seen.push({
+            t: Date.now(),
+            src: image.src,
+            label: tile.querySelector('button')?.getAttribute('aria-label') ?? '',
+          });
         }
       }
       const panel = document.querySelector('[data-testid="lane-panel"]');

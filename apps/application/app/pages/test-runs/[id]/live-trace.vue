@@ -58,6 +58,7 @@ function hear(event: LiveFocusEvent): void {
     viewEnded.value = closedSentence(event.status);
     return;
   }
+  if (event.kind === 'page') return;
   const message = event.message;
   if ('worker' in message && typeof message.worker === 'number' && message.worker !== current.value.worker) {
     current.value = { shard: message.shard ?? null, worker: message.worker };

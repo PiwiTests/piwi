@@ -232,7 +232,7 @@ const RUNS_PAGE_WINDOW = { width: 1280, height: 800 } as const;
  */
 async function openRunsPage(hub: string, ref: string): Promise<RunsAnswer> {
   const url = await runHubs.runsPage(hub, ref);
-  if (!url) return { ok: false, message: '', failure: 'offline' };
+  if (typeof url !== 'string') return url;
   try {
     await chrome.windows.create({ url, type: 'popup', ...RUNS_PAGE_WINDOW, focused: true });
     return { ok: true, message: '' };

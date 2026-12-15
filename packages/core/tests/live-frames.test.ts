@@ -23,6 +23,7 @@ import {
   type LiveViewerMessage,
 } from '../src/live-view';
 import { MAX_LANE_TEXT, type LaneText } from '../src/live-layers';
+import { MAX_LANE_PINS } from '../src/run-view';
 
 /** A JPEG's first bytes, then filler: what a reader checks of an image. */
 function jpeg(length: number): Uint8Array {
@@ -182,6 +183,50 @@ describe('a frame a worker posts as bytes', () => {
     expect(readLiveWorkerFrame({ header, data: jpeg(MAX_LIVE_FRAME + 1) })).toMatch(/JPEG/);
     expect(readLiveWorkerFrame({ header: { ...header, worker: -1 }, data: jpeg(10) })).toMatch(/names no worker/);
     expect(readLiveWorkerFrame({ header: { ...header, type: 'stop' }, data: jpeg(10) })).toMatch(/is a frame/);
+  });
+});
+
+describe('the pages of a lane on the team instance', () => {
+  const id = { shard: null, worker: 1, slot: 0 };
+  const page = { page: 'p2', url: 'https://user:secret@shop.test/cart', width: 1280, height: 720, shown: false };
+  const view = { type: 'view', width: 1000, height: 640, fps: 10, full: true };
+
+  test('a view pins each page once, a full view alone, and none from an instance that pins none', () => {
+    expect(parseInstanceToWorker(JSON.stringify({ ...view, pins: ['p2', 'p2', 'x', 'p3'] }))).toMatchObject({
+      pins: ['p2', 'p3'],
+    });
+    const many = Array.from({ length: MAX_LANE_PINS + 2 }, (_, index) => `p${index + 1}`);
+    expect(parseInstanceToWorker(JSON.stringify({ ...view, pins: many }))).toMatchObject({
+      pins: many.slice(0, MAX_LANE_PINS),
+    });
+    expect(parseInstanceToWorker(JSON.stringify({ ...view, full: false, pins: ['p2'] }))).toMatchObject({ pins: [] });
+    expect(parseInstanceToWorker(JSON.stringify(view))).not.toHaveProperty('pins');
+  });
+
+  test('a worker lists the lane’s pages, their addresses without credentials', () => {
+    const read = readWorkerToInstance({ type: 'pages', ...id, pages: [page, { page: 'nope' }], test: 'pays' });
+    expect(read).toEqual({
+      type: 'pages',
+      ...id,
+      pages: [{ ...page, url: expect.not.stringContaining('secret') }],
+      test: 'pays',
+    });
+    expect(readWorkerToInstance({ type: 'pages', ...id, pages: 'p2' })).toMatch(/list/);
+  });
+
+  test('a frame names the pinned page it shows, to the instance and to a watch', () => {
+    const header = liveFrameHeader(id, { call: null, test: null, page: 'p2' });
+    expect(readLiveWorkerFrame({ header, data: jpeg(20) })).toMatchObject({ page: 'p2' });
+    expect(readLiveWorkerFrame({ header: { ...header, page: '../p2' }, data: jpeg(20) })).not.toHaveProperty('page');
+    const frame: LiveViewerMessage = { type: 'frame', ...id, image: jpeg(20), call: null, test: null, page: 'p2' };
+    const pages: LiveViewerMessage = {
+      type: 'pages',
+      ...id,
+      pages: [{ ...page, url: 'https://shop.test/cart' }],
+      test: null,
+    };
+    const stream = new Uint8Array([...encodeLiveViewerMessage(frame), ...encodeLiveViewerMessage(pages)]);
+    expect(readInChunks(stream, 50).map(readLiveViewerMessage)).toEqual([frame, pages]);
   });
 });
 

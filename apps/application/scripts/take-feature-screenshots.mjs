@@ -657,6 +657,24 @@ button { margin-top: 24px; width: 100%; padding: 12px; border: 0; border-radius:
   </section>
 </main>`;
 
+/** The card issuer's check the test of `run-live-view-pages` opened as a popup beside the checkout. */
+const LIVE_VIEW_ISSUER_CHECK = `<!doctype html><meta charset="utf-8"><style>
+body { margin: 0; font: 16px system-ui, sans-serif; background: #fff; color: #1f2933 }
+header { background: #0b4f6c; color: #fff; padding: 14px 24px; font-weight: 600 }
+main { padding: 24px }
+input { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; padding: 10px; border: 1px solid #cbd2d9; border-radius: 6px; font: 20px ui-monospace, monospace; letter-spacing: 6px }
+button { margin-top: 20px; width: 100%; padding: 12px; border: 0; border-radius: 6px; background: #0b4f6c; color: #fff; font: 600 16px system-ui, sans-serif }
+.note { color: #52606d; font-size: 14px }
+</style>
+<header>Example Bank · Secure check</header>
+<main>
+  <h2>Confirm your payment</h2>
+  <p>Shop Example asks for <b>€84.90</b> from the card ending 4242.</p>
+  <p class="note">Enter the code we sent to your phone ending 17.</p>
+  <label>Code <input value="" placeholder="······"></label>
+  <button>Confirm</button>
+</main>`;
+
 /** The other pages the workers of `run-watch-all` are on: a search, a cart and a sign-in. */
 const WATCH_ALL_PAGES = {
   search: `<!doctype html><meta charset="utf-8"><style>
@@ -8178,6 +8196,124 @@ const SCENES = [
         if (run) {
           await request.post(`${base}/api/test-runs/${run.id}/finish`, {
             data: { streamToken: run.streamToken, status: 'passed', totalTests: 2 },
+          });
+        }
+      }
+    },
+  },
+  {
+    name: 'run-live-view-pages',
+    tags: ['docs'],
+    out: 'docs',
+    description:
+      'The live view of a CI run’s worker whose test opened a second page, the card issuer’s check: the pages as tabs over the image, that page picked and shown in place of the checkout, at 1280 px',
+    route: '/projects',
+    viewport: { width: 1280, height: 1000 },
+    outputs: ['run-live-view-pages.png'],
+    async run({ page, base, goto, shoot, settle }) {
+      const request = page.request;
+      const ok = async (response, what) => {
+        if (!response.ok()) throw new Error(`${what}: ${response.status()} ${await response.text()}`);
+        return response;
+      };
+      const { items } = await (await ok(await request.get(`${base}/api/projects/menu`), 'projects')).json();
+      const projectId = items.find((p) => p.name === 'web-dashboard')?.id;
+      if (!projectId) throw new Error('run-live-view-pages needs the seeded web-dashboard project');
+      const project = await (await ok(await request.get(`${base}/api/projects/${projectId}`), 'project')).json();
+      let run = null;
+      let closeStream = () => {};
+      let sending = null;
+      try {
+        await ok(
+          await request.patch(`${base}/api/projects/${projectId}`, { data: { liveView: true } }),
+          'live view on',
+        );
+        const setup = await (
+          await postRetrying(request, base, '/api/test-runs/setup', {
+            data: { projectName: 'web-dashboard', startTime: new Date().toISOString(), liveView: true },
+          })
+        ).json();
+        const begun = await (
+          await postRetrying(request, base, `/api/test-runs/${setup.runId}/begin`, {
+            data: { setupToken: setup.setupToken, totalTests: 6 },
+          })
+        ).json();
+        run = { id: setup.runId, key: setup.liveView.key, streamToken: begun.streamToken };
+        const test = 'pays with a card that asks for a code';
+        await postRetrying(request, base, `/api/test-runs/${run.id}/events`, {
+          data: {
+            streamToken: run.streamToken,
+            testCases: [
+              {
+                type: 'begin',
+                title: test,
+                location: 'tests/checkout.spec.ts:42:3',
+                workerIndex: 0,
+                parallelIndex: 0,
+                startedAt: Date.now() - 5_000,
+                browser: { projectName: 'chromium', browserName: 'chromium' },
+              },
+            ],
+          },
+        });
+        closeStream = holdLiveWorkerStream(base, run.id, run.key, null, 0);
+
+        // The two pages the test has open: the checkout it shows, and the issuer's check it opened as a popup.
+        const viewport = { width: 1280, height: 800 };
+        const shotOf = async (html, size) => {
+          const testPage = await page.context().newPage();
+          await testPage.setViewportSize(size);
+          await testPage.setContent(html);
+          const image = await testPage.screenshot({ type: 'jpeg', quality: 50 });
+          await testPage.close();
+          return image;
+        };
+        const checkout = await shotOf(LIVE_VIEW_CHECKOUT, viewport);
+        const issuer = await shotOf(LIVE_VIEW_ISSUER_CHECK, { width: 480, height: 640 });
+        const pages = [
+          { page: 'p1', url: 'https://shop.example.test/checkout', ...viewport, shown: true },
+          { page: 'p2', url: 'https://bank.example.test/3ds/verify', width: 480, height: 640, shown: false },
+        ];
+        const id = { shard: null, worker: 0, slot: 0 };
+        const call = { title: "Click getByRole('button', { name: 'Pay' })", file: 'tests/checkout.spec.ts', line: 51 };
+        const post = (message) =>
+          request
+            .post(`${base}/api/test-runs/${run.id}/live-view`, {
+              headers: { Authorization: `Bearer ${run.key}` },
+              data: { ...id, ...message },
+            })
+            .catch(() => undefined);
+        const postFrame = (image, pageId) =>
+          request
+            .post(`${base}/api/test-runs/${run.id}/live-view`, {
+              headers: { Authorization: `Bearer ${run.key}`, 'Content-Type': 'application/vnd.piwi.live-frame' },
+              data: liveMessage({ type: 'frame', ...id, call, test, at: Date.now(), page: pageId }, image),
+            })
+            .catch(() => undefined);
+        const send = () =>
+          Promise.all([postFrame(checkout, undefined), postFrame(issuer, 'p2'), post({ type: 'pages', pages, test })]);
+        sending = setInterval(send, 400);
+        await goto(`/test-runs/${run.id}`);
+        await page.getByRole('button', { name: 'Watch worker 1 live' }).first().click({ timeout: 60_000 });
+        const panel = page.getByTestId('lane-panel');
+        await panel.getByTestId('live-frame').waitFor({ timeout: 30_000 });
+        const tabs = panel.getByTestId('desktop-lane-pages');
+        await tabs.waitFor({ timeout: 30_000 });
+        await tabs.getByRole('button', { name: /bank\.example\.test/ }).click();
+        await tabs.getByRole('button', { name: /bank\.example\.test/, pressed: true }).waitFor({ timeout: 30_000 });
+        // The worker's sends stop, so the capture holds the picked page's image.
+        clearInterval(sending);
+        await send();
+        await send();
+        await settle();
+        await shoot(undefined, { of: '[data-testid="lane-panel"]', pad: 0 });
+      } finally {
+        clearInterval(sending);
+        closeStream();
+        await request.patch(`${base}/api/projects/${projectId}`, { data: { liveView: project.liveView === true } });
+        if (run) {
+          await request.post(`${base}/api/test-runs/${run.id}/finish`, {
+            data: { streamToken: run.streamToken, status: 'passed', totalTests: 1 },
           });
         }
       }

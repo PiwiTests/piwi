@@ -10,6 +10,7 @@ import {
   type LiveWorkerId,
 } from '@piwitests/core/live-view';
 import { LANE_LAYERS, readLaneLayers, type LaneLayer } from '@piwitests/core/live-layers';
+import { isLanePageId } from '@piwitests/core/run-view';
 import { readHiddenTiles } from '#shared/live-view';
 
 /**
@@ -50,15 +51,22 @@ export interface LiveWatchAsk {
   layers: LaneLayer[];
   /** Whether the full view has Inspect open: the worker shown in full sends its page's snapshots. */
   inspect?: boolean;
+  /**
+   * The page of the focused worker's lane the full view shows (a tab, as its `pages` list it), null or absent for the
+   * page the lane shows.
+   */
+  page?: string | null;
 }
 
 /**
- * What the instance says a watch shows: `layers`, `inspect` and `hidden` null from an answer that does not say them.
+ * What the instance says a watch shows: `layers`, `inspect` and `hidden` null, and `page` absent, from an answer that
+ * does not say them.
  */
-export type LiveWatchShown = Omit<LiveWatchAsk, 'layers' | 'inspect' | 'hidden'> & {
+export type LiveWatchShown = Omit<LiveWatchAsk, 'layers' | 'inspect' | 'hidden' | 'page'> & {
   hidden: string[] | null;
   layers: LaneLayer[] | null;
   inspect: boolean | null;
+  page?: string | null;
 };
 
 /** How the watch stands: nothing wanted, opening (again), open, or closed with why. */
@@ -75,6 +83,8 @@ export interface LiveWatchEvents {
   state(state: LiveWatchState): void;
   /** The full view asked for could not be shown (`status`, the instance's answer; null for none): the watch stays. */
   focusRefused(focus: LiveWorkerId, status: number | null): void;
+  /** The full view shows `page` in place of the tab asked (the page closed, or its worker streams enough): null for the lane's. */
+  pageShown(page: string | null): void;
   /** Whether the watch's streams bring nothing, not even the instance's heartbeat (`QUIET_MS`). */
   quiet?(quiet: boolean): void;
 }
@@ -155,7 +165,9 @@ export function readLiveWatchShown(answer: unknown): LiveWatchShown | null {
   const layers = readLaneLayers(value.layers);
   const inspect = typeof value.inspect === 'boolean' ? value.inspect : null;
   const hidden = 'hidden' in value ? readHiddenTiles(value.hidden) : null;
-  return { focus, tiles: value.tiles, hidden, size, layers: layers ? heldLayers(layers) : null, inspect };
+  const shown = { focus, tiles: value.tiles, hidden, size, layers: layers ? heldLayers(layers) : null, inspect };
+  if (value.page === null || isLanePageId(value.page)) return { ...shown, page: value.page };
+  return shown;
 }
 
 /** Whether a watch shows anything. */
@@ -223,6 +235,7 @@ export class LiveWatch implements LiveWatchConnection {
       size: heldSize(ask.size),
       layers: heldLayers(ask.layers),
       inspect: ask.inspect === true,
+      page: ask.focus ? (ask.page ?? null) : null,
     };
     if (!wanted(this.ask)) return this.close();
     if (this.halted) return;
@@ -307,8 +320,8 @@ export class LiveWatch implements LiveWatchConnection {
       this.events.state({ kind: 'closed', status, reason: null });
       return;
     }
-    // The stream opens with no tile hidden: a change tells the ones the page hides.
-    this.shown = { ...ask, focus: ask.tiles ? null : ask.focus, hidden: [] };
+    // The stream opens with no tile hidden and the lane's page: a change tells the ones the page hides and the tab.
+    this.shown = { ...ask, focus: ask.tiles ? null : ask.focus, hidden: [], page: null };
     const read = createLiveMessageReader({ maxData: MAX_LIVE_FRAME });
     const reader = response.body.getReader();
     let ended: LiveViewEnd | null = null;
@@ -356,7 +369,7 @@ export class LiveWatch implements LiveWatchConnection {
           if (message.type === 'end' && message.worker === undefined) ended = message.reason;
           else if (message.type === 'end' && this.shown) {
             // The instance shows no full view any more: one asked again is asked anew.
-            this.shown = { ...this.shown, focus: null };
+            this.shown = { ...this.shown, focus: null, page: null };
             if (this.ask.focus && sameWorker(this.ask.focus, message as LiveWorkerId)) {
               this.ask = { ...this.ask, focus: null };
             }
@@ -423,6 +436,9 @@ export class LiveWatch implements LiveWatchConnection {
     }
     if (!sameLayers(ask.layers, this.shown.layers)) body.layers = ask.layers;
     if (!!ask.inspect !== !!this.shown.inspect) body.inspect = !!ask.inspect;
+    // A new focus starts on the lane's page: a tab picked goes with it.
+    const pageShown = 'focus' in body ? null : (this.shown.page ?? null);
+    if (ask.focus && (ask.page ?? null) !== pageShown) body.page = ask.page ?? null;
     // A text asked while the full view takes none is not asked any more.
     if (!ask.layers.includes('text')) this.textTaken = this.textAsks;
     const textAsks = this.textAsks;
@@ -455,12 +471,15 @@ export class LiveWatch implements LiveWatchConnection {
       const layers = 'layers' in body ? ask.layers : this.shown.layers;
       const inspect = 'inspect' in body ? !!ask.inspect : !!this.shown.inspect;
       const hidden = 'hidden' in body ? [...(ask.hidden ?? [])] : this.shown.hidden;
+      // An instance that shows no tabs says no page: the tab asked counts as shown, so it is not asked again.
+      const page = 'page' in body ? (ask.page ?? null) : 'focus' in body ? null : (this.shown.page ?? null);
       this.shown = shown
         ? {
             ...shown,
             layers: shown.layers ?? layers,
             inspect: shown.inspect ?? inspect,
             hidden: shown.hidden ?? hidden,
+            page: shown.page === undefined ? page : shown.page,
           }
         : {
             focus: 'focus' in body ? (ask.focus ? { ...ask.focus } : null) : this.shown.focus,
@@ -469,7 +488,14 @@ export class LiveWatch implements LiveWatchConnection {
             size: 'width' in body ? ask.size : this.shown.size,
             layers,
             inspect,
+            page,
           };
+      // The tab asked is not shown: it is no longer asked, and the page hears which shows.
+      const pageNow = this.shown.page ?? null;
+      if ('page' in body && pageNow !== (ask.page ?? null) && (this.ask.page ?? null) === (ask.page ?? null)) {
+        this.ask = { ...this.ask, page: pageNow };
+        this.events.pageShown(pageNow);
+      }
       // The full view asked is not shown: refused, it is no longer asked, and the page hears why.
       if (!ok && ask.focus && 'focus' in body && !sameAsk(this.shown.focus, ask.focus)) {
         if (sameAsk(this.ask.focus, ask.focus)) this.ask = { ...this.ask, focus: null };

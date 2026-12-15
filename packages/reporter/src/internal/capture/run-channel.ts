@@ -3,12 +3,10 @@ import type { Browser, Page, WorkerInfo } from '@playwright/test';
 import { RECORD_CHANNEL_ENV, lineReader, parseRecordChannel } from '@piwitests/core/ide-recorder';
 import { LANE_THUMBS_PER_SECOND, MAX_FILMSTRIP, type LaneLayer } from '@piwitests/core/live-layers';
 import { LIVE_CALL_LOGS_PER_SECOND, type LiveCallLog } from '@piwitests/core/live-view';
-import { hideKnownValues, hideSecretsInText, hideSecretsInUrl } from '@piwitests/core/mask';
+import { hideKnownValues, hideSecretsInText } from '@piwitests/core/mask';
 import {
   MAX_RUN_EVENT_RATE,
   RUN_CHANNEL_ENV,
-  MAX_LANE_PAGES,
-  MAX_LANE_PAGE_URL,
   RUN_FEATURES,
   POSITIONS_PER_SECOND,
   RUN_HOLDS,
@@ -71,7 +69,7 @@ import {
   laneBarBand,
   lanePageById,
   lanePageNow,
-  lanePages,
+  describeLanePages,
   laneStopped,
   laneWentOn,
   onLanePage,
@@ -1028,16 +1026,7 @@ function pinSink(page: Page): LaneSink {
  */
 function tellPages(again: boolean): void {
   if (!unhearPages || !laneView || !runChannelOpen()) return;
-  const pages = lanePages(MAX_LANE_PAGES).map(({ page, id, shown }) => {
-    const viewport = page.viewportSize();
-    return {
-      page: id,
-      url: hideSecretsInUrl(page.url()).slice(0, MAX_LANE_PAGE_URL),
-      width: viewport?.width ?? null,
-      height: viewport?.height ?? null,
-      shown,
-    };
-  });
+  const pages = describeLanePages();
   const told = JSON.stringify([laneAt().test, pages]);
   if (!again && told === pagesTold) return;
   pagesTold = told;

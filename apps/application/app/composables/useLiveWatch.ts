@@ -31,10 +31,11 @@ export interface LiveTile {
 /** How long Watch all stays on in a hidden tab, which would otherwise keep every worker sending tiles all run. */
 export const LIVE_HIDDEN_CLOSE_MS = 10 * 60_000;
 
-/** What the full view hears of the watch: a message of its worker, its refusal, or how the watch stands. */
+/** What the full view hears of the watch: a message of its worker, its refusal, the tab it shows, or how the watch stands. */
 export type LiveFocusEvent =
   | { kind: 'message'; message: LiveViewerMessage }
   | { kind: 'refused'; status: number | null }
+  | { kind: 'page'; page: string | null }
   | { kind: 'state'; state: LiveWatchState };
 
 /**
@@ -59,6 +60,8 @@ export function useLiveWatch(runId: () => number) {
   const layers = shallowRef<LaneLayer[]>([]);
   /** Whether the lane panel has Inspect open on the full view. */
   const inspect = ref(false);
+  /** The page of the focused worker's lane the full view shows (a tab); null for the page the lane shows. */
+  const page = ref<string | null>(null);
   const state = shallowRef<LiveWatchState>({ kind: 'idle' });
   /** The watch's streams bring nothing, not even the instance's heartbeat: a proxy in front probably holds them. */
   const quiet = ref(false);
@@ -115,8 +118,10 @@ export function useLiveWatch(runId: () => number) {
 
   const events: LiveWatchEvents = {
     message(message) {
-      // A tile is kept while Watch all is on alone: a full view's frames are its worker's tile then too.
-      if ((message.type === 'frame' || message.type === 'refused') && tilesAsked()) keepTile(message);
+      // A tile is kept while Watch all is on alone: a full view's frames are its worker's tile then too, but those of
+      // a page it picked beside the lane's.
+      const tiled = message.type === 'refused' || (message.type === 'frame' && message.page === undefined);
+      if (tiled && tilesAsked()) keepTile(message);
       const worker: LiveWorkerId | undefined =
         message.type === 'hello' || message.worker === undefined
           ? undefined
@@ -146,6 +151,11 @@ export function useLiveWatch(runId: () => number) {
       focus.value = null;
       listener?.hear({ kind: 'refused', status });
     },
+    pageShown(shown) {
+      if (!focus.value) return;
+      page.value = shown;
+      listener?.hear({ kind: 'page', page: shown });
+    },
   };
   let live: LiveWatchConnection | null = null;
   if (import.meta.client && config.public.demoMode) {
@@ -162,8 +172,9 @@ export function useLiveWatch(runId: () => number) {
     size: size.value,
     layers: focus.value ? layers.value : [],
     inspect: !!focus.value && inspect.value,
+    page: focus.value ? page.value : null,
   });
-  watch([focus, size, tiles, hiddenLong, hiddenTiles, layers, inspect], () => live?.want(asked()));
+  watch([focus, size, tiles, hiddenLong, hiddenTiles, layers, inspect, page], () => live?.want(asked()));
   // Tiles no longer asked: none of them stays.
   watch(tilesAsked, (on) => {
     if (!on) keep([]);
@@ -219,6 +230,7 @@ export function useLiveWatch(runId: () => number) {
   function show(worker: LiveWorkerId, hear: (event: LiveFocusEvent) => void): () => void {
     const token = ++tokens;
     listener = { token, hear };
+    page.value = null;
     focus.value = { ...worker };
     resume();
     return () => {
@@ -237,6 +249,11 @@ export function useLiveWatch(runId: () => number) {
   function showLayers(next: readonly LaneLayer[]): void {
     const held = heldLayers(next);
     if (held.join() !== layers.value.join()) layers.value = held;
+  }
+
+  /** The full view shows `next` of its lane's pages (a tab), or the page the lane shows (null). */
+  function showPage(next: string | null): void {
+    page.value = next;
   }
 
   /** The lane panel opens Inspect on the full view, or closes it: the worker sends its page's snapshots while it is open. */
@@ -287,6 +304,7 @@ export function useLiveWatch(runId: () => number) {
     resize,
     showLayers,
     showInspect,
+    showPage,
     askText,
     keep,
     latest,

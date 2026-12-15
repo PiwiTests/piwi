@@ -51,6 +51,9 @@ function open() {
     focusRefused: () => {
       throw new Error('the demo never refuses a view');
     },
+    pageShown: () => {
+      throw new Error('the demo shows no tabs');
+    },
   });
   return { watch, heard, states };
 }
