@@ -32,7 +32,6 @@
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
-import { lanePageName, lanePageSize } from '@piwitests/run-model/pages';
 import { driverOf, givesBack } from '@piwitests/run-model/presence';
 import { canOpenTrace, laneFrameNow, stopIntents } from '@piwitests/run-model/stop';
 import type { DesktopLaneFrame, DesktopRunAnswer } from '../composables/useDesktopRunHub';
@@ -147,11 +146,6 @@ const toast = useToast();
 async function openPageWindow(page: string): Promise<void> {
   const failed = await pageWindow?.(desktopPageWindowAsk(runRef.value, props.worker, page));
   if (failed) toast.add({ title: t('runui_pageWindowFailed'), description: failed, color: 'error' });
-}
-
-/** A page's button's tooltip: its address, and what a click on it does. */
-function pageTitle(page: { page: string; url: string }): string {
-  return t(pinned.value === page.page ? 'runui_laneUnpinTitle' : 'runui_lanePinTitle', { url: page.url });
 }
 
 // ── The frames ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -563,58 +557,14 @@ const note = computed((): { icon?: string; text: string } | null => {
         {{ t('runui_laneInspect') }}
       </UButton>
     </template>
-    <div
-      v-if="pages.length > 1"
-      role="group"
-      :aria-label="t('runui_lanePages')"
-      class="flex flex-wrap items-center gap-1 border-b border-default px-1.5 py-1"
-      data-testid="desktop-lane-pages"
-    >
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        icon="i-lucide-locate"
-        :aria-pressed="!pinned"
-        :aria-disabled="pinning || undefined"
-        :class="pinned ? '' : PRESSED_TOGGLE_CLASS"
-        :title="t('runui_laneFollowTitle')"
-        @click="pinTo(null)"
-      >
-        {{ t('runui_laneFollow') }}
-      </UButton>
-      <template v-for="page in pages" :key="page.page">
-        <UButton
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          :icon="page.shown ? 'i-lucide-monitor-play' : 'i-lucide-app-window'"
-          :aria-pressed="pinned === page.page"
-          :aria-disabled="pinning || undefined"
-          :class="pinned === page.page ? PRESSED_TOGGLE_CLASS : ''"
-          :title="pageTitle(page)"
-          :data-page="page.page"
-          @click="pinTo(pinned === page.page ? null : page.page)"
-        >
-          <span class="max-w-48 truncate">{{ lanePageName(page) }}</span>
-          <span v-if="lanePageSize(page)" class="text-dimmed tabular-nums">{{ lanePageSize(page) }}</span>
-          <span v-if="page.shown" class="sr-only">{{ t('runui_laneShownPage') }}</span>
-        </UButton>
-        <UButton
-          v-if="windowable"
-          size="xs"
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-picture-in-picture-2"
-          class="-ml-1"
-          :title="t('runui_pageWindowOpenTitle')"
-          :aria-label="t('runui_pageWindowOpenPage', { url: page.url })"
-          :data-page-window="page.page"
-          data-testid="desktop-lane-page-window"
-          @click="openPageWindow(page.page)"
-        />
-      </template>
-    </div>
+    <RunLanePageTabs
+      :pages="pages"
+      :pinned="pinned"
+      :busy="pinning"
+      :windowable="windowable"
+      @pin="pinTo"
+      @window="openPageWindow"
+    />
     <DesktopRunLiveImage
       ref="liveImage"
       v-model:picking="picking"

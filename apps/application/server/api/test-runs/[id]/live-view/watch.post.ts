@@ -43,7 +43,7 @@ defineRouteMeta({
               layers: { type: 'array', items: { type: 'string', enum: ['events', 'text', 'filmstrip'] } },
               text: { type: 'boolean', enum: [true] },
               inspect: { type: 'boolean' },
-              page: { type: 'string', nullable: true, pattern: '^p[1-9][0-9]{0,8}$' },
+              page: { type: 'string', nullable: true },
             },
           },
         },

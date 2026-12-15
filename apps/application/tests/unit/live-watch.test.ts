@@ -287,6 +287,37 @@ describe('the run page’s watch', () => {
     expect(watch.id).toBeNull();
   });
 
+  test('asks for the tab its full view picks once open, a new focus starting on the lane’s page', async () => {
+    const { watch, gets, posts } = watcher();
+    watch.want({ focus: LANE, tiles: false, size: null, layers: [], page: 'p2' });
+    await settle();
+    expect(new globalThis.URL(gets[0]!.url, 'http://x').searchParams.has('page')).toBe(false);
+    gets[0]!.write(HELLO);
+    await settle();
+    expect(posts).toEqual([{ watch: WATCH, page: 'p2' }]);
+    // An answer that says no page, as from an instance that shows no tabs: the tab asked is not asked again.
+    watch.want({ focus: LANE, tiles: false, size: null, layers: [], page: 'p2' });
+    await settle();
+    expect(posts).toHaveLength(1);
+    watch.want({ focus: LANE, tiles: false, size: null, layers: [], page: null });
+    await settle();
+    expect(posts.at(-1)).toEqual({ watch: WATCH, page: null });
+    watch.want({ focus: OTHER, tiles: false, size: null, layers: [], page: 'p3' });
+    await settle();
+    expect(posts.at(-1)).toEqual({ watch: WATCH, focus: OTHER, page: 'p3' });
+    // No full view: no tab is asked.
+    watch.want({ focus: null, tiles: true, size: null, layers: [], page: 'p3' });
+    await settle();
+    expect(posts.at(-1)).not.toHaveProperty('page');
+    expect(
+      readLiveWatchShown({ watch: { focus: null, tiles: false, width: 640, height: 400, page: 'p4' } })?.page,
+    ).toBe('p4');
+    expect(readLiveWatchShown({ watch: { focus: null, tiles: false, width: 640, height: 400 } })).not.toHaveProperty(
+      'page',
+    );
+    watch.close();
+  });
+
   test('holds the layers a worker posts beside its call log, in its order, as the instance says them', () => {
     expect(heldLayers(['filmstrip', 'calls', 'events'])).toEqual(['events', 'filmstrip']);
     const watch = { focus: null, tiles: false, width: 640, height: 400 };

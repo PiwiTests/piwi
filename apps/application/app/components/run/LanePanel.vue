@@ -9,7 +9,9 @@
  * log's last lines beside the image, how long the call has run and the elements its locator matches (while the test
  * stands at a stop, the stop as its row says it, `stop`, in their place), and over the image the first one
  * outlined and the point an input action acts on; **Zoom to the element** crops the image around
- * that element, a click on the image zooms where it points.
+ * that element, a click on the image zooms where it points. Over the image, the pages the test has open as tabs
+ * (`RunLanePageTabs`), as the worker lists them to a full view: a tab shows that page's images in place of the test's
+ * page (the watch's `page`), **Follow the test** goes back, and a closed page or a new worker goes back by itself.
  *
  * Under the image, the layers the view asks of the worker while it shows them (`@piwitests/core/live-layers`): the
  * test's filmstrip, one image per call that ended, the whole strip coming to a view that opens late, a click showing
@@ -49,6 +51,7 @@ import {
   type LiveWorkerState,
 } from '#shared/live-view';
 import { readLiveViewSize } from '@piwitests/core/live-view';
+import type { LanePage } from '@piwitests/core/run-view';
 import { MAX_PAGE_EVENTS_PER_SECOND, type LaneLayer, type LaneText, type LaneThumb } from '@piwitests/core/live-layers';
 import { stepLabel } from '@piwitests/core/step-analysis';
 import type { LiveFocusEvent, LiveWatchHandle } from '~/composables/useLiveWatch';
@@ -132,6 +135,13 @@ const watchId = computed(() => props.live.watchId.value);
 const pausedStop = computed(() => (props.stop?.ciPause ? props.stop : null));
 /** **Follow what needs attention**: the page moves the view to a lane whose test failed, got stuck or stopped. */
 const attention = defineModel<boolean>('attention', { default: false });
+
+/** The open pages of the worker's lane, as it last listed them, and the worker that listed them. */
+const lanePages = shallowRef<LanePage[]>([]);
+let pagesWorker: number | null = null;
+/** The page shown in place of the one the lane shows (a tab); null while the view follows the test. */
+const pickedPage = ref<string | null>(null);
+watch(pickedPage, (page) => props.live.showPage(page));
 
 const WAITING = 'Waiting for the first image of the page…';
 /** The oldest a worker's kept tile may be, in ms, for the view to open on it. */
@@ -289,6 +299,9 @@ function connect(): void {
   disconnect();
   testDone = false;
   showImage(null);
+  lanePages.value = [];
+  pagesWorker = null;
+  pickedPage.value = null;
   call.value = null;
   log.value = null;
   endedAt.value = 0;
@@ -356,6 +369,9 @@ function refused(): void {
 }
 
 function onMessage(message: LiveViewerMessage): void {
+  if (message.type === 'pages') return hearPages(message);
+  // A frame of another page than the one picked was on its way as the pick changed.
+  if (message.type === 'frame' && (message.page ?? null) !== pickedPage.value) return;
   if (message.type === 'frame') {
     // The worker went on to its next test: a view of its lane goes on with it, a view of one test ends.
     if (message.test !== null && message.test !== watchedTest.value && !nextTest(message.test)) {
@@ -410,6 +426,17 @@ function onMessage(message: LiveViewerMessage): void {
     if (message.outcome) showOutcome(message.outcome);
     end(LIVE_VIEW_END_TEXT[message.reason], message.reason);
   }
+}
+
+/**
+ * The open pages of the worker's lane, from a reporter that lists them: two or more show as tabs over the image. A page
+ * picked that closed, or another worker's, gives way to the page the lane shows.
+ */
+function hearPages(message: Extract<LiveViewerMessage, { type: 'pages' }>): void {
+  if (pagesWorker !== null && pagesWorker !== message.worker) pickedPage.value = null;
+  pagesWorker = message.worker;
+  lanePages.value = message.pages;
+  if (pickedPage.value && !message.pages.some((page) => page.page === pickedPage.value)) pickedPage.value = null;
 }
 
 /** Keep an image of the test's filmstrip, in its call's place; one of a call the strip holds goes. */
@@ -930,6 +957,7 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
       />
       <div class="grid gap-3 @3xl:grid-cols-[minmax(0,1fr)_minmax(16rem,24rem)] @3xl:items-start">
         <figure class="min-w-0 space-y-2" data-testid="live-view">
+          <RunLanePageTabs :pages="lanePages" :pinned="pickedPage" @pin="pickedPage = $event" />
           <div
             ref="frameBox"
             class="relative aspect-[16/10] w-full overflow-hidden rounded-md border border-default bg-elevated"
