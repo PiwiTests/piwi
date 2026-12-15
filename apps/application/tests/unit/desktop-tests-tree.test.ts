@@ -71,24 +71,29 @@ describe('the tests tree', () => {
       ['tests/cart.spec.ts', 2],
     ]);
     const cart = tree[1]!;
-    expect(cart.case).toEqual({ file: 'tests/cart.spec.ts', line: null, titles: null, project: null });
+    expect(cart.cases).toEqual([{ file: 'tests/cart.spec.ts', line: null, titles: null, project: null }]);
     const [adds, checkout] = cart.children;
-    expect(adds!.children.map((p) => p.case)).toEqual([
+    expect(adds!.children.flatMap((p) => p.cases)).toEqual([
       { file: 'tests/cart.spec.ts', line: 3, titles: ['adds'], project: 'chromium' },
       { file: 'tests/cart.spec.ts', line: 3, titles: ['adds'], project: 'firefox' },
     ]);
-    expect(adds!.case.project).toBeNull();
-    expect(checkout!.case).toEqual({ file: 'tests/cart.spec.ts', line: 7, titles: null, project: null });
-    expect(checkout!.children[0]!.case.titles).toEqual(['checkout', 'pays']);
+    expect(adds!.cases.map((c) => c.project)).toEqual([null]);
+    expect(checkout!.cases).toEqual([{ file: 'tests/cart.spec.ts', line: 7, titles: null, project: null }]);
+    expect(checkout!.children[0]!.cases[0]!.titles).toEqual(['checkout', 'pays']);
+    expect(tree[0]!.cases).toEqual([{ file: 'tests/a-login.spec.ts', line: null, titles: null, project: null }]);
     expect(tree[0]!.children[0]!.children).toEqual([]);
   });
 
-  test('keeps what the search takes, a project qualifier running the test in that project alone', () => {
+  test('keeps what the search takes, a project qualifier running each node in that project alone', () => {
     expect(desktopTestsTree([ADDS, PAYS, SIGNS], { matches: search('tag:smoke') }).map((n) => n.label)).toEqual([
       'tests/cart.spec.ts',
     ]);
-    const firefox = desktopTestsTree([ADDS], { matches: search('project:firefox') });
-    expect(firefox[0]!.children[0]!.case.project).toBe('firefox');
+    const firefox = desktopTestsTree([ADDS, PAYS], { matches: search('project:firefox') });
+    expect(firefox[0]!.cases).toEqual([{ file: 'tests/cart.spec.ts', line: null, titles: null, project: 'firefox' }]);
+    expect(firefox[0]!.children[0]!.cases.map((c) => c.project)).toEqual(['firefox']);
+    expect(firefox[0]!.children[1]!.cases).toEqual([
+      { file: 'tests/cart.spec.ts', line: 7, titles: null, project: 'firefox' },
+    ]);
     expect(desktopTestsTree([ADDS, PAYS, SIGNS], { matches: search('checkout') })[0]!.children[0]!.label).toBe(
       'checkout',
     );
@@ -108,6 +113,22 @@ describe('the tests tree', () => {
     expect(cart.children[0]!.children.map((p) => p.result)).toEqual(['passed', null]);
     expect(desktopTestsTree([ADDS, PAYS, SIGNS], { results, shown: 'failed' })[0]!.children[0]!.label).toBe('checkout');
     expect(desktopTestsTree([ADDS, PAYS, SIGNS], { results, shown: 'notRun' }).map((n) => n.tests)).toEqual([1, 1]);
+  });
+
+  test('runs a node in each project shown when the filters keep some of its projects, and in all when they keep all', () => {
+    const three: DesktopListedTest = { ...ADDS, projects: ['chromium', 'firefox', 'webkit'] };
+    const two = desktopTestsTree([three], { matches: search('-browser:webkit') });
+    expect(two[0]!.cases.map((c) => c.project)).toEqual(['chromium', 'firefox']);
+    expect(two[0]!.children[0]!.cases.map((c) => c.project)).toEqual(['chromium', 'firefox']);
+    const results = desktopLastResults({
+      'desktop-1': runOf(
+        { title: 'cart.spec.ts › adds', project: 'chromium', ok: false },
+        { title: 'cart.spec.ts › checkout › pays', project: 'firefox', ok: false },
+      ),
+    });
+    const failed = desktopTestsTree([ADDS, PAYS], { results, shown: 'failed' });
+    expect(failed[0]!.cases.map((c) => c.project)).toEqual([null]);
+    expect(failed[0]!.children.map((n) => n.cases.map((c) => c.project))).toEqual([['chromium'], ['firefox']]);
   });
 
   test('tells two tests of one title apart by the spec their attempt names', () => {
@@ -131,5 +152,12 @@ describe('the tests tree', () => {
     const watched = new Set([JSON.stringify(['tests/cart.spec.ts', null, null, null])]);
     expect(isWatchedNode(tree[0]!, watched)).toBe(true);
     expect(isWatchedNode(tree[0]!.children[0]!, watched)).toBe(false);
+    const both = desktopTestsTree([{ ...ADDS, projects: ['chromium', 'firefox', 'webkit'] }], {
+      matches: search('-browser:webkit'),
+    })[0]!;
+    const chromium = JSON.stringify(['tests/cart.spec.ts', null, null, 'chromium']);
+    const firefox = JSON.stringify(['tests/cart.spec.ts', null, null, 'firefox']);
+    expect(isWatchedNode(both, new Set([chromium]))).toBe(false);
+    expect(isWatchedNode(both, new Set([chromium, firefox]))).toBe(true);
   });
 });

@@ -20,7 +20,8 @@ again** lists them anew. The search box takes the [test search](/reference/test-
 run in this window. A dot shows each test's last result here.
 
 **Run**, on a file, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you start
-there, its failures held.
+there, its failures held. It runs in the projects the panel shows of it: when the search or the result filter leaves
+out some of its tests' projects, in each project shown alone, and **Run on change** keeps it in those.
 
 ## Run on change
 

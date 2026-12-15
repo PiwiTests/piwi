@@ -1,8 +1,9 @@
 /**
  * The Runs window's Tests panel: a linked folder's tests as a tree (spec, `describe` blocks, test, and a test's
  * projects when it runs in several), filtered by the test lists' search (`#shared/test-search`) and by the last result
- * of each test in the runs the desktop app's hub holds. Each node names the case a run of it takes
- * (`DesktopRunCase`), and the key watch mode keeps it by.
+ * of each test in the runs the desktop app's hub holds. Each node names the cases a run of it takes
+ * (`DesktopRunCase`): the node in every project, or in each project the panel shows of it alone when the filters
+ * leave out some of its tests' projects. Watch mode keeps each case by its key.
  */
 import type { HubAttempt } from '@piwitests/core/run-hub';
 import type { RunAttempts } from '@piwitests/run-model/timeline';
@@ -24,8 +25,8 @@ export interface DesktopTestNode {
   label: string;
   /** From 1; null for a spec. */
   line: number | null;
-  /** What a run of the node takes, and watch mode keeps (`desktopRunCaseKey`). */
-  case: DesktopRunCase;
+  /** What a run of the node takes, and watch mode keeps (`desktopRunCaseKey`): one case, or one per project shown. */
+  cases: DesktopRunCase[];
   /** The tests under it, a test counting once. */
   tests: number;
   /** The worst last result under it: failed, then passed, then skipped; null when none ran here. */
@@ -42,6 +43,15 @@ function worst(a: DesktopTestResult | null, b: DesktopTestResult | null): Deskto
   if (!a) return b;
   if (!b) return a;
   return RANK[a] >= RANK[b] ? a : b;
+}
+
+/**
+ * The cases a run of a node takes: the node in the projects a run without `--project` runs, or, when the projects shown
+ * of its tests are fewer than those its tests run in, the node in each project shown, by name.
+ */
+function nodeCases(base: Omit<DesktopRunCase, 'project'>, shown: ReadonlySet<string>, listed: ReadonlySet<string>) {
+  if (shown.size === listed.size || [...shown].some((p) => p === '')) return [{ ...base, project: null }];
+  return [...shown].sort().map((project) => ({ ...base, project }));
 }
 
 /** An attempt's result once it ended; null while it runs. */
@@ -143,8 +153,16 @@ export function desktopTestsTree(
   const { matches = () => true, shown = 'all', results = new Map() } = options;
   const files = new Map<string, DesktopTestNode>();
   const blocks = new Map<string, DesktopTestNode>();
+  /** Each spec's and block's projects: those shown of its tests, and those its tests shown run in. */
+  const projectsOf = new Map<DesktopTestNode, { file: string; shown: Set<string>; listed: Set<string> }>();
+  const above = (node: DesktopTestNode, file: string) => {
+    let sets = projectsOf.get(node);
+    if (!sets) projectsOf.set(node, (sets = { file, shown: new Set(), listed: new Set() }));
+    return sets;
+  };
   for (const test of tests) {
-    const projects = (test.projects.length ? test.projects : ['']).filter((project) => {
+    const listed = test.projects.length ? test.projects : [''];
+    const projects = listed.filter((project) => {
       return (
         matches(desktopTestSubject(test, project)) && shownResult(desktopTestResult(results, test, project), shown)
       );
@@ -157,7 +175,7 @@ export function desktopTestsTree(
         kind: 'file',
         label: test.file,
         line: null,
-        case: { file: test.file, line: null, titles: null, project: null },
+        cases: [],
         tests: 0,
         result: null,
         children: [],
@@ -178,7 +196,7 @@ export function desktopTestsTree(
           kind: 'describe',
           label: suite.title,
           line: suite.line,
-          case: { file: test.file, line: suite.line, titles: null, project: null },
+          cases: [],
           tests: 0,
           result: null,
           children: [],
@@ -197,12 +215,7 @@ export function desktopTestsTree(
       kind: 'test',
       label: test.title,
       line: test.line,
-      case: {
-        file: test.file,
-        line: test.line,
-        titles,
-        project: projects.length === 1 && test.projects.length > 1 ? projects[0]! : null,
-      },
+      cases: nodeCases({ file: test.file, line: test.line, titles }, new Set(projects), new Set(listed)),
       tests: 1,
       result,
       children:
@@ -212,7 +225,7 @@ export function desktopTestsTree(
               kind: 'project' as const,
               label: project,
               line: test.line,
-              case: { file: test.file, line: test.line, titles, project },
+              cases: [{ file: test.file, line: test.line, titles, project }],
               tests: 1,
               result: projectResults[i] ?? null,
               children: [],
@@ -220,10 +233,16 @@ export function desktopTestsTree(
           : [],
     };
     parent.children.push(node);
-    for (const above of path) {
-      above.tests += 1;
-      above.result = worst(above.result, result);
+    for (const container of path) {
+      container.tests += 1;
+      container.result = worst(container.result, result);
+      const sets = above(container, test.file);
+      for (const project of projects) sets.shown.add(project);
+      for (const project of listed) sets.listed.add(project);
     }
+  }
+  for (const [node, sets] of projectsOf) {
+    node.cases = nodeCases({ file: sets.file, line: node.line, titles: null }, sets.shown, sets.listed);
   }
   return [...files.values()].sort((a, b) => a.label.localeCompare(b.label));
 }
@@ -253,7 +272,7 @@ export function desktopTestRows(
   return rows;
 }
 
-/** Whether a node is watched: its case is among the watched ones. */
+/** Whether a node is watched: each of its cases is among the watched ones. */
 export function isWatchedNode(node: DesktopTestNode, watched: ReadonlySet<string>): boolean {
-  return watched.has(desktopRunCaseKey(node.case));
+  return node.cases.every((c) => watched.has(desktopRunCaseKey(c)));
 }

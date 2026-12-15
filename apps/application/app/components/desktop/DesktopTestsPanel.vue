@@ -3,7 +3,8 @@
  * Desktop shell only: the Runs window's Tests panel. The tests of a project's linked folder, as Playwright lists them
  * (`GET /api/desktop/tests`), as a tree (`desktopTestsTree`): searched as the test lists are (`TestSearchInput`, with
  * `tag:` and `browser:`), and shown by their last result in the runs the hub holds. **Run** on a node starts it in
- * the main window, holding its failures (`POST /api/desktop/tests/run`); **Run on change** keeps it in watch mode, which runs
+ * the main window, in the projects the panel shows of it, holding its failures (`POST /api/desktop/tests/run`);
+ * **Run on change** keeps the same cases in watch mode, which runs
  * it again once a file its spec imports changes (`PUT /api/desktop/tests/watch`), a change during its run queued or
  * stopping that run as **During a run** says. The project shown is kept per window (local storage).
  */
@@ -145,7 +146,7 @@ async function run(node: DesktopTestNode) {
   try {
     const started = await $fetch<{ ref: string } | { refused: string }>('/api/desktop/tests/run', {
       method: 'POST',
-      body: { projectId: projectId.value, cases: [node.case] },
+      body: { projectId: projectId.value, cases: node.cases },
     });
     emit('announce', 'refused' in started ? started.refused : `${node.label} runs.`);
   } catch (error) {
@@ -169,9 +170,13 @@ async function setWatched(cases: DesktopRunCase[], busy?: DesktopWatchBusy) {
 
 function toggleWatch(node: DesktopTestNode) {
   const cases = watched.value?.cases ?? [];
-  const key = desktopRunCaseKey(node.case);
-  const on = watchedKeys.value.has(key);
-  void setWatched(on ? cases.filter((c) => desktopRunCaseKey(c) !== key) : [...cases, node.case]);
+  const keys = new Set(node.cases.map(desktopRunCaseKey));
+  const on = isWatchedNode(node, watchedKeys.value);
+  void setWatched(
+    on
+      ? cases.filter((c) => !keys.has(desktopRunCaseKey(c)))
+      : [...cases, ...node.cases.filter((c) => !watchedKeys.value.has(desktopRunCaseKey(c)))],
+  );
   emit(
     'announce',
     on ? `${node.label} no longer runs on change.` : `${node.label} runs again when a file it imports changes.`,
