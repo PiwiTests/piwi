@@ -5240,4 +5240,109 @@ object Glue {
         ms < 60_000 -> "%.1f s".format(java.util.Locale.ROOT, ms / 1000.0)
         else -> "${ms / 60_000} min ${(ms % 60_000) / 1000} s"
     }
+
+    /** Whether `url` is the lane stream's address as `piwi/laneStream` gives it: the service's hub on this machine alone. */
+    fun isLaneStreamUrl(url: String?): Boolean =
+        url != null && Regex("""^http://127\.0\.0\.1:\d{1,5}/api/lane-stream$""").matches(url)
+
+    /** The longest JPEG the lane stream brings, in bytes (core's `MAX_VIEW_FRAME`): a longer one ends the stream. */
+    const val MAX_LANE_STREAM_FRAME = 384 * 1024
+
+    /** The longest message or line of the lane stream, in bytes: a longer one ends the stream. */
+    private const val MAX_LANE_STREAM_HEAD = 64 * 1024
+
+    /**
+     * The lane stream (`piwi/laneStream`) read as it arrives, in chunks of any size. A run record (the byte 0, the
+     * message's length in 4 bytes, big-endian, the message as UTF-8 JSON, the JPEG's length in 4 bytes, the JPEG) goes
+     * to `frame` as a [LaneFrame] with the JPEG in `bytes`, a line of JSON as a frame that says why none comes
+     * (`refused`); a blank line is skipped. Each is read field by field: [feed] answers false at anything else, or at a
+     * message or a JPEG past its bound, which ends the stream.
+     */
+    class LaneStreamReader(private val frame: (LaneFrame) -> Unit) {
+        private var pending = ByteArray(0)
+        private var size = 0
+
+        fun feed(chunk: ByteArray, length: Int = chunk.size): Boolean {
+            if (size + length > pending.size) pending = pending.copyOf(maxOf(size + length, pending.size * 2))
+            System.arraycopy(chunk, 0, pending, size, length)
+            size += length
+            var at = 0
+            try {
+                while (at < size) {
+                    if (pending[at] == 0.toByte()) {
+                        if (size - at < 5) break
+                        val head = int32(at + 1)
+                        if (head < 0 || head > MAX_LANE_STREAM_HEAD) return false
+                        if (size - at < 9 + head) break
+                        val length = int32(at + 5 + head)
+                        if (length < 1 || length > MAX_LANE_STREAM_FRAME) return false
+                        if (size - at < 9 + head + length) break
+                        val json = String(pending, at + 5, head, Charsets.UTF_8)
+                        val bytes = pending.copyOfRange(at + 9 + head, at + 9 + head + length)
+                        at += 9 + head + length
+                        frame(laneStreamFrame(json, bytes) ?: return false)
+                    } else {
+                        var end = at
+                        while (end < size && pending[end] != '\n'.code.toByte()) end++
+                        if (end == size) {
+                            if (size - at > MAX_LANE_STREAM_HEAD) return false
+                            break
+                        }
+                        val line = String(pending, at, end - at, Charsets.UTF_8)
+                        at = end + 1
+                        if (line.isBlank()) continue
+                        frame(laneStreamFrame(line, null) ?: return false)
+                    }
+                }
+                return true
+            } finally {
+                System.arraycopy(pending, at, pending, 0, size - at)
+                size -= at
+            }
+        }
+
+        private fun int32(at: Int): Int =
+            ((pending[at].toInt() and 0xff) shl 24) or ((pending[at + 1].toInt() and 0xff) shl 16) or
+                ((pending[at + 2].toInt() and 0xff) shl 8) or (pending[at + 3].toInt() and 0xff)
+    }
+
+    /**
+     * A frame of the lane stream, its message read field by field: with its JPEG's `bytes` and its size, or saying why no
+     * frame comes (`refused`) when it has none; null for anything else.
+     */
+    internal fun laneStreamFrame(json: String, bytes: ByteArray?): LaneFrame? {
+        val value = runCatching { JsonParser.parseString(json) }.getOrNull()?.takeIf { it.isJsonObject }?.asJsonObject
+            ?: return null
+        fun text(name: String): String? =
+            value.get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
+        fun whole(name: String, range: IntRange): Int? =
+            value.get(name)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
+                ?.takeIf { it % 1.0 == 0.0 && it >= range.first && it <= range.last }?.toInt()
+        /** A name of at most 256 characters, or null; `false` when it is neither or missing. */
+        fun nameOrNull(name: String): Any? {
+            val field = value.get(name) ?: return false
+            if (field.isJsonNull) return null
+            return text(name)?.takeIf { it.isNotEmpty() && it.length <= 256 } ?: false
+        }
+        if (text("type") != "lane-frame") return null
+        val ref = text("ref")?.takeIf { it.isNotEmpty() && it.length <= 64 } ?: return null
+        val lane = whole("lane", 0..Int.MAX_VALUE) ?: return null
+        val worker = whole("worker", 0..Int.MAX_VALUE) ?: return null
+        val test = nameOrNull("test")
+        val since = nameOrNull("since")
+        if (test == false || since == false) return null
+        if (bytes == null) {
+            val refused = text("refused")?.takeIf { it.isNotEmpty() && it.length <= 1000 } ?: return null
+            return LaneFrame(ref, lane, worker, test as String?, since as String?, refused = refused)
+        }
+        if (bytes.isEmpty() || bytes.size > MAX_LANE_STREAM_FRAME) return null
+        val width = whole("width", 1..16_384) ?: return null
+        val height = whole("height", 1..16_384) ?: return null
+        val page = text("page")?.takeIf { it.isNotEmpty() && it.length <= 64 }
+        val pinned = value.get("pinned")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean && it.asBoolean }
+        return LaneFrame(
+            ref, lane, worker, test as String?, since as String?, width = width, height = height, page = page,
+            pinned = pinned?.let { true }, bytes = bytes,
+        )
+    }
 }

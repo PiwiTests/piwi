@@ -1734,7 +1734,16 @@ data class LaneFrame(
     val refused: String? = null,
     val page: String? = null,
     val pinned: Boolean? = null,
+    /** The JPEG's bytes, of a frame the lane stream brought (`piwi/laneStream`): never on `piwi/laneFrame`. */
+    @Transient val bytes: ByteArray? = null,
 )
+
+/**
+ * `piwi/laneStream`: a byte stream of the frames of the lane the IDE watches (`piwi/laneView`), read on the machine the
+ * service runs on, `GET url` with the token as `Authorization: Bearer`; each ask gives a new token and closes the stream
+ * of the last one. While it is open, `piwi/laneFrame` carries no frame of it. Null `url` while the hub does not listen.
+ */
+data class LaneStreamResult(val url: String? = null, val token: String? = null)
 
 /**
  * `piwi/pickAt`: the element under the point `x`, `y` of the page stopped at `since` (CSS pixels of its viewport: a
@@ -2009,6 +2018,9 @@ interface PiwiLanguageServer : LanguageServer {
 
     @JsonRequest("piwi/lanePin")
     fun lanePin(params: LanePinParams): CompletableFuture<RunControlResult?>
+
+    @JsonRequest("piwi/laneStream")
+    fun laneStream(): CompletableFuture<LaneStreamResult?>
 
     @JsonRequest("piwi/ciWatch")
     fun ciWatch(params: CiWatchParams): CompletableFuture<RunControlResult?>
