@@ -3248,9 +3248,8 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         surfacesChanged: () => runSessions.surfacesChanged(),
         ...(stopsRuns ? { stopRun: stopRunAsked } : {}),
         forwarded: () => hubForwarded,
-        // The lane stream is the client's own, read on this machine: never through a port the client forwards.
         serve: async (req, res, forwarded) =>
-          (!forwarded && laneStream.serve(req, res)) ||
+          laneStream.serve(req, res) ||
           serveRunsWindow(req, res, forwarded, {
             token: runHub?.token ?? '',
             passes: runsWindowPasses,

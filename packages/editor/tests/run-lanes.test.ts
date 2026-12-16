@@ -1290,6 +1290,13 @@ describe('a lane the editor client watches, through the language server', () => 
       expect(await waitFor(() => svc.latest(ref)?.workers[0])).toMatchObject({ watchable: true });
       const given = await svc.client.sendRequest<LaneStreamResult>('piwi/laneStream');
       expect(given.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api\/lane-stream$/);
+      const elsewhere = await new Promise<http.IncomingMessage>((resolve, reject) =>
+        http
+          .get(given.url!, { headers: { Authorization: `Bearer ${given.token}`, Host: 'piwi.example' } }, resolve)
+          .on('error', reject),
+      );
+      elsewhere.resume();
+      expect(elsewhere.statusCode).toBe(403);
       stream = await new Promise<http.IncomingMessage>((resolve, reject) =>
         http.get(given.url!, { headers: { Authorization: `Bearer ${given.token}` } }, resolve).on('error', reject),
       );

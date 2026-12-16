@@ -1092,7 +1092,7 @@ of the lane's running test, `piwi/pageInput` naming that stop goes to the lane's
 watch it; leaving lets go of what its input held there. `RunWorker.watchable` says which workers it takes.
 `piwi/laneStream` gives the client the lane stream's address on the hub and a new token (`LaneStream.grant`, closing
 the stream open), or none while the hub does not listen. The hub serves `GET /api/lane-stream` (`LANE_STREAM_PATH`)
-behind its `Host` check, never through a forwarded port, to a request with no `Origin` and the token as a bearer
+behind its `Host` check, to a request with no `Origin` and the token as a bearer
 (`sameToken`), one stream at a time. While it is open, the panel's frames go there as the Runs window's do (a run record
 per image, a JSON line for a refused one, a blank line every 15 seconds: `laneStreamChunk`), else, or once a write
 fails, on `piwi/laneFrame` in base64 (`laneFrameMessage`); a frame left unread `drainMs` (5 seconds) closes the stream.

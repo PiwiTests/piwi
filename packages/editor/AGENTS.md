@@ -161,8 +161,8 @@ Read [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventi
   `tests/run-hub.test.ts` ("the handshake",
   its Host and Origin cases). ([ARCHITECTURE.md](ARCHITECTURE.md#the-hub))
 - **The editor's hub serves `dist/runs-window/` alone, behind its `Host` check: the page's stream and commands only to
-  its own origin with the hub's token as a bearer, the lane stream with no `Origin`, never forwarded, with
-  `piwi/laneStream`'s last token.** `tests/runs-window.test.ts`, `tests/lane-stream.test.ts`.
+  its own origin with the hub's token as a bearer, the lane stream with no `Origin` and
+  `piwi/laneStream`'s last token.** `runs-window`, `lane-stream` and `run-lanes` tests.
   ([ARCHITECTURE.md](ARCHITECTURE.md#the-runs-windows-page))
 - **A hub command is one of a closed set, checked field by field (`parseHubCommand`), and nothing it asks evaluates
   code, reaches an instance or names a file.** Checked by `tests/run-hub.test.ts` ("the commands").
