@@ -17,6 +17,7 @@ import {
   type PageViewOptions,
 } from '../src/internal/capture/page-view.js';
 import { keyMayPlay, type BarHold } from '../src/internal/capture/run-channel.js';
+import { PixelThread, type PixelJob } from '../src/internal/capture/pixel-thread.js';
 import { jpegBand } from './_helpers.js';
 
 /**
@@ -275,23 +276,22 @@ describe('the pause bar in a live view of its page', () => {
     await page.setContent(PAGE);
     const takeDown = await drawBar();
     const bottom = await barBottom();
-    const jpeg = jpegCodec()!;
-    const encode = jpeg.encode;
-    let encoded = 0;
-    jpeg.encode = (image, quality) => {
-      encoded++;
-      return encode.call(jpeg, image, quality);
+    const run = PixelThread.prototype.run;
+    let painted = 0;
+    PixelThread.prototype.run = function (this: PixelThread, job: PixelJob) {
+      if (job.kind === 'paint') painted++;
+      return run.call(this, job);
     };
     const mask = maskSecretFields(page, { masks: () => [], quality: 50, lightQuality: 30, maxBytes: 192 * 1024 });
     const { view, sent } = await watch((frame, also) => mask.screen(frame, also));
     try {
       const [frame] = await waitFor(() => sent.length > 0 && sent);
-      expect(encoded).toBe(1);
+      expect(painted).toBe(1);
       expect(gray(jpegBand(frame!.data, frame!.height, 2, bottom - 2).mean)).toBe(true);
       // The password field, inside its box: the mask's gray, never its green.
       expect(gray(jpegBand(frame!.data, frame!.height, 310, 350, 50, 330).mean)).toBe(true);
     } finally {
-      jpeg.encode = encode;
+      PixelThread.prototype.run = run;
       await view.close();
       await takeDown();
       await page.close();
@@ -403,7 +403,9 @@ describe('the pause bar in a live view of its page', () => {
       const hold = freshHold(1);
       expect(await keyMayPlay(page, PRESS, hold, never, () => true)).toBe(true);
       expect(hold).toMatchObject({ held: true, sent: true });
-      expect(await page.locator('#__piwi-pause-bar').evaluate((bar) => (bar as unknown as { inert: boolean }).inert)).toBe(true);
+      expect(
+        await page.locator('#__piwi-pause-bar').evaluate((bar) => (bar as unknown as { inert: boolean }).inert),
+      ).toBe(true);
       // A draw the hold is not answered for, as one a navigation takes away, takes none of the message's keys.
       const failed = pauseBarShows(page, Promise.reject(new Error('Execution context was destroyed')));
       expect(await keyMayPlay(page, PRESS, hold, never, () => true)).toBe(false);
@@ -440,7 +442,9 @@ describe('the pause bar in a live view of its page', () => {
       expect(Date.now() - ended).toBeLessThan(1000);
       expect(hold.sent).toBe(false);
       await sleep(300);
-      expect(await page.locator('#__piwi-pause-bar').evaluate((bar) => (bar as unknown as { inert: boolean }).inert)).toBe(false);
+      expect(
+        await page.locator('#__piwi-pause-bar').evaluate((bar) => (bar as unknown as { inert: boolean }).inert),
+      ).toBe(false);
     } finally {
       gone();
       await takeDown();

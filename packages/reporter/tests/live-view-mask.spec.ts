@@ -14,7 +14,7 @@ import { jsonRes, orError, startServer, type FakeServer } from './_helpers.js';
  * one-time code by its `autocomplete`, a password field in a child frame with a border and padding) and that element
  * painted over, and nothing else, through the page's screencast, then through images of the page once the test starts
  * its own screencast and resizes the viewport, which the page keeps. Each image is decoded and its pixels checked.
- * Images that show a masked element go half a second apart at least, and nothing of it shows among the test's steps. A
+ * Images that show a masked element go 200 ms apart at least, and nothing of it shows among the test's steps. A
  * second test's instance names a mask this reporter cannot read: no image goes, and the viewers hear why.
  */
 
@@ -406,9 +406,9 @@ describe('the live view’s masking', () => {
     }
   });
 
-  it('sends the images that show a masked element half a second apart at least, each at its frame’s size', () => {
+  it('sends the images that show a masked element 200 ms apart at least, each at its frame’s size', () => {
     const sent = images();
-    for (let i = 1; i < sent.length; i++) expect(sent[i]!.at - sent[i - 1]!.at).toBeGreaterThanOrEqual(400);
+    for (let i = 1; i < sent.length; i++) expect(sent[i]!.at - sent[i - 1]!.at).toBeGreaterThanOrEqual(160);
     // The screencast's frames and the images taken in their place are the view's size, 640 by 400 at most.
     for (const { image } of sent) {
       expect(image.width).toBeLessThanOrEqual(640);

@@ -287,7 +287,7 @@ What the package does to a user's run, process by process.
   a screenshot through an internal call, which leaves the page's emulation as the test set it, taken apart from every
   change of the page's viewport (**Images apart from viewport changes**, below), and goes at the size
   the view asks: one larger names that size (`PageFrame.fit`), and the mask scales it down in the pass that paints it,
-  one decode and one encode with Playwright's `jpeg-js` (40 to 260 ms of the worker's time an image); the lighter one
+  one decode and one encode with Playwright's `jpeg-js` (40 to 260 ms an image, on the worker's pixel thread); the lighter one
   is scaled before it, as its length is told before the mask. The mask's own screenshot in a frame's place goes within
   both the frame's size and the size the view asks (`size`, `live-mask-viewport.spec.ts`). An image the same as the one
   before goes no further.
@@ -782,7 +782,14 @@ What the package does to a user's run, process by process.
   `tests/live-view-pause-end.spec.ts`, `tests/live-view-pause-worker.spec.ts`).
 - **Each frame is masked before it goes** (`live-mask.ts`): the page's secret fields (`SECRET_FIELD_SELECTOR`) and the
   project's `masks` are read through `internalCall` before and after the frame and painted over with the `jpeg-js` of
-  `playwright-core/lib/utilsBundle`, feature-checked. Without it, a frame that shows one does not go, nor does one of
+  `playwright-core/lib/utilsBundle`, feature-checked, on a thread of the worker process (`pixel-thread.ts`, started on
+  the first image to paint or scale, held only while it has one, its code `pixelKit`'s, which the calling thread runs
+  where the thread cannot start), not the test's: a 1000×640 image holds the test's thread 7 ms from there, 236 ms
+  painted on it. The thread starts with no environment and no Node options of the worker's (`threadOptions`), so a
+  suite's preloads run once; it stops after 30 s without a job and when a job takes 10 s, and is started again after
+  a failure, three times in all. An
+  image that shows a masked element goes 200 ms after the one before at least, or twice its paint's time when that is
+  longer (`tests/pixel-thread.spec.ts`, `tests/live-view-mask.spec.ts`). Without it, a frame that shows one does not go, nor does one of
   a page zoomed in, nor a screenshot of another viewport than the reads measured: after `MAX_MISMATCHED_SHOTS` of
   those since an image last went, the viewers hear that the page's viewport is not the one Playwright set, until an image goes again
   (`tests/live-mask-viewport.spec.ts`).

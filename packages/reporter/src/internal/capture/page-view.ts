@@ -532,13 +532,15 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     lighterAt = now;
     const heavy = last;
     lighter = takeImage(options.lightQuality)
-      .then((shot) => {
+      .then(async (shot) => {
         if (!shot || closed) return;
         // Its length is told before `screen`: it is scaled down here, at the lighter quality.
         const quality = options.lightQuality;
         const data = shot.fit
-          ? (thumbnailOf(shot.data, { ...shot.fit, quality, maxBytes: Number.POSITIVE_INFINITY })?.data ?? shot.data)
+          ? ((await thumbnailOf(shot.data, { ...shot.fit, quality, maxBytes: Number.POSITIVE_INFINITY }))?.data ??
+            shot.data)
           : shot.data;
+        if (closed) return;
         if (data.length > options.maxFrameBytes) return refuse();
         // It stands for the frame too long, which stays the latest: when none goes for it, it is tried again.
         if (heavy) standsFor.set(data, heavy);
@@ -610,11 +612,11 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
         const at = Date.now();
         sharpAt = at;
         sharpShot = takeImage(still.quality)
-          .then((shot) => {
+          .then(async (shot) => {
             if (!shot || closed || given !== before) return;
             const fit = shot.fit;
-            const scaled = fit ? thumbnailOf(shot.data, { ...fit, ...still }) : shot;
-            if (!scaled || scaled.data.length > still.maxBytes) return;
+            const scaled = fit ? await thumbnailOf(shot.data, { ...fit, ...still }) : shot;
+            if (!scaled || closed || given !== before || scaled.data.length > still.maxBytes) return;
             if (fit && (scaled.width > fit.width || scaled.height > fit.height)) return;
             // The screencast paints the page again as the image is taken: that image stands for it.
             imaged = true;

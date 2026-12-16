@@ -5,6 +5,7 @@ import { fitViewSize } from '@piwitests/core/run-view';
 import { locatorOn } from './chain-locator.js';
 import { pageImage } from './page-images.js';
 import type { FrameBox, PageFrame } from './page-view.js';
+import { PixelThread, type JpegJs, type PixelBox } from './pixel-thread.js';
 import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
 
 /**
@@ -15,13 +16,15 @@ import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
  * pause bar), painted in the same pass. The boxes of those elements, and the viewport's size, are read through
  * `internalCall` just after it, and compared with a read made just before the page showed it: a frame whose two reads
  * find no element, and the viewport the frame names, goes as it is; one whose two reads find the same boxes goes with
- * them painted over, two a second at most (`MASKED_SPACING_MS`); any other is replaced by a screenshot taken between two
+ * them painted over, five a second at most, and after one whose paint took long, twice that time
+ * (`MASKED_SPACING_MS`); any other is replaced by a screenshot taken between two
  * reads, which goes, painted over, when those agree and it shows the viewport they measured, at the visual viewport's
  * scale, and no image goes when they do not (the page moved or was resized). A child frame's boxes are placed from its
  * iframe's content box; an iframe drawn at another size than its own (a transform), or whose frame does not answer
  * within `FRAME_READ_MS` (a lazy frame, a busy one), is painted over whole. Each image keeps the size of the frame it
  * stands for, a screenshot taken in its place no larger than the view asks (`size`). The paint is `jpeg-js` as
- * Playwright bundles it: an image is decoded, its boxes filled, scaled down to that size and encoded again. No image
+ * Playwright bundles it, on a thread of the worker process where one starts, not the test's (`pixel-thread.ts`): an image is decoded,
+ * its boxes filled, scaled down to that size and encoded again. No image
  * goes, and the viewers hear why, while an image shows a masked element and there is no `jpeg-js` to paint with, while the page is
  * zoomed in (its visual viewport smaller than its layout viewport, which an image shows and the boxes are read in),
  * while a locator of the project's is one this Playwright cannot build or this reporter cannot read, once the
@@ -32,12 +35,7 @@ import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
  */
 
 /** A box of the page's viewport, in CSS pixels. */
-interface Box {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
+type Box = PixelBox;
 
 /** A read of the masked elements' boxes and of the viewport's size, in CSS pixels, and when it began and ended. */
 interface Read {
@@ -63,16 +61,14 @@ interface FrameRead {
   scale?: number;
 }
 
-/** The least time between two images that show a masked element. */
-const MASKED_SPACING_MS = 500;
+/** The least time between two images that show a masked element; twice the paint's time when that is longer. */
+const MASKED_SPACING_MS = 200;
 /** How old a read made before an image may be for that image to go on it, in milliseconds. */
 const FRESH_MS = 1000;
 /** How many reads are kept to find the one made just before an image. */
 const READS_KEPT = 4;
 /** The most frames of a page whose elements are read: a page with more shows no image. */
 const MAX_FRAMES = 32;
-/** How far a mask reaches past its element's box, in CSS pixels. */
-const PAD = 2;
 /** Two reads of a box, or of a size, agree within this many CSS pixels. */
 const SAME_WITHIN = 1;
 /**
@@ -87,8 +83,6 @@ const MAX_FAILED_READS = 3;
  * hear that no image goes. Screenshots dropped for another reason in between neither count nor start it over.
  */
 export const MAX_MISMATCHED_SHOTS = 3;
-/** The mask's color, in RGB. */
-const MASK_RGB = [96, 96, 96] as const;
 
 const TOO_MANY_FRAMES = `This page has more than ${MAX_FRAMES} frames: the live view cannot check them all for secret fields, so no image of it goes.`;
 const NO_CODEC =
@@ -100,14 +94,10 @@ const OTHER_VIEWPORT = "The page's viewport is not the one Playwright set: no im
 const UNREADABLE_MASKS =
   'The project masks elements this reporter cannot read: no image goes. Update @piwitests/reporter.';
 
-type Image = { width: number; height: number; data: Uint8Array };
-type JpegJs = {
-  decode(data: Buffer, options: { useTArray: true; formatAsRGBA: true }): Image;
-  encode(image: Image, quality: number): { data: Buffer };
-};
-
 /** `jpeg-js` as Playwright bundles it, found on first use; null when this Playwright offers none. */
 let codec: JpegJs | null | undefined;
+/** The thread that paints and scales the images, with that `jpeg-js`; null when there is none. */
+let thread: PixelThread | null | undefined;
 
 /** `jpeg-js` as Playwright bundles it; null when this Playwright offers none. */
 export function jpegCodec(): JpegJs | null {
@@ -119,11 +109,20 @@ export function jpegCodec(): JpegJs | null {
       ? (createRequire(playwright)('playwright-core/lib/utilsBundle') as { jpegjs?: Partial<JpegJs> })
       : null;
     const found = bundle?.jpegjs;
-    if (typeof found?.decode === 'function' && typeof found.encode === 'function') codec = found as JpegJs;
+    if (playwright && typeof found?.decode === 'function' && typeof found.encode === 'function') {
+      codec = found as JpegJs;
+      thread = new PixelThread(playwright, codec);
+    }
   } catch {
     // A Playwright layout without it: an image that shows a masked element does not go.
   }
   return codec;
+}
+
+/** The pixel thread; null when this Playwright offers no `jpeg-js`. */
+function pixels(): PixelThread | null {
+  if (thread === undefined) jpegCodec();
+  return thread ?? null;
 }
 
 /** The masked elements of `frame`: its secret fields and the project's locators, as one locator. */
@@ -354,92 +353,47 @@ function showsViewport(shot: Buffer, read: Pick<Read, 'viewport' | 'scale'>): bo
   );
 }
 
-/** `image` scaled down to `width` by `height`, each pixel the mean of those it covers. */
-function shrink(image: Image, width: number, height: number): Image {
-  const data = new Uint8Array(width * height * 4);
-  const sx = image.width / width;
-  const sy = image.height / height;
-  for (let y = 0; y < height; y++) {
-    const y0 = Math.floor(y * sy);
-    const y1 = Math.max(y0 + 1, Math.min(image.height, Math.floor((y + 1) * sy)));
-    for (let x = 0; x < width; x++) {
-      const x0 = Math.floor(x * sx);
-      const x1 = Math.max(x0 + 1, Math.min(image.width, Math.floor((x + 1) * sx)));
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      for (let yy = y0; yy < y1; yy++) {
-        for (let xx = x0; xx < x1; xx++) {
-          const i = (yy * image.width + xx) * 4;
-          r += image.data[i]!;
-          g += image.data[i + 1]!;
-          b += image.data[i + 2]!;
-        }
-      }
-      const n = (y1 - y0) * (x1 - x0);
-      const o = (y * width + x) * 4;
-      data[o] = r / n;
-      data[o + 1] = g / n;
-      data[o + 2] = b / n;
-      data[o + 3] = 255;
-    }
-  }
-  return { width, height, data };
-}
-
 /**
  * A small image of `data`, a JPEG the view already masked, within `width` by `height` at `quality`, for a filmstrip:
  * scaled down with the `jpeg-js` of Playwright, else the image as it is; null when it is no JPEG, or none smaller than
  * `maxBytes` comes of it.
  */
-export function thumbnailOf(
+export async function thumbnailOf(
   data: Buffer,
   fit: { width: number; height: number; quality: number; maxBytes: number },
-): { data: Buffer; width: number; height: number } | null {
+): Promise<{ data: Buffer; width: number; height: number } | null> {
   const size = jpegSize(data);
   if (!size) return null;
-  const jpeg = jpegCodec();
+  const work = pixels();
   const scale = Math.min(1, fit.width / size.width, fit.height / size.height);
-  if (!jpeg || scale === 1) return data.length <= fit.maxBytes ? { data, ...size } : null;
+  if (!work || scale === 1) return data.length <= fit.maxBytes ? { data, ...size } : null;
+  const width = Math.max(1, Math.round(size.width * scale));
+  const height = Math.max(1, Math.round(size.height * scale));
   try {
-    const image = jpeg.decode(data, { useTArray: true, formatAsRGBA: true });
-    const width = Math.max(1, Math.round(image.width * scale));
-    const height = Math.max(1, Math.round(image.height * scale));
-    const small = jpeg.encode(shrink(image, width, height), fit.quality).data;
+    const small = await work.run({ kind: 'shrink', data, width, height, quality: fit.quality });
     return small.length <= fit.maxBytes ? { data: small, width, height } : null;
   } catch {
     return null;
   }
 }
 
-/** `frame` with `boxes` painted over, at most `size` and at `quality`. */
+/** `frame` with `boxes` painted over, at most `size` and at `quality`, on the pixel thread. */
 function paintBoxes(
-  jpeg: JpegJs,
+  work: PixelThread,
   frame: PageFrame,
   boxes: Box[],
   size: { width: number; height: number },
   quality: number,
-): Buffer {
-  const image = jpeg.decode(frame.data, { useTArray: true, formatAsRGBA: true });
-  const sx = image.width / frame.width;
-  const sy = image.height / frame.height;
-  for (const box of boxes) {
-    const x0 = Math.max(0, Math.floor((box.x - PAD) * sx));
-    const y0 = Math.max(0, Math.floor((box.y - PAD) * sy));
-    const x1 = Math.min(image.width, Math.ceil((box.x + box.width + PAD) * sx));
-    const y1 = Math.min(image.height, Math.ceil((box.y + box.height + PAD) * sy));
-    for (let y = y0; y < y1; y++) {
-      for (let x = x0; x < x1; x++) {
-        const i = (y * image.width + x) * 4;
-        image.data[i] = MASK_RGB[0];
-        image.data[i + 1] = MASK_RGB[1];
-        image.data[i + 2] = MASK_RGB[2];
-        image.data[i + 3] = 255;
-      }
-    }
-  }
-  const fits = image.width <= size.width && image.height <= size.height;
-  return jpeg.encode(fits ? image : shrink(image, size.width, size.height), quality).data;
+): Promise<Buffer> {
+  return work.run({
+    kind: 'paint',
+    data: frame.data,
+    frameWidth: frame.width,
+    frameHeight: frame.height,
+    boxes,
+    size,
+    quality,
+  });
 }
 
 /**
@@ -553,11 +507,11 @@ export async function maskedImage(
   if (!near(width, before.viewport.width) || !near(height, before.viewport.height)) return null;
   if (!showsViewport(shot, after)) return null;
   if (!after.boxes.length) return shot;
-  const jpeg = jpegCodec();
+  const work = pixels();
   const size = jpegSize(shot);
-  if (!jpeg || !size) return null;
+  if (!work || !size) return null;
   try {
-    return paintBoxes(jpeg, { data: shot, width, height, at: Date.now() }, after.boxes, size, options.quality);
+    return await paintBoxes(work, { data: shot, width, height, at: Date.now() }, after.boxes, size, options.quality);
   } catch {
     return null;
   }
@@ -580,7 +534,7 @@ export interface SecretFieldMaskOptions {
 }
 
 export interface SecretFieldMask {
-  /** Whether an image that shows a masked element went less than `MASKED_SPACING_MS` ago: the next one waits. */
+  /** Whether an image that shows a masked element went too short a time ago (`MASKED_SPACING_MS`): the next one waits. */
   readonly resting: boolean;
   /**
    * Whether a screenshot showed another viewport than its reads measured since an image went, fewer times than it takes
@@ -600,6 +554,8 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
   const reads: Read[] = [];
   /** When the latest image that shows a masked element was given to send. */
   let maskedAt = -Infinity;
+  /** How long the next image that shows a masked element waits after it. */
+  let restMs = MASKED_SPACING_MS;
   /** How many reads failed in a row. */
   let failed = 0;
   /** How many screenshots showed another viewport than their reads measured, since an image was sent. */
@@ -625,31 +581,35 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
    * The image to send for a frame its reads agree on, at `size` at most (the size of the frame it stands for): as it
    * is, or with the masked elements' `boxes` and the `also` boxes painted over.
    */
-  const shown = (
+  const shown = async (
     frame: PageFrame,
     boxes: Box[],
     also: FrameBox[],
     size: { width: number; height: number },
-  ): PageFrame | string | null => {
+  ): Promise<PageFrame | string | null> => {
     const own = jpegSize(frame.data);
     const fits = own === null || (own.width <= size.width && own.height <= size.height);
-    const jpeg = jpegCodec();
-    if (!boxes.length && (!jpeg || (fits && !also.length))) {
+    const work = pixels();
+    if (!boxes.length && (!work || (fits && !also.length))) {
       return frame.data.length <= options.maxBytes ? frame : null;
     }
-    if (!jpeg) return NO_CODEC;
+    if (!work) return NO_CODEC;
     let data: Buffer;
+    const painting = Date.now();
     try {
-      data = paintBoxes(jpeg, frame, [...boxes, ...also], size, options.quality);
+      data = await paintBoxes(work, frame, [...boxes, ...also], size, options.quality);
       // A page too heavy for an image at the view's quality is painted at the lighter one.
       if (data.length > options.maxBytes && options.lightQuality !== undefined) {
-        data = paintBoxes(jpeg, frame, [...boxes, ...also], size, options.lightQuality);
+        data = await paintBoxes(work, frame, [...boxes, ...also], size, options.lightQuality);
       }
     } catch {
       return null;
     }
     if (data.length > options.maxBytes) return null;
-    if (boxes.length) maskedAt = Date.now();
+    if (boxes.length) {
+      maskedAt = Date.now();
+      restMs = Math.max(MASKED_SPACING_MS, 2 * (maskedAt - painting));
+    }
     return { ...frame, data };
   };
 
@@ -661,7 +621,7 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
 
   return {
     get resting() {
-      return Date.now() - maskedAt < MASKED_SPACING_MS;
+      return Date.now() - maskedAt < restMs;
     },
     get owesReason() {
       return mismatched > 0 && mismatched < MAX_MISMATCHED_SHOTS;
@@ -679,7 +639,7 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
         showsViewportOf(frame, before) &&
         showsViewportOf(frame, after)
       ) {
-        return sending(shown(frame, after.boxes, (await also?.(frame)) ?? [], size));
+        return sending(await shown(frame, after.boxes, (await also?.(frame)) ?? [], size));
       }
       // No read brackets the frame: a screenshot taken between two reads goes in its place.
       if (page.isClosed()) return null;
@@ -711,7 +671,7 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
         Math.min(size.width, asked.width),
         Math.min(size.height, asked.height),
       );
-      return sending(shown(taken, again.boxes, (await also?.(taken)) ?? [], bound));
+      return sending(await shown(taken, again.boxes, (await also?.(taken)) ?? [], bound));
     },
   };
 }
