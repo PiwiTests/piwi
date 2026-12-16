@@ -55,6 +55,7 @@ import { readLiveViewSize } from '@piwitests/core/live-view';
 import type { LanePage } from '@piwitests/core/run-view';
 import { MAX_PAGE_EVENTS_PER_SECOND, type LaneLayer, type LaneText, type LaneThumb } from '@piwitests/core/live-layers';
 import { stepLabel } from '@piwitests/core/step-analysis';
+import type { LaneMarkBox } from '@piwitests/run-ui/lane-marks';
 import type { LiveFocusEvent, LiveWatchHandle } from '~/composables/useLiveWatch';
 import type { ApiResponse } from '~~/types/api';
 import type { LiveStepInfo } from '~/utils/live-steps';
@@ -154,7 +155,7 @@ const call = ref<LiveCall | null>(null);
 /** When the page looked as the image shows, from a reporter that says it: the browser's paint time, at most the worker's. */
 const frameAt = ref(0);
 /** The element the test waited on last, in its viewport: **Zoom to the element** keeps to it between two calls. */
-const lastTarget = ref<{ box: Box; viewport: { width: number; height: number } } | null>(null);
+const lastTarget = ref<{ box: LaneMarkBox; viewport: { width: number; height: number } } | null>(null);
 /** How the image is zoomed: not at all, twice around a point of it (fractions of its frame), or to the element. */
 const zoom = ref<{ kind: 'point'; x: number; y: number } | { kind: 'element' } | null>(null);
 /** Whether the panel covers the whole window. */
@@ -690,28 +691,8 @@ const textWaiting = computed(() => {
   return 'Reading the page’s text…';
 });
 
-type Box = { x: number; y: number; width: number; height: number };
-/**
- * The overlay's drawing, in the page's viewport pixels: the part of the waiting call's element the image shows, and
- * where an input acts, when the image shows it.
- */
-const overlay = computed(() => {
-  const shown = currentLog.value;
-  if (!shown?.viewport || ended.value || !showsLanePage.value) return null;
-  const { width, height } = shown.viewport;
-  const target = shown.status === 'running' ? (shown.target?.box ?? null) : null;
-  let box: Box | null = null;
-  if (target) {
-    const x = Math.max(0, target.x);
-    const y = Math.max(0, target.y);
-    const right = Math.min(width, target.x + target.width);
-    const bottom = Math.min(height, target.y + target.height);
-    if (right > x && bottom > y) box = { x, y, width: right - x, height: bottom - y };
-  }
-  const at = shown.point;
-  const point = at && at.x >= 0 && at.x <= width && at.y >= 0 && at.y <= height ? at : null;
-  return { viewport: shown.viewport, box, point, radius: Math.max(6, width / 120) };
-});
+/** The marks over the image (run-ui's `laneMarks`): of the call log's call, while the image is of the lane's page. */
+const overlay = computed(() => (ended.value || !showsLanePage.value ? null : laneMarks(currentLog.value)));
 watch(overlay, (drawn) => {
   if (drawn?.box) lastTarget.value = { box: drawn.box, viewport: drawn.viewport };
 });
@@ -944,40 +925,7 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
                 :class="ended ? 'opacity-40' : ''"
                 data-testid="live-frame"
               />
-              <svg
-                v-if="image && overlay"
-                class="pointer-events-none absolute inset-0 size-full"
-                :viewBox="`0 0 ${overlay.viewport.width} ${overlay.viewport.height}`"
-                preserveAspectRatio="xMidYMid meet"
-                aria-hidden="true"
-                data-testid="live-overlay"
-              >
-                <rect
-                  v-if="overlay.box"
-                  :x="overlay.box.x - 3"
-                  :y="overlay.box.y - 3"
-                  :width="overlay.box.width + 6"
-                  :height="overlay.box.height + 6"
-                  rx="4"
-                  fill="none"
-                  stroke="var(--ui-warning)"
-                  stroke-width="3"
-                  stroke-dasharray="8 5"
-                  vector-effect="non-scaling-stroke"
-                  data-testid="live-target-box"
-                />
-                <circle
-                  v-if="overlay.point"
-                  :cx="overlay.point.x"
-                  :cy="overlay.point.y"
-                  :r="overlay.radius"
-                  fill="color-mix(in srgb, var(--ui-error) 35%, transparent)"
-                  stroke="var(--ui-error)"
-                  stroke-width="2"
-                  vector-effect="non-scaling-stroke"
-                  data-testid="live-point"
-                />
-              </svg>
+              <RunLaneMarks v-if="image && overlay" :marks="overlay" />
             </div>
             <!-- Always in the page, empty while images show, so a screen reader announces each change. -->
             <p

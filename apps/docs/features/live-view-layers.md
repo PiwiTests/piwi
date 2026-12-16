@@ -75,7 +75,8 @@ Under a watched page in your editor's view, a CI run's lane included, and, with 
 Piwi Picker's Runs window and the desktop app's tray ([Watch a local test](./watch-running-test)):
 
 - **Why it waits**: the call the test is in, how long it has run, how many elements its locator matches and whether
-  the first is enabled, and the last lines of Playwright's log.
+  the first is enabled, and the last lines of Playwright's log. In the desktop app, the first element is outlined on
+  the live image, with the point a click acts on, as in the dashboard's panel.
 - **Events**: console and uncaught errors, failed requests, requests pending long (`POST /api/checkout pending 17 s`)
   and the errors the backend logged, newest first.
 - **Text**: the page as roles and names, its secret fields hidden, read at each test (**Show the page's text** in the
