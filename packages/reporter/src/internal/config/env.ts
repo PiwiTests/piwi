@@ -32,6 +32,7 @@ const DEFAULTS: PiwiDashboardOptions = {
   sampleAriaOnPass: true,
   uploadManifest: true,
   defaultCapture: true,
+  liveFixtures: true,
   checkBaseUrl: false,
   streaming: true,
   streamingBatchSize: 20,
@@ -95,6 +96,7 @@ export const PIWI_ENV_KEYS = {
   sampleAriaOnPass: 'PIWI_SAMPLE_ARIA_ON_PASS',
   uploadManifest: 'PIWI_UPLOAD_MANIFEST',
   defaultCapture: 'PIWI_DEFAULT_CAPTURE',
+  liveFixtures: 'PIWI_LIVE_FIXTURES',
   checkBaseUrl: 'PIWI_CHECK_BASE_URL',
   inspectOnFailure: 'PIWI_INSPECT_ON_FAIL',
   pickLocatorOnFailure: 'PIWI_PICK_LOCATOR_ON_FAIL',
@@ -383,6 +385,7 @@ const ENV_FALLBACK_SPECS: ReadonlyArray<{
   { option: 'sampleAriaOnPass', env: PIWI_ENV_KEYS.sampleAriaOnPass, kind: 'bool' },
   { option: 'uploadManifest', env: PIWI_ENV_KEYS.uploadManifest, kind: 'bool' },
   { option: 'defaultCapture', env: PIWI_ENV_KEYS.defaultCapture, kind: 'bool' },
+  { option: 'liveFixtures', env: PIWI_ENV_KEYS.liveFixtures, kind: 'bool' },
   { option: 'checkBaseUrl', env: PIWI_ENV_KEYS.checkBaseUrl, kind: 'bool' },
   { option: 'inspectOnFailure', env: PIWI_ENV_KEYS.inspectOnFailure, kind: 'bool' },
   { option: 'pickLocatorOnFailure', env: PIWI_ENV_KEYS.pickLocatorOnFailure, kind: 'bool' },
@@ -665,6 +668,8 @@ export function applyOptionsToEnv(options: PiwiDashboardOptions): void {
   if (options.suite) env[PIWI_ENV_KEYS.suite] = options.suite;
   if (options.keep) env[PIWI_ENV_KEYS.keep] = 'true';
   if (options.checkBaseUrl !== undefined) env[PIWI_ENV_KEYS.checkBaseUrl] = String(options.checkBaseUrl);
+  // Off for a config wrapped again without options too (`npx piwi runs` wraps its copy of the config).
+  if (options.liveFixtures === false) env[PIWI_ENV_KEYS.liveFixtures] = 'false';
   // The capture fixtures read the browser's environment unless this is off.
   if (options.collectEnvironmentInfo === false) env[PIWI_ENV_KEYS.collectEnvironmentInfo] = 'false';
   // Locator capture is part of performance-metric collection; switch it off in

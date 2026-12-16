@@ -6,6 +6,7 @@ import { applyRequestedRunEnv, namesRequestedRun } from '../internal/config/requ
 import { isProbeMode } from '../internal/probe/mode.js';
 import { isFlakeMode, labModeConflict } from '../internal/flake/mode.js';
 import { PIWI_REPORTER_MODULE, isPiwiReporterModule } from '../internal/support/reporter-entry.js';
+import { giveTestTheFixtures } from '../internal/capture/live-fixtures.js';
 import type { PiwiDashboardOptions } from './options.js';
 
 /**
@@ -118,13 +119,20 @@ function resolveSetupModule(): string {
  * explicit value (including `'off'`) is kept. Opt out with `defaultCapture:
  * false` (or `PIWI_DEFAULT_CAPTURE=false`).
  *
- * @param config      The user's Playwright config.
+ * In each worker of a run a hub follows (the desktop app, an editor or
+ * `npx piwi runs`), `test` of `@playwright/test` gets the capture fixtures
+ * before any spec loads, so a spec that does not take them still shows live
+ * (`liveFixtures`, `internal/capture/live-fixtures.ts`).
+ *
+ * @param config     The user's Playwright config.
  * @param piwiOptions Optional Piwi options (serverUrl, projectName, …).
  */
 export function wrapConfig<T extends PlaywrightTestConfig>(config: T, piwiOptions?: PiwiDashboardOptions): T {
   if (piwiOptions) applyOptionsToEnv(piwiOptions);
   // A requested run's overrides also go over what the config put in the environment itself (a `.env` file).
   else if (namesRequestedRun(process.env)) applyRequestedRunEnv(process.env);
+  // In a worker of a run a hub follows, `test` of `@playwright/test` gets the capture fixtures before any spec loads.
+  giveTestTheFixtures(piwiOptions?.liveFixtures);
 
   // Piwi's module runs first so the run is registered before the user's own
   // globalSetup, showing as "initializing" on the dashboard while that setup runs.

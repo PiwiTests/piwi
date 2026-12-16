@@ -1282,6 +1282,13 @@ const INSTRUMENTED_CONTEXTS = new WeakSet<BrowserContext>();
 /** The instrumented contexts still open in this worker, whichever test or hook opened them. */
 const OPEN_CONTEXTS = new Set<BrowserContext>();
 const PATCHED_BROWSERS = new WeakSet<Browser>();
+/**
+ * The tests whose `page` fixture of these fixtures has run: a `test` that holds them twice (extended again, or
+ * `base.extend(piwiFixtures)` on a `test` that `wrapConfig` gave them) runs the outer one as its page alone.
+ */
+const PAGE_FIXTURE_TESTS = new WeakSet<TestInfo>();
+/** The prototypes of Playwright's records of `test` whose `_currentSuite` gives the capture fixtures (`givePiwiFixtures`). */
+const GIVEN_PROTOTYPES = new WeakSet<object>();
 
 // O(1) membership for the proxy `get` trap below, which runs on every property
 // access of every wrapped locator. The source arrays from locator-healing are
@@ -4483,6 +4490,13 @@ export const piwiFixtures: Fixtures<
     use: UseFn<Page>,
     testInfo: TestInfo,
   ) => {
+    if (testInfo) {
+      if (PAGE_FIXTURE_TESTS.has(testInfo)) {
+        await use(page);
+        return;
+      }
+      PAGE_FIXTURE_TESTS.add(testInfo);
+    }
     instrumentPage(page);
     // The page is still blank: what the browser reports of itself, once per worker and project, from a test that
     // runs with the project's own options.
@@ -4697,6 +4711,69 @@ async function recordFlakeAttempt(flake: NonNullable<CaptureSink['flake']>, test
       conditions: installed ? installed.reports() : unappliedReports(flake.plan),
     }),
   );
+}
+
+/** Playwright's own record of a `test` (internal): the fixtures each test it declares, and each `extend` of it, takes. */
+interface TestTypeRecord {
+  fixtures: unknown[];
+  test: unknown;
+}
+
+/** The record Playwright keeps of `test` under its own symbol (internal), feature-checked; null where none reads so. */
+export function testTypeRecord(test: unknown): TestTypeRecord | null {
+  if (typeof test !== 'function') return null;
+  for (const symbol of Object.getOwnPropertySymbols(test)) {
+    const value = (test as unknown as Record<symbol, unknown>)[symbol];
+    if (!value || typeof value !== 'object') continue;
+    const record = value as Partial<TestTypeRecord>;
+    if (Array.isArray(record.fixtures) && record.test === test) return record as TestTypeRecord;
+  }
+  return null;
+}
+
+/**
+ * The capture fixtures as the one entry `givePiwiFixtures` adds to a record's fixtures: the same entry in every record,
+ * its fixtures a copy of `piwiFixtures`, so `mergeTests`, which leaves out an entry whose fixtures object the merged
+ * test holds already, never takes it for a `test.extend(piwiFixtures)` of the user's.
+ */
+const GIVEN_FIXTURES = { fixtures: { ...piwiFixtures }, location: { file: __filename, line: 1, column: 1 } };
+
+/**
+ * Put the given entry last in `record`'s fixtures where they hold every entry of `test`'s own (`baseEntries`), and
+ * take it out of them elsewhere: the record's other entries stay as the main process holds them.
+ */
+function holdGivenFixtures(record: TestTypeRecord, baseEntries: readonly unknown[]): void {
+  const fixtures = record.fixtures;
+  for (let at = fixtures.indexOf(GIVEN_FIXTURES); at !== -1; at = fixtures.indexOf(GIVEN_FIXTURES)) {
+    fixtures.splice(at, 1);
+  }
+  if (baseEntries.every((entry) => fixtures.includes(entry))) fixtures.push(GIVEN_FIXTURES);
+}
+
+/**
+ * Give the tests made from `test` the capture fixtures, through Playwright's records of them (`testTypeRecord`): the
+ * prototype's `_currentSuite`, which each `test()`, hook, `describe` and `use` calls as it declares, puts one entry last
+ * in the fixtures of the record declaring (`holdGivenFixtures`), whichever way its spec imports `test` and whenever
+ * the record was made, a file the config imports included. A record made from `test` declares with the fixtures the
+ * main process lists it with, and then this entry, so records that share a worker in Playwright's plan hold the same
+ * worker fixtures in the worker too; a record that does not hold all of `test`'s own fixtures (`_baseTest`) is left as
+ * it is. Returns whether they are given; false, changing nothing, where the record or `_currentSuite` does not read as
+ * Playwright's.
+ */
+export function givePiwiFixtures(test: unknown): boolean {
+  const record = testTypeRecord(test);
+  const proto = record ? (Object.getPrototypeOf(record) as Record<string, unknown> | null) : null;
+  const currentSuite = proto?._currentSuite;
+  if (!record || !proto || typeof currentSuite !== 'function') return false;
+  if (!GIVEN_PROTOTYPES.has(proto)) {
+    const baseEntries = record.fixtures.filter((entry) => entry !== GIVEN_FIXTURES);
+    proto._currentSuite = function (this: TestTypeRecord, ...args: unknown[]) {
+      if (Array.isArray(this?.fixtures)) holdGivenFixtures(this, baseEntries);
+      return currentSuite.apply(this, args);
+    };
+    GIVEN_PROTOTYPES.add(proto);
+  }
+  return true;
 }
 
 /**

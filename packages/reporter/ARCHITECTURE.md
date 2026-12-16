@@ -13,18 +13,18 @@ public surface), it's the **public API** and changing it is a breaking
 change. Everything under **`src/internal/`** is private plumbing, except the
 capture modules the dashboard's own tests import (see [Build output](#build-output)).
 
-| Public surface | Where | What |
-|---|---|---|
-| `PiwiDashboardReporter` (default + named) | `public/reporter.ts` | the Playwright reporter |
-| `wrapConfig` | `public/config-wrapper.ts` | injects the reporter and the global setup into a Playwright config |
-| `createGlobalSetup` | `public/global-setup.ts` | registers the run before the user's own `globalSetup`, after checking the `baseURL` of each top-level project when `checkBaseUrl` is on |
-| `resolveSelection` | `public/selection.ts` | resolves `PIWI_SELECTION` from an ESM config, returns a grep and stamps the run |
-| `piwiFixtures`, `extendPiwiFixtures` | `internal/capture/capture-fixtures.ts`, re-exported by `index.ts` | the capture fixtures (imported from `@piwitests/reporter`) |
-| `piwiAiFixtures`, `extendPiwiAi` | `internal/ai/ai-fixtures.ts`, re-exported by `index.ts` | the AI-step fixtures (`page.piwiLocator`, `page.piwiRun`), replayed from committed artifacts |
-| `PiwiDashboardOptions`, `PlaywrightTestConfig` | `public/options.ts` | the options type (types) |
-| `PiwiFixtures`, `PiwiWorkerFixtures`, `PiwiAi`, `AiMode`, `AiOnMiss` | `internal/capture/capture-fixtures.ts`, `internal/ai/ai-fixtures.ts` | the fixtures' types |
-| `ResolveSelectionResult`, `ResolveSelectionOptions` | `public/selection.ts` | `resolveSelection`'s types |
-| `PiwiConfig`, `PiwiCodegenConfig` | `public/piwi-config.ts` | the `'@piwi'` section of a Playwright config, which the editor service reads |
+| Public surface                                                       | Where                                                                | What                                                                                                                                    |
+| -------------------------------------------------------------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `PiwiDashboardReporter` (default + named)                            | `public/reporter.ts`                                                 | the Playwright reporter                                                                                                                 |
+| `wrapConfig`                                                         | `public/config-wrapper.ts`                                           | injects the reporter and the global setup into a Playwright config                                                                      |
+| `createGlobalSetup`                                                  | `public/global-setup.ts`                                             | registers the run before the user's own `globalSetup`, after checking the `baseURL` of each top-level project when `checkBaseUrl` is on |
+| `resolveSelection`                                                   | `public/selection.ts`                                                | resolves `PIWI_SELECTION` from an ESM config, returns a grep and stamps the run                                                         |
+| `piwiFixtures`, `extendPiwiFixtures`                                 | `internal/capture/capture-fixtures.ts`, re-exported by `index.ts`    | the capture fixtures (imported from `@piwitests/reporter`)                                                                              |
+| `piwiAiFixtures`, `extendPiwiAi`                                     | `internal/ai/ai-fixtures.ts`, re-exported by `index.ts`              | the AI-step fixtures (`page.piwiLocator`, `page.piwiRun`), replayed from committed artifacts                                            |
+| `PiwiDashboardOptions`, `PlaywrightTestConfig`                       | `public/options.ts`                                                  | the options type (types)                                                                                                                |
+| `PiwiFixtures`, `PiwiWorkerFixtures`, `PiwiAi`, `AiMode`, `AiOnMiss` | `internal/capture/capture-fixtures.ts`, `internal/ai/ai-fixtures.ts` | the fixtures' types                                                                                                                     |
+| `ResolveSelectionResult`, `ResolveSelectionOptions`                  | `public/selection.ts`                                                | `resolveSelection`'s types                                                                                                              |
+| `PiwiConfig`, `PiwiCodegenConfig`                                    | `public/piwi-config.ts`                                              | the `'@piwi'` section of a Playwright config, which the editor service reads                                                            |
 
 Two **external contracts** beyond the npm API:
 
@@ -53,6 +53,22 @@ What the package does to a user's run, process by process.
   token) turns the reporter off for the run. Its workers get the same: `applyRequestedRunEnv` writes their
   variables last, in `applyOptionsToEnv` (each worker loads the config again) and in `onBegin`, and takes the
   config's server and credentials out of their environment (`tests/requested-run.spec.ts`).
+- The capture fixtures for a spec that does not take them (`internal/capture/live-fixtures.ts`): in a worker of a run a
+  hub follows (`runChannelRef`: the desktop app, an editor, `npx piwi runs`), `wrapConfig` gives the tests made from
+  `test` of `@playwright/test` the capture fixtures as the worker loads the config, before any spec, unless
+  `liveFixtures` is off (`givePiwiFixtures`). It wraps `_currentSuite` on the prototype of Playwright's records of
+  `test` (`test[Symbol('testType')]`, read as the symbol-keyed object whose `test` is `test`), which every `test()`,
+  hook, `describe` and `use` calls as it declares: the record declaring gets one entry last in its fixtures, the same
+  entry in every record, its fixtures a copy of `piwiFixtures` so `mergeTests` never drops a user's
+  `extend(piwiFixtures)` against it, and a copy an `extend` or `mergeTests` made of an earlier record moves to the end.
+  So the record's other entries are those the main process lists it with, in their order, whichever way its spec
+  imports `test` and whenever the record was made (in a file the config imports, an ES module): records that share a
+  worker in the main process's plan share a pool digest in the worker too, which `FixtureRunner.setPool` requires. A
+  record that does not hold every entry of `test`'s own (`_baseTest`, `_utilityTest`, without `browser`) gets none.
+  A `test` that holds the fixtures twice (`extendPiwiFixtures`, `base.extend(piwiFixtures)`) runs each once: an
+  override that does not ask for itself replaces the fixture of the same name, and of the two that do, `browser`
+  patches a browser once and `page` runs as its page alone for a test it ran for (`PAGE_FIXTURE_TESTS`)
+  (`tests/live-fixtures-run.spec.ts`, `tests/live-fixtures.spec.ts`).
 - `piwi-*` testInfo attachment names (`internal/capture/attachments.ts`), temp files in
   `os.tmpdir()` (owner-only, never written through a link nor waited on as a named pipe,
   and read back only when this user owns them, a check Windows skips: `internal/support/private-file.ts`,
@@ -1273,13 +1289,13 @@ metadata at `onBegin` so every submit path carries it (`public/reporter.ts`), an
 has the capture fixtures act on the matching test only. A run is one or the
 other: setting both stops it with a message (`labModeConflict`).
 
-| | Probe mode | Flake mode |
-|---|---|---|
-| Switched on by | `PIWI_PROBE=1` + `PIWI_PROBE_PLAN` | `PIWI_FLAKE_PLAN` (one arm's plan) |
-| Results | `PIWI_PROBE_RESULTS`, one line per probed test | `PIWI_FLAKE_RESULTS`, one line per finished attempt of the target and of an `alongside`/`after` companion |
-| Plan format | `internal/probe/plan.ts` | `@piwitests/core/flake-plan` (`parseFlakePlan`, shared with the dashboard and the CLI) |
-| Test match | file + title (+ describe path) | the same, plus the plan's Playwright project |
-| Run stamp | `piwiProbe: true` | `piwiFlakeLab: { experimentId, armId }` |
+|                | Probe mode                                     | Flake mode                                                                                                |
+| -------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Switched on by | `PIWI_PROBE=1` + `PIWI_PROBE_PLAN`             | `PIWI_FLAKE_PLAN` (one arm's plan)                                                                        |
+| Results        | `PIWI_PROBE_RESULTS`, one line per probed test | `PIWI_FLAKE_RESULTS`, one line per finished attempt of the target and of an `alongside`/`after` companion |
+| Plan format    | `internal/probe/plan.ts`                       | `@piwitests/core/flake-plan` (`parseFlakePlan`, shared with the dashboard and the CLI)                    |
+| Test match     | file + title (+ describe path)                 | the same, plus the plan's Playwright project                                                              |
+| Run stamp      | `piwiProbe: true`                              | `piwiFlakeLab: { experimentId, armId }`                                                                   |
 
 Both apply route changes through `internal/probe/interception.ts`: one
 `page.route('**/*')` handler walks a list of rules. Each rule has a matcher over

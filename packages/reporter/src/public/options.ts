@@ -301,6 +301,19 @@ export interface PiwiDashboardOptions {
    * stand.
    */
   defaultCapture?: boolean;
+  /**
+   * When installed via `wrapConfig`, give `test` of `@playwright/test` the
+   * capture fixtures in each worker of a run the desktop app, an editor or
+   * `npx piwi runs` follows, so a spec that does not take them still shows
+   * its pages live in the Runs window and the editors' views, whichever way
+   * it imports `test` and whatever `test.extend` or `mergeTests` it makes of
+   * it, a file the config imports included. A run nothing follows, a CI run
+   * included, is never changed.
+   * Defaults to `true`. Set to `false` (or `PIWI_LIVE_FIXTURES=false`) to
+   * leave `test` as it is; `npx piwi runs` still gives the `test` a spec
+   * imports by name the fixtures for its own runs.
+   */
+  liveFixtures?: boolean;
 
   // ── App under test ─────────────────────────────────────────────────────────
   /**

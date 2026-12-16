@@ -27,6 +27,11 @@ responsibilities.
      (`tests/terminal-run.spec.ts`); and outside CI `PIWI_STOP_NOTES` (`internal/support/stop-notes.ts`,
      `tests/stop-text.spec.ts`), and with a failure-time overlay armed `PIWI_TEST_RETRIES`, each test's retry rules,
      removed in `onEnd` (`internal/capture/inspect-on-failure.ts`, `tests/inspect-on-failure.spec.ts`);
+   - in a worker of a run a hub follows (`runChannelRef`), unless `liveFixtures` is off, `_currentSuite` of the
+     prototype of Playwright's records of `test` wrapped as `wrapConfig` runs, to put the capture fixtures last in each
+     record made from `test` as it declares, its other entries as the main process lists them, so tests that share a
+     worker in its plan keep one pool digest; a `test` holding them twice runs each once
+     (`internal/capture/live-fixtures.ts`, `tests/live-fixtures-run.spec.ts`, `tests/live-fixtures.spec.ts`);
    - the one read of each worker's first page per project, on `about:blank` before the test navigates, through
      `internalCall`, attached as `piwi-environment` (`internal/capture/browser-environment.ts`), and the two
      `GET /__piwi/environment` requests to each instrumented origin, as a test first reaches it and as the last test ends
