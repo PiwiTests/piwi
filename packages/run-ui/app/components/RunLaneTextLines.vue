@@ -31,7 +31,7 @@ watch([() => props.ranges, () => props.lines], showFirst, { flush: 'post' });
     role="region"
     tabindex="0"
     :aria-label="words.t('runui_laneTextLabel')"
-    class="relative max-h-72 overflow-auto rounded-md border border-default bg-elevated px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted @3xl:max-h-[min(32rem,60svh)]"
+    class="relative max-h-72 overflow-auto rounded-md border border-default bg-elevated px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted focus-visible:outline-2 focus-visible:outline-primary @3xl:max-h-[min(32rem,60svh)]"
     data-testid="live-text"
   >
     <div

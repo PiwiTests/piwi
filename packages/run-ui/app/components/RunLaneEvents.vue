@@ -15,7 +15,7 @@ const props = defineProps<{
     event: PageEvent;
     backend?: ReadonlyArray<{ level: 'error' | 'warning'; text: string }>;
   }>;
-  /** What the list does not show, in a sentence of the host's words; null for nothing. */
+  /** What the list does not show, in the host's words, its sentences ended; null for nothing. */
   leftOut?: string | null;
 }>();
 
@@ -55,11 +55,12 @@ const said = computed(() =>
             class="font-mono whitespace-pre-wrap break-words"
             data-testid="live-event-backend"
           >
-            <span class="font-sans text-muted">{{ logged.label }}:</span> {{ logged.text }}
+            <span class="font-sans text-muted">{{ logged.label }}</span
+            >{{ ' ' }}{{ logged.text }}
           </p>
         </div>
       </li>
     </ul>
-    <p v-if="leftOut" class="text-xs text-muted" data-testid="live-events-left-out">{{ leftOut }}.</p>
+    <p v-if="leftOut" class="text-xs text-muted" data-testid="live-events-left-out">{{ leftOut }}</p>
   </div>
 </template>

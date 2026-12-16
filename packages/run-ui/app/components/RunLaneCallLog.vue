@@ -8,6 +8,8 @@ const props = defineProps<{
   lines: readonly string[];
   /** The call the lines are of: a new one follows the last line again. */
   call: string | null;
+  /** A short box, for a view under a tile. */
+  compact?: boolean;
 }>();
 
 const words = useRunUiWords();
@@ -36,7 +38,8 @@ onMounted(() => {
     ref="box"
     role="region"
     tabindex="0"
-    class="m-0 max-h-48 overflow-auto rounded-md border border-default bg-elevated px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted sm:max-h-72 @3xl:max-h-[min(32rem,60svh)]"
+    class="m-0 overflow-auto rounded-md border border-default bg-elevated px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted focus-visible:outline-2 focus-visible:outline-primary"
+    :class="compact ? 'max-h-40' : 'max-h-48 sm:max-h-72 @3xl:max-h-[min(32rem,60svh)]'"
     :aria-label="words.t('runui_laneCallLogLabel')"
     data-testid="live-call-log"
     @scroll="onScroll"

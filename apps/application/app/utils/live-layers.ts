@@ -10,7 +10,7 @@ import { MAX_FILMSTRIP, type LaneThumb, type PageEvent } from '@piwitests/core/l
  * - the test's filmstrip, one image per call, by the call's place in the strip (`addLaneThumb`): an image of a call the
  *   strip holds is let go, as the worker sends the strip again to each watch that comes later.
  *
- * The page's text is run-ui's (`@piwitests/run-ui/lane-text`, `RunLaneText`), as every lane view shows it.
+ * The page's text is run-ui's (`RunLaneText` and its `lane-text` module), as every lane view shows it.
  */
 
 /** The most page events the panel lists: older ones are let go, and counted. */

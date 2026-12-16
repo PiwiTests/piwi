@@ -67,7 +67,7 @@ const ids = { calls: useId(), events: useId(), text: useId(), film: useId() };
 </script>
 
 <template>
-  <div v-if="layers" class="grid gap-2.5" data-testid="desktop-lane-layers">
+  <div v-if="layers" class="@container grid gap-2.5" data-testid="desktop-lane-layers">
     <section class="grid gap-1 min-w-0" :aria-labelledby="ids.calls">
       <h4 :id="ids.calls" class="text-xs font-semibold text-muted">{{ words.say('runs_layerCalls') }}</h4>
       <p v-if="!wait" class="text-xs text-muted">{{ words.say('runs_callNone') }}</p>
@@ -80,7 +80,7 @@ const ids = { calls: useId(), events: useId(), text: useId(), film: useId() };
         </p>
         <RunLaneCallState v-if="layers.log" :log="layers.log" data-testid="desktop-lane-call-state" />
         <p v-if="wait.error" class="text-xs text-error break-words">{{ wait.error }}</p>
-        <RunLaneCallLog :lines="wait.lines" :call="layers.log?.id ?? null" class="max-h-40" />
+        <RunLaneCallLog :lines="wait.lines" :call="layers.log?.id ?? null" compact />
       </template>
     </section>
 

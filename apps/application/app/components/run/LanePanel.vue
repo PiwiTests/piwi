@@ -681,7 +681,7 @@ const eventsLeftOut = computed(() => {
   const said: string[] = [];
   if (dropped) said.push(`${dropped} more not sent: a worker sends ${MAX_PAGE_EVENTS_PER_SECOND} a second at most`);
   if (letGo) said.push(`${letGo} older ones let go: the list keeps the latest ${MAX_SHOWN_EVENTS}`);
-  return said.join('. ');
+  return said.length ? `${said.join('. ')}.` : '';
 });
 /** What the text says while none shows. */
 const textWaiting = computed(() => {
@@ -1146,7 +1146,13 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
               <p v-if="pageText && 'refused' in pageText" class="text-xs text-muted" data-testid="live-text-refused">
                 {{ pageText.refused }}
               </p>
-              <p v-else-if="!pageText" class="text-xs text-muted" data-testid="live-text-waiting">{{ textWaiting }}</p>
+              <p
+                v-else-if="!(pageText && 'text' in pageText && pageText.text.text)"
+                class="text-xs text-muted"
+                data-testid="live-text-waiting"
+              >
+                {{ textWaiting }}
+              </p>
             </template>
           </RunLaneText>
         </template>

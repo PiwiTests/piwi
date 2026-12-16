@@ -1235,7 +1235,7 @@ test.describe('Live view of a run', () => {
       await expect(events).toHaveCount(3);
       await expect(events.nth(0)).toContainText('Failed request');
       await expect(events.nth(0).getByTestId('live-event-backend')).toContainText(
-        'Backend error: NullReferenceException in OrderService',
+        'Backend error NullReferenceException in OrderService',
       );
       await expect(events.nth(1)).toContainText('Pending request');
       await expect(events.nth(1)).toContainText('POST https://shop.test/api/orders pending for 17s');

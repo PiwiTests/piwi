@@ -19,7 +19,7 @@ const props = defineProps<{
   text: string | null;
   /** The title of the call the view shows, whose element the text's lines that name it are ringed for. */
   call?: string | null;
-  /** Where the text came from, in a sentence of the host's words. */
+  /** Where the text came from, in the host's words, on a line of its own. */
   source?: string | null;
 }>();
 /** What the search looks for, which the host may keep. */
@@ -56,8 +56,8 @@ const found = computed(() => laneTextMatches(lines.value, query.value));
     <slot name="status" />
     <template v-if="lines.length">
       <RunLaneTextLines :lines="lines" :ranges="found?.ranges ?? null" :targets="targets" />
+      <p v-if="source" class="text-xs text-muted" data-testid="live-text-source">{{ source }}</p>
       <p class="text-xs text-muted">
-        <template v-if="source">{{ source }}. </template>
         <RunUiText name="runui_laneTextHidden">
           <template #hidden><code>&lt;hidden&gt;</code></template>
         </RunUiText>
