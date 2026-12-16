@@ -1144,7 +1144,7 @@ export class RunSessions {
       const own = worker.browserCost;
       const browser = own && fresh.includes(own) && shared.get(browserKey(own)) === 1 ? own.cpu : null;
       if (!tree && browser === null) continue;
-      const cpu = Math.round(((tree?.cpu ?? 0) + (browser ?? 0)) * 100) / 100;
+      const cpu = Math.min(4096, Math.round(((tree?.cpu ?? 0) + (browser ?? 0)) * 100) / 100);
       lanes.push({ lane: worker.parallelIndex, cpu, memoryBytes: tree?.memoryBytes ?? null });
     }
     if (!lanes.length) return;

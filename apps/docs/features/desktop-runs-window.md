@@ -21,9 +21,9 @@ small tile costs the run less than a large one; a tile scrolled out of sight get
 is not the page as it is now: between two tests, or across a step. While the run goes on, a tile's bar also says what
 its worker and the browsers it started use now: the CPU as a share of one core (`150% CPU` is a core and a half),
 each second on Linux and every few seconds on macOS and Windows, and the memory, every few seconds (PSS on Linux,
-resident memory elsewhere). A Chromium the worker connects to on your machine (`connectOptions` to `localhost`, such
-as `npx playwright run-server` or a container's port) adds its CPU each second, but not its memory; a browser server
-several workers share is left out of each.
+resident memory elsewhere). A Chromium the worker connects to at a `localhost` address (`connectOptions`, such as
+`npx playwright run-server` or a container's port) adds its CPU each second, but not its memory, counted as this
+machine's even when the port forwards elsewhere; a browser several workers share is left out of each.
 
 <figure>
   <img src="/screenshots/desktop-runs-window.png" alt="The desktop app's Runs window during a run of four workers, its Tests panel on the left listing a linked folder's spec files, describes and tests with their last result, one test set to run on change: each worker a tile with its number, its test and its page live, a checkout cart on two and a sign-in form on two, and under them the run's timeline, one row of tests per worker, green for passed, red for failed, blue for running">

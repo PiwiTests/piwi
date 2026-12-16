@@ -152,6 +152,9 @@ describe('a run’s own connection, in the run sessions', () => {
         ],
       },
     ]);
+    // A lane never says more than the hub's message reads.
+    second.read({ type: 'browser-cost', server: 'localhost:3000', pid: 8, cpu: 4096 });
+    expect(costs[costs.length - 1]?.lanes[1]).toEqual({ lane: 1, cpu: 4096, memoryBytes: null });
   });
 
   test('tells the lanes’ cost once a second at most, the latest of what came meanwhile', async () => {

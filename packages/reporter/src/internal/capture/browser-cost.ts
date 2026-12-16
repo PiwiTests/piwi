@@ -50,19 +50,33 @@ export function loopbackServer(wsEndpoint: unknown): string | null {
   return server.length <= MAX_BROWSER_SERVER ? server : null;
 }
 
-/** The browser process and the CPU time of all its processes, in seconds, from one reading; null when unreadable. */
-export function readProcesses(answer: unknown): { pid: number; cpuSeconds: number } | null {
+/** The browser process and the CPU time of each of its processes by id, in seconds, from one reading; null when unreadable. */
+export function readProcesses(answer: unknown): { pid: number; cpu: Map<number, number> } | null {
   const list = (answer as { processInfo?: unknown } | null)?.processInfo;
   if (!Array.isArray(list)) return null;
   let pid: number | null = null;
-  let cpuSeconds = 0;
+  const cpu = new Map<number, number>();
   for (const entry of list as ProcessInfo[]) {
-    if (!entry || typeof entry.cpuTime !== 'number' || !Number.isFinite(entry.cpuTime) || entry.cpuTime < 0) continue;
-    cpuSeconds += entry.cpuTime;
-    if (entry.type === 'browser' && Number.isInteger(entry.id) && entry.id >= 0) pid = entry.id;
+    if (!entry || !Number.isInteger(entry.id) || entry.id < 0) continue;
+    if (typeof entry.cpuTime !== 'number' || !Number.isFinite(entry.cpuTime) || entry.cpuTime < 0) continue;
+    cpu.set(entry.id, (cpu.get(entry.id) ?? 0) + entry.cpuTime);
+    if (entry.type === 'browser') pid = entry.id;
   }
-  return pid === null ? null : { pid, cpuSeconds };
+  return pid === null ? null : { pid, cpu };
 }
+
+/**
+ * The CPU seconds the browser's processes spent between two readings: what each process of the later one spent since
+ * the earlier, all of it for a process the earlier did not hold, nothing for one that has gone since.
+ */
+export function cpuSince(before: Map<number, number>, after: Map<number, number>): number {
+  let seconds = 0;
+  for (const [id, now] of after) seconds += Math.max(0, now - (before.get(id) ?? 0));
+  return seconds;
+}
+
+/** The browsers followed in this worker, so holding the capture fixtures twice follows each once. */
+const following = new WeakSet<Browser>();
 
 /**
  * Follow the cost of `browser`, read only while the worker's run connection is open, when it is a Chromium the worker
@@ -72,36 +86,43 @@ export function followBrowserCost(
   browser: Browser,
   browserName: string | undefined,
   connectOptions: ConnectOptionsLike | undefined,
-  now: () => number = Date.now,
+  now: () => number = () => performance.now(),
 ): () => void {
   const found = loopbackServer(connectOptions?.wsEndpoint);
-  if (browserName !== 'chromium' || !found) return () => undefined;
+  if (browserName !== 'chromium' || !found || following.has(browser)) return () => undefined;
+  following.add(browser);
   const server = found;
   let stopped = false;
-  let session: Promise<BrowserSession | null> | null = null;
-  let last: { pid: number; cpuSeconds: number; at: number } | null = null;
+  let session: BrowserSession | null = null;
+  let last: { pid: number; cpu: Map<number, number>; at: number } | null = null;
   let reading = false;
+
+  async function openSession(): Promise<BrowserSession | null> {
+    const open = await internalCall(browser, () =>
+      (browser as unknown as { newBrowserCDPSession(): Promise<BrowserSession> }).newBrowserCDPSession(),
+    ).catch(() => null);
+    if (open && stopped) void internalCall(browser, () => open.detach()).catch(() => undefined);
+    return stopped ? null : open;
+  }
 
   async function read(): Promise<void> {
     if (reading || stopped || !browser.isConnected() || !runChannelOpen()) return;
     reading = true;
     try {
-      session ??= internalCallWithin(browser, READ_TIMEOUT_MS, () =>
-        (browser as unknown as { newBrowserCDPSession(): Promise<BrowserSession> }).newBrowserCDPSession(),
-      ).catch(() => null);
-      const open = await session;
+      session ??= await openSession();
+      const open = session;
       if (!open || stopped) return;
+      const at = now();
       const read = readProcesses(
         await internalCallWithin(browser, READ_TIMEOUT_MS, (options) =>
           open.send('SystemInfo.getProcessInfo', {}, options),
         ),
       );
-      if (!read) return;
-      const at = now();
+      if (!read || stopped) return;
       const before = last;
       last = { ...read, at };
       if (!before || before.pid !== read.pid || at <= before.at) return;
-      const cpu = Math.max(0, read.cpuSeconds - before.cpuSeconds) / ((at - before.at) / 1000);
+      const cpu = cpuSince(before.cpu, read.cpu) / ((at - before.at) / 1000);
       tellHub({ type: 'browser-cost', server, pid: read.pid, cpu: Math.min(4096, Math.round(cpu * 100) / 100) });
     } catch {
       // A reading that failed is skipped; the next one counts from the last that read.
@@ -115,7 +136,10 @@ export function followBrowserCost(
   void read();
   return () => {
     stopped = true;
+    following.delete(browser);
     clearInterval(timer);
-    void session?.then((open) => open && internalCall(browser, () => open.detach())).catch(() => undefined);
+    const open = session;
+    session = null;
+    if (open) void internalCall(browser, () => open.detach()).catch(() => undefined);
   };
 }
