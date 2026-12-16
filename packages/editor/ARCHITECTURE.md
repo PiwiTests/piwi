@@ -1090,6 +1090,12 @@ sharing `RunSessions.watchLane` with the hub: one lane at a time, its frames sen
 waiting, none once `laneFrameGoes` says it no longer goes, and its watch ended with the run (`watchesLane`). At a stop
 of the lane's running test, `piwi/pageInput` naming that stop goes to the lane's viewer when the page view does not
 watch it; leaving lets go of what its input held there. `RunWorker.watchable` says which workers it takes.
+`piwi/laneStream` gives the client the lane stream's address on the hub and a new token (`LaneStream.grant`, closing
+the stream open), or none while the hub does not listen. The hub serves `GET /api/lane-stream` (`LANE_STREAM_PATH`)
+behind its `Host` check, never through a forwarded port, to a request with no `Origin` and the token as a bearer
+(`sameToken`), one stream at a time. While it is open, the panel's frames go there as the Runs window's do (a run record
+per image, a JSON line for a refused one, a blank line every 15 seconds: `laneStreamChunk`), else, or once a write
+fails, on `piwi/laneFrame` in base64 (`laneFrameMessage`); a frame left unread `drainMs` (5 seconds) closes the stream.
 Its `layers` (`calls`, `events`, `text`, `filmstrip`) are the viewer's layers of the lane (`LaneParams.layers`), each
 `lane-layer` of them going to the client as `piwi/laneLayer` as it comes, none of a lane it stopped watching
 (`ClientLaneView.layer`). The lane it watches, asked again with other layers, changes them in place, the lane view
@@ -1393,7 +1399,8 @@ then sends each image (`frame`, `lane-frame`) as a run record, the JPEG's bytes 
 (`encodeRunRecord`, read by `runChannelReader` in `RecordChannel.accept`); a record anywhere but a worker's run
 connection closes it. The service keeps the image as it came (`FrameData`) and hands it on as bytes to a transport that
 takes them (`HubTransport.image`: the desktop window's stream, `serveRunEvents`, writes it as a run record among its
-lines), else in base64 (`frameText`: the WebSocket, the editor's client). The viewers waiting for a lane share one
+lines, and the editor's lane stream), else in base64 (`frameText`: the WebSocket, `piwi/laneFrame` and
+`piwi/pageFrame`). The viewers waiting for a lane share one
 start; a start the worker answers too late, or refuses, is turned off again, and a worker that leaves before it answered leaves its viewers watching the next one. At a
 stop of its running test, which the lane's frames show, a viewer of the lane is a viewer of that stop: input, the
 intents in the window and `pick-at` are its, with no `view` of its own. At most 64 lanes of a run are watched at once.

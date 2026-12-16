@@ -158,10 +158,11 @@ Read [`../../AGENTS.md`](../../AGENTS.md) first for the repository-wide conventi
   `localhost` at its port or at one the client forwards (`piwi/hub`, `hubHostPort`), or an `Origin` that is not an
   extension's (`isExtensionOrigin`), gets a 403 first, and commands are read only after `hello` with the hub's token
   (`sameToken`) within `HUB_HELLO_MS`. A connection that subscribes to observe (`observe`) answers no stop, and steers none (`OBSERVER_COMMANDS`). Checked by
-  `tests/run-hub.test.ts` ("the handshake", "takes a loopback Host at a port the client forwards …", "takes a process
-  of this machine that sends no Origin …"). ([ARCHITECTURE.md](ARCHITECTURE.md#the-hub))
-- **The editor's hub serves `dist/runs-window/` alone, behind its `Host` check, and the page's stream and commands
-  only to its own origin with the hub's token as a bearer.** `tests/runs-window.test.ts`.
+  `tests/run-hub.test.ts` ("the handshake",
+  its Host and Origin cases). ([ARCHITECTURE.md](ARCHITECTURE.md#the-hub))
+- **The editor's hub serves `dist/runs-window/` alone, behind its `Host` check: the page's stream and commands only to
+  its own origin with the hub's token as a bearer, the lane stream with no `Origin`, never forwarded, with
+  `piwi/laneStream`'s last token.** `tests/runs-window.test.ts`, `tests/lane-stream.test.ts`.
   ([ARCHITECTURE.md](ARCHITECTURE.md#the-runs-windows-page))
 - **A hub command is one of a closed set, checked field by field (`parseHubCommand`), and nothing it asks evaluates
   code, reaches an instance or names a file.** Checked by `tests/run-hub.test.ts` ("the commands").

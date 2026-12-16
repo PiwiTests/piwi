@@ -723,7 +723,10 @@ the actions a key runs: a keymap that gives the key to another action too (the V
 **The Worker tab.** **Tools → Piwi → Run control → Watch a worker's test** (`WatchWorkerAction`) and **Pause and watch a worker's
 test** (`PauseAndWatchAction`) open a **Worker N** tab of the Piwi tool window (`PiwiRunSessions.showWorker`) on a
 worker whose reporter shows its running test (`Glue.watchableWorkers`). It watches the worker's lane with
-`piwi/laneView`, decodes `piwi/laneFrame` as the paused page decodes its frames, and says what the worker does
+`piwi/laneView`, reads its frames as bytes on the lane stream `RunRemote.laneStream` names (`piwi/laneStream`: a
+pooled thread's `HttpURLConnection` without a proxy, parsed by `Glue.LaneStreamReader`, each frame checked by
+`Glue.laneStreamFrame`), `piwi/laneFrame` in base64 while the stream is not open, decodes them as the paused page
+decodes its frames, and says what the worker does
 (`Glue.laneShown`). One page per worker: while it watches a slot in sight (`workerShows`, the `watched` of
 `Glue.StopsShown.changed`), a headless stop of that slot shows there and opens no Paused page tab; once its watch is
 accepted it takes that slot's headless stop from the Paused page tab, which closes with its Watch kept for the next

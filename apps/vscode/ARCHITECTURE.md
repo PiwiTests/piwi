@@ -519,8 +519,8 @@ glyphs, named in the words both editors write (`page.watch`, `page.interact`), u
 (`StopsShown`). Once it went on after a Step or a Run to the cursor from the editor, the view says so and waits for
 that slot's next stop while a worker of the run holds the slot, `RESERVED_MS` at most (`waitsUntil`: a timer asks
 again then); otherwise it opens the first new stop no pause bar or worker panel shows, else the first such stop held.
-A view already shown stays in its group. The webview takes images from `data:` only (`img-src data:`) and its one
-style by nonce (`pausedPageHtml`). Where its worker takes `pick-at` and the image names its viewport (`picksOnImage`), a
+A view already shown stays in its group. The webview takes images from `data:` only (`img-src data:`; a live view,
+`blob:` too, for the worker panel's bytes) and its one style by nonce (`pausedPageHtml`). Where its worker takes `pick-at` and the image names its viewport (`picksOnImage`), a
 click on the image picks the element under it: a script by the same nonce, the webview's only one, posts the click's
 offset and the size the image is shown at, with which image it was on (`imageClickOf`); the extension maps it to the
 page's CSS pixels (`pagePoint`) and asks `piwi/pickAt`, the locator going where a pick goes and the answer said under
@@ -552,7 +552,10 @@ away (`changed`), so a rerun under the ref starts with it off.
 **The worker panel.** **Piwi: Watch a worker's test** (`piwi.watchWorker`), **Piwi: Pause and watch a worker's test**
 (`piwi.pauseAndWatch`, which then sends `pause` to that worker) and the status menu's Watch a worker's test open
 **Piwi: worker N** (`src/worker-panel.ts`) on a worker whose reporter shows its running test (`RunWorker.watchable`,
-`watchableWorkers`). It watches the worker's lane with `piwi/laneView` and draws `piwi/laneFrame` with the paused page's
+`watchableWorkers`). It watches the worker's lane with `piwi/laneView` and reads its frames as bytes on the lane stream
+`piwi/laneStream` names (`src/lane-stream.ts`: `node:http` and core's `runChannelReader`, each frame checked by
+`readLaneStreamFrame` or `readLaneStreamLine`), `piwi/laneFrame` in base64 while the stream is not open. The image goes
+to the webview as bytes (`ShownImage`), which its script shows through a `blob:` URL, revoking the one before. It draws them with the paused page's
 HTML and script (`pausedPageHtml` with `lane`), its caption from `laneShown` and its image dimmed (`stale`) while it is
 not of what the worker does now (`frameIsCurrent`). Each stop, and each stretch the worker runs between them, is a
 view of its own (`shown`), so a message of the view before reaches nothing; at a stop, Interact's input and the pick on
