@@ -39,7 +39,7 @@ describe('loadRunsModule', () => {
     const module = loadRunsModule(projectWithServer(`exports.RUNS_API = ${RUNS_API}; exports.runs = async () => 3;`));
     expect(module?.RUNS_API).toBe(RUNS_API);
     expect(() => loadRunsModule(projectWithServer('exports.RUNS_API = 99; exports.runs = async () => 0;'))).toThrow(
-      'the installed @piwitests/server speaks API 99, not 1',
+      `the installed @piwitests/server speaks API 99, not ${RUNS_API}`,
     );
   });
 
