@@ -24,13 +24,14 @@ const USAGE = `
 piwi runs — the Runs window on this folder's Playwright suite
 
 Usage:
-  npx @piwitests/reporter runs [--config <file>] [playwright test arguments]
+  npx @piwitests/reporter runs [--config <file>] [--no-desktop] [playwright test arguments]
 
 Runs \`playwright test\` once on a copy of the config that loads the Piwi
 reporter, and opens the Runs window: every worker live, the run's timeline and
 each worker's CPU and memory. The window stays open after the run until you
 close it. Nothing is written to package.json; the copy is removed as the
-command ends.
+command ends. While the Piwi desktop app runs, the run shows in the app's own
+Runs window instead, which opens as the run begins.
 
 The window is @piwitests/server's. When the project does not install it, the
 command fetches it with npx after asking (in a terminal), or prints the npx
@@ -38,6 +39,7 @@ command to run.
 
 Options:
   -c, --config <file>  The Playwright config, or its folder (default: playwright.config.* here)
+  --no-desktop         Open a window of its own even while the desktop app runs
   -h, --help           Show this help
 `.trim();
 

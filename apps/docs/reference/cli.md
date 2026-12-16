@@ -612,7 +612,10 @@ it, asks in a terminal before fetching it with `npx` at the reporter's version; 
 command and exits with `1`. It runs `playwright test` once, with every other argument passed through, on a copy of
 the config written beside it for the length of the command. The copy loads the reporter and its capture fixtures by
 path, so nothing goes in `package.json`. The window is an app window of the project's Playwright Chromium (install it
-with `npx playwright install chromium`); it stays open after the run until you close it or press Ctrl+C.
+with `npx playwright install chromium`); it stays open after the run until you close it or press Ctrl+C. While the
+[desktop app](/features/desktop) runs, the run goes to the app instead: its Runs window opens as the run begins, the
+results go where the reporter sends them (the app, unless the project names another server), and the command starts
+no server and no window of its own.
 
 ```bash
 npx @piwitests/reporter runs --project chromium
@@ -621,6 +624,7 @@ npx @piwitests/reporter runs --project chromium
 | Flag | Description |
 |---|---|
 | `-c`, `--config <file>` | The Playwright config, or its folder (default: `playwright.config.*` in the working directory) |
+| `--no-desktop` | Open a window of its own even while the desktop app runs |
 | `-h`, `--help` | Show help |
 
 **Exit codes:** the run's own exit code · `1` the server is not installed and no terminal could ask, or the server,

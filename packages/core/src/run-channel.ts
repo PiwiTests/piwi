@@ -85,6 +85,18 @@ export const RUN_REF_ENV = 'PIWI_RUN_REF';
 export const TERMINAL_REF_PREFIX = 'terminal-';
 
 /**
+ * How the ref of a run `piwi runs` hands to the desktop app begins (`terminal-runs-<pid>-<time>`): a run started in a
+ * terminal, whose host opens its Runs window as the run begins.
+ */
+export const RUNS_WINDOW_REF_PREFIX = `${TERMINAL_REF_PREFIX}runs-`;
+
+/** When the run of `ref` asked for the Runs window (`RUNS_WINDOW_REF_PREFIX`), in ms since the epoch; null for none. */
+export function runsWindowAskedAt(ref: string): number | null {
+  const match = /^terminal-runs-\d+-(\d+)$/.exec(ref);
+  return match ? Number(match[1]) : null;
+}
+
+/**
  * How the ref of a run nobody attends ends: no failure of it waits for an answer, and a stop nobody asked for goes on.
  * The desktop app names its Flake Lab, bisect and lab runs so, and the reporter a run started in a terminal whose
  * output goes to a file or a pipe.

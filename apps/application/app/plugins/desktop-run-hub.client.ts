@@ -21,8 +21,12 @@
  * again after a reload, opens the tray but is not told again. A run's own windows (`isDesktopRunWindow`) hold the
  * stream themselves: its output window for its run (`pages/desktop/run-output.vue`), a page window for its lane
  * (`run-page.vue`) and the Runs window for the runs it shows (`runs.vue`).
+ *
+ * A run `npx piwi runs` hands to the app (`runsWindowAskedAt`) opens the Runs window in the dashboard window as it
+ * begins, once, and never for a run begun before the page loaded.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
+import { runsWindowAskedAt } from '@piwitests/core/run-channel';
 import { desktopRunOf, desktopRunRef, desktopShellIdOf, desktopShownRefs } from '~/utils/desktop-run-view';
 import { desktopStopSaid } from '@piwitests/run-ui/run-view';
 import { isDesktopRunWindow, openDesktopRunsWindow } from '~/utils/desktop-runs-window';
@@ -155,6 +159,22 @@ export default defineNuxtPlugin(() => {
       // Notifications unavailable in this webview — the tray still shows the stop.
     }
   });
+
+  // A run of `npx piwi runs` asked for the Runs window as it began.
+  const runsWindowRefs = new Set<string>();
+  watch(
+    () => sessions.value.map((session) => session.ref).join(' '),
+    () => {
+      if (!main) return;
+      for (const session of sessions.value) {
+        const asked = runsWindowAskedAt(session.ref);
+        if (asked === null || asked < loadedAt || runsWindowRefs.has(session.ref)) continue;
+        runsWindowRefs.add(session.ref);
+        void openDesktopRunsWindow();
+      }
+    },
+    { immediate: true },
+  );
 
   // A test that waits for a person opens the Runs window, or brings it forward, which shows the wait whoever started the
   // run, and calls them as a stop does, unless the window has the focus.

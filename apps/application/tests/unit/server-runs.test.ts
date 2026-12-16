@@ -5,13 +5,23 @@
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
+import * as net from 'node:net';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import { RUNS_WINDOW_REF_PREFIX } from '@piwitests/core/run-channel';
 
 const requireHere = createRequire(import.meta.url);
 const runsModule = requireHere('../../../../packages/server/bin/runs.cjs') as {
   RUNS_API: number;
-  parseRunsArgs(args: string[]): { config: string | null; reporterEntry: string | null; rest: string[] };
+  RUNS_WINDOW_REF_PREFIX: string;
+  parseRunsArgs(args: string[]): {
+    config: string | null;
+    reporterEntry: string | null;
+    noDesktop: boolean;
+    rest: string[];
+  };
+  desktopHub(env: NodeJS.ProcessEnv, now?: number): { runChannel: string; send: string | null } | null;
   moduleKind(config: string): 'commonjs' | 'module' | 'compiled';
   configCopy(config: string, reporterEntry: string): { file: string; text: string };
   findConfig(cwd: string, named: string | null): string;
@@ -74,14 +84,79 @@ describe('parseRunsArgs', () => {
   it('takes the config and the reporter’s entry file, and passes the rest to playwright test', () => {
     expect(
       runsModule.parseRunsArgs(['-c', 'e2e.config.ts', '--project', 'chromium', '--reporter-entry=/r/dist/index.js']),
-    ).toEqual({ config: 'e2e.config.ts', reporterEntry: '/r/dist/index.js', rest: ['--project', 'chromium'] });
-    expect(runsModule.parseRunsArgs(['--config=a.ts', '--', '--config', 'b.ts'])).toEqual({
+    ).toEqual({
+      config: 'e2e.config.ts',
+      reporterEntry: '/r/dist/index.js',
+      noDesktop: false,
+      rest: ['--project', 'chromium'],
+    });
+    expect(runsModule.parseRunsArgs(['--config=a.ts', '--no-desktop', '--', '--config', 'b.ts'])).toEqual({
       config: 'a.ts',
       reporterEntry: null,
+      noDesktop: true,
       rest: ['--config', 'b.ts'],
     });
     expect(() => runsModule.parseRunsArgs(['--config'])).toThrow('--config needs a value');
   });
+});
+
+describe('desktopHub', () => {
+  it('names the ref prefix the desktop app reads to open its Runs window', () => {
+    expect(runsModule.RUNS_WINDOW_REF_PREFIX).toBe(RUNS_WINDOW_REF_PREFIX);
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'reads the run channel of a desktop app of this user that runs, on a socket of its own in a private folder',
+    async () => {
+      const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-hub-'));
+      fs.chmodSync(folder, 0o700);
+      const socket = path.join(folder, 'hub.sock');
+      const server = net.createServer();
+      await new Promise<void>((resolve) => server.listen(socket, resolve));
+      const file = path.join(folder, 'desktop.json');
+      const env = { PIWI_DESKTOP_CONFIG: file };
+      const token = 'abcdefghijklmnop1234';
+      const write = (fields: Record<string, unknown>) =>
+        fs.writeFileSync(
+          file,
+          JSON.stringify({
+            url: 'http://127.0.0.1:3000',
+            token: 'pd_x',
+            pid: process.pid,
+            hubSince: Date.now(),
+            runChannel: { path: socket, token },
+            send: { url: 'http://127.0.0.1:3000/api/desktop/send', token: 'sendtoken1234567890' },
+            ...fields,
+          }),
+        );
+      try {
+        write({});
+        expect(runsModule.desktopHub(env)).toEqual({
+          runChannel: `${socket}#${token}`,
+          send: 'http://127.0.0.1:3000/api/desktop/send#sendtoken1234567890',
+        });
+        write({ send: { url: 'http://example.com/send', token: 'sendtoken1234567890' } });
+        expect(runsModule.desktopHub(env)?.send).toBeNull();
+        // An app gone, a hub named before this machine started, a short token, a path that is no socket.
+        write({ pid: 2 ** 22 + 7 });
+        expect(runsModule.desktopHub(env)).toBeNull();
+        write({ hubSince: Date.now() - os.uptime() * 1000 - 120_000 });
+        expect(runsModule.desktopHub(env)).toBeNull();
+        write({ runChannel: { path: socket, token: 'short' } });
+        expect(runsModule.desktopHub(env)).toBeNull();
+        write({ runChannel: { path: file, token } });
+        expect(runsModule.desktopHub(env)).toBeNull();
+        // A folder other users can enter.
+        write({});
+        fs.chmodSync(folder, 0o755);
+        expect(runsModule.desktopHub(env)).toBeNull();
+        expect(runsModule.desktopHub({ PIWI_DESKTOP_CONFIG: path.join(folder, 'missing.json') })).toBeNull();
+      } finally {
+        await new Promise((resolve) => server.close(resolve));
+        fs.rmSync(folder, { recursive: true, force: true });
+      }
+    },
+  );
 });
 
 describe('moduleKind', () => {

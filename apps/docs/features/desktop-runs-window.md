@@ -90,6 +90,13 @@ the tray's **Stop** does. The window shows the runs of the app's own server: tho
 **Settings** set the frames a second of a tile and of the worker shown large, from 1 to 15, and whether the window
 opens as each run begins. They apply at once, in every window of the app, and are kept for the next runs.
 
+## From `npx piwi runs`
+
+While the desktop app runs, `npx piwi runs` (or `npx @piwitests/reporter runs`, in a project that installs nothing of
+Piwi) hands its run to the app: the Runs window opens as the run begins, whatever the setting that opens it on each
+run says, and shows it as a run started in a terminal, which Ctrl+C there stops. Without the app, or with
+`--no-desktop`, the command opens a window of its own.
+
 ## Without the desktop app
 
 `npx @piwitests/reporter runs` opens the same window on a suite, in a project that installs nothing of Piwi

@@ -7,6 +7,8 @@ import {
   MAX_LANE_PAGE_URL,
   MAX_LANE_PINS,
   RUN_RECORD_MARK,
+  RUNS_WINDOW_REF_PREFIX,
+  runsWindowAskedAt,
   encodeRunRecord,
   readRunRecord,
   runChannelReader,
@@ -1586,5 +1588,15 @@ describe('a test that waits for a person', () => {
     expect(parseHubToRun(line({ type: 'person-done', testId: 't1' }))).toEqual({ type: 'person-done', testId: 't1' });
     expect(parseHubToRun(line({ type: 'person-done' }))).toBeNull();
     expect(parseHubToRun(line({ type: 'person-done', testId: '' }))).toBeNull();
+  });
+});
+
+describe('the ref of a run that asks for the Runs window', () => {
+  test('is a terminal run’s, and says when it asked', () => {
+    expect(RUNS_WINDOW_REF_PREFIX).toBe('terminal-runs-');
+    expect(runsWindowAskedAt('terminal-runs-4242-1765900000000')).toBe(1765900000000);
+    expect(runsWindowAskedAt('terminal-4242-1765900000000')).toBeNull();
+    expect(runsWindowAskedAt('terminal-runs-4242-1765900000000-unattended')).toBeNull();
+    expect(runsWindowAskedAt('desktop-12')).toBeNull();
   });
 });

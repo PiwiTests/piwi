@@ -5,7 +5,9 @@
 // server is started (a fresh access token, a temporary data folder), opens its Runs window in an app window of the
 // project's own Playwright Chromium, the token in its cookie, and runs `playwright test` once on a copy of the
 // folder's config that loads the reporter by path, its workers attached to the server's run channel. The window
-// stays open after the run until it is closed; the copy, the server and its data go as the command ends.
+// stays open after the run until it is closed; the copy, the server and its data go as the command ends. While the
+// desktop app runs, the run goes to the app's own run channel instead, under a ref that asks the app to open its Runs
+// window (`desktopHub`), and the command starts neither a server nor a window.
 'use strict'
 
 const { spawn } = require('node:child_process')
@@ -36,6 +38,17 @@ const SERVER_START_MS = 60_000
 const SIGNALS = process.platform === 'win32' ? ['SIGINT', 'SIGTERM'] : ['SIGINT', 'SIGTERM', 'SIGHUP']
 /** The signals the command passes on to the run: a terminal's Ctrl+C reaches the run itself, as its group's. */
 const PASSED_ON = new Set(['SIGTERM', 'SIGHUP'])
+/**
+ * How the ref of a run handed to the desktop app begins: `RUNS_WINDOW_REF_PREFIX` of `@piwitests/core/run-channel`,
+ * which the app reads to open its Runs window as the run begins.
+ */
+const RUNS_WINDOW_REF_PREFIX = 'terminal-runs-'
+/** The longest a clock may have moved between the desktop app writing its file and this command reading it. */
+const CLOCK_SLACK_MS = 60_000
+/** A token of the desktop app's run channel or of its pairing, as the reporter reads one. */
+const CHANNEL_TOKEN = /^[A-Za-z0-9_-]{16,}$/
+/** Where a pairing may point: this machine's loopback interface. */
+const LOOPBACK_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//
 
 function log(message) {
   console.log(`[piwi runs] ${message}`)
@@ -43,11 +56,13 @@ function log(message) {
 
 /**
  * The arguments of `piwi runs`: the config (`-c`, `--config`), the reporter's entry file (`--reporter-entry`, from
- * `piwi-server runs`), and the rest, passed to `playwright test` as given.
+ * `piwi-server runs`), `--no-desktop` (a window of its own even while the desktop app runs), and the rest, passed to
+ * `playwright test` as given.
  */
 function parseRunsArgs(args) {
   let config = null
   let reporterEntry = null
+  let noDesktop = false
   const rest = []
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]
@@ -62,9 +77,74 @@ function parseRunsArgs(args) {
       else config = value
     } else if (arg.startsWith('--config=')) config = arg.slice('--config='.length)
     else if (arg.startsWith('--reporter-entry=')) reporterEntry = arg.slice('--reporter-entry='.length)
+    else if (arg === '--no-desktop') noDesktop = true
     else rest.push(arg)
   }
-  return { config, reporterEntry, rest }
+  return { config, reporterEntry, noDesktop, rest }
+}
+
+/** Whether a process of this user runs with this id. */
+function ownProcessAlive(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Whether `dir` is a folder, not a link, that this user owns and no other user can enter, where the platform tells. */
+function privateFolder(dir) {
+  try {
+    const stat = fs.lstatSync(dir)
+    if (!stat.isDirectory()) return false
+    if (typeof process.getuid !== 'function') return true
+    return stat.uid === process.getuid() && (stat.mode & 0o077) === 0
+  } catch {
+    return false
+  }
+}
+
+/** Whether `file` is a socket this user owns, where the platform tells. */
+function ownSocket(file) {
+  try {
+    const stat = fs.lstatSync(file)
+    return stat.isSocket() && (typeof process.getuid !== 'function' || stat.uid === process.getuid())
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The desktop app's run channel (`runChannel`, `<path>#<token>`) and where it takes a run's picks (`send`, a pairing
+ * `<url>#<token>`, null for none), read from its discovery file (`PIWI_DESKTOP_CONFIG`, else `~/.piwi/desktop.json`)
+ * as the reporter reads them: an app of this user that still runs, named its hub since this machine started, and, but
+ * on Windows, listens on a socket of this user's in a folder no other user can enter. Null for none. Never throws.
+ */
+function desktopHub(env = process.env, now = Date.now()) {
+  try {
+    const file = env.PIWI_DESKTOP_CONFIG || path.join(os.homedir(), '.piwi', 'desktop.json')
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!Number.isInteger(parsed?.pid) || parsed.pid <= 0 || !ownProcessAlive(parsed.pid)) return null
+    if (typeof parsed.hubSince !== 'number' || parsed.hubSince < now - os.uptime() * 1000 - CLOCK_SLACK_MS) return null
+    const channel = parsed.runChannel
+    if (typeof channel?.path !== 'string' || !channel.path || channel.path.includes('\0')) return null
+    if (typeof channel.token !== 'string' || !CHANNEL_TOKEN.test(channel.token)) return null
+    if (process.platform !== 'win32' && !(privateFolder(path.dirname(channel.path)) && ownSocket(channel.path))) {
+      return null
+    }
+    const send = parsed.send
+    const pairing =
+      typeof send?.url === 'string' &&
+      LOOPBACK_URL.test(send.url) &&
+      typeof send.token === 'string' &&
+      CHANNEL_TOKEN.test(send.token)
+        ? `${send.url}#${send.token}`
+        : null
+    return { runChannel: `${channel.path}#${channel.token}`, send: pairing }
+  } catch {
+    return null
+  }
 }
 
 /**
@@ -364,6 +444,36 @@ function runSuite(cli, copy, rest, cwd, env, onChild) {
 }
 
 /**
+ * The run on the desktop app's run channel, under a ref that asks the app to open its Runs window: its results go
+ * where the reporter sends them, the desktop app's server unless the environment names another. Resolves to the run's
+ * exit code.
+ */
+async function runInDesktop(playwright, copy, rest, cwd, desktop) {
+  let suite = null
+  const onSignal = (signal) => {
+    if (suite && running(suite) && PASSED_ON.has(signal)) suite.kill(signal)
+  }
+  const removeCopy = () => fs.rmSync(copy.file, { force: true })
+  for (const signal of SIGNALS) process.on(signal, onSignal)
+  process.on('exit', removeCopy)
+  try {
+    fs.writeFileSync(copy.file, copy.text)
+    log("the run shows in the desktop app's Runs window (--no-desktop for a window of its own)")
+    const env = {
+      ...process.env,
+      PIWI_RUN_CHANNEL: desktop.runChannel,
+      PIWI_RUN_REF: `${RUNS_WINDOW_REF_PREFIX}${process.pid}-${Date.now()}`,
+    }
+    if (desktop.send && !env.PIWI_EDITOR_SEND) env.PIWI_EDITOR_SEND = desktop.send
+    return await runSuite(playwright.cli, copy.file, rest, cwd, env, (child) => (suite = child))
+  } finally {
+    for (const signal of SIGNALS) process.off(signal, onSignal)
+    process.off('exit', removeCopy)
+    removeCopy()
+  }
+}
+
+/**
  * Run `piwi runs` in `cwd` with `args` (the command's own and `playwright test`'s), loading the reporter from
  * `reporter`, its entry file, when given; resolves to the run's exit code.
  */
@@ -373,6 +483,8 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
   const configDir = path.dirname(config)
   const reporterEntry = reporterEntryFor(configDir, parsed.reporterEntry ?? reporter)
   const playwright = projectPlaywright(configDir)
+  const desktop = parsed.noDesktop ? null : desktopHub()
+  if (desktop) return runInDesktop(playwright, configCopy(config, reporterEntry), parsed.rest, cwd, desktop)
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-runs-'))
   const token = `pd_${randomBytes(24).toString('hex')}`
@@ -439,4 +551,14 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
   }
 }
 
-module.exports = { RUNS_API, runs, parseRunsArgs, configCopy, findConfig, moduleKind, serverEnv }
+module.exports = {
+  RUNS_API,
+  RUNS_WINDOW_REF_PREFIX,
+  runs,
+  parseRunsArgs,
+  configCopy,
+  desktopHub,
+  findConfig,
+  moduleKind,
+  serverEnv,
+}

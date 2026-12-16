@@ -129,6 +129,8 @@ shell and are feature-equivalent.
   on quit. Its readers:
   - `@piwitests/reporter`, from `src/internal/config/desktop.ts`, and its hub pick (`hub.ts`) for a run started in a
     terminal in a linked folder;
+  - `@piwitests/server`'s `runs` (`packages/server/bin/runs.cjs`, `desktopHub`), which reads `pid`, `hubSince`,
+    `runChannel` and `send` as the reporter does, to hand `npx piwi runs` to the app;
   - `src-tauri/src/mcp_stdio.rs`, which resolves the app's address from it on every message;
   - the editor service (`packages/editor/src/context.ts`), which picks the project linked to the workspace;
   - the bundled server (`apps/application/server/utils/desktop-links.ts`), which reads a project's linked folder to
