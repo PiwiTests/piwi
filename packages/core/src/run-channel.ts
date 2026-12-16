@@ -652,6 +652,13 @@ export type RunToHub =
    */
   | { type: 'position'; testId: string; title: string; place: Place }
   /**
+   * Once a second while the worker's browser is a Chromium it connected to on this machine (`connectOptions` to a
+   * loopback address), outside the worker's process tree that the run's `run-cost` counts: the browser server's
+   * address (`host:port`), its browser process (`pid`, as that server's machine numbers it), and the CPU its processes
+   * used since the reading before, in cores (`SystemInfo.getProcessInfo`).
+   */
+  | { type: 'browser-cost'; server: string; pid: number; cpu: number }
+  /**
    * The test ended: its status as Playwright gives it, how long it stood stopped, and the status it was expected to end
    * with (Playwright's `expectedStatus`: `failed` for a `test.fail()` test), which an older reporter does not send.
    */
@@ -1294,6 +1301,12 @@ export function parseRunToHub(line: string): RunToHub | null {
       if (typeof title !== 'string' || !title || !place) return null;
       return { type: 'position', testId, title: title.slice(0, MAX_POSITION_TITLE), place };
     }
+    case 'browser-cost': {
+      const { server, pid, cpu } = value;
+      if (typeof server !== 'string' || !server || server.length > MAX_BROWSER_SERVER) return null;
+      if (!isInt(pid, 0) || typeof cpu !== 'number' || !Number.isFinite(cpu) || cpu < 0 || cpu > 4096) return null;
+      return { type: 'browser-cost', server, pid, cpu };
+    }
     case 'test-end': {
       const { testId, status, pausedMs, expectedStatus } = value;
       const isStatus = (s: unknown): s is string => typeof s === 'string' && /^[a-zA-Z]{1,32}$/.test(s);
@@ -1893,6 +1906,9 @@ export function isPageOfInstance(url: string, instances: Iterable<string | null 
 
 /** The longest title and error a `run-end`'s first failure carries, in characters: a longer one is cut. */
 export const MAX_RUN_FAILURE_TEXT = 500;
+
+/** The longest browser server address a `browser-cost` names (`host:port`). */
+export const MAX_BROWSER_SERVER = 300;
 
 /** The most workers a `run-cost` names. */
 export const MAX_RUN_COST_WORKERS = 256;

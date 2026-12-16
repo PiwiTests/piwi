@@ -940,8 +940,9 @@ export interface HubAttemptMessage {
 
 /**
  * What a lane's worker process and the processes under it (its browsers) cost the machine, as its run's process last
- * read it: the lane (Playwright's `parallelIndex`), the CPU they used in cores, and the memory they hold in bytes (null
- * before it was read).
+ * read it, with the CPU of a Chromium the worker connected to on this machine as the worker said it (`browser-cost`):
+ * the lane (Playwright's `parallelIndex`), the CPU they used in cores, and the memory they hold in bytes (null before
+ * it was read; a connected browser's is never read).
  */
 export interface HubLaneCost {
   lane: number;

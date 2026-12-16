@@ -56,6 +56,7 @@ function harness(terminal = false) {
     paceMs: 5,
     burstMs: 0,
     lingerMs: 50,
+    costMs: 0,
     cost: (ref, memory, lanes) => void costs.push({ ref, memory, lanes }),
   });
   const main = (begin: Partial<RunBeginLine> = {}) => {
@@ -123,6 +124,71 @@ describe('a run’s own connection, in the run sessions', () => {
     });
     run.read({ type: 'run-cost', memory: 'pss', workers: [{ pid: 99, cpu: 2, memoryBytes: null }] });
     expect(costs).toEqual([{ ref: 'ed-1', memory: 'pss', lanes: [{ lane: 1, cpu: 0.75, memoryBytes: 300_000_000 }] }]);
+  });
+
+  test('adds a Chromium a worker connected to on this machine to its lane, unless another worker says it too', async () => {
+    const { sent, costs, main, worker } = harness();
+    const run = main();
+    const first = worker(0, 0, 41);
+    const second = worker(1, 1, 42);
+    await waitFor(() => last(sent));
+    // Said before the run's process read the trees: the lane shows the browser's CPU alone, no memory read.
+    first.read({ type: 'browser-cost', server: 'localhost:3000', pid: 7, cpu: 0.5 });
+    run.read({ type: 'run-cost', memory: 'pss', workers: [{ pid: 41, cpu: 0.25, memoryBytes: 200_000_000 }] });
+    // The same browser said by a second worker is shared: neither lane holds it.
+    second.read({ type: 'browser-cost', server: 'localhost:3000', pid: 7, cpu: 0.5 });
+    // Another browser of the same server is the second worker's own.
+    second.read({ type: 'browser-cost', server: 'localhost:3000', pid: 8, cpu: 1.5 });
+    expect(costs).toEqual([
+      { ref: 'ed-1', memory: null, lanes: [{ lane: 0, cpu: 0.5, memoryBytes: null }] },
+      { ref: 'ed-1', memory: 'pss', lanes: [{ lane: 0, cpu: 0.75, memoryBytes: 200_000_000 }] },
+      { ref: 'ed-1', memory: 'pss', lanes: [{ lane: 0, cpu: 0.25, memoryBytes: 200_000_000 }] },
+      {
+        ref: 'ed-1',
+        memory: 'pss',
+        lanes: [
+          { lane: 0, cpu: 0.75, memoryBytes: 200_000_000 },
+          { lane: 1, cpu: 1.5, memoryBytes: null },
+        ],
+      },
+    ]);
+    // A lane never says more than the hub's message reads.
+    second.read({ type: 'browser-cost', server: 'localhost:3000', pid: 8, cpu: 4096 });
+    expect(costs[costs.length - 1]?.lanes[1]).toEqual({ lane: 1, cpu: 4096, memoryBytes: null });
+  });
+
+  test('tells the lanes’ cost once a second at most, the latest of what came meanwhile', async () => {
+    const sessions = new RunSessions({
+      notify: () => {},
+      answersStops: () => true,
+      notice: () => {},
+      rootOf: () => '/work/shop',
+      costMs: 200,
+      cost: (_ref, _memory, lanes) => void told.push(lanes),
+    });
+    const told: unknown[] = [];
+    const socket = fakeSocket();
+    const run = sessions.attachMain(socket as unknown as net.Socket, BEGIN);
+    sessions.attach(fakeSocket() as unknown as net.Socket, {
+      type: 'run-attach',
+      token: 't',
+      ref: 'ed-1',
+      cwd: '/work/shop',
+      workerIndex: 0,
+      parallelIndex: 0,
+      pid: 41,
+      playwright: '1.64.1',
+      reporter: '0.70.0',
+    });
+    const cost = (cpu: number) =>
+      run(JSON.stringify({ type: 'run-cost', memory: 'rss', workers: [{ pid: 41, cpu, memoryBytes: 1 }] }));
+    cost(1);
+    cost(2);
+    cost(3);
+    expect(told).toEqual([[{ lane: 0, cpu: 1, memoryBytes: 1 }]]);
+    await waitFor(() => (told.length === 2 ? true : undefined));
+    expect(told[1]).toEqual([{ lane: 0, cpu: 3, memoryBytes: 1 }]);
+    sessions.dispose();
   });
 
   test('counts the tests ended at a stop as its process does, and keeps the count once the run ended', async () => {

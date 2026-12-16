@@ -197,6 +197,7 @@ import {
   viewEnded,
   type RunControl,
 } from './run-channel.js';
+import { followBrowserCost } from './browser-cost.js';
 import {
   ASSISTED_ANNOTATION,
   ASSISTED_DESCRIPTION,
@@ -4474,10 +4475,19 @@ export const piwiFixtures: Fixtures<
 
   // Worker-scoped: patch the shared browser so every page/context created from
   // it — including by user fixtures that take `browser` directly — is captured.
+  // A Chromium the worker connects to on this machine has its CPU told to the run's hub (`followBrowserCost`).
   browser: [
-    async ({ browser }: PlaywrightWorkerArgs, use: UseFn<Browser>) => {
+    async (
+      { browser, browserName, connectOptions }: PlaywrightWorkerArgs & PlaywrightWorkerOptions,
+      use: UseFn<Browser>,
+    ) => {
       patchBrowser(browser);
-      await use(browser);
+      const stopCost = followBrowserCost(browser, browserName, connectOptions);
+      try {
+        await use(browser);
+      } finally {
+        stopCost();
+      }
     },
     { scope: 'worker' },
   ],

@@ -3,6 +3,7 @@ import { RECORD_CHANNEL_ENV } from '../src/ide-recorder';
 import { MAX_LIVE_HEADER } from '../src/live-view';
 import { MAX_VIEW_EVENTS, MAX_VIEW_FRAME, MAX_VIEW_FRAME_BASE64, type ViewInput } from '../src/run-view';
 import {
+  MAX_BROWSER_SERVER,
   MAX_LANE_PAGES,
   MAX_LANE_PAGE_URL,
   MAX_LANE_PINS,
@@ -818,6 +819,24 @@ describe('the run channel', () => {
       // A worker's reader takes none of them, nor the run's reader a worker's attach.
       expect(parseRunToHub(line(begin))).toBeNull();
       expect(parseRunMainToHub(line({ type: 'run-attach' }))).toBeNull();
+    });
+
+    test('reads the CPU of a Chromium a worker connected to, and refuses one it cannot read', () => {
+      const cost = { type: 'browser-cost', server: 'localhost:3000', pid: 7, cpu: 0.42 } as const;
+      expect(parseRunToHub(line(cost))).toEqual(cost);
+      for (const broken of [
+        { ...cost, server: '' },
+        { ...cost, server: 'h'.repeat(MAX_BROWSER_SERVER + 1) },
+        { ...cost, pid: -1 },
+        { ...cost, pid: 1.5 },
+        { ...cost, cpu: -0.1 },
+        { ...cost, cpu: 5000 },
+        { ...cost, cpu: '1' },
+      ]) {
+        expect(parseRunToHub(line(broken)), JSON.stringify(broken)).toBeNull();
+      }
+      // The run's reader takes none of it.
+      expect(parseRunMainToHub(line(cost))).toBeNull();
     });
 
     test('reads what each worker costs, and refuses a cost it cannot read', () => {
