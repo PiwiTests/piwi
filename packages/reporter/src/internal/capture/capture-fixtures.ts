@@ -1282,6 +1282,13 @@ const INSTRUMENTED_CONTEXTS = new WeakSet<BrowserContext>();
 /** The instrumented contexts still open in this worker, whichever test or hook opened them. */
 const OPEN_CONTEXTS = new Set<BrowserContext>();
 const PATCHED_BROWSERS = new WeakSet<Browser>();
+/**
+ * The tests whose `page` fixture of these fixtures has run: a `test` that holds them twice (extended again, or
+ * `base.extend(piwiFixtures)` on a `test` that `wrapConfig` gave them) runs the outer one as its page alone.
+ */
+const PAGE_FIXTURE_TESTS = new WeakSet<TestInfo>();
+/** The prototypes of Playwright's records of `test` whose `_currentSuite` gives the capture fixtures (`givePiwiFixtures`). */
+const GIVEN_PROTOTYPES = new WeakSet<object>();
 
 // O(1) membership for the proxy `get` trap below, which runs on every property
 // access of every wrapped locator. The source arrays from locator-healing are
@@ -4483,6 +4490,13 @@ export const piwiFixtures: Fixtures<
     use: UseFn<Page>,
     testInfo: TestInfo,
   ) => {
+    if (testInfo) {
+      if (PAGE_FIXTURE_TESTS.has(testInfo)) {
+        await use(page);
+        return;
+      }
+      PAGE_FIXTURE_TESTS.add(testInfo);
+    }
     instrumentPage(page);
     // The page is still blank: what the browser reports of itself, once per worker and project, from a test that
     // runs with the project's own options.
@@ -4697,6 +4711,56 @@ async function recordFlakeAttempt(flake: NonNullable<CaptureSink['flake']>, test
       conditions: installed ? installed.reports() : unappliedReports(flake.plan),
     }),
   );
+}
+
+/** Playwright's own record of a `test` (internal): the fixtures each test it declares, and each `extend` of it, takes. */
+interface TestTypeRecord {
+  fixtures: unknown[];
+  test: unknown;
+}
+
+/** The record Playwright keeps of `test` under its own symbol (internal), feature-checked; null where none reads so. */
+export function testTypeRecord(test: unknown): TestTypeRecord | null {
+  if (typeof test !== 'function') return null;
+  for (const symbol of Object.getOwnPropertySymbols(test)) {
+    const value = (test as unknown as Record<symbol, unknown>)[symbol];
+    if (!value || typeof value !== 'object') continue;
+    const record = value as Partial<TestTypeRecord>;
+    if (Array.isArray(record.fixtures) && record.test === test) return record as TestTypeRecord;
+  }
+  return null;
+}
+
+/** The capture fixtures as one entry of a record's fixtures (`givePiwiFixtures`), the same object in every record. */
+const GIVEN_FIXTURES = { fixtures: piwiFixtures, location: { file: __filename, line: 1, column: 1 } };
+
+function holdGivenFixtures(record: TestTypeRecord): void {
+  if (!record.fixtures.includes(GIVEN_FIXTURES)) record.fixtures.push(GIVEN_FIXTURES);
+}
+
+/**
+ * Give every `test` of this Playwright the capture fixtures, through its record of `test` (`testTypeRecord`): `test`
+ * holds them at once, so each `extend` and `mergeTests` made of it from then on does too, and the prototype's
+ * `_currentSuite`, which each `test()`, hook, `describe` and `use` calls as it declares, gives them to the record it
+ * declares from first, so a `test` made before (in a file the config imports) declares with them as well. Every test
+ * of the worker holds the same entry, so tests that share a worker in Playwright's plan still share their worker
+ * fixtures. Returns whether they are given; false, changing nothing, where the record or `_currentSuite` does not read
+ * as Playwright's.
+ */
+export function givePiwiFixtures(test: unknown): boolean {
+  const record = testTypeRecord(test);
+  const proto = record ? (Object.getPrototypeOf(record) as Record<string, unknown> | null) : null;
+  const currentSuite = proto?._currentSuite;
+  if (!record || !proto || typeof currentSuite !== 'function') return false;
+  if (!GIVEN_PROTOTYPES.has(proto)) {
+    proto._currentSuite = function (this: TestTypeRecord, ...args: unknown[]) {
+      if (Array.isArray(this?.fixtures)) holdGivenFixtures(this);
+      return currentSuite.apply(this, args);
+    };
+    GIVEN_PROTOTYPES.add(proto);
+  }
+  holdGivenFixtures(record);
+  return true;
 }
 
 /**

@@ -113,7 +113,8 @@ command. The [CLI reference](/reference/cli#runs) lists its flags.
 - **The desktop app, the editors or `npx piwi runs`.** The editors open it on the runs they start
   ([Every worker at once](./watch-running-test#every-worker-at-once)), without the Tests panel. Piwi Picker's
   [Runs window](./runs-window) and the team instance show one worker at a time.
-- **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, and a reporter older
+- **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, unless the config is
+  wrapped with `wrapConfig` ([`liveFixtures`](/reference/reporter-options#livefixtures)), and a reporter older
   than the app's says to update it there. An older reporter's view draws no select list, menu, cursor or tooltip,
   and its tiles show no CPU or memory.
 

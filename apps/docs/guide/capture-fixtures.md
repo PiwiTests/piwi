@@ -25,7 +25,7 @@ export const test = extendPiwiFixtures(base)
 export { expect } from '@playwright/test'
 ```
 
-Then import `test` from your fixtures file **in every spec**. A spec importing `test` from `@playwright/test` still runs and reports, uncaptured:
+Then import `test` from your fixtures file **in every spec**. A spec importing `test` from `@playwright/test` still runs and reports, uncaptured ([`liveFixtures`](/reference/reporter-options#livefixtures) aside):
 
 ```typescript
 import { test, expect } from './fixtures'
