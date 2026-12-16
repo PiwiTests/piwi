@@ -961,6 +961,51 @@
   "runui_laneShownPage": {
     "message": "o teste mostra esta página"
   },
+  "runui_laneTextFind": {
+    "message": "Buscar no texto"
+  },
+  "runui_laneTextFindLabel": {
+    "message": "Buscar no texto da página"
+  },
+  "runui_laneTextMatches_one": {
+    "message": "$count$ resultado",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "runui_laneTextMatches_other": {
+    "message": "$count$ resultados",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "runui_laneTextLabel": {
+    "message": "O texto da página, como papéis e nomes"
+  },
+  "runui_laneTextHidden": {
+    "message": "Cada campo que guarda um segredo, e cada elemento que o projeto mascara, mostra $hidden$.",
+    "placeholders": {
+      "hidden": {
+        "content": "$1",
+        "example": "<hidden>"
+      }
+    }
+  },
+  "runui_laneTextTargets": {
+    "message": "As linhas marcadas nomeiam o elemento que a chamada espera."
+  },
+  "runui_laneEventsLabel": {
+    "message": "Os eventos da página, os mais recentes primeiro"
+  },
+  "runui_laneCallLogLabel": {
+    "message": "O log da chamada, como o Playwright o escreve"
+  },
   "runui_pageWindowFailed": {
     "message": "Não foi possível abrir a janela da página"
   },

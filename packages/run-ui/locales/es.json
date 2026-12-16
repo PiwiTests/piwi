@@ -961,6 +961,51 @@
   "runui_laneShownPage": {
     "message": "la prueba muestra esta página"
   },
+  "runui_laneTextFind": {
+    "message": "Buscar en el texto"
+  },
+  "runui_laneTextFindLabel": {
+    "message": "Buscar en el texto de la página"
+  },
+  "runui_laneTextMatches_one": {
+    "message": "$count$ coincidencia",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "runui_laneTextMatches_other": {
+    "message": "$count$ coincidencias",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "runui_laneTextLabel": {
+    "message": "El texto de la página, como roles y nombres"
+  },
+  "runui_laneTextHidden": {
+    "message": "Cada campo que guarda un secreto, y cada elemento que el proyecto enmascara, muestra $hidden$.",
+    "placeholders": {
+      "hidden": {
+        "content": "$1",
+        "example": "<hidden>"
+      }
+    }
+  },
+  "runui_laneTextTargets": {
+    "message": "Las líneas marcadas nombran el elemento que espera la llamada."
+  },
+  "runui_laneEventsLabel": {
+    "message": "Los eventos de la página, los más recientes primero"
+  },
+  "runui_laneCallLogLabel": {
+    "message": "El registro de la llamada, tal como lo escribe Playwright"
+  },
   "runui_pageWindowFailed": {
     "message": "No se pudo abrir la ventana de la página"
   },

@@ -961,6 +961,51 @@
   "runui_laneShownPage": {
     "message": "der Test zeigt diese Seite"
   },
+  "runui_laneTextFind": {
+    "message": "Im Text suchen"
+  },
+  "runui_laneTextFindLabel": {
+    "message": "Im Text der Seite suchen"
+  },
+  "runui_laneTextMatches_one": {
+    "message": "$count$ Treffer",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "runui_laneTextMatches_other": {
+    "message": "$count$ Treffer",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "runui_laneTextLabel": {
+    "message": "Der Text der Seite, als Rollen und Namen"
+  },
+  "runui_laneTextHidden": {
+    "message": "Jedes Feld mit einem Geheimnis und jedes Element, das das Projekt maskiert, zeigt $hidden$.",
+    "placeholders": {
+      "hidden": {
+        "content": "$1",
+        "example": "<hidden>"
+      }
+    }
+  },
+  "runui_laneTextTargets": {
+    "message": "Die markierten Zeilen nennen das Element, auf das der Aufruf wartet."
+  },
+  "runui_laneEventsLabel": {
+    "message": "Die Ereignisse der Seite, die neuesten zuerst"
+  },
+  "runui_laneCallLogLabel": {
+    "message": "Das Protokoll des Aufrufs, wie Playwright es schreibt"
+  },
   "runui_pageWindowFailed": {
     "message": "Das Seitenfenster konnte nicht geöffnet werden"
   },

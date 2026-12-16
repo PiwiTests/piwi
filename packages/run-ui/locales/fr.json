@@ -961,6 +961,51 @@
   "runui_laneShownPage": {
     "message": "le test affiche cette page"
   },
+  "runui_laneTextFind": {
+    "message": "Rechercher dans le texte"
+  },
+  "runui_laneTextFindLabel": {
+    "message": "Rechercher dans le texte de la page"
+  },
+  "runui_laneTextMatches_one": {
+    "message": "$count$ résultat",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "runui_laneTextMatches_other": {
+    "message": "$count$ résultats",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "runui_laneTextLabel": {
+    "message": "Le texte de la page, en rôles et en noms"
+  },
+  "runui_laneTextHidden": {
+    "message": "Chaque champ qui contient un secret, et chaque élément que le projet masque, affiche $hidden$.",
+    "placeholders": {
+      "hidden": {
+        "content": "$1",
+        "example": "<hidden>"
+      }
+    }
+  },
+  "runui_laneTextTargets": {
+    "message": "Les lignes encadrées nomment l’élément qu’attend l’appel."
+  },
+  "runui_laneEventsLabel": {
+    "message": "Les événements de la page, du plus récent au plus ancien"
+  },
+  "runui_laneCallLogLabel": {
+    "message": "Le journal de l’appel, tel que Playwright l’écrit"
+  },
   "runui_pageWindowFailed": {
     "message": "La fenêtre de la page n’a pas pu s’ouvrir"
   },

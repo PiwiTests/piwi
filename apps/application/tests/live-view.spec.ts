@@ -460,7 +460,9 @@ test.describe('Live view of a run', () => {
         timeout: 20_000,
       });
       await expect(view.getByTestId('live-call-log')).toContainText('element is not enabled', { timeout: 20_000 });
-      await expect(view.getByTestId('live-call-target')).toHaveText('Its element is not enabled', { timeout: 20_000 });
+      await expect(view.getByTestId('live-call-target')).toContainText('Its element is not enabled', {
+        timeout: 20_000,
+      });
       await expect(view.getByTestId('live-call-state')).toContainText('Running for');
       await expect(view.getByTestId('live-target-box')).toBeAttached();
       // The page's address names the lane the view follows.
@@ -1236,7 +1238,7 @@ test.describe('Live view of a run', () => {
         'Backend error: NullReferenceException in OrderService',
       );
       await expect(events.nth(1)).toContainText('Pending request');
-      await expect(events.nth(1)).toContainText('Pending for 17s');
+      await expect(events.nth(1)).toContainText('POST https://shop.test/api/orders pending for 17s');
       await expect(events.nth(2)).toContainText('TypeError: price is undefined');
 
       // The filmstrip: one image a call, in the order of its calls, whatever the worker sends again.

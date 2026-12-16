@@ -762,7 +762,7 @@ async function checkDemoLiveView(browser, watch) {
     );
     check(
       (await log.textContent())?.includes("waiting for getByRole('button', { name: 'Pay' })") === true &&
-        (await panel.getByTestId('live-call-target').textContent()) === 'Its element is not enabled',
+        (await panel.getByTestId('live-call-target').textContent())?.includes('Its element is not enabled') === true,
       'the stuck PayPal test’s call log waits on the disabled Pay button',
     );
     await panel.getByTestId('live-inspect-section').getByRole('button', { name: 'Inspect' }).click();

@@ -1930,10 +1930,14 @@ test.describe('Desktop run live view', () => {
       test: null,
       text: { call: null, source: 'snapshot', text: '- textbox "Password": S3cr3t\n- button "Pay"', cut: false, at },
     });
-    const text = layers.getByTestId('desktop-lane-text');
+    const text = layers.getByTestId('desktop-lane-text').getByTestId('live-text');
     await expect(text).toContainText('textbox "Password": <hidden>');
     await expect(text).not.toContainText('S3cr3t');
     await expect(layers.getByText('Taken as you asked')).toBeVisible();
+    // Searched as every lane view's text is, case ignored.
+    await layers.getByRole('textbox', { name: 'Find in the page’s text' }).fill('PAY');
+    await expect(layers.getByTestId('live-text-count')).toHaveText('1 match');
+    await expect(text.locator('mark')).toHaveText('Pay');
 
     // The filmstrip: one image a call, chosen to show larger with its call's title, Close going back.
     const thumb = (call: string, index: number, title: string) => ({ call, title, index, width: 320, height: 200, at });
