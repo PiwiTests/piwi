@@ -88,8 +88,8 @@ lane's worker left, as the live view turns off, or as you close it. A view that 
 
 **Masked in the worker**, with `@piwitests/reporter` 0.64.0 or later (an older one masks nothing): before an image
 leaves it, the worker paints over password fields, fields whose `autocomplete` asks for a one-time code or a card's
-number or code, and the project's **Masked elements** (Playwright locators), on a thread of its own, so the test is
-never held while it paints. While one shows, five images a second go at most, fewer on a large page. A zoomed-in page sends no image. While a page's viewport is not the one Playwright set, the images the
+number or code, and the project's **Masked elements** (Playwright locators), on a thread of its own where one starts,
+so the test is not held while it paints. While one shows, five images a second go at most, fewer on a large page. A zoomed-in page sends no image. While a page's viewport is not the one Playwright set, the images the
 worker takes of the page in place of a frame do not go, and after three since the last image the view says why,
 until an image goes again; a frame of the page's own screencast still goes when the masks' reads around it agree. A secret in the
 page's own text still shows; the caption and the log hide credentials and typed text. The workers reach the dashboard

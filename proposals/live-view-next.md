@@ -63,7 +63,7 @@ stuck test placed in its step. It feeds the third, **hand back a fix**.
   `apps/application/server/utils/live-view.ts`). While someone watches a lane of a CI or shared run, its worker posts
   JPEG images of the lane's page as binary bodies (`application/vnd.piwi.live-frame`), at the size and pace its viewers
   ask (1280×800 at most), the page's secret fields and the project's masked elements painted over (`live-mask.ts`,
-  with `jpeg-js`, two images a second at most while one shows). The run page reads one watch of the run, a stream of
+  with `jpeg-js` on a thread of the worker, five images a second at most while one shows). The run page reads one watch of the run, a stream of
   length-prefixed messages (`@piwitests/core/live-view`) that also carries **Watch all**'s tiles: 16 watches a run, 4
   a person, 4 MB of images a second for the run's workers together. The instance relays it in one server's memory and
   keeps none. Beside the image: the call, its log, its element count and its action point. Under it, the layers a
@@ -160,7 +160,7 @@ a keyframe every half second, WebM with each cluster opening on a keyframe), the
 stream since the last keyframe, and the viewer plays it through `MediaSource` from its newest frame (D9). A viewer that
 joins starts from the last keyframe, half a second back at most. The view is 0.7 to 1.4 s behind the page; the call
 log, sent apart, is not held back with it. ffmpeg paints nothing itself, so the image `live-mask.ts` painted over is
-the one encoded, at two a second while a masked element shows. **Watch all**'s tiles stay images. The worker falls back
+the one encoded, at five a second at most while a masked element shows. **Watch all**'s tiles stay images. The worker falls back
 to images when ffmpeg 1013 is missing (Playwright 1.63 or earlier) or fails, and the viewer asks for images when no
 frame shows within two seconds, as WebKit on Linux did ([spike G](#g-the-live-webm-in-three-browsers)).
 

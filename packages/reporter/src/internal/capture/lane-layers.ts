@@ -658,6 +658,8 @@ export class LaneFilmstrip {
   private taken = 0;
   /** The frames of the test's calls that wait to be scaled down, oldest first, and the timer that takes the next. */
   private waiting: Array<{ id: string; title: string; frame: PageFrame }> = [];
+  /** The call whose frame is being scaled down now. */
+  private scaling: string | null = null;
   private draining: ReturnType<typeof setTimeout> | null = null;
   private unhear: (() => void) | null;
 
@@ -680,6 +682,7 @@ export class LaneFilmstrip {
     this.bytes = 0;
     this.taken = 0;
     this.waiting = [];
+    this.scaling = null;
     if (this.draining) clearTimeout(this.draining);
     this.draining = null;
   }
@@ -710,7 +713,13 @@ export class LaneFilmstrip {
       this.forget();
       this.test = test;
     }
-    if (this.thumbs.some((one) => one.thumb.call === id) || this.waiting.some((one) => one.id === id)) return;
+    if (
+      this.scaling === id ||
+      this.thumbs.some((one) => one.thumb.call === id) ||
+      this.waiting.some((one) => one.id === id)
+    ) {
+      return;
+    }
     this.waiting.push({ id, title, frame });
     if (this.waiting.length > MAX_WAITING_FRAMES) this.waiting.shift();
     this.drain();
@@ -730,11 +739,14 @@ export class LaneFilmstrip {
   private async keep({ id, title, frame }: { id: string; title: string; frame: PageFrame }): Promise<void> {
     const test = this.test;
     if (test === null) return;
+    this.scaling = id;
     const small = await thumbnailOf(frame.data, {
       width: LANE_THUMB_WIDTH,
       height: LANE_THUMB_HEIGHT,
       quality: THUMB_QUALITY,
       maxBytes: MAX_LANE_THUMB,
+    }).finally(() => {
+      if (this.scaling === id) this.scaling = null;
     });
     // The test that took it may have ended, or the strip closed, while it was scaled down.
     if (!small || this.test !== test || !this.unhear) return;

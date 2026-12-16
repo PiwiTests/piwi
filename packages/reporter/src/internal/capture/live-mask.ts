@@ -16,14 +16,14 @@ import { internalCall, resolvePlaywrightPackageJson } from './quiet-capture.js';
  * pause bar), painted in the same pass. The boxes of those elements, and the viewport's size, are read through
  * `internalCall` just after it, and compared with a read made just before the page showed it: a frame whose two reads
  * find no element, and the viewport the frame names, goes as it is; one whose two reads find the same boxes goes with
- * them painted over, five a second at most and spaced by twice the time the paint took (`MASKED_SPACING_MS`), so the
- * paint's thread works half the time at most; any other is replaced by a screenshot taken between two
+ * them painted over, five a second at most, and after one whose paint took long, twice that time
+ * (`MASKED_SPACING_MS`); any other is replaced by a screenshot taken between two
  * reads, which goes, painted over, when those agree and it shows the viewport they measured, at the visual viewport's
  * scale, and no image goes when they do not (the page moved or was resized). A child frame's boxes are placed from its
  * iframe's content box; an iframe drawn at another size than its own (a transform), or whose frame does not answer
  * within `FRAME_READ_MS` (a lazy frame, a busy one), is painted over whole. Each image keeps the size of the frame it
  * stands for, a screenshot taken in its place no larger than the view asks (`size`). The paint is `jpeg-js` as
- * Playwright bundles it, on a thread of the worker process, never the test's (`pixel-thread.ts`): an image is decoded,
+ * Playwright bundles it, on a thread of the worker process where one starts, not the test's (`pixel-thread.ts`): an image is decoded,
  * its boxes filled, scaled down to that size and encoded again. No image
  * goes, and the viewers hear why, while an image shows a masked element and there is no `jpeg-js` to paint with, while the page is
  * zoomed in (its visual viewport smaller than its layout viewport, which an image shows and the boxes are read in),

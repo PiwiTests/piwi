@@ -102,7 +102,9 @@ responsibilities.
      (`tests/live-view-pause.spec.ts`, `tests/live-view-pause-end.spec.ts`). Four limits hold:
      never a frame while nobody watches, never stored, nothing from a run outside CI unless it is shared; each frame
      goes with the page's secret fields (`SECRET_FIELD_SELECTOR`) and the project's `masks` painted over, or does not
-     go (`live-mask.ts`, the paint on a thread of the worker process held only while it paints, `pixel-thread.ts`); the key is out of the worker's `process.env` from the fixture's setup to its teardown; and
+     go (`live-mask.ts`, the paint on a thread of the worker process, `pixel-thread.ts`, which starts with none of the
+     worker's environment or Node options); the key is out of the worker's `process.env` from the fixture's setup to
+     its teardown; and
      the test gets `context.tracing` and `page.screencast` behind guards that first end Piwi's own trace or a view's
      screencast client (`guardTracing`, `guardScreencast`)
      ([what it posts, when, and its tests](ARCHITECTURE.md#side-effects), under **The instance's live view**);

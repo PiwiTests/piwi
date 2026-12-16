@@ -34,7 +34,7 @@ mask's decode, paint and encode, and the filmstrip's and a large image's scaling
 process (`pixel-thread.ts`), the masked pixels never leaving it. Measured with `jpeg-js` on a noisy page, an image
 holds the test's thread up to 105 ms at 640×400 and 236 ms at 1000×640 when painted there, and 6 to 7 ms from the
 thread, each image costing the same 70 to 190 ms of CPU; a page that shows a masked element streams five images a
-second at most, spaced by twice the paint's time when that is longer, in place of two. The still image stays a JPEG
+second at most, spaced by twice the paint's time when that is longer. The still image stays a JPEG
 at quality 90: a PNG would change the image's type on every wire and in every viewer, which no step has yet. Spike B is measured:
 base64 in JSON costs the hub about 266 µs a 35 KB frame and 1.1 ms a 120 KB one (18% of a core for eight lanes at 15
 a second), bytes near 0.3% of that. The proof of concept is removed (D12): spikes A and E run it from the commit before

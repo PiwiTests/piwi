@@ -784,7 +784,10 @@ What the package does to a user's run, process by process.
   project's `masks` are read through `internalCall` before and after the frame and painted over with the `jpeg-js` of
   `playwright-core/lib/utilsBundle`, feature-checked, on a thread of the worker process (`pixel-thread.ts`, started on
   the first image to paint or scale, held only while it has one, its code `pixelKit`'s, which the calling thread runs
-  where the thread cannot start), never the test's: a 1000×640 image holds the test's thread 7 ms there, not 236. An
+  where the thread cannot start), not the test's: a 1000×640 image holds the test's thread 7 ms from there, 236 ms
+  painted on it. The thread starts with no environment and no Node options of the worker's (`threadOptions`), so a
+  suite's preloads run once; it stops after 30 s without a job and when a job takes 10 s, and is started again after
+  a failure, three times in all. An
   image that shows a masked element goes 200 ms after the one before at least, or twice its paint's time when that is
   longer (`tests/pixel-thread.spec.ts`, `tests/live-view-mask.spec.ts`). Without it, a frame that shows one does not go, nor does one of
   a page zoomed in, nor a screenshot of another viewport than the reads measured: after `MAX_MISMATCHED_SHOTS` of

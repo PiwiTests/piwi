@@ -1,12 +1,22 @@
-import { Worker } from 'node:worker_threads';
+import { Worker, type WorkerOptions } from 'node:worker_threads';
 
 /**
  * The pixel work of the live view's images, on a thread of the worker process, off the test's: an image's secret
  * fields painted over (`paint`) and an image scaled down (`shrink`), each a JPEG decoded, changed and encoded again with
  * the `jpeg-js` Playwright bundles. The image never leaves the worker process: the thread is one of its own, and it
- * answers with the image it made. Where the thread cannot start or stops, the work runs on the calling thread, as the
- * same code (`pixelKit`), so an image is painted the same either way.
+ * answers with the image it made. The thread starts with no environment and no Node options of the worker's, so none of
+ * the suite's preloads (`NODE_OPTIONS`, `--require`) runs again in it; it stops after `IDLE_MS` without a job, and a job
+ * it has not answered within `JOB_MS` stops it. Where it cannot start, the work runs on the calling thread, as the same
+ * code (`pixelKit`), so an image is painted the same either way; it is started again on a later job after it failed,
+ * `MAX_FAILURES` times in all.
  */
+
+/** How long the thread may go without a job before it stops, in milliseconds. */
+const IDLE_MS = 30_000;
+/** How long a job may take before the thread is stopped and the job fails, in milliseconds. */
+const JOB_MS = 10_000;
+/** How many times the thread may fail to start, stop on an error or miss a job's deadline before it is not started again. */
+const MAX_FAILURES = 3;
 
 /** A box of an image's viewport, in CSS pixels. */
 export interface PixelBox {
@@ -105,15 +115,18 @@ export function pixelKit(jpeg: JpegJs): { run(job: PixelJob): Uint8Array } {
   };
 }
 
-/** The thread's script: `pixelKit` with the `jpeg-js` of the Playwright at `workerData.playwright`, a job a message. */
-function threadSource(): string {
+/**
+ * The thread's script: the pixel work of `kitSource` (`pixelKit`'s source) with the `jpeg-js` of the Playwright at
+ * `workerData.playwright`, a job a message.
+ */
+export function threadSource(kitSource: string = pixelKit.toString()): string {
   return `
 // A build that keeps function names calls \`__name\` in the source of \`pixelKit\`: it names nothing here.
 const __name = (fn) => fn;
 const { parentPort, workerData } = require('node:worker_threads');
 const { createRequire } = require('node:module');
 const jpeg = createRequire(workerData.playwright)('playwright-core/lib/utilsBundle').jpegjs;
-const kit = (${pixelKit.toString()})(jpeg);
+const kit = (${kitSource})(jpeg);
 parentPort.on('message', ({ id, job }) => {
   try {
     parentPort.postMessage({ id, data: kit.run(job) });
@@ -124,26 +137,43 @@ parentPort.on('message', ({ id, job }) => {
 `;
 }
 
+/**
+ * How the thread starts: its script as source, Playwright's path its data, and none of the worker's environment, Node
+ * options nor output.
+ */
+export function threadOptions(playwright: string): WorkerOptions {
+  return { eval: true, workerData: { playwright }, env: {}, execArgv: [], stdout: true, stderr: true };
+}
+
 /** A job the thread has, and how to answer it. */
 interface Pending {
   resolve(data: Buffer): void;
   reject(error: Error): void;
 }
 
-/** One pixel thread for the worker process, started on its first job and let go when it has none. */
+/** One pixel thread for the worker process, started on a job and stopped once it has none for a while. */
 export class PixelThread {
   private worker: Worker | null = null;
-  /** The thread could not start, or stopped: the work runs on the calling thread from now on. */
-  private broken = false;
+  /** How many times the thread failed: past `MAX_FAILURES`, the work runs on the calling thread. */
+  private failures = 0;
+  private closed = false;
   private kit: { run(job: PixelJob): Uint8Array } | null = null;
   private next = 0;
   private readonly pending = new Map<number, Pending>();
+  private idle: ReturnType<typeof setTimeout> | null = null;
+  private deadline: ReturnType<typeof setTimeout> | null = null;
 
   /** `playwright` is the path of Playwright's `package.json`, whose `jpeg-js` both threads use. */
   constructor(
     private readonly playwright: string,
     private readonly jpeg: JpegJs,
+    private readonly times: { idleMs: number; jobMs: number } = { idleMs: IDLE_MS, jobMs: JOB_MS },
   ) {}
+
+  /** Whether a thread runs the jobs now. */
+  get running(): boolean {
+    return this.worker !== null;
+  }
 
   /** The image `job` makes, from the thread, else from the calling thread. */
   run(job: PixelJob): Promise<Buffer> {
@@ -152,21 +182,17 @@ export class PixelThread {
     const id = ++this.next;
     return new Promise<Buffer>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      // The thread is held only while it has a job, so it never keeps the worker process alive.
-      if (this.pending.size === 1) worker.ref();
+      this.busy(worker);
       // A copy of the bytes: a pooled `Buffer` shares its memory with others.
       const data = Uint8Array.from(job.data);
       worker.postMessage({ id, job: { ...job, data } }, [data.buffer]);
     });
   }
 
-  /** Stop the thread. */
+  /** Stop the thread, for good: the work runs on the calling thread from now on. */
   close(): void {
-    const worker = this.worker;
-    this.worker = null;
-    this.broken = true;
-    void worker?.terminate();
-    this.fail(new Error('The pixel thread was closed.'));
+    this.closed = true;
+    this.stop(new Error('The pixel thread was closed.'));
   }
 
   private here(job: PixelJob): Promise<Buffer> {
@@ -179,37 +205,72 @@ export class PixelThread {
     }
   }
 
+  /** The thread has a job: it holds the worker process, and its latest job's deadline runs. */
+  private busy(worker: Worker): void {
+    if (this.idle) clearTimeout(this.idle);
+    this.idle = null;
+    worker.ref();
+    if (this.deadline) clearTimeout(this.deadline);
+    this.deadline = setTimeout(
+      () => this.failed(new Error('The pixel thread did not answer in time.')),
+      this.times.jobMs,
+    );
+    this.deadline.unref?.();
+  }
+
+  /** The thread has no job: it lets the worker process go, and stops after `IDLE_MS`. */
+  private rested(worker: Worker): void {
+    worker.unref();
+    if (this.deadline) clearTimeout(this.deadline);
+    this.deadline = null;
+    this.idle = setTimeout(() => this.stop(null), this.times.idleMs);
+    this.idle.unref?.();
+  }
+
   private started(): Worker | null {
-    if (this.worker || this.broken) return this.worker;
+    if (this.worker || this.closed || this.failures >= MAX_FAILURES) return this.worker;
     try {
-      const worker = new Worker(threadSource(), { eval: true, workerData: { playwright: this.playwright } });
+      const worker = new Worker(threadSource(), threadOptions(this.playwright));
       worker.unref();
       worker.on('message', (answer: { id: number; data?: Uint8Array; error?: string }) => {
         const job = this.pending.get(answer.id);
         if (!job) return;
         this.pending.delete(answer.id);
-        if (!this.pending.size) worker.unref();
+        if (this.pending.size) this.busy(worker);
+        else this.rested(worker);
         if (answer.data) job.resolve(Buffer.from(answer.data.buffer, answer.data.byteOffset, answer.data.byteLength));
         else job.reject(new Error(answer.error ?? 'The pixel thread gave no image.'));
       });
-      const stopped = (error: Error): void => {
-        if (this.worker !== worker) return;
-        this.worker = null;
-        this.broken = true;
-        this.fail(error);
+      const lost = (error: Error): void => {
+        if (this.worker === worker) this.failed(error);
       };
-      worker.on('error', stopped);
-      worker.on('exit', (code) => stopped(new Error(`The pixel thread stopped (${code}).`)));
+      worker.on('error', lost);
+      worker.on('messageerror', lost);
+      worker.on('exit', (code) => lost(new Error(`The pixel thread stopped (${code}).`)));
       this.worker = worker;
     } catch {
-      this.broken = true;
+      this.failures++;
     }
     return this.worker;
   }
 
-  private fail(error: Error): void {
+  /** The thread failed: it stops, its jobs fail, and a later job starts it again while it has failed few times. */
+  private failed(error: Error): void {
+    this.failures++;
+    this.stop(error);
+  }
+
+  /** Stop the thread; its jobs fail with `error`, or none waits when it stops for want of one. */
+  private stop(error: Error | null): void {
+    const worker = this.worker;
+    this.worker = null;
+    if (this.idle) clearTimeout(this.idle);
+    if (this.deadline) clearTimeout(this.deadline);
+    this.idle = null;
+    this.deadline = null;
+    void worker?.terminate();
     const jobs = [...this.pending.values()];
     this.pending.clear();
-    for (const job of jobs) job.reject(error);
+    for (const job of jobs) job.reject(error ?? new Error('The pixel thread stopped.'));
   }
 }
