@@ -2065,7 +2065,6 @@ export function remember<T>(runs: Map<string, T>, ref: string, value: T): void {
   }
 }
 
-/** What the paused page view shows: the image of a stop, what it is about to run, or why there is no image. */
 /**
  * An image the paused page view shows: a JPEG in base64 as the service hands one (`PausedImage`), or the JPEG's bytes
  * as the lane stream brought them (`bytes`), counted as they come (`key`), which the view's script shows by a `blob:`
@@ -2075,6 +2074,7 @@ export type ShownImage =
   | PausedImage
   | { mime: 'image/jpeg'; bytes: Uint8Array; key: number; width?: number; height?: number };
 
+/** What the paused page view shows: the image of a stop, what it is about to run, or why there is no image. */
 export interface PausedPageView {
   image: ShownImage | null;
   caption: string;

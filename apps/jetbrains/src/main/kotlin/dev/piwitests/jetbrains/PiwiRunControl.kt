@@ -2672,7 +2672,8 @@ class PiwiRunSessions(private val project: Project) : Disposable {
 
     override fun dispose() {
         // Off the event thread too: only the thread-safe state, and the service told the watch ends.
-        laneStream?.disconnect()
+        // The lane stream closes on a pooled thread: closing a chunked body waits for the read in progress.
+        laneStream?.let { open -> runCatching { ApplicationManager.getApplication().executeOnPooledThread { open.disconnect() } } }
         laneStream = null
         val watched = watchingPage
         watchingPage = null

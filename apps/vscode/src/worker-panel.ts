@@ -184,6 +184,8 @@ export function createWorkerPanel(
   let streamed = 0;
   /** The lane stream, open or opening, which brings the watched lane's frames as bytes. */
   let laneStream: LaneStreamReader | 'opening' | null = null;
+  /** Counts the asks for the lane stream, so only the last one's answer opens it. */
+  let laneAsks = 0;
   let imageOf: { worker: number; test: string | null; since: string | null } | null = null;
   /** What the last pick or input came to; why the worker sends no image now, until one comes. */
   let note: string | null = null;
@@ -525,11 +527,12 @@ export function createWorkerPanel(
   const openLaneStream = () => {
     if (laneStream || disposed) return;
     laneStream = 'opening';
+    const ask = ++laneAsks;
     void lc
       .sendRequest<LaneStreamResult>(LANE_STREAM_REQUEST)
       .catch(() => null)
       .then((given) => {
-        if (laneStream !== 'opening') return;
+        if (ask !== laneAsks || laneStream !== 'opening') return;
         laneStream = null;
         if (!given?.url || !given.token || !panel || disposed) return;
         const reader = readLaneStream(given.url, given.token, frame, () => {
@@ -542,6 +545,7 @@ export function createWorkerPanel(
   const closeLaneStream = () => {
     if (laneStream && laneStream !== 'opening') laneStream.close();
     laneStream = null;
+    laneAsks++;
   };
 
   const watch = async (on: boolean): Promise<RunControlResult> => {
