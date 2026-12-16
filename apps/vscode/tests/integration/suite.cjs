@@ -14,6 +14,9 @@ const pastPace = () => new Promise((resolve) => setTimeout(resolve, SESSION_PACE
 const pageObject = vscode.Uri.file(path.join(workspace, 'tests', 'pages', 'checkout.page.ts'));
 
 // Retries through cancellations too: a request made while a document opens can be canceled.
+/** An image a view shows, in base64: as `piwi/laneFrame` brings it, or from the bytes the lane stream brings. */
+const imageData = (image) => image?.data ?? (image?.bytes ? Buffer.from(image.bytes).toString('base64') : undefined);
+
 async function waitFor(read, what, ms = 30_000) {
   const start = Date.now();
   for (;;) {
@@ -1361,7 +1364,7 @@ const tests = {
       assert.notEqual(stopped.live.shown, running.live.shown, 'the stop is a view of its own');
       send({ type: 'lane-frame', test: 't4', stop: 1, width: 1280, height: 800, data: '/9j/4AAR' });
       await waitFor(
-        () => api.workerView()?.image?.data === '/9j/4AAR' && !api.workerView().stale,
+        () => imageData(api.workerView()?.image) === '/9j/4AAR' && !api.workerView().stale,
         'the image of the stop',
       );
       const { shown } = api.workerView().live;
