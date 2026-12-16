@@ -621,6 +621,8 @@ export function followTraceText(page: () => Page | null, onNew: () => void): () 
 
 /** How long after a call of the test ended its image is taken for the filmstrip: what it changed has painted by then. */
 const THUMB_AFTER_MS = 300;
+/** How many times a call's image is looked for, `THUMB_AFTER_MS` apart, while the view has no frame of the test yet. */
+const THUMB_TRIES = 4;
 /** How long after an image of a filmstrip was scaled down the next one is: each takes a few milliseconds of the thread. */
 const THUMB_SPACING_MS = 500;
 /** The most frames held for the filmstrip while they wait to be scaled down: past them, the oldest is dropped. */
@@ -642,7 +644,8 @@ export interface WatchedLane {
 
 /**
  * A test's filmstrip as a wire's lane view takes it (the run channel's, the live view's): while someone watches the
- * lane (`watched`), the view's latest frame `THUMB_AFTER_MS` after each call of its test ended that the runner names,
+ * lane (`watched`), the view's latest frame `THUMB_AFTER_MS` after each call of its test ended that the runner names
+ * (up to `THUMB_TRIES` times, `THUMB_AFTER_MS` apart, while the view has none yet),
  * masked as every frame of the view is, one image a call, none for a call a fixture made as it set the test up or tore
  * it down (`fixtureCall`). Each frame is scaled down within `LANE_THUMB_WIDTH` by
  * `LANE_THUMB_HEIGHT` (`thumbnailOf`), `THUMB_SPACING_MS` after the one before at least, the ones that wait held in
@@ -700,15 +703,26 @@ export class LaneFilmstrip {
     const title = layersTitleOf(id);
     if (!title) return;
     const { test } = lane;
-    const timer = setTimeout(() => this.hold(id, title, test), THUMB_AFTER_MS);
+    this.later(id, title, test, THUMB_TRIES);
+  }
+
+  private later(id: string, title: string, test: string, tries: number): void {
+    const timer = setTimeout(() => this.hold(id, title, test, tries - 1), THUMB_AFTER_MS);
     timer.unref?.();
   }
 
-  /** Hold the view's latest frame for the call `id` of the test `test`, to be scaled down as the pace allows. */
-  private hold(id: string, title: string, test: string): void {
+  /**
+   * Hold the view's latest frame for the call `id` of the test `test`, to be scaled down as the pace allows. A view with
+   * no frame yet, its first one still being masked, is looked at again while `tries` remain.
+   */
+  private hold(id: string, title: string, test: string, tries: number): void {
     const lane = this.unhear ? this.watched() : null;
-    const frame = lane?.test === test ? lane.latest() : null;
-    if (!frame) return;
+    if (lane?.test !== test) return;
+    const frame = lane.latest();
+    if (!frame) {
+      if (tries > 0) this.later(id, title, test, tries);
+      return;
+    }
     if (this.test !== test) {
       this.forget();
       this.test = test;
