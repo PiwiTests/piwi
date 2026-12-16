@@ -250,6 +250,7 @@ import {
 } from './protocol.js';
 import { HubWindows } from './hub-windows.js';
 import { RunsWindowPasses, runsWindowRoot, runsWindowUrl, serveRunsWindow } from './runs-window-http.js';
+import { LANE_STREAM_PATH, LaneStream, laneFrameMessage } from './lane-stream.js';
 import {
   AGENT_CONTEXT_REQUEST,
   APPLY_PICK_REQUEST,
@@ -384,6 +385,8 @@ import {
   type PausedPageParams,
   type PageViewParams,
   type LaneViewParams,
+  LANE_STREAM_REQUEST,
+  type LaneStreamResult,
   LANE_VIEW_REQUEST,
   LANE_PIN_REQUEST,
   type LanePinParams,
@@ -2368,6 +2371,8 @@ export function startServer(connection: Connection, options: ServerOptions = {})
   /** The folder of the Runs window's page beside the bundle; null in a build without it. */
   const runsWindowPage = runsWindowRoot(distDir);
   const runsWindowPasses = new RunsWindowPasses();
+  /** The client's lane stream: the frames of the lane it watches, as bytes. */
+  const laneStream = new LaneStream();
   const projectOptions =
     options.readProjectOptions ??
     ((configFile: string) => readProjectOptions(configFile, path.join(distDir, 'piwi-use-reporter.cjs')));
@@ -2682,7 +2687,10 @@ export function startServer(connection: Connection, options: ServerOptions = {})
   });
   clientLaneView = new ClientLaneView(
     runSessions,
-    (frame) => connection.sendNotification(LANE_FRAME_NOTIFICATION, frame),
+    (frame) => {
+      const message = () => connection.sendNotification(LANE_FRAME_NOTIFICATION, laneFrameMessage(frame));
+      return laneStream.open ? laneStream.send(frame).catch(message) : message();
+    },
     () => clientName,
     (layer) => connection.sendNotification(LANE_LAYER_NOTIFICATION, layer),
     runningLines,
@@ -3240,7 +3248,9 @@ export function startServer(connection: Connection, options: ServerOptions = {})
         surfacesChanged: () => runSessions.surfacesChanged(),
         ...(stopsRuns ? { stopRun: stopRunAsked } : {}),
         forwarded: () => hubForwarded,
-        serve: (req, res, forwarded) =>
+        // The lane stream is the client's own, read on this machine: never through a port the client forwards.
+        serve: async (req, res, forwarded) =>
+          (!forwarded && laneStream.serve(req, res)) ||
           serveRunsWindow(req, res, forwarded, {
             token: runHub?.token ?? '',
             passes: runsWindowPasses,
@@ -5783,6 +5793,12 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     url: runsWindowAddress(typeof params?.ref === 'string' && params.ref ? params.ref : null),
   }));
 
+  connection.onRequest(LANE_STREAM_REQUEST, (): LaneStreamResult =>
+    runHub
+      ? { url: `http://127.0.0.1:${runHub.port}${LANE_STREAM_PATH}`, token: laneStream.grant() }
+      : { url: null, token: null },
+  );
+
   connection.onRequest(HUB_REQUEST, (params: HubParams | null): HubResult => {
     if (params?.forwarded !== undefined) hubForwarded = forwardedPorts(params.forwarded);
     return { url: runHub?.url ?? null, forwarded: hubForwarded };
@@ -5979,6 +5995,7 @@ export function startServer(connection: Connection, options: ServerOptions = {})
     recordChannel?.close();
     recordChannel = null;
     runsWindows.close();
+    laneStream.close();
     runHub?.close();
     runHub = null;
     agentServer?.close();

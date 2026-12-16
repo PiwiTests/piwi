@@ -8,7 +8,6 @@ import {
 } from '@piwitests/core/run-view';
 import { readLaneLayers, type LaneLayer } from '@piwitests/core/live-layers';
 import type {
-  LaneFrame,
   LanePinParams,
   LaneViewLayer,
   LaneViewParams,
@@ -19,6 +18,7 @@ import type {
   RunningCall,
 } from './protocol.js';
 import { frameText, type LaneParams, type LaneViewFrame, type RunSessions, type Viewer } from './run-sessions.js';
+import type { LaneViewFrameOut } from './lane-stream.js';
 import type { RunningLines } from './running-lines.js';
 
 /** The keys and buttons a viewer's input holds down on a page, released as it leaves it. */
@@ -208,12 +208,16 @@ export class ClientLaneView {
   private readonly held = new HeldInput();
   /** The stop the input held down was sent to, which a release goes to. */
   private heldAt: PageInputParams | null = null;
-  private readonly sender: FrameSender<LaneFrame>;
+  private readonly sender: FrameSender<LaneViewFrameOut>;
   readonly viewer: Viewer;
 
+  /**
+   * `notify` sends a frame to the client, its JPEG as the run sessions hold it: through the lane stream as bytes while
+   * one is open (`./lane-stream.ts`), else in base64 (`laneFrameMessage`).
+   */
   constructor(
     private readonly sessions: RunSessions,
-    notify: (frame: LaneFrame) => Promise<void>,
+    notify: (frame: LaneViewFrameOut) => Promise<void>,
     editor: () => string | null = () => null,
     private readonly notifyLayer: (layer: LaneViewLayer) => Promise<void> = async () => {},
     private readonly lines: RunningLines | null = null,
@@ -433,7 +437,7 @@ export class ClientLaneView {
             worker,
             test: frame.test,
             since,
-            data: frameText(frame.data),
+            data: frame.data,
             width: frame.width,
             height: frame.height,
             ...(frame.page ? { page: frame.page } : {}),
