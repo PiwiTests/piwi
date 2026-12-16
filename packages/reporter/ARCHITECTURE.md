@@ -123,6 +123,10 @@ What the package does to a user's run, process by process.
   at each test's start, which resets their peak RSS for the test
   (`internal/capture/worker-metrics.ts`). In Chromium, a DevTools session on each page
   that outlives its test.
+- In a worker with a run connection whose Chromium it connected to on this machine
+  (`connectOptions` to a loopback address), a browser session of the worker's that reads
+  `SystemInfo.getProcessInfo` once a second, its CPU told as `browser-cost`
+  (`internal/capture/browser-cost.ts`).
 - The API request proxy (`internal/capture/api-requests.ts`): the fixtures wrap
   `playwright.request.newContext` and hand out every API request context behind a
   proxy that records each call, the `request` fixture's and each browser context's own

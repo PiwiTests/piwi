@@ -51,7 +51,8 @@ responsibilities.
    - the resource ledger's listener on each worker's Playwright (its before-close hook of a context included), its
      wrappers on the browser types and on the `sendMessageToServer` of the worker's connection and of each browser it
      connects to while that browser is connected, which only read each call (`internal/capture/resource-ledger.ts`),
-     and the `clear_refs` writes and DevTools sessions of `internal/capture/worker-metrics.ts`;
+     and the `clear_refs` writes and DevTools sessions of `internal/capture/worker-metrics.ts`, and with a run
+     connection the browser session of `internal/capture/browser-cost.ts` on a Chromium connected on this machine;
    - in a worker of a run Piwi may pause that can show a view (a run connection, or a live view key outside CI), the
      listener `live-call-log.ts` adds to each context's in-process server instrumentation as it opens
      (`context._connection.toImpl(context).instrumentation`, feature-checked, absent for a connected browser), which

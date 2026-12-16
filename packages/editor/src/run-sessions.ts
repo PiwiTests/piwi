@@ -58,6 +58,7 @@ import {
   type RequestsAnswer,
   type RunActAction,
   type RunCost,
+  type RunWorkerCost,
   type RunEvent,
   type RunFeature,
   type RunHold,
@@ -419,6 +420,10 @@ const MAX_WATCHED_LANES = 64;
 const LEAST_LANE_PACE: LanePace = { fps: TILE_LANE_FPS, width: LANE_THUMB_WIDTH, height: LANE_THUMB_HEIGHT };
 /** How long after a worker was asked for its page's text another ask shares that one's answer. */
 const LANE_TEXT_MS = 1000 / LANE_TEXTS_PER_SECOND;
+/** The lanes' cost is told once a second at most. */
+const COST_TELL_MS = 1000;
+/** A worker's `browser-cost` counts this long after it said it. */
+const BROWSER_COST_FRESH_MS = 3000;
 /** The answer to an ask of the page's text the layers just made, which the worker takes as it hears them. */
 const TEXT_ON_ITS_WAY: RunControlResult = { ok: true, message: 'The page’s text is on its way.' };
 
@@ -615,6 +620,8 @@ export interface RunSessionsOptions {
   lingerMs?: number;
   /** `STARTING_MS`, shorter in tests. */
   startingMs?: number;
+  /** `COST_TELL_MS`, shorter in tests. */
+  costMs?: number;
   requestMs?: number;
   /** How long after a worker was asked for its page's text another ask of it is merged with that one. */
   laneTextMs?: number;
@@ -698,6 +705,11 @@ interface Worker {
   /** Its running test's wait for a person, as it last said it (`person`); null while it waits for none. */
   person: RunPerson | null;
   /**
+   * The CPU of a Chromium it connected to on this machine, outside its process tree, as it last said it
+   * (`browser-cost`), and when; null while it said none.
+   */
+  browserCost: { server: string; pid: number; cpu: number; at: number } | null;
+  /**
    * The live view of its stop while viewers watch it: the stop, its viewers, the worker's answer to starting it, and
    * whether it started. Null when nobody watches, and as the stop ends.
    */
@@ -774,6 +786,11 @@ interface Session {
   lanePaces: Map<number, Map<Viewer, LanePace>>;
   /** The run's own connection (`run-begin`), while it is open: the run goes on between its workers. */
   main: net.Socket | null;
+  /** What each worker process of the run costs, by process id, as the run's process last said it (`run-cost`). */
+  cost: { memory: RunCost['memory']; workers: Map<number, RunWorkerCost> } | null;
+  /** When the lanes' cost was last told, and the telling on its way. */
+  costAt: number;
+  costTimer: ReturnType<typeof setTimeout> | null;
   /** How far the run is, as its own process said; null before it said, and from a reporter that predates it. */
   progress: RunProgress | null;
   /** The run's page on the instance, as its own process named it (`run-page`); null before, or without one. */
@@ -1006,6 +1023,9 @@ export class RunSessions {
       lanePins: new Map(),
       lanePaces: new Map(),
       main: null,
+      cost: null,
+      costAt: 0,
+      costTimer: null,
       progress: null,
       page: null,
       starting: false,
@@ -1072,13 +1092,8 @@ export class RunSessions {
         return this.changed(session, true);
       }
       if (message.type === 'run-cost') {
-        const laneOf = new Map([...session.workers.values()].map((w) => [w.pid, w.parallelIndex]));
-        const lanes = message.workers.flatMap((cost) => {
-          const lane = laneOf.get(cost.pid);
-          return lane === undefined ? [] : [{ lane, cpu: cost.cpu, memoryBytes: cost.memoryBytes }];
-        });
-        if (lanes.length) this.options.cost?.(session.ref, message.memory, lanes);
-        return;
+        session.cost = { memory: message.memory, workers: new Map(message.workers.map((cost) => [cost.pid, cost])) };
+        return this.tellCost(session);
       }
       if (message.type === 'run-ask') {
         this.options.askedToWatch?.({
@@ -1100,12 +1115,51 @@ export class RunSessions {
   }
 
   /**
+   * Tell what each lane costs, once a second at most: its worker's process tree as the run's process last read it
+   * (`run-cost`), and the CPU of a Chromium the worker connected to on this machine, said within `BROWSER_COST_FRESH_MS`
+   * (`browser-cost`), unless another worker of the run says the same browser, which no lane holds alone. A lane with
+   * neither is left out.
+   */
+  private tellCost(session: Session): void {
+    if (session.costTimer) return;
+    const wait = session.costAt + (this.options.costMs ?? COST_TELL_MS) - Date.now();
+    if (wait > 0) {
+      session.costTimer = setTimeout(() => {
+        session.costTimer = null;
+        this.tellCost(session);
+      }, wait);
+      session.costTimer.unref?.();
+      return;
+    }
+    const now = Date.now();
+    const fresh = [...session.workers.values()].flatMap((worker) =>
+      worker.browserCost && now - worker.browserCost.at <= BROWSER_COST_FRESH_MS ? [worker.browserCost] : [],
+    );
+    const browserKey = (cost: { server: string; pid: number }) => `${cost.server}#${cost.pid}`;
+    const shared = new Map<string, number>();
+    for (const cost of fresh) shared.set(browserKey(cost), (shared.get(browserKey(cost)) ?? 0) + 1);
+    const lanes: HubLaneCost[] = [];
+    for (const worker of session.workers.values()) {
+      const tree = session.cost?.workers.get(worker.pid) ?? null;
+      const own = worker.browserCost;
+      const browser = own && fresh.includes(own) && shared.get(browserKey(own)) === 1 ? own.cpu : null;
+      if (!tree && browser === null) continue;
+      const cpu = Math.round(((tree?.cpu ?? 0) + (browser ?? 0)) * 100) / 100;
+      lanes.push({ lane: worker.parallelIndex, cpu, memoryBytes: tree?.memoryBytes ?? null });
+    }
+    if (!lanes.length) return;
+    session.costAt = now;
+    this.options.cost?.(session.ref, session.cost?.memory ?? null, lanes);
+  }
+
+  /**
    * A run's process, or a worker while the session lingers, reaches a session whose run's process connected before
    * and left: that run is over, and the run under its ref that starts holds lanes of its own, from nothing heard
    * (Playwright counts a run's workers from 0), and no progress until its process says it.
    */
   private anotherRun(session: Session): void {
     if (session.progress === null || (session.main && !session.main.destroyed)) return;
+    session.cost = null;
     session.laneStates.clear();
     session.progress = null;
   }
@@ -1182,6 +1236,7 @@ export class RunSessions {
       live: null,
       positionsOn: false,
       person: null,
+      browserCost: null,
     };
     session.workers.set(worker.index, worker);
     // The pages of the lane's worker before it are not its pages: their pins let go.
@@ -2884,6 +2939,7 @@ export class RunSessions {
     for (const session of this.sessions.values()) {
       if (session.paced) clearTimeout(session.paced);
       if (session.linger) clearTimeout(session.linger);
+      if (session.costTimer) clearTimeout(session.costTimer);
       for (const worker of session.workers.values()) this.closeWorker(worker);
       session.main?.destroy();
       session.main = null;
@@ -3009,6 +3065,9 @@ export class RunSessions {
       }
       case 'event':
         return this.options.heard?.(session.ref, worker.index, { type: 'event', event: message.event }, session.root);
+      case 'browser-cost':
+        worker.browserCost = { server: message.server, pid: message.pid, cpu: message.cpu, at: Date.now() };
+        return this.tellCost(session);
       case 'position': {
         // Where the lane's running test is, while it runs that test and the client marks every lane.
         if (!worker.positionsOn) return;
