@@ -28,7 +28,9 @@
  * worker takes it (the `assist` intent) and the image shows its page as it is now, sends the clicks and keys on the image
  * to that page as the test goes on, one person at a time, until it is turned off, Escape on the image, the test ends or
  * the lane is no longer watched; a stop the test comes to takes its own input meanwhile. Who assists shows under the
- * image to every viewer (`HubWorker.assistant`).
+ * image to every viewer (`HubWorker.assistant`). While the lane's layers show, the call the test is in outlines its
+ * element and marks where it acts over a live image of the lane's page (`RunLaneMarks`), as the team instance's lane
+ * panel does.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
 import { FOCUSED_LANE_PACE, type LanePace } from '@piwitests/core/run-view';
@@ -170,6 +172,16 @@ const refusedNow = computed(() =>
 );
 /** The image is the page as it is now, and frames of it come. */
 const live = computed(() => current.value && !refusedNow.value);
+/**
+ * The marks over the image (`RunLaneMarks`): of the call the shown test is in while it runs, as the lane's layers last
+ * heard it, while the image is the lane's page as it is now; none while a page is pinned.
+ */
+const marks = computed(() => {
+  const layers = hub.laneLayers(runRef.value, lane.value);
+  const at = shown.value;
+  if (!live.value || pinned.value || !at || !layers?.log || layers.log.status !== 'running') return null;
+  return layers.worker === at.worker && layers.test === at.test ? laneMarks(layers.log) : null;
+});
 /** Pick on the image is on: the next click on it names the element under the pointer. */
 const picking = ref(false);
 let unlisten: (() => void) | null = null;
@@ -576,7 +588,9 @@ const note = computed((): { icon?: string; text: string } | null => {
       @said="emit('said', $event, {})"
       @leave="leave"
       @played="playedAt = $event"
-    />
+    >
+      <RunLaneMarks v-if="marks" :marks="marks" />
+    </DesktopRunLiveImage>
     <div v-if="note && watched && !framed" class="grid aspect-[16/10] place-items-center bg-muted px-4 text-center">
       <p class="flex items-center gap-1.5 text-xs text-muted">
         <UIcon v-if="note.icon" :name="note.icon" class="size-3.5 shrink-0" aria-hidden="true" />

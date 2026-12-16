@@ -14,7 +14,7 @@
  * takes no input, it shows the whole page inside the box it is given. What the input's answer says the page shows that
  * its frames never carry (`ViewOverlay`) is drawn over the image: the cursor and the tooltip where the pointer stopped,
  * a `<select>`'s list, whose option `choose` picks on the page, and the browser's context menu, whose entries play
- * there (`showOverlay`).
+ * there (`showOverlay`). Its slot draws over the image, at the image's size: a lane view's marks (`RunLaneMarks`).
  */
 import type { ViewButton, ViewInput, ViewMenuAction, ViewOverlay } from '@piwitests/core/run-view';
 import { ViewInputBatcher, keyOnView, pastedText, type ViewModifier } from '@piwitests/run-model/view-input';
@@ -499,6 +499,7 @@ onBeforeUnmount(() => {
         @paste="onPaste"
         @blur="onBlur"
       />
+      <slot />
       <ul
         v-if="inputOn && list"
         ref="listEl"

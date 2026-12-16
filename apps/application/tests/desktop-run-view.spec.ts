@@ -1904,6 +1904,34 @@ test.describe('Desktop run live view', () => {
       'Running for 3.4s · 1 element matches its locator · Its element is not enabled',
     );
     await expect(layers.getByText('element is not enabled', { exact: false }).last()).toBeVisible();
+    // A log naming no viewport marks nothing on the image; one that does outlines its element and its point there.
+    await expect(worker.getByTestId('live-overlay')).toHaveCount(0);
+    await send({
+      type: 'lane-layer',
+      layer: 'calls',
+      log: {
+        id: 'call@7',
+        call: { title: "Click getByRole('button', { name: 'Pay' })", file: 'tests/checkout.spec.ts', line: 12 },
+        status: 'running',
+        lines: ["waiting for getByRole('button', { name: 'Pay' })", '  - element is not enabled'],
+        point: { x: 320, y: 200 },
+        target: { count: 1, box: { x: 280, y: 180, width: 80, height: 40 }, enabled: false },
+        viewport: { width: 640, height: 400 },
+        ms: 3600,
+        error: null,
+      },
+    });
+    await expect(worker.getByTestId('live-target-box')).toBeAttached();
+    await expect(worker.getByTestId('live-point')).toBeAttached();
+    // A call that ended, or a log of another test, marks nothing: the image may show a later call.
+    const ended = { id: 'call@7', call: { title: 'Click', file: null, line: null }, lines: [], ms: 3700, error: null };
+    const marked = { point: { x: 320, y: 200 }, target: null, viewport: { width: 640, height: 400 } };
+    await send({ type: 'lane-layer', layer: 'calls', log: { ...ended, ...marked, status: 'passed' } });
+    await expect(worker.getByTestId('live-overlay')).toHaveCount(0);
+    await send({ type: 'lane-layer', layer: 'calls', log: { ...ended, ...marked, status: 'running' } });
+    await expect(worker.getByTestId('live-point')).toBeAttached();
+    await send({ type: 'lane-layer', test: 't2', layer: 'calls', log: { ...ended, ...marked, status: 'running' } });
+    await expect(worker.getByTestId('live-overlay')).toHaveCount(0);
 
     // The page's events, newest first, a pending request one line whose time grows.
     const pending = { kind: 'request-pending', id: 3, method: 'POST', url: 'http://shop.test/api/checkout' };
