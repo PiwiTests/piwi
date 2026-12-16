@@ -14,7 +14,7 @@ import * as readline from 'node:readline';
 import { findTemplatesDir, readTemplatesVersion } from './skills.js';
 
 /** The version of `@piwitests/server/runs`'s API this command calls. */
-export const RUNS_API = 1;
+export const RUNS_API = 2;
 
 /** The package and module that hold the hub and the window. */
 export const RUNS_PACKAGE = '@piwitests/server';

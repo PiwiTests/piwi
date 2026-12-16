@@ -1446,11 +1446,13 @@ pub(crate) fn publish_discovery_hub(app: &AppHandle, holds: session::ProofHolds)
     let app = app.clone();
     std::thread::spawn(move || {
         // `hubSince`, in milliseconds since the epoch: a reader takes no hub named before the machine started.
+        // `runsWindow`: the window opens its Runs window for a run `npx piwi runs` hands over (`terminal-runs-`).
         let fields = crate::repro::local_get_json(&server, "/api/desktop/run-channel")
             .ok()
             .and_then(|answer| discovery_hub_fields(&answer))
             .map(|mut fields| {
                 fields["hubSince"] = json!(unix_millis());
+                fields["runsWindow"] = json!(true);
                 fields
             });
         // Stored only while the server that answered still holds its proof and no later publish or withdrawal came.

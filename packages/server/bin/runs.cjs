@@ -20,7 +20,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 /** The version of this module's API, which the reporter's `piwi runs` checks before calling `runs`. */
-const RUNS_API = 1
+const RUNS_API = 2
 
 /** The config names Playwright looks for, in its order. */
 const CONFIG_NAMES = [
@@ -43,12 +43,14 @@ const PASSED_ON = new Set(['SIGTERM', 'SIGHUP'])
  * which the app reads to open its Runs window as the run begins.
  */
 const RUNS_WINDOW_REF_PREFIX = 'terminal-runs-'
+/** How the ref of a run nobody attends ends: `UNATTENDED_REF_SUFFIX` of `@piwitests/core/run-channel`. */
+const UNATTENDED_REF_SUFFIX = '-unattended'
 /** The longest a clock may have moved between the desktop app writing its file and this command reading it. */
 const CLOCK_SLACK_MS = 60_000
 /** A token of the desktop app's run channel or of its pairing, as the reporter reads one. */
 const CHANNEL_TOKEN = /^[A-Za-z0-9_-]{16,}$/
 /** Where a pairing may point: this machine's loopback interface. */
-const LOOPBACK_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//
+const LOOPBACK_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\//
 
 function log(message) {
   console.log(`[piwi runs] ${message}`)
@@ -81,6 +83,38 @@ function parseRunsArgs(args) {
     else rest.push(arg)
   }
   return { config, reporterEntry, noDesktop, rest }
+}
+
+/** Whether an environment variable reads as one of `values`, case and spaces ignored. */
+function envIs(value, values) {
+  return typeof value === 'string' && values.includes(value.trim().toLowerCase())
+}
+
+/**
+ * Why the run goes to no desktop app, in a few words, by the reporter's rules for a run started in a terminal
+ * (`terminalRunSkip`): `PIWI_EDITOR=off`, CI, Playwright's Inspector, its debugger or UI mode; null when it may.
+ */
+function desktopSkip(env, rest) {
+  if (envIs(env.PIWI_EDITOR, ['off', 'false', '0', 'no'])) return `PIWI_EDITOR=${env.PIWI_EDITOR.trim()}`
+  if (env.CI && !envIs(env.CI, ['false', '0'])) return 'running under CI'
+  if (env.PWDEBUG && !envIs(env.PWDEBUG, ['0', 'false', 'console'])) return "Playwright's Inspector runs it"
+  const flag = (name) => rest.some((arg) => arg === name || arg.startsWith(`${name}=`))
+  if (['--debug', '--ui', '--ui-host', '--ui-port'].some(flag)) return "Playwright's debugger or UI mode runs it"
+  return null
+}
+
+/**
+ * The ref of the run handed to the desktop app: `RUNS_WINDOW_REF_PREFIX`, the command's process and the time, then
+ * `UNATTENDED_REF_SUFFIX` for a run nobody attends, whose failures and pauses wait for nobody (the reporter's
+ * `terminalRunAttended`: output to a terminal, or `PIWI_EDITOR=on`).
+ */
+function runsWindowRef(pid, now, attended) {
+  return `${RUNS_WINDOW_REF_PREFIX}${pid}-${now}${attended ? '' : UNATTENDED_REF_SUFFIX}`
+}
+
+/** Whether a person attends the run: its output goes to a terminal, or `PIWI_EDITOR=on` says so. */
+function attendedRun(env) {
+  return !!(process.stdout.isTTY || process.stderr.isTTY) || envIs(env.PIWI_EDITOR, ['on', 'true', '1', 'yes'])
 }
 
 /** Whether a process of this user runs with this id. */
@@ -118,14 +152,19 @@ function ownSocket(file) {
 /**
  * The desktop app's run channel (`runChannel`, `<path>#<token>`) and where it takes a run's picks (`send`, a pairing
  * `<url>#<token>`, null for none), read from its discovery file (`PIWI_DESKTOP_CONFIG`, else `~/.piwi/desktop.json`)
- * as the reporter reads them: an app of this user that still runs, named its hub since this machine started, and, but
- * on Windows, listens on a socket of this user's in a folder no other user can enter. Null for none. Never throws.
+ * as the reporter reads them: an app of this user that still runs, names its server, named its hub since this machine
+ * started, and, but on Windows, listens on a socket of this user's in a folder no other user can enter; and an app that
+ * opens its Runs window for the run (`runsWindow`). The reporter's other checks of a run started in a terminal, a
+ * folder the app links and no editor whose workspace holds the run, do not apply: the command asked for the window.
+ * Null for none. Never throws.
  */
 function desktopHub(env = process.env, now = Date.now()) {
   try {
     const file = env.PIWI_DESKTOP_CONFIG || path.join(os.homedir(), '.piwi', 'desktop.json')
     const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
     if (!Number.isInteger(parsed?.pid) || parsed.pid <= 0 || !ownProcessAlive(parsed.pid)) return null
+    if (typeof parsed.url !== 'string' || !parsed.url || typeof parsed.token !== 'string' || !parsed.token) return null
+    if (parsed.runsWindow !== true) return null
     if (typeof parsed.hubSince !== 'number' || parsed.hubSince < now - os.uptime() * 1000 - CLOCK_SLACK_MS) return null
     const channel = parsed.runChannel
     if (typeof channel?.path !== 'string' || !channel.path || channel.path.includes('\0')) return null
@@ -462,7 +501,7 @@ async function runInDesktop(playwright, copy, rest, cwd, desktop) {
     const env = {
       ...process.env,
       PIWI_RUN_CHANNEL: desktop.runChannel,
-      PIWI_RUN_REF: `${RUNS_WINDOW_REF_PREFIX}${process.pid}-${Date.now()}`,
+      PIWI_RUN_REF: runsWindowRef(process.pid, Date.now(), attendedRun(process.env)),
     }
     if (desktop.send && !env.PIWI_EDITOR_SEND) env.PIWI_EDITOR_SEND = desktop.send
     return await runSuite(playwright.cli, copy.file, rest, cwd, env, (child) => (suite = child))
@@ -483,7 +522,9 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
   const configDir = path.dirname(config)
   const reporterEntry = reporterEntryFor(configDir, parsed.reporterEntry ?? reporter)
   const playwright = projectPlaywright(configDir)
-  const desktop = parsed.noDesktop ? null : desktopHub()
+  const skip = parsed.noDesktop ? null : desktopSkip(process.env, parsed.rest)
+  const desktop = parsed.noDesktop || skip ? null : desktopHub()
+  if (skip && desktopHub()) log(`the run opens a window of its own, not the desktop app's: ${skip}`)
   if (desktop) return runInDesktop(playwright, configCopy(config, reporterEntry), parsed.rest, cwd, desktop)
 
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-runs-'))
@@ -555,9 +596,11 @@ module.exports = {
   RUNS_API,
   RUNS_WINDOW_REF_PREFIX,
   runs,
+  runsWindowRef,
   parseRunsArgs,
   configCopy,
   desktopHub,
+  desktopSkip,
   findConfig,
   moduleKind,
   serverEnv,

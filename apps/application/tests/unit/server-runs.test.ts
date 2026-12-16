@@ -9,7 +9,7 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { RUNS_WINDOW_REF_PREFIX } from '@piwitests/core/run-channel';
+import { RUNS_WINDOW_REF_PREFIX, isUnattendedRef, runsWindowAskedAt } from '@piwitests/core/run-channel';
 
 const requireHere = createRequire(import.meta.url);
 const runsModule = requireHere('../../../../packages/server/bin/runs.cjs') as {
@@ -22,6 +22,8 @@ const runsModule = requireHere('../../../../packages/server/bin/runs.cjs') as {
     rest: string[];
   };
   desktopHub(env: NodeJS.ProcessEnv, now?: number): { runChannel: string; send: string | null } | null;
+  desktopSkip(env: NodeJS.ProcessEnv, rest: string[]): string | null;
+  runsWindowRef(pid: number, now: number, attended: boolean): string;
   moduleKind(config: string): 'commonjs' | 'module' | 'compiled';
   configCopy(config: string, reporterEntry: string): { file: string; text: string };
   findConfig(cwd: string, named: string | null): string;
@@ -101,8 +103,25 @@ describe('parseRunsArgs', () => {
 });
 
 describe('desktopHub', () => {
-  it('names the ref prefix the desktop app reads to open its Runs window', () => {
+  it('names its run by a ref the desktop app reads to open its Runs window, attended or not', () => {
     expect(runsModule.RUNS_WINDOW_REF_PREFIX).toBe(RUNS_WINDOW_REF_PREFIX);
+    const attended = runsModule.runsWindowRef(4242, 1_765_900_000_000, true);
+    expect(runsWindowAskedAt(attended)).toBe(1_765_900_000_000);
+    expect(isUnattendedRef(attended)).toBe(false);
+    const alone = runsModule.runsWindowRef(4242, 1_765_900_000_000, false);
+    expect(runsWindowAskedAt(alone)).toBe(1_765_900_000_000);
+    expect(isUnattendedRef(alone)).toBe(true);
+  });
+
+  it('hands no run to the app where the reporter would attach none: PIWI_EDITOR=off, CI, the Inspector, UI mode', () => {
+    expect(runsModule.desktopSkip({}, ['--project', 'chromium'])).toBeNull();
+    expect(runsModule.desktopSkip({ CI: 'false', PWDEBUG: 'console', PIWI_EDITOR: 'on' }, [])).toBeNull();
+    expect(runsModule.desktopSkip({ PIWI_EDITOR: ' OFF ' }, [])).toBe('PIWI_EDITOR=OFF');
+    expect(runsModule.desktopSkip({ CI: 'true' }, [])).toBe('running under CI');
+    expect(runsModule.desktopSkip({ PWDEBUG: '1' }, [])).toBe("Playwright's Inspector runs it");
+    for (const flag of ['--ui', '--debug', '--ui-port=0', '--ui-host']) {
+      expect(runsModule.desktopSkip({}, [flag])).toBe("Playwright's debugger or UI mode runs it");
+    }
   });
 
   it.skipIf(process.platform === 'win32')(
@@ -124,6 +143,7 @@ describe('desktopHub', () => {
             token: 'pd_x',
             pid: process.pid,
             hubSince: Date.now(),
+            runsWindow: true,
             runChannel: { path: socket, token },
             send: { url: 'http://127.0.0.1:3000/api/desktop/send', token: 'sendtoken1234567890' },
             ...fields,
@@ -137,6 +157,13 @@ describe('desktopHub', () => {
         });
         write({ send: { url: 'http://example.com/send', token: 'sendtoken1234567890' } });
         expect(runsModule.desktopHub(env)?.send).toBeNull();
+        write({ send: { url: 'http://127.0.0.1/send', token: 'sendtoken1234567890' } });
+        expect(runsModule.desktopHub(env)?.send).toBeNull();
+        // An app that does not open its Runs window for the run, or names no server.
+        write({ runsWindow: undefined });
+        expect(runsModule.desktopHub(env)).toBeNull();
+        write({ token: '' });
+        expect(runsModule.desktopHub(env)).toBeNull();
         // An app gone, a hub named before this machine started, a short token, a path that is no socket.
         write({ pid: 2 ** 22 + 7 });
         expect(runsModule.desktopHub(env)).toBeNull();

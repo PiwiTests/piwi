@@ -1592,11 +1592,12 @@ describe('a test that waits for a person', () => {
 });
 
 describe('the ref of a run that asks for the Runs window', () => {
-  test('is a terminal run’s, and says when it asked', () => {
+  test('is a terminal run’s, and says when it asked, attended or not', () => {
     expect(RUNS_WINDOW_REF_PREFIX).toBe('terminal-runs-');
     expect(runsWindowAskedAt('terminal-runs-4242-1765900000000')).toBe(1765900000000);
+    expect(runsWindowAskedAt('terminal-runs-4242-1765900000000-unattended')).toBe(1765900000000);
     expect(runsWindowAskedAt('terminal-4242-1765900000000')).toBeNull();
-    expect(runsWindowAskedAt('terminal-runs-4242-1765900000000-unattended')).toBeNull();
+    expect(runsWindowAskedAt('terminal-runs-4242-1765900000000-other')).toBeNull();
     expect(runsWindowAskedAt('desktop-12')).toBeNull();
   });
 });

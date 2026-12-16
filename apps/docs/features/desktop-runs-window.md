@@ -94,8 +94,9 @@ opens as each run begins. They apply at once, in every window of the app, and ar
 
 While the desktop app runs, `npx piwi runs` (or `npx @piwitests/reporter runs`, in a project that installs nothing of
 Piwi) hands its run to the app: the Runs window opens as the run begins, whatever the setting that opens it on each
-run says, and shows it as a run started in a terminal, which Ctrl+C there stops. Without the app, or with
-`--no-desktop`, the command opens a window of its own.
+run says, and shows it as a run started in a terminal, which Ctrl+C there stops. A run whose output goes to a file
+or another program is one nobody attends: its failures and pauses go on. Without the app, with `--no-desktop`, under
+CI, with `PIWI_EDITOR=off`, `--debug` or `--ui`, the command opens a window of its own.
 
 ## Without the desktop app
 

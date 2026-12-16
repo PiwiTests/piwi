@@ -614,8 +614,9 @@ the config written beside it for the length of the command. The copy loads the r
 path, so nothing goes in `package.json`. The window is an app window of the project's Playwright Chromium (install it
 with `npx playwright install chromium`); it stays open after the run until you close it or press Ctrl+C. While the
 [desktop app](/features/desktop) runs, the run goes to the app instead: its Runs window opens as the run begins, the
-results go where the reporter sends them (the app, unless the project names another server), and the command starts
-no server and no window of its own.
+results go where the reporter sends them (the app, unless the project names another server or turns the desktop app
+off), and the command starts no server and no window of its own. A run under CI, with `PIWI_EDITOR=off`, Playwright's
+Inspector, `--debug` or `--ui` keeps a window of its own, as a run the reporter would not hand to the app.
 
 ```bash
 npx @piwitests/reporter runs --project chromium

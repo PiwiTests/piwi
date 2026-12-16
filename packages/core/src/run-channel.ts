@@ -85,18 +85,6 @@ export const RUN_REF_ENV = 'PIWI_RUN_REF';
 export const TERMINAL_REF_PREFIX = 'terminal-';
 
 /**
- * How the ref of a run `piwi runs` hands to the desktop app begins (`terminal-runs-<pid>-<time>`): a run started in a
- * terminal, whose host opens its Runs window as the run begins.
- */
-export const RUNS_WINDOW_REF_PREFIX = `${TERMINAL_REF_PREFIX}runs-`;
-
-/** When the run of `ref` asked for the Runs window (`RUNS_WINDOW_REF_PREFIX`), in ms since the epoch; null for none. */
-export function runsWindowAskedAt(ref: string): number | null {
-  const match = /^terminal-runs-\d+-(\d+)$/.exec(ref);
-  return match ? Number(match[1]) : null;
-}
-
-/**
  * How the ref of a run nobody attends ends: no failure of it waits for an answer, and a stop nobody asked for goes on.
  * The desktop app names its Flake Lab, bisect and lab runs so, and the reporter a run started in a terminal whose
  * output goes to a file or a pipe.
@@ -106,6 +94,21 @@ export const UNATTENDED_REF_SUFFIX = '-unattended';
 /** Whether the run `ref` names is one nobody attends (`UNATTENDED_REF_SUFFIX`). */
 export function isUnattendedRef(ref: string): boolean {
   return ref.endsWith(UNATTENDED_REF_SUFFIX);
+}
+
+/**
+ * How the ref of a run `piwi runs` hands to the desktop app begins (`terminal-runs-<pid>-<time>`, then `UNATTENDED_REF_SUFFIX` for a run nobody attends): a run started in a
+ * terminal, whose host opens its Runs window as the run begins.
+ */
+export const RUNS_WINDOW_REF_PREFIX = `${TERMINAL_REF_PREFIX}runs-`;
+
+/** A ref of `RUNS_WINDOW_REF_PREFIX`: the command's process, the time it asked, and whether nobody attends it. */
+const RUNS_WINDOW_REF = new RegExp(`^${RUNS_WINDOW_REF_PREFIX}\\d+-(\\d+)(?:${UNATTENDED_REF_SUFFIX})?$`);
+
+/** When the run of `ref` asked for the Runs window (`RUNS_WINDOW_REF_PREFIX`), in ms since the epoch; null for none. */
+export function runsWindowAskedAt(ref: string): number | null {
+  const match = RUNS_WINDOW_REF.exec(ref);
+  return match ? Number(match[1]) : null;
 }
 
 /**
