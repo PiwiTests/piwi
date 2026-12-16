@@ -51,7 +51,8 @@ afterEach(() => {
   thread = null;
 });
 
-describe('the pixel thread', () => {
+// Each case encodes and decodes JPEG images in JavaScript, on a thread that may start cold.
+describe('the pixel thread', { timeout: 20_000 }, () => {
   it('paints a frame’s boxes over as the calling thread does, and scales it to the size asked', async () => {
     thread = new PixelThread(playwright, jpeg);
     const shot = frame(400, 300);
