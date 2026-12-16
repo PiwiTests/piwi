@@ -51,11 +51,10 @@ import {
   type LiveViewerMessage,
   type LiveWorkerState,
 } from '#shared/live-view';
-import { readLiveViewSize } from '@piwitests/core/live-view';
+import { readLiveViewSize, type LiveBox } from '@piwitests/core/live-view';
 import type { LanePage } from '@piwitests/core/run-view';
 import { MAX_PAGE_EVENTS_PER_SECOND, type LaneLayer, type LaneText, type LaneThumb } from '@piwitests/core/live-layers';
 import { stepLabel } from '@piwitests/core/step-analysis';
-import type { LaneMarkBox } from '@piwitests/run-ui/lane-marks';
 import type { LiveFocusEvent, LiveWatchHandle } from '~/composables/useLiveWatch';
 import type { ApiResponse } from '~~/types/api';
 import type { LiveStepInfo } from '~/utils/live-steps';
@@ -155,7 +154,7 @@ const call = ref<LiveCall | null>(null);
 /** When the page looked as the image shows, from a reporter that says it: the browser's paint time, at most the worker's. */
 const frameAt = ref(0);
 /** The element the test waited on last, in its viewport: **Zoom to the element** keeps to it between two calls. */
-const lastTarget = ref<{ box: LaneMarkBox; viewport: { width: number; height: number } } | null>(null);
+const lastTarget = ref<{ box: LiveBox; viewport: { width: number; height: number } } | null>(null);
 /** How the image is zoomed: not at all, twice around a point of it (fractions of its frame), or to the element. */
 const zoom = ref<{ kind: 'point'; x: number; y: number } | { kind: 'element' } | null>(null);
 /** Whether the panel covers the whole window. */

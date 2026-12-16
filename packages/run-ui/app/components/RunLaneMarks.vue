@@ -2,7 +2,7 @@
 /**
  * Over the image of a lane's page, in every lane view: the team instance's lane panel and the desktop app's lane view
  * (`DesktopRunLiveImage`'s slot). It outlines the waiting call's element and draws a dot where an input action acts
- * (`laneMarks`), scaled with the image as `object-contain` fits it, and takes no pointer.
+ * (`laneMarks`), in the page's viewport scaled to the image's box, and takes no pointer.
  */
 import type { LaneMarks } from '../utils/lane-marks';
 
