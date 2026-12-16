@@ -54,18 +54,20 @@ What the package does to a user's run, process by process.
   variables last, in `applyOptionsToEnv` (each worker loads the config again) and in `onBegin`, and takes the
   config's server and credentials out of their environment (`tests/requested-run.spec.ts`).
 - The capture fixtures for a spec that does not take them (`internal/capture/live-fixtures.ts`): in a worker of a run a
-  hub follows (`runChannelRef`: the desktop app, an editor, `npx piwi runs`), `wrapConfig` gives every test of
-  `@playwright/test` the capture fixtures as the worker loads the config, before any spec, unless `liveFixtures` is off
-  (`givePiwiFixtures`). It pushes one entry, `piwiFixtures` with this file as its location, onto the fixtures of
-  Playwright's record of `test` (`test[Symbol('testType')]`, read as the symbol-keyed object whose `test` is `test`),
-  so each `extend` and `mergeTests` made of it from then on copies it; and it wraps the record prototype's
-  `_currentSuite`, which every `test()`, hook, `describe` and `use` calls as it declares, to add the same entry to the
-  record declaring, so a `test` made before (in a file the config imports) declares with it too, ES modules included.
-  The main process lists the specs without the entry, so tests that share a worker in its plan share a pool digest
-  there; in the worker all of them hold the entry, so they still share one, which `FixtureRunner.setPool` requires. A
-  `test` that holds the fixtures twice (`extendPiwiFixtures`, `base.extend(piwiFixtures)`) runs each once: an override
-  that does not ask for itself replaces the fixture of the same name, and of the two that do, `browser` patches a
-  browser once and `page` runs as its page alone for a test it ran for (`PAGE_FIXTURE_TESTS`)
+  hub follows (`runChannelRef`: the desktop app, an editor, `npx piwi runs`), `wrapConfig` gives the tests made from
+  `test` of `@playwright/test` the capture fixtures as the worker loads the config, before any spec, unless
+  `liveFixtures` is off (`givePiwiFixtures`). It wraps `_currentSuite` on the prototype of Playwright's records of
+  `test` (`test[Symbol('testType')]`, read as the symbol-keyed object whose `test` is `test`), which every `test()`,
+  hook, `describe` and `use` calls as it declares: the record declaring gets one entry last in its fixtures, the same
+  entry in every record, its fixtures a copy of `piwiFixtures` so `mergeTests` never drops a user's
+  `extend(piwiFixtures)` against it, and a copy an `extend` or `mergeTests` made of an earlier record moves to the end.
+  So the record's other entries are those the main process lists it with, in their order, whichever way its spec
+  imports `test` and whenever the record was made (in a file the config imports, an ES module): records that share a
+  worker in the main process's plan share a pool digest in the worker too, which `FixtureRunner.setPool` requires. A
+  record that does not hold every entry of `test`'s own (`_baseTest`, `_utilityTest`, without `browser`) gets none.
+  A `test` that holds the fixtures twice (`extendPiwiFixtures`, `base.extend(piwiFixtures)`) runs each once: an
+  override that does not ask for itself replaces the fixture of the same name, and of the two that do, `browser`
+  patches a browser once and `page` runs as its page alone for a test it ran for (`PAGE_FIXTURE_TESTS`)
   (`tests/live-fixtures-run.spec.ts`, `tests/live-fixtures.spec.ts`).
 - `piwi-*` testInfo attachment names (`internal/capture/attachments.ts`), temp files in
   `os.tmpdir()` (owner-only, never written through a link nor waited on as a named pipe,

@@ -12,9 +12,11 @@ import { startServer, type FakeServer, withoutCi } from './_helpers.js';
 /**
  * The tests of `@playwright/test` get the capture fixtures in a run a hub follows, through `wrapConfig` alone, in a
  * real Playwright run through the built package, whichever way a spec imports `test`: by name, as the module itself,
- * from an ES module, through a file the config imports that extends it, and with the fixtures taken twice
- * (`extendPiwiFixtures`, `test.extend(piwiFixtures)`). A fake editor service on the socket the run names hears the
- * worker attach, each test begin once, and the named-import spec's lane frames.
+ * from an ES module, through a file the config imports that extends it (its own `browser` too), merged with
+ * `mergeTests`, and with the fixtures taken twice (`extendPiwiFixtures`, `test.extend(piwiFixtures)`), tests that
+ * share a worker in Playwright's plan sharing it still. A test type without Playwright's browser fixtures runs as it
+ * is. A fake editor service on the socket the run names hears the worker attach, each test begin once, and the
+ * named-import spec's lane frames.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -51,11 +53,40 @@ ${PROBED('extended', base, ', piwi')}`,
 const { extendPiwiFixtures } = require(${JSON.stringify(dist)});
 const test = extendPiwiFixtures(base);
 ${PROBED('helper', base, ', piwi')}`,
+  // The documented forms side by side: a fixtures file's extendPiwiFixtures(test), and mergeTests with it.
+  'tests/shared.spec.cjs': `const { test } = require('../piwi-fixtures.cjs');\nconst { expect } = require('@playwright/test');\n${PROBED('shared', base, ', piwi')}`,
+  'tests/merged.spec.cjs': `const { mergeTests, expect } = require('@playwright/test');
+const test = mergeTests(require('../a11y.cjs').test, require('../piwi-fixtures.cjs').test);
+${PROBED('merged', base, ', a11y, piwi')}`,
+  // A browser of the user's own, made in a file the config imports, alone and merged into a test made after.
+  'tests/own-browser.spec.cjs': `const { test } = require('../own-browser.cjs');\nconst { expect } = require('@playwright/test');\n${PROBED('own browser', base)}`,
+  'tests/own-browser-merged.spec.cjs': `const { test: base, mergeTests, expect } = require('@playwright/test');
+const test = mergeTests(base.extend({ second: async ({}, use) => use(2) }), require('../own-browser.cjs').test);
+${PROBED('own browser merged', base, ', second')}`,
+  // A test type without Playwright's browser fixtures is left as it is.
+  'tests/utility.spec.cjs': `const { _utilityTest: test, expect } = require('@playwright/test');
+test('utility', async () => {
+  expect(1).toBe(1);
+});
+`,
 });
 
 const GREETING = `const { test } = require('@playwright/test');
 exports.test = test.extend({ greeting: async ({}, use) => use('hi') });
 `;
+
+const HELPER_FILES = (): Record<string, string> => ({
+  'greeting.cjs': GREETING,
+  'piwi-fixtures.cjs': `const { extendPiwiFixtures } = require(${JSON.stringify(dist)});
+exports.test = extendPiwiFixtures(require('@playwright/test').test);
+`,
+  'a11y.cjs': `exports.test = require('@playwright/test').test.extend({ a11y: async ({}, use) => use('axe') });
+`,
+  'own-browser.cjs': `exports.test = require('@playwright/test').test.extend({
+  browser: [async ({ browser }, use) => use(browser), { scope: 'worker' }],
+});
+`,
+});
 
 const RESULTS_REPORTER = `const fs = require('node:fs');
 module.exports = class {
@@ -114,13 +145,14 @@ beforeAll(async () => {
     res.end('<!doctype html><p>A page</p>');
   });
   for (const [file, text] of Object.entries(SPECS(server.url))) write(file, text);
-  write('greeting.cjs', GREETING);
+  for (const [file, text] of Object.entries(HELPER_FILES())) write(file, text);
   write('results-reporter.cjs', RESULTS_REPORTER);
   write(
     'playwright.config.cjs',
     `const { defineConfig } = require('@playwright/test');
 const { wrapConfig } = require(${JSON.stringify(dist)});
 require('./greeting.cjs');
+require('./own-browser.cjs');
 const wrapped = wrapConfig(defineConfig({
   testDir: './tests',
   outputDir: './test-results',
@@ -167,14 +199,26 @@ afterAll(async () => {
   await server?.close();
 });
 
-const TITLES = ['esm', 'extended', 'helper', 'made before', 'module', 'named'];
+/** The tests that hold the capture fixtures; `utility` runs without them. */
+const TITLES = [
+  'esm',
+  'extended',
+  'helper',
+  'made before',
+  'merged',
+  'module',
+  'named',
+  'own browser',
+  'own browser merged',
+  'shared',
+];
 
 describe('the capture fixtures in a run a hub follows', () => {
   it('reach every test, whichever way its spec imports test', () => {
     expect(
       tests.sort((a, b) => a.title.localeCompare(b.title)),
       output,
-    ).toEqual(TITLES.map((title) => ({ title, status: 'passed' })));
+    ).toEqual([...TITLES, 'utility'].sort().map((title) => ({ title, status: 'passed' })));
   });
 
   it('connect the worker to the hub, which hears each test begin once and the named spec’s lane', () => {

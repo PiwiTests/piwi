@@ -306,9 +306,9 @@ export interface PiwiDashboardOptions {
    * capture fixtures in each worker of a run the desktop app, an editor or
    * `npx piwi runs` follows, so a spec that does not take them still shows
    * its pages live in the Runs window and the editors' views, whichever way
-   * it imports `test` and whatever `test.extend` it makes of it. Left as it
-   * is where a file the config imports makes a `test` of its own from it
-   * first. A run nothing follows, a CI run included, is never changed.
+   * it imports `test` and whatever `test.extend` or `mergeTests` it makes of
+   * it, a file the config imports included. A run nothing follows, a CI run
+   * included, is never changed.
    * Defaults to `true`. Set to `false` (or `PIWI_LIVE_FIXTURES=false`) to
    * leave `test` as it is.
    */

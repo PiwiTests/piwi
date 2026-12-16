@@ -9,8 +9,9 @@ type PlaywrightTestModule = { test?: unknown } | ((...args: unknown[]) => unknow
 /**
  * In a worker of a run a hub follows (`runChannelRef`), give the tests of `@playwright/test` the capture fixtures
  * (`givePiwiFixtures`), so a spec that does not take them gets its lane in the Runs window and the editors' views.
- * `wrapConfig` calls it as the worker loads the config, before any spec: every test the worker declares takes them,
- * whichever way its spec imports `test` and whatever `extend` it is declared from. Off with `liveFixtures: false`
+ * `wrapConfig` calls it as the worker loads the config, before any spec: every test the worker declares from a `test`
+ * made from Playwright's takes them, whichever way its spec imports `test` and whatever `extend` or `mergeTests` it
+ * is declared from. Off with `liveFixtures: false`
  * (`option`), else `PIWI_LIVE_FIXTURES=false`; outside a worker; and where the package's `test` does not read as
  * Playwright's. Returns whether the tests hold the fixtures.
  */

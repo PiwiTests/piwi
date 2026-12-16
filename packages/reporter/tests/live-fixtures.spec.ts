@@ -24,30 +24,29 @@ const channel = formatRecordChannel({ path: path.join(os.tmpdir(), 'piwi-hub.soc
 const followed = { TEST_WORKER_INDEX: '0', PIWI_RUN_CHANNEL: channel, PIWI_ORIGIN_REF: REF };
 
 type TestFn = ((...args: unknown[]) => unknown) & { extend: (fixtures: object) => TestFn };
-const baseTest = (requireHere('@playwright/test') as { test: TestFn }).test;
-const holdsFixtures = (test: unknown) =>
-  (testTypeRecord(test)?.fixtures ?? []).filter((entry) => (entry as { fixtures?: unknown }).fixtures === piwiFixtures)
-    .length;
+const playwrightTest = requireHere('@playwright/test') as {
+  test: TestFn;
+  _utilityTest: TestFn;
+  mergeTests: (...tests: TestFn[]) => TestFn;
+};
+const baseTest = playwrightTest.test;
+const fixturesOf = (test: unknown) => (testTypeRecord(test)?.fixtures ?? []) as Array<{ fixtures?: object }>;
+/** The entries of `test`'s fixtures that hold the capture fixtures, its own `extend(piwiFixtures)` included. */
+const captureEntries = (test: unknown) =>
+  fixturesOf(test).filter((entry) => (entry.fixtures as { page?: unknown } | undefined)?.page === piwiFixtures.page);
+const lastOf = (test: unknown) => fixturesOf(test)[fixturesOf(test).length - 1];
+/** Declare a test from `test`: outside a file Playwright loads, test() throws once the record has had its turn. */
+const declare = (test: TestFn) => expect(() => test('declared', () => {})).toThrow();
 
 describe('giveTestTheFixtures', () => {
-  const madeBy = () => {
-    const test = baseTest.extend({});
-    return { test, requireModule: () => ({ test }) };
-  };
-
   it('changes nothing outside a worker, with liveFixtures off, and in a run no hub follows', () => {
-    const { test, requireModule } = madeBy();
+    const requireModule = () => {
+      throw new Error('@playwright/test is not read');
+    };
     expect(giveTestTheFixtures(undefined, { ...followed, TEST_WORKER_INDEX: undefined }, requireModule)).toBe(false);
     expect(giveTestTheFixtures(false, followed, requireModule)).toBe(false);
     expect(giveTestTheFixtures(undefined, { ...followed, PIWI_LIVE_FIXTURES: 'false' }, requireModule)).toBe(false);
     expect(giveTestTheFixtures(undefined, { TEST_WORKER_INDEX: '0', PIWI_ORIGIN_REF: REF }, requireModule)).toBe(false);
-    expect(holdsFixtures(test)).toBe(0);
-  });
-
-  it('takes the option over PIWI_LIVE_FIXTURES, and reads the module as test itself too', () => {
-    const { test } = madeBy();
-    expect(giveTestTheFixtures(true, { ...followed, PIWI_LIVE_FIXTURES: 'false' }, () => test)).toBe(true);
-    expect(holdsFixtures(test)).toBe(1);
   });
 
   it('changes nothing where the module holds no test of Playwright', () => {
@@ -58,26 +57,53 @@ describe('giveTestTheFixtures', () => {
       }),
     ).toBe(false);
   });
+
+  it('takes the option over PIWI_LIVE_FIXTURES, and reads the module as test itself too', () => {
+    expect(giveTestTheFixtures(true, { ...followed, PIWI_LIVE_FIXTURES: 'false' }, () => baseTest)).toBe(true);
+    expect(giveTestTheFixtures(undefined, followed, () => ({ test: baseTest }))).toBe(true);
+  });
 });
 
 describe('givePiwiFixtures', () => {
-  it('gives test the fixtures once, and each extend made of it after', () => {
-    const test = baseTest.extend({});
-    expect(givePiwiFixtures(test)).toBe(true);
-    expect(givePiwiFixtures(test)).toBe(true);
-    expect(holdsFixtures(test)).toBe(1);
-    expect(holdsFixtures(test.extend({}))).toBe(1);
+  // Made before the fixtures are given, as in a file the config imports.
+  const madeBefore = baseTest.extend({ greeting: async ({}, use: (value: string) => Promise<void>) => use('hi') });
+
+  it('gives a test its fixtures as it declares, once, last, its own entries as they were', () => {
+    const own = [...fixturesOf(madeBefore)];
+    expect(givePiwiFixtures(baseTest)).toBe(true);
+    expect(givePiwiFixtures(baseTest)).toBe(true);
+    expect(captureEntries(madeBefore)).toHaveLength(0);
+    declare(madeBefore);
+    declare(madeBefore);
+    expect(fixturesOf(madeBefore).slice(0, -1)).toEqual(own);
+    expect(captureEntries(madeBefore)).toHaveLength(1);
+    expect(lastOf(madeBefore)).toBe(captureEntries(madeBefore)[0]);
   });
 
-  it('gives a test made before them the fixtures as it first declares', () => {
-    const madeBefore = baseTest.extend({ greeting: async ({}, use: (value: string) => Promise<void>) => use('hi') });
-    expect(holdsFixtures(madeBefore)).toBe(0);
-    expect(givePiwiFixtures(baseTest.extend({}))).toBe(true);
-    // Outside a file Playwright loads, test() throws once the fixtures are given.
-    expect(() => madeBefore('declared', () => {})).toThrow();
-    expect(holdsFixtures(madeBefore)).toBe(1);
-    expect(() => madeBefore('declared again', () => {})).toThrow();
-    expect(holdsFixtures(madeBefore)).toBe(1);
+  it('moves the entry an extend copied to the end of the extended test as it declares', () => {
+    declare(baseTest);
+    const extended = baseTest.extend({ other: async ({}, use: (value: number) => Promise<void>) => use(1) });
+    expect(lastOf(extended)).not.toBe(captureEntries(extended)[0]);
+    declare(extended);
+    expect(captureEntries(extended)).toHaveLength(1);
+    expect(lastOf(extended)).toBe(captureEntries(extended)[0]);
+  });
+
+  it('keeps the user’s own entry of the fixtures through mergeTests, the given one last', () => {
+    const mine = baseTest.extend(piwiFixtures);
+    declare(mine);
+    declare(madeBefore);
+    const merged = playwrightTest.mergeTests(madeBefore, mine);
+    declare(merged);
+    const entries = captureEntries(merged);
+    expect(entries).toHaveLength(2);
+    expect(entries[0]!.fixtures).toBe(piwiFixtures);
+    expect(lastOf(merged)).toBe(entries[1]);
+  });
+
+  it('leaves a test that does not hold all of test’s own fixtures as it is', () => {
+    declare(playwrightTest._utilityTest);
+    expect(captureEntries(playwrightTest._utilityTest)).toHaveLength(0);
   });
 
   it('changes nothing for a value that is not a test of Playwright', () => {

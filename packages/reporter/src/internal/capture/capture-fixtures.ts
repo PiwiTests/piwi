@@ -4731,21 +4731,34 @@ export function testTypeRecord(test: unknown): TestTypeRecord | null {
   return null;
 }
 
-/** The capture fixtures as one entry of a record's fixtures (`givePiwiFixtures`), the same object in every record. */
-const GIVEN_FIXTURES = { fixtures: piwiFixtures, location: { file: __filename, line: 1, column: 1 } };
+/**
+ * The capture fixtures as the one entry `givePiwiFixtures` adds to a record's fixtures: the same entry in every record,
+ * its fixtures a copy of `piwiFixtures`, so `mergeTests`, which leaves out an entry whose fixtures object the merged
+ * test holds already, never takes it for a `test.extend(piwiFixtures)` of the user's.
+ */
+const GIVEN_FIXTURES = { fixtures: { ...piwiFixtures }, location: { file: __filename, line: 1, column: 1 } };
 
-function holdGivenFixtures(record: TestTypeRecord): void {
-  if (!record.fixtures.includes(GIVEN_FIXTURES)) record.fixtures.push(GIVEN_FIXTURES);
+/**
+ * Put the given entry last in `record`'s fixtures where they hold every entry of `test`'s own (`baseEntries`), and
+ * take it out of them elsewhere: the record's other entries stay as the main process holds them.
+ */
+function holdGivenFixtures(record: TestTypeRecord, baseEntries: readonly unknown[]): void {
+  const fixtures = record.fixtures;
+  for (let at = fixtures.indexOf(GIVEN_FIXTURES); at !== -1; at = fixtures.indexOf(GIVEN_FIXTURES)) {
+    fixtures.splice(at, 1);
+  }
+  if (baseEntries.every((entry) => fixtures.includes(entry))) fixtures.push(GIVEN_FIXTURES);
 }
 
 /**
- * Give every `test` of this Playwright the capture fixtures, through its record of `test` (`testTypeRecord`): `test`
- * holds them at once, so each `extend` and `mergeTests` made of it from then on does too, and the prototype's
- * `_currentSuite`, which each `test()`, hook, `describe` and `use` calls as it declares, gives them to the record it
- * declares from first, so a `test` made before (in a file the config imports) declares with them as well. Every test
- * of the worker holds the same entry, so tests that share a worker in Playwright's plan still share their worker
- * fixtures. Returns whether they are given; false, changing nothing, where the record or `_currentSuite` does not read
- * as Playwright's.
+ * Give the tests made from `test` the capture fixtures, through Playwright's records of them (`testTypeRecord`): the
+ * prototype's `_currentSuite`, which each `test()`, hook, `describe` and `use` calls as it declares, puts one entry last
+ * in the fixtures of the record declaring (`holdGivenFixtures`), whichever way its spec imports `test` and whenever
+ * the record was made, a file the config imports included. A record made from `test` declares with the fixtures the
+ * main process lists it with, and then this entry, so records that share a worker in Playwright's plan hold the same
+ * worker fixtures in the worker too; a record that does not hold all of `test`'s own fixtures (`_baseTest`) is left as
+ * it is. Returns whether they are given; false, changing nothing, where the record or `_currentSuite` does not read as
+ * Playwright's.
  */
 export function givePiwiFixtures(test: unknown): boolean {
   const record = testTypeRecord(test);
@@ -4753,13 +4766,13 @@ export function givePiwiFixtures(test: unknown): boolean {
   const currentSuite = proto?._currentSuite;
   if (!record || !proto || typeof currentSuite !== 'function') return false;
   if (!GIVEN_PROTOTYPES.has(proto)) {
+    const baseEntries = record.fixtures.filter((entry) => entry !== GIVEN_FIXTURES);
     proto._currentSuite = function (this: TestTypeRecord, ...args: unknown[]) {
-      if (Array.isArray(this?.fixtures)) holdGivenFixtures(this);
+      if (Array.isArray(this?.fixtures)) holdGivenFixtures(this, baseEntries);
       return currentSuite.apply(this, args);
     };
     GIVEN_PROTOTYPES.add(proto);
   }
-  holdGivenFixtures(record);
   return true;
 }
 
