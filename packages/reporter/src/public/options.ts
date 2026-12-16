@@ -310,7 +310,8 @@ export interface PiwiDashboardOptions {
    * it, a file the config imports included. A run nothing follows, a CI run
    * included, is never changed.
    * Defaults to `true`. Set to `false` (or `PIWI_LIVE_FIXTURES=false`) to
-   * leave `test` as it is.
+   * leave `test` as it is; `npx piwi runs` still gives the `test` a spec
+   * imports by name the fixtures for its own runs.
    */
   liveFixtures?: boolean;
 

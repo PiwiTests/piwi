@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { formatRecordChannel } from '@piwitests/core/ide-recorder';
 import { readBrowserEnvironment } from '../src/internal/capture/browser-environment.js';
+import { applyOptionsToEnv } from '../src/internal/config/env.js';
 import { givePiwiFixtures, piwiFixtures, testTypeRecord } from '../src/internal/capture/capture-fixtures.js';
 import { giveTestTheFixtures } from '../src/internal/capture/live-fixtures.js';
 
@@ -26,7 +27,7 @@ const followed = { TEST_WORKER_INDEX: '0', PIWI_RUN_CHANNEL: channel, PIWI_ORIGI
 type TestFn = ((...args: unknown[]) => unknown) & { extend: (fixtures: object) => TestFn };
 const playwrightTest = requireHere('@playwright/test') as {
   test: TestFn;
-  _utilityTest: TestFn;
+  _baseTest: TestFn;
   mergeTests: (...tests: TestFn[]) => TestFn;
 };
 const baseTest = playwrightTest.test;
@@ -56,6 +57,18 @@ describe('giveTestTheFixtures', () => {
         throw new Error('no @playwright/test');
       }),
     ).toBe(false);
+  });
+
+  it('keeps liveFixtures off for a config wrapped again without options', () => {
+    const saved = process.env.PIWI_LIVE_FIXTURES;
+    try {
+      delete process.env.PIWI_LIVE_FIXTURES;
+      applyOptionsToEnv({ liveFixtures: false });
+      expect(giveTestTheFixtures(undefined, { ...process.env, ...followed }, () => baseTest)).toBe(false);
+    } finally {
+      if (saved === undefined) delete process.env.PIWI_LIVE_FIXTURES;
+      else process.env.PIWI_LIVE_FIXTURES = saved;
+    }
   });
 
   it('takes the option over PIWI_LIVE_FIXTURES, and reads the module as test itself too', () => {
@@ -102,8 +115,10 @@ describe('givePiwiFixtures', () => {
   });
 
   it('leaves a test that does not hold all of test’s own fixtures as it is', () => {
-    declare(playwrightTest._utilityTest);
-    expect(captureEntries(playwrightTest._utilityTest)).toHaveLength(0);
+    expect(typeof playwrightTest._baseTest).toBe('function');
+    declare(playwrightTest._baseTest);
+    expect(testTypeRecord(playwrightTest._baseTest)).not.toBeNull();
+    expect(captureEntries(playwrightTest._baseTest)).toHaveLength(0);
   });
 
   it('changes nothing for a value that is not a test of Playwright', () => {

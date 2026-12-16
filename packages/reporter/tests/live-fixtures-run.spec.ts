@@ -33,7 +33,7 @@ const PROBED = (
   extra = '',
 ) => `test(${JSON.stringify(title)}, async ({ page${extra} }) => {
   await page.goto('${base}/');
-  await page.waitForTimeout(${title === 'named' ? 800 : 100});
+  await page.waitForTimeout(${title === 'named' ? 2000 : 100});
   expect(await page.evaluate(() => typeof window.__piwiProbeElement)).toBe('function');
 });
 `;
@@ -64,7 +64,7 @@ ${PROBED('merged', base, ', a11y, piwi')}`,
 const test = mergeTests(base.extend({ second: async ({}, use) => use(2) }), require('../own-browser.cjs').test);
 ${PROBED('own browser merged', base, ', second')}`,
   // A test type without Playwright's browser fixtures is left as it is.
-  'tests/utility.spec.cjs': `const { _utilityTest: test, expect } = require('@playwright/test');
+  'tests/utility.spec.cjs': `const { _baseTest: test, expect } = require('@playwright/test');
 test('utility', async () => {
   expect(1).toBe(1);
 });

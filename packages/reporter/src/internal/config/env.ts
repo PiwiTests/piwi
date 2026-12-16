@@ -668,6 +668,8 @@ export function applyOptionsToEnv(options: PiwiDashboardOptions): void {
   if (options.suite) env[PIWI_ENV_KEYS.suite] = options.suite;
   if (options.keep) env[PIWI_ENV_KEYS.keep] = 'true';
   if (options.checkBaseUrl !== undefined) env[PIWI_ENV_KEYS.checkBaseUrl] = String(options.checkBaseUrl);
+  // Off for a config wrapped again without options too (`npx piwi runs` wraps its copy of the config).
+  if (options.liveFixtures === false) env[PIWI_ENV_KEYS.liveFixtures] = 'false';
   // The capture fixtures read the browser's environment unless this is off.
   if (options.collectEnvironmentInfo === false) env[PIWI_ENV_KEYS.collectEnvironmentInfo] = 'false';
   // Locator capture is part of performance-metric collection; switch it off in
