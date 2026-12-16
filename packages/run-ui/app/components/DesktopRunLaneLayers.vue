@@ -3,16 +3,17 @@
  * Desktop shell only: a watched lane's layers under its page in the Local runs tray, as Piwi Picker's Runs window shows
  * them (`@piwitests/run-model/layers`), once its worker's reporter sent one (`useDesktopRunHub().laneLayers`): **Why it
  * waits** (the call, how long it has run or how it ended, what its locator matches and whether its element is enabled,
- * the latest lines of Playwright's log of it), **Events** (newest first, a pending request one line whose time grows),
+ * the latest lines of Playwright's log of it, as every lane view says them, `RunLaneCallState` and `RunLaneCallLog`), **Events** (newest first, a pending request one line whose time grows,
+ * as every lane view lists them, `RunLaneEvents`),
  * **Text** (the page's ARIA text, its secret fields hidden, which **Show the page's text** asks for, then followed,
- * **Take it again** and **Hide the text**) and **Filmstrip** (the strip every lane view shares, `RunLaneFilmstrip`: an
+ * **Take it again** and **Hide the text**; searched, and the lines naming the element of the call ringed, as every lane
+ * view shows it, `RunLaneText`) and **Filmstrip** (the strip every lane view shares, `RunLaneFilmstrip`: an
  * image for each call that ended, each a button that shows it larger with its call's title). Everything the hub sends
  * is shown as text, and an image only as a `data:` JPEG whose base64 `takeLaneLayer` checked again, its URL made once
  * for each image.
  */
 import type { HubSession, HubWorker } from '@piwitests/core/run-hub';
-import { callWait, laneEventSaid, laneTextSource, secondsIn, type LaneFilmEntry } from '@piwitests/run-model/layers';
-import { statusPalette } from '../utils/status-palette';
+import { callWait, laneTextSource, secondsIn, type LaneFilmEntry } from '@piwitests/run-model/layers';
 
 const props = defineProps<{
   session: HubSession;
@@ -32,12 +33,6 @@ const text = computed(() => hub.laneText(runRef.value, lane.value));
 const saySeconds = computed(() => secondsIn(runUiLocale(words.language)));
 
 const wait = computed(() => (layers.value?.log ? callWait(layers.value.log, words.run, saySeconds.value) : null));
-const events = computed(() =>
-  (layers.value?.events ?? []).map((entry) => ({
-    key: entry.key,
-    ...laneEventSaid(entry.event, words.run, saySeconds.value),
-  })),
-);
 
 /** The filmstrip, the same list until an image of it changes. */
 const film = computed(() => layers.value?.film ?? []);
@@ -58,6 +53,8 @@ const shots = computed(() =>
 
 /** Why the hub did not take the ask for the page's text. */
 const textNote = ref('');
+/** What the search of the page's text looks for. */
+const textQuery = ref('');
 
 async function askText(on: boolean): Promise<void> {
   if (props.busy) return;
@@ -70,7 +67,7 @@ const ids = { calls: useId(), events: useId(), text: useId(), film: useId() };
 </script>
 
 <template>
-  <div v-if="layers" class="grid gap-2.5" data-testid="desktop-lane-layers">
+  <div v-if="layers" class="@container grid gap-2.5" data-testid="desktop-lane-layers">
     <section class="grid gap-1 min-w-0" :aria-labelledby="ids.calls">
       <h4 :id="ids.calls" class="text-xs font-semibold text-muted">{{ words.say('runs_layerCalls') }}</h4>
       <p v-if="!wait" class="text-xs text-muted">{{ words.say('runs_callNone') }}</p>
@@ -81,39 +78,21 @@ const ids = { calls: useId(), events: useId(), text: useId(), film: useId() };
             {{ ' ' }}<span class="font-mono text-muted">{{ wait.place }}</span>
           </template>
         </p>
-        <p class="text-xs" :class="statusPalette(wait.tone).text" data-testid="desktop-lane-call-state">
-          {{ wait.state }}<template v-if="wait.target"> · {{ wait.target }}</template>
-        </p>
+        <RunLaneCallState v-if="layers.log" :log="layers.log" data-testid="desktop-lane-call-state" />
         <p v-if="wait.error" class="text-xs text-error break-words">{{ wait.error }}</p>
-        <pre
-          v-if="wait.lines.length"
-          class="m-0 max-h-40 overflow-auto rounded-md border border-default bg-muted px-2 py-1.5 font-mono text-[11px] leading-4 whitespace-pre-wrap break-words"
-          >{{ wait.lines.join('\n') }}</pre>
+        <RunLaneCallLog :lines="wait.lines" :call="layers.log?.id ?? null" compact />
       </template>
     </section>
 
     <section class="grid gap-1 min-w-0" :aria-labelledby="ids.events">
       <h4 :id="ids.events" class="text-xs font-semibold text-muted">{{ words.say('runs_layerEvents') }}</h4>
-      <p v-if="!events.length" class="text-xs text-muted">{{ words.say('runs_eventsNone') }}</p>
-      <ul
-        v-else
-        class="m-0 grid max-h-44 gap-0.5 overflow-auto p-0 text-xs list-none"
-        data-testid="desktop-lane-events"
-      >
-        <li v-for="event in events" :key="event.key" class="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-2">
-          <span class="text-muted break-words">{{ event.label }}</span>
-          <template v-if="event.text">
-            {{ ' ' }}<span class="font-mono text-[11px] text-highlighted break-words">{{ event.text }}</span>
-          </template>
-        </li>
-      </ul>
+      <RunLaneEvents :rows="layers.events" class="max-h-44 overflow-auto" data-testid="desktop-lane-events" />
     </section>
 
     <section class="grid gap-1 min-w-0" :aria-labelledby="ids.text">
       <h4 :id="ids.text" class="text-xs font-semibold text-muted">{{ words.say('runs_layerText') }}</h4>
-      <div class="flex flex-wrap gap-1.5">
+      <div v-if="!text.asked" class="flex flex-wrap gap-1.5">
         <UButton
-          v-if="!text.asked"
           size="xs"
           color="neutral"
           variant="outline"
@@ -124,7 +103,16 @@ const ids = { calls: useId(), events: useId(), text: useId(), film: useId() };
         >
           {{ words.say('runs_textShow') }}
         </UButton>
-        <template v-else>
+      </div>
+      <RunLaneText
+        v-else
+        v-model:query="textQuery"
+        :text="layers.text?.text ?? null"
+        :call="layers.log?.call.title ?? null"
+        :source="layers.text ? laneTextSource(layers.text, words.run) : null"
+        data-testid="desktop-lane-text"
+      >
+        <template #actions>
           <UButton
             size="xs"
             color="neutral"
@@ -146,23 +134,14 @@ const ids = { calls: useId(), events: useId(), text: useId(), film: useId() };
             {{ words.say('runs_textHide') }}
           </UButton>
         </template>
-      </div>
-      <template v-if="text.asked">
-        <p v-if="text.asking" class="text-xs text-muted">{{ words.say('runs_textWaiting') }}</p>
-        <p v-if="textNote || layers.textRefused" class="flex items-start gap-1.5 text-xs text-warning">
-          <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          {{ textNote || layers.textRefused }}
-        </p>
-        <template v-if="layers.text">
-          <p class="text-xs text-muted">{{ laneTextSource(layers.text, words.run) }}</p>
-          <pre
-            class="m-0 max-h-60 overflow-auto rounded-md border border-default bg-muted px-2 py-1.5 font-mono text-[11px] leading-4 whitespace-pre-wrap break-words focus-visible:outline-2 focus-visible:outline-primary"
-            tabindex="0"
-            :aria-label="words.say('runs_textLabel')"
-            data-testid="desktop-lane-text"
-            >{{ layers.text.text }}</pre>
+        <template #status>
+          <p v-if="text.asking" class="text-xs text-muted">{{ words.say('runs_textWaiting') }}</p>
+          <p v-if="textNote || layers.textRefused" class="flex items-start gap-1.5 text-xs text-warning">
+            <UIcon name="i-lucide-triangle-alert" class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            {{ textNote || layers.textRefused }}
+          </p>
         </template>
-      </template>
+      </RunLaneText>
     </section>
 
     <section class="grid gap-1 min-w-0" :aria-labelledby="ids.film">

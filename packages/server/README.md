@@ -84,7 +84,8 @@ Playwright project and point it at this server — see the
 [Runs window](https://piwitests.dev/features/desktop-runs-window#without-the-desktop-app): every worker's page live
 and the run's timeline. That command loads this package's `runs` module from the project, or fetches this package
 with `npx` after asking; `piwi-server runs` is the form it runs then. The server it starts reads none of the shell's
-`PIWI_*` settings, and nothing is kept after the command ends.
+`PIWI_*` settings, and nothing is kept after the command ends. While the desktop app runs, the command hands the run
+to the app's own Runs window instead, and starts no server.
 
 ## License
 

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /**
- * The lane panel's page text, line by line: what the search finds marked, and the lines naming the element the shown
- * call targets ringed. A component of its own, so the panel's images, a few a second, never render its lines again. It
- * scrolls to its first match as the search or the text changes, else to the target's first line as a text comes.
+ * A lane view's page text, line by line (`RunLaneText`): what the search finds marked, and the lines naming the
+ * element the shown call targets ringed. A component of its own, so the view's images, a few a second, never render
+ * its lines again. It scrolls to its first match as the search or the text changes, else to the target's first line as
+ * a text comes.
  */
-import { markedParts, type LaneTextLine } from '~/utils/live-layers';
+import { markedParts, type LaneTextLine } from '../utils/lane-text';
 
 const props = defineProps<{
   lines: LaneTextLine[];
@@ -14,6 +15,7 @@ const props = defineProps<{
   targets: ReadonlySet<number>;
 }>();
 
+const words = useRunUiWords();
 const box = ref<HTMLElement | null>(null);
 function showFirst(): void {
   const first = box.value?.querySelector<HTMLElement>(props.ranges ? 'mark' : '[data-target]');
@@ -28,8 +30,8 @@ watch([() => props.ranges, () => props.lines], showFirst, { flush: 'post' });
     ref="box"
     role="region"
     tabindex="0"
-    aria-label="The page’s text, as roles and names"
-    class="relative max-h-72 overflow-auto rounded-md border border-default bg-elevated px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted @3xl:max-h-[min(32rem,60svh)]"
+    :aria-label="words.t('runui_laneTextLabel')"
+    class="relative max-h-72 overflow-auto rounded-md border border-default bg-elevated px-3 py-2 font-mono text-xs whitespace-pre-wrap break-words text-highlighted focus-visible:outline-2 focus-visible:outline-primary @3xl:max-h-[min(32rem,60svh)]"
     data-testid="live-text"
   >
     <div

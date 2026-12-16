@@ -97,6 +97,21 @@ export function isUnattendedRef(ref: string): boolean {
 }
 
 /**
+ * How the ref of a run `piwi runs` hands to the desktop app begins (`terminal-runs-<pid>-<time>`, then `UNATTENDED_REF_SUFFIX` for a run nobody attends): a run started in a
+ * terminal, whose host opens its Runs window as the run begins.
+ */
+export const RUNS_WINDOW_REF_PREFIX = `${TERMINAL_REF_PREFIX}runs-`;
+
+/** A ref of `RUNS_WINDOW_REF_PREFIX`: the command's process, the time it asked, and whether nobody attends it. */
+const RUNS_WINDOW_REF = new RegExp(`^${RUNS_WINDOW_REF_PREFIX}\\d+-(\\d+)(?:${UNATTENDED_REF_SUFFIX})?$`);
+
+/** When the run of `ref` asked for the Runs window (`RUNS_WINDOW_REF_PREFIX`), in ms since the epoch; null for none. */
+export function runsWindowAskedAt(ref: string): number | null {
+  const match = RUNS_WINDOW_REF.exec(ref);
+  return match ? Number(match[1]) : null;
+}
+
+/**
  * The ref of a job the desktop app runs in a throwaway checkout of a commit on an editor's run channel (a reproduction,
  * a bisect step, a Flake Lab): `desktop-<id>-at-<commit>`, the commit's first 7 to 12 hex digits, before the
  * `-unattended` of a job nobody attends. The editor shows its stops as the reproduction's and offers their code to

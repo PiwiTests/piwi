@@ -137,7 +137,8 @@ responsibilities.
 4. **The desktop discovery file.** The desktop shell writes `~/.piwi/desktop.json` (`apps/desktop/src-tauri/src/lib.rs`)
    and this package reads its `url`, `token` and `pid` (`internal/config/desktop.ts`), and for a run started in a
    terminal its `runChannel`, `send`, `projects` and `hubSince` (`readDesktopHub`, `internal/config/hub.ts`)
-   ([`apps/desktop/AGENTS.md`](../../apps/desktop/AGENTS.md)). The two ship on independent
+   ([`apps/desktop/AGENTS.md`](../../apps/desktop/AGENTS.md)); `@piwitests/server`'s `runs` reads the same hub fields,
+   and `runsWindow` (`desktopHub`, `packages/server/bin/runs.cjs`). They ship on independent
    release cycles, so a path or shape change must land in both, and a request that carries the token goes through the
    proof described in [`ARCHITECTURE.md`](ARCHITECTURE.md#the-desktop-apps-discovery-file).
 5. **The capture fixtures' own build entry.** `src/internal/capture/capture-fixtures.ts` is its own entry in

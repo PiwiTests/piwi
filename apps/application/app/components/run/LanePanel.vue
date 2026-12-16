@@ -61,20 +61,7 @@ import type { LiveStepInfo } from '~/utils/live-steps';
 import { stepAfterFrame } from '~/utils/live-caption';
 import { liveViewRefusalText } from '~/utils/live-view-refusal';
 import { stallWatch, STREAM_RECONNECT_STALL_MS } from '~/utils/stream-stall';
-import {
-  MAX_SHOWN_EVENTS,
-  addLaneEvent,
-  addLaneThumb,
-  emptyLaneEvents,
-  laneEventLabel,
-  laneEventParts,
-  laneTextLines,
-  laneTextMatches,
-  laneTextTarget,
-  laneTextTargets,
-  type LaneEvents,
-  type LaneTextTarget,
-} from '~/utils/live-layers';
+import { MAX_SHOWN_EVENTS, addLaneEvent, addLaneThumb, emptyLaneEvents, type LaneEvents } from '~/utils/live-layers';
 import {
   NO_INSPECT_HEARD,
   demoInspectSource,
@@ -648,33 +635,8 @@ const stopLine = computed(() => {
   const stood = stopStoodMs(props.stop.since, stopsNow.value);
   return { words: stopWords(props.stop.reason), stood: stood === null ? null : formatLongDuration(stood) };
 });
-/** What the running call's locator matches, said when it explains a wait, and not while its test stands at a stop. */
-const targetText = computed(() => {
-  const target = currentLog.value?.status === 'running' && !props.stop ? currentLog.value.target : null;
-  if (!target) return '';
-  if (target.count === 0) return 'No element matches its locator yet';
-  if (target.count > 1) return `${target.count} elements match its locator`;
-  return target.enabled === false ? 'Its element is not enabled' : '';
-});
-const logLines = computed(() => (currentLog.value?.lines ?? []).join('\n'));
 /** The failed call's error, kept with the test's outcome once the view ended on it. */
 const callError = computed(() => (!ended.value || outcome.value ? (currentLog.value?.error ?? '') : ''));
-/**
- * The log's box follows its last line as each call log comes: from a call's start, until the reader scrolls up in it,
- * and again once they scroll back to its end.
- */
-const logBox = ref<HTMLElement | null>(null);
-let followLog = true;
-function onLogScroll(): void {
-  const box = logBox.value;
-  if (box) followLog = box.scrollHeight - box.scrollTop - box.clientHeight < 8;
-}
-watch(currentLog, async (shown, before) => {
-  if (shown?.id !== before?.id) followLog = true;
-  await nextTick();
-  if (followLog && logBox.value) logBox.value.scrollTop = logBox.value.scrollHeight;
-});
-
 /** How long the page's text may take to come before the view says it has not. */
 const TEXT_LATE_MS = 10_000;
 /** Whether the text was asked `TEXT_LATE_MS` ago and has not come. */
@@ -692,18 +654,6 @@ watch(
   },
   { immediate: true },
 );
-/** The page's text line by line, folded for search once per text. */
-const textLines = computed(() =>
-  pageText.value && 'text' in pageText.value ? laneTextLines(pageText.value.text.text) : [],
-);
-/** The element the shown call targets, as its text names it, in words: a call to the same element changes nothing. */
-const textTarget = computed(() => JSON.stringify(laneTextTarget(shownCall.value?.title)));
-/** The lines of the text naming the element the shown call targets. */
-const targetLines = computed(
-  () => new Set(laneTextTargets(textLines.value, JSON.parse(textTarget.value) as LaneTextTarget | null)),
-);
-/** What the search finds in the text: each line's ranges, and how many. */
-const textFound = computed(() => laneTextMatches(textLines.value, textQuery.value));
 /** Where the text came from, and after which call when the filmstrip names it. */
 const textSource = computed(() => {
   const shown = pageText.value && 'text' in pageText.value ? pageText.value.text : null;
@@ -725,22 +675,13 @@ const stripShots = computed(() =>
     height: shot.thumb.height,
   })),
 );
-/** The page's events as the list shows them: each with its words. */
-const eventRows = computed(() =>
-  events.value.shown.map((line) => ({
-    ...line,
-    label: laneEventLabel(line.event),
-    parts: laneEventParts(line.event),
-    request: 'method' in line.event,
-  })),
-);
 /** What the events list does not show: those the worker left out, and older ones it let go. */
 const eventsLeftOut = computed(() => {
   const { dropped, letGo } = events.value;
   const said: string[] = [];
   if (dropped) said.push(`${dropped} more not sent: a worker sends ${MAX_PAGE_EVENTS_PER_SECOND} a second at most`);
   if (letGo) said.push(`${letGo} older ones let go: the list keeps the latest ${MAX_SHOWN_EVENTS}`);
-  return said.join('. ');
+  return said.length ? `${said.join('. ')}.` : '';
 });
 /** What the text says while none shows. */
 const textWaiting = computed(() => {
@@ -1076,30 +1017,17 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
               /></template>
             </template>
           </figcaption>
-          <p
-            v-if="(currentLog || stopLine) && !ended && !((heldStop || pausedStop) && workerState)"
-            class="text-xs text-muted"
-            data-testid="live-call-state"
-            :data-stop="stop?.reason"
-          >
-            <template v-if="stopLine"
-              ><UIcon
+          <template v-if="!ended && !((heldStop || pausedStop) && workerState)">
+            <p v-if="stopLine" class="text-xs text-muted" data-testid="live-call-state" :data-stop="stop?.reason">
+              <UIcon
                 :name="stop?.reason === 'held' ? 'i-lucide-hand' : 'i-lucide-pause'"
                 class="mr-1 size-3 align-[-0.125em]"
                 :class="stop?.reason === 'held' ? 'text-error' : 'text-warning'"
               /><span class="font-semibold text-highlighted">{{ stopLine.words }}</span
-              ><template v-if="stopLine.stood"> · for {{ stopLine.stood }}</template></template
-            >
-            <template v-else-if="currentLog?.status === 'running'"
-              >Running for {{ formatLongDuration(callMs) }}</template
-            >
-            <template v-else
-              >{{ currentLog?.status === 'failed' ? 'Failed after' : 'Done in' }} <DurationValue :ms="callMs"
-            /></template>
-            <template v-if="targetText">
-              · <span data-testid="live-call-target">{{ targetText }}</span></template
-            >
-          </p>
+              ><template v-if="stopLine.stood"> · for {{ stopLine.stood }}</template>
+            </p>
+            <RunLaneCallState v-else-if="currentLog" :log="{ ...currentLog, ms: callMs }" :target="!stop" />
+          </template>
           <ErrorText v-if="callError" :text="callError" mode="block" data-testid="live-call-error" />
           <div v-if="strip.length" class="space-y-2" data-testid="live-filmstrip">
             <p class="text-xs text-muted">
@@ -1118,16 +1046,7 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
           />
         </figure>
         <div class="min-w-0 space-y-3">
-          <pre
-            v-if="logLines"
-            ref="logBox"
-            role="region"
-            tabindex="0"
-            class="max-h-48 overflow-auto rounded-md border border-default bg-elevated px-3 py-2 font-mono text-xs whitespace-pre-wrap text-highlighted sm:max-h-72 @3xl:max-h-[min(32rem,60svh)]"
-            aria-label="The call's log, as Playwright writes it"
-            data-testid="live-call-log"
-            @scroll="onLogScroll"
-            >{{ logLines }}</pre>
+          <RunLaneCallLog :lines="currentLog?.lines ?? []" :call="currentLog?.id ?? null" />
           <div v-if="earlier.length" class="space-y-1" data-testid="live-earlier">
             <p class="text-xs text-muted">Earlier in this lane</p>
             <ul class="space-y-1">
@@ -1189,46 +1108,7 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
           Page events<template v-if="events.shown.length"> · {{ events.shown.length }}</template>
         </UButton>
         <template #content>
-          <div class="space-y-2 pt-1">
-            <p v-if="!events.shown.length" class="text-xs text-muted">
-              None yet. Console errors, uncaught errors, failed and slow requests, what the backend logged of them, and
-              the test’s API calls show here as they happen.
-            </p>
-            <ul v-else class="divide-y divide-default" aria-label="The page’s events, newest first">
-              <li
-                v-for="line in eventRows"
-                :key="line.key"
-                class="grid gap-x-3 gap-y-0.5 py-1.5 text-xs @md:grid-cols-[7.5rem_minmax(0,1fr)]"
-                :data-kind="line.event.kind"
-                data-testid="live-event"
-              >
-                <span class="text-muted">{{ line.label }}</span>
-                <div class="min-w-0 space-y-0.5 text-highlighted">
-                  <p class="font-mono" :class="line.request ? 'break-all' : 'whitespace-pre-wrap break-words'">
-                    {{ line.parts.code }}
-                  </p>
-                  <p v-if="line.parts.note" class="text-muted">
-                    {{ line.parts.ms === null ? line.parts.note : `${line.parts.note} `
-                    }}<DurationValue v-if="line.parts.ms !== null" :ms="line.parts.ms" />
-                  </p>
-                  <p v-if="line.parts.logged" class="font-mono whitespace-pre-wrap break-words">
-                    {{ line.parts.logged }}
-                  </p>
-                  <p
-                    v-for="(logged, i) in line.backend"
-                    :key="i"
-                    class="font-mono whitespace-pre-wrap break-words"
-                    data-testid="live-event-backend"
-                  >
-                    <span class="font-sans text-muted">Backend {{ logged.level }}:</span> {{ logged.text }}
-                  </p>
-                </div>
-              </li>
-            </ul>
-            <p v-if="eventsLeftOut" class="text-xs text-muted" data-testid="live-events-left-out">
-              {{ eventsLeftOut }}.
-            </p>
-          </div>
+          <RunLaneEvents class="pt-1" :rows="events.shown" :left-out="eventsLeftOut || null" />
         </template>
       </UCollapsible>
       <UCollapsible v-model:open="textOpen" class="border-t border-default pt-2" data-testid="live-text-section">
@@ -1243,20 +1123,14 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
           Page text
         </UButton>
         <template #content>
-          <div class="space-y-2 pt-1">
-            <div class="flex items-center gap-2">
-              <UInput
-                v-model="textQuery"
-                size="sm"
-                icon="i-lucide-search"
-                placeholder="Find in the text"
-                aria-label="Find in the page’s text"
-                class="min-w-0 flex-1"
-                data-testid="live-text-search"
-              />
-              <span v-if="textFound" class="shrink-0 text-xs text-muted" data-testid="live-text-count">
-                {{ textFound.count }} {{ textFound.count === 1 ? 'match' : 'matches' }}
-              </span>
+          <RunLaneText
+            v-model:query="textQuery"
+            class="pt-1"
+            :text="pageText && 'text' in pageText ? pageText.text.text : null"
+            :call="shownCall?.title ?? null"
+            :source="textSource"
+          >
+            <template #actions>
               <UButton
                 size="sm"
                 color="neutral"
@@ -1267,24 +1141,20 @@ const [DefineBody, ReuseBody] = createReusableTemplate();
                 data-testid="live-text-again"
                 @click="askText"
               />
-            </div>
-            <p v-if="pageText && 'refused' in pageText" class="text-xs text-muted" data-testid="live-text-refused">
-              {{ pageText.refused }}
-            </p>
-            <LaneTextLines
-              v-else-if="textLines.length"
-              :lines="textLines"
-              :ranges="textFound?.ranges ?? null"
-              :targets="targetLines"
-            />
-            <p v-else class="text-xs text-muted" data-testid="live-text-waiting">{{ textWaiting }}</p>
-            <p v-if="textLines.length" class="text-xs text-muted">
-              {{ textSource }}. Each field that holds a secret, and each element the project masks, reads
-              <code>&lt;hidden&gt;</code>.<template v-if="targetLines.size">
-                The marked lines name the element the call waits on.</template
+            </template>
+            <template #status>
+              <p v-if="pageText && 'refused' in pageText" class="text-xs text-muted" data-testid="live-text-refused">
+                {{ pageText.refused }}
+              </p>
+              <p
+                v-else-if="!(pageText && 'text' in pageText && pageText.text.text)"
+                class="text-xs text-muted"
+                data-testid="live-text-waiting"
               >
-            </p>
-          </div>
+                {{ textWaiting }}
+              </p>
+            </template>
+          </RunLaneText>
         </template>
       </UCollapsible>
       <p class="text-xs text-muted">

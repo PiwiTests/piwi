@@ -456,6 +456,22 @@ describe('the window’s hold on its runs’ hub', () => {
     expect([...aux.invoked, ...main.invoked]).toEqual([['desktop_open_runs_window', undefined]]);
   });
 
+  test('opens the Runs window for a run of npx piwi runs begun since it loaded, once, in the dashboard window alone', async () => {
+    const aux = await plugin('aux-1');
+    const main = await plugin('main');
+    const after = `terminal-runs-41-${Date.now() + 1000}`;
+    for (const window of [aux, main]) {
+      window.state.sessions[after] = session(after);
+      window.state.sessions['terminal-runs-40-1000'] = session('terminal-runs-40-1000');
+      window.state.sessions['terminal-42-99999999999999'] = session('terminal-42-99999999999999');
+    }
+    await settle();
+    main.state.sessions['desktop-3'] = session('desktop-3');
+    await settle();
+    // One shell bridge stands for every window here: the last loaded's.
+    expect([...aux.invoked, ...main.invoked]).toEqual([['desktop_open_runs_window', undefined]]);
+  });
+
   test('after a reload, opens the tray on a stop from before it but does not tell the system again', async () => {
     const { trayOpen, stop } = await plugin();
     stop(session('desktop-3'), stopped('page-pause', new Date(Date.now() - 60_000).toISOString()));

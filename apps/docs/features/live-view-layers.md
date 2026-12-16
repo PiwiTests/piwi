@@ -79,7 +79,9 @@ Piwi Picker's Runs window and the desktop app's tray ([Watch a local test](./wat
 - **Events**: console and uncaught errors, failed requests, requests pending long (`POST /api/checkout pending 17 s`)
   and the errors the backend logged, newest first.
 - **Text**: the page as roles and names, its secret fields hidden, read at each test (**Show the page's text** in the
-  Runs window and the tray), then followed through the test's trace. Find searches it.
+  Runs window and the tray), then followed through the test's trace. Find searches it; in the desktop app, the lines
+  naming the element the call waits on are marked, as in the dashboard's panel, which shows the same events, text and
+  call.
 - **Filmstrip**: one image per call the test finished; a click shows it larger, with its call.
 
 The text and the filmstrip are read only while open, and kept in memory alone, on your machine. The view says when an

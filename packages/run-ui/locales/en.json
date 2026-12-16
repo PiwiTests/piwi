@@ -1099,6 +1099,60 @@
     "message": "the test shows this page",
     "description": "Read by screen readers alone after a page's name in the row of a watched worker's pages (runui_lanePages): it is the page the running test shows now. Lower-case start: it follows the page's name."
   },
+  "runui_laneTextFind": {
+    "message": "Find in the text",
+    "description": "Placeholder of the search box over a watched lane's page text."
+  },
+  "runui_laneTextFindLabel": {
+    "message": "Find in the page’s text",
+    "description": "Accessible name of the search box over a watched lane's page text."
+  },
+  "runui_laneTextMatches_one": {
+    "message": "$count$ match",
+    "description": "How many places the search found in the page's text, singular form.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "1"
+      }
+    }
+  },
+  "runui_laneTextMatches_other": {
+    "message": "$count$ matches",
+    "description": "How many places the search found in the page's text, plural form.",
+    "placeholders": {
+      "count": {
+        "content": "$1",
+        "example": "3"
+      }
+    }
+  },
+  "runui_laneTextLabel": {
+    "message": "The page’s text, as roles and names",
+    "description": "Accessible name of the box holding a watched lane's page text, line by line."
+  },
+  "runui_laneTextHidden": {
+    "message": "Each field that holds a secret, and each element the project masks, reads $hidden$.",
+    "description": "Under a watched lane's page text: what a hidden value reads. $hidden$ is the code <hidden>, never translated.",
+    "placeholders": {
+      "hidden": {
+        "content": "$1",
+        "example": "<hidden>"
+      }
+    }
+  },
+  "runui_laneTextTargets": {
+    "message": "The marked lines name the element the call waits on.",
+    "description": "Under a watched lane's page text, while some of its lines are ringed: those lines name the element of the call shown."
+  },
+  "runui_laneEventsLabel": {
+    "message": "The page’s events, newest first",
+    "description": "Accessible name of the list of a watched lane's page events."
+  },
+  "runui_laneCallLogLabel": {
+    "message": "The call’s log, as Playwright writes it",
+    "description": "Accessible name of the box holding Playwright's log of the call a watched lane's test is in."
+  },
   "runui_pageWindowFailed": {
     "message": "The page window could not open",
     "description": "Title of an error notice when a page window (a page of a running test in a window of its own) failed to open; the error's own text follows under it. A short sentence."
