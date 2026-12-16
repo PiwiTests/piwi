@@ -21,6 +21,7 @@ import type {
   EditorBreakpoint,
   LocatorAtCaretParams,
   LocatorAtCaretResult,
+  LaneFrame,
   PausedImage,
   RunControlAction,
   RunControlResult,
@@ -45,7 +46,7 @@ import { LANE_LAYERS, MAX_FILMSTRIP, MAX_LANE_TEXT, type LaneLayer } from '@piwi
 import type { PageEvent } from '@piwitests/core/live-layers';
 import type { LiveCallLog } from '@piwitests/core/live-view';
 import type { LaneLayerData } from '@piwitests/core/run-channel';
-import type { ViewInput } from '@piwitests/core/run-view';
+import { MAX_VIEW_FRAME, type ViewInput } from '@piwitests/core/run-view';
 import { RUN_STOP_WORDS } from '@piwitests/editor/protocol';
 import { EDITOR_WORDS } from '@piwitests/editor/actions';
 import { editorWords } from '@piwitests/editor/words';
@@ -2065,8 +2066,17 @@ export function remember<T>(runs: Map<string, T>, ref: string, value: T): void {
 }
 
 /** What the paused page view shows: the image of a stop, what it is about to run, or why there is no image. */
+/**
+ * An image the paused page view shows: a JPEG in base64 as the service hands one (`PausedImage`), or the JPEG's bytes
+ * as the lane stream brought them (`bytes`), counted as they come (`key`), which the view's script shows by a `blob:`
+ * address of its own.
+ */
+export type ShownImage =
+  | PausedImage
+  | { mime: 'image/jpeg'; bytes: Uint8Array; key: number; width?: number; height?: number };
+
 export interface PausedPageView {
-  image: PausedImage | null;
+  image: ShownImage | null;
   caption: string;
   /**
    * A click on the image picks the element under it (`piwi/pickAt`): its worker takes `pick-at` and the image names
@@ -2274,7 +2284,7 @@ export function openTraceOffered(view: PausedPageView | null): boolean {
 }
 
 /** Whether a click on an image of a stop picks there: its worker takes `pick-at`, and the image names its viewport. */
-export function picksOnImage(takes: readonly string[], image: PausedImage | null): boolean {
+export function picksOnImage(takes: readonly string[], image: ShownImage | null): boolean {
   return takes.includes('pick-at') && !!image?.width && !!image.height;
 }
 
@@ -2303,7 +2313,7 @@ export function imageClickOf(message: unknown): ImageClick | null {
  * image's own pixels, whatever its size and the page's device scale factor); null for a click outside the image or an
  * image that does not name its viewport.
  */
-export function pagePoint(click: ImageClick, image: PausedImage | null): { x: number; y: number } | null {
+export function pagePoint(click: ImageClick, image: ShownImage | null): { x: number; y: number } | null {
   const { width, height } = image ?? {};
   if (!width || !height || click.width <= 0 || click.height <= 0) return null;
   if (click.x < 0 || click.y < 0 || click.x > click.width || click.y > click.height) return null;
@@ -2321,9 +2331,63 @@ function escapeHtml(text: string): string {
 export const MAX_IMAGE_DATA = 16 * 1024 * 1024;
 
 /** A JPEG in base64, as the service hands one, of {@link MAX_IMAGE_DATA} at most; anything else is no image. */
-function imageSource(image: PausedImage | null): string | null {
-  if (image?.mime !== 'image/jpeg' || typeof image.data !== 'string' || image.data.length > MAX_IMAGE_DATA) return null;
+function imageSource(image: ShownImage | null): string | null {
+  if (image?.mime !== 'image/jpeg' || !('data' in image) || typeof image.data !== 'string') return null;
+  if (image.data.length > MAX_IMAGE_DATA) return null;
   return /^[A-Za-z0-9+/]+={0,2}$/.test(image.data) ? `data:image/jpeg;base64,${image.data}` : null;
+}
+
+/** Whether `url` is the lane stream's address as `piwi/laneStream` gives it: the service's hub on this machine alone. */
+export function isLaneStreamUrl(url: unknown): url is string {
+  return typeof url === 'string' && /^http:\/\/127\.0\.0\.1:\d{1,5}\/api\/lane-stream$/.test(url);
+}
+
+/** A frame of the lane stream: its `piwi/laneFrame` message without `data`, and the JPEG's bytes. */
+export type StreamedLaneFrame = Omit<Extract<LaneFrame, { data: string }>, 'data'> & { bytes: Uint8Array };
+
+const isSlot = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+const isSize = (value: unknown): value is number =>
+  Number.isInteger(value) && (value as number) > 0 && (value as number) <= 16384;
+const isNameOrNull = (value: unknown): value is string | null =>
+  value === null || (typeof value === 'string' && value.length > 0 && value.length <= 256);
+
+/** The fields every frame of the lane stream names, read field by field; null when one is not what it should be. */
+function laneStreamHead(value: Record<string, unknown>) {
+  const { type, ref, lane, worker, test, since } = value;
+  if (type !== 'lane-frame' || typeof ref !== 'string' || !ref || ref.length > 64) return null;
+  if (!isSlot(lane) || !isSlot(worker) || !isNameOrNull(test) || !isNameOrNull(since)) return null;
+  return { ref, lane, worker, test, since };
+}
+
+/** A run record of the lane stream, its header and its bytes read field by field; null for anything else. */
+export function readLaneStreamFrame(header: Record<string, unknown>, data: Uint8Array): StreamedLaneFrame | null {
+  const head = laneStreamHead(header);
+  if (!head || !isSize(header.width) || !isSize(header.height)) return null;
+  if (data.length < 1 || data.length > MAX_VIEW_FRAME) return null;
+  const page = typeof header.page === 'string' && header.page && header.page.length <= 64 ? header.page : null;
+  return {
+    ...head,
+    width: header.width,
+    height: header.height,
+    ...(page ? { page } : {}),
+    ...(header.pinned === true ? { pinned: true as const } : {}),
+    bytes: data,
+  };
+}
+
+/** A line of the lane stream: a frame that says why none comes, read field by field; null for anything else. */
+export function readLaneStreamLine(line: string): Extract<LaneFrame, { refused: string }> | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(line);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object') return null;
+  const head = laneStreamHead(value as Record<string, unknown>);
+  const { refused } = value as { refused?: unknown };
+  if (!head || typeof refused !== 'string' || !refused || refused.length > 1000) return null;
+  return { ...head, refused };
 }
 
 /** The hint above an image a click picks on. */
@@ -2387,7 +2451,8 @@ export function pausedPageHtml(view: PausedPageView, nonce: string, scriptUri?: 
   const live = view.live && scriptUri ? view.live : null;
   const layers = live && view.lane ? (view.layers ?? { text: false, filmstrip: false, note: null }) : null;
   const controls = view.controls?.items.length ? view.controls : null;
-  const csp = `default-src 'none'; img-src data:; style-src 'nonce-${nonce}'${pick || live || controls ? `; script-src 'nonce-${nonce}'` : ''}`;
+  // A live view's script shows the frames the lane stream brings as bytes, by `blob:` addresses it makes.
+  const csp = `default-src 'none'; img-src data:${live ? ' blob:' : ''}; style-src 'nonce-${nonce}'${pick || live || controls ? `; script-src 'nonce-${nonce}'` : ''}`;
   return [
     '<!DOCTYPE html>',
     '<html lang="en">',
