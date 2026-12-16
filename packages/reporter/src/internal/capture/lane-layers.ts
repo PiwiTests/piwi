@@ -719,7 +719,7 @@ export class LaneFilmstrip {
   /** Scale down the oldest frame that waits and keep its image, the next one `THUMB_SPACING_MS` later. */
   private drain(): void {
     if (this.draining || !this.waiting.length) return;
-    this.keep(this.waiting.shift()!);
+    void this.keep(this.waiting.shift()!);
     this.draining = setTimeout(() => {
       this.draining = null;
       this.drain();
@@ -727,16 +727,17 @@ export class LaneFilmstrip {
     this.draining.unref?.();
   }
 
-  private keep({ id, title, frame }: { id: string; title: string; frame: PageFrame }): void {
+  private async keep({ id, title, frame }: { id: string; title: string; frame: PageFrame }): Promise<void> {
     const test = this.test;
     if (test === null) return;
-    const small = thumbnailOf(frame.data, {
+    const small = await thumbnailOf(frame.data, {
       width: LANE_THUMB_WIDTH,
       height: LANE_THUMB_HEIGHT,
       quality: THUMB_QUALITY,
       maxBytes: MAX_LANE_THUMB,
     });
-    if (!small) return;
+    // The test that took it may have ended, or the strip closed, while it was scaled down.
+    if (!small || this.test !== test || !this.unhear) return;
     const at = Number.isFinite(frame.at) ? Math.round(frame.at) : Date.now();
     const one: KeptThumb = {
       thumb: { call: id, title, index: ++this.taken, width: small.width, height: small.height, at },
