@@ -40,6 +40,7 @@ import {
   LANE_FRAME_NOTIFICATION,
   LANE_LAYER_NOTIFICATION,
   LANE_PIN_REQUEST,
+  LANE_STREAM_REQUEST,
   LANE_VIEW_REQUEST,
   OPEN_TRACE_REQUEST,
   PAGE_INPUT_REQUEST,
@@ -49,10 +50,10 @@ import {
   type CiWatchParams,
   type LaneFrame,
   type LanePinParams,
+  type LaneStreamResult,
   type LaneViewLayer,
   type LaneViewParams,
   type OpenTraceParams,
-  type PausedImage,
   type PickAtParams,
   type PickAtResult,
   type RunControlResult,
@@ -106,8 +107,11 @@ import {
   type LaneSections,
   type LaneShown,
   type PausedPageView,
+  type ShownImage,
   type ShownStop,
+  type StreamedLaneFrame,
 } from './run-control';
+import { readLaneStream, type LaneStreamReader } from './lane-stream';
 
 export interface WorkerPanel extends vscode.Disposable {
   /** Watch the slot `lane` of the run `ref` in the panel, opened beside the editor without focus; what came of it. */
@@ -175,7 +179,13 @@ export function createWorkerPanel(
   let watching: LaneViewParams | null = null;
   /** The views drawn, counted (a slot, then each stop of it): a message of the panel's script names the one it was on. */
   let shown = 0;
-  let image: PausedImage | null = null;
+  let image: ShownImage | null = null;
+  /** The frames the lane stream brought, counted: the view's script makes an address of each new one alone. */
+  let streamed = 0;
+  /** The lane stream, open or opening, which brings the watched lane's frames as bytes. */
+  let laneStream: LaneStreamReader | 'opening' | null = null;
+  /** Counts the asks for the lane stream, so only the last one's answer opens it. */
+  let laneAsks = 0;
   let imageOf: { worker: number; test: string | null; since: string | null } | null = null;
   /** What the last pick or input came to; why the worker sends no image now, until one comes. */
   let note: string | null = null;
@@ -510,6 +520,34 @@ export function createWorkerPanel(
       });
   };
 
+  /**
+   * Opens the lane stream when none is open (`piwi/laneStream`): the service sends the watched lane's frames there as
+   * bytes, and on `piwi/laneFrame` again once it ends. The panel closed ends it.
+   */
+  const openLaneStream = () => {
+    if (laneStream || disposed) return;
+    laneStream = 'opening';
+    const ask = ++laneAsks;
+    void lc
+      .sendRequest<LaneStreamResult>(LANE_STREAM_REQUEST)
+      .catch(() => null)
+      .then((given) => {
+        if (ask !== laneAsks || laneStream !== 'opening') return;
+        laneStream = null;
+        if (!given?.url || !given.token || !panel || disposed) return;
+        const reader = readLaneStream(given.url, given.token, frame, () => {
+          if (laneStream === reader) laneStream = null;
+        });
+        laneStream = reader;
+      });
+  };
+
+  const closeLaneStream = () => {
+    if (laneStream && laneStream !== 'opening') laneStream.close();
+    laneStream = null;
+    laneAsks++;
+  };
+
   const watch = async (on: boolean): Promise<RunControlResult> => {
     if (ciTarget) return watchCi(on);
     // Each watch starts with Interact off, and Interact goes off with the watch.
@@ -521,6 +559,7 @@ export function createWorkerPanel(
       hooks.changed();
       return { ok: true, message: 'You no longer watch the worker.' };
     }
+    openLaneStream();
     const asked = laneLayersAsked(sections);
     const params: LaneViewParams = { ...slot, on: true, layers: asked };
     watching = params;
@@ -684,6 +723,7 @@ export function createWorkerPanel(
       if (panel !== made) return;
       interactOff();
       stopWatching();
+      closeLaneStream();
       panel = null;
       target = null;
       ciTarget = null;
@@ -695,15 +735,16 @@ export function createWorkerPanel(
     return made;
   };
 
-  const frame = (f: LaneFrame) => {
+  const frame = (f: LaneFrame | StreamedLaneFrame) => {
     if (!target || !watching || f.ref !== target.ref || f.lane !== target.lane || !panel?.visible) return;
     if ('refused' in f) {
       refused = f.refused;
       return draw();
     }
-    if (!isViewFrameData(f.data)) return;
+    if ('bytes' in f) image = { mime: 'image/jpeg', bytes: f.bytes, key: ++streamed, width: f.width, height: f.height };
+    else if (isViewFrameData(f.data)) image = { mime: 'image/jpeg', data: f.data, width: f.width, height: f.height };
+    else return;
     refused = null;
-    image = { mime: 'image/jpeg', data: f.data, width: f.width, height: f.height };
     imageOf = { worker: f.worker, test: f.test, since: f.since };
     draw();
   };
@@ -851,6 +892,7 @@ export function createWorkerPanel(
       for (const subscription of subscriptions) subscription.dispose();
       pageOutput?.dispose();
       stopWatching();
+      closeLaneStream();
       forgetLayers();
       panel?.dispose();
     },

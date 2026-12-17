@@ -4957,4 +4957,44 @@ class GlueTest {
         assertFalse(Glue.showsRunsWindowAgain("http://127.0.0.1:4100/runs/?ref=r1#pass=a", "http://127.0.0.1:4100/runs/?ref=r1#pass=b"))
         assertFalse(Glue.showsRunsWindowAgain("http://127.0.0.1:4100/runs/?ref=r1#pass=a", "http://127.0.0.1:4100/runs/#pass=b"))
     }
+
+    /** A run record of the lane stream: the byte 0, the message's length, the message, the JPEG's length, the JPEG. */
+    private fun laneRecord(message: String, jpeg: ByteArray): ByteArray {
+        val json = message.toByteArray(Charsets.UTF_8)
+        return java.nio.ByteBuffer.allocate(9 + json.size + jpeg.size)
+            .put(0).putInt(json.size).put(json).putInt(jpeg.size).put(jpeg).array()
+    }
+
+    private val laneHead = """"type":"lane-frame","ref":"ed-1","lane":0,"worker":2,"test":"t0","since":null"""
+
+    @Test
+    fun `the lane stream is read from the service's hub on this machine alone`() {
+        assertTrue(Glue.isLaneStreamUrl("http://127.0.0.1:41234/api/lane-stream"))
+        assertFalse(Glue.isLaneStreamUrl("http://localhost:41234/api/lane-stream"))
+        assertFalse(Glue.isLaneStreamUrl("http://127.0.0.1.evil.test:1/api/lane-stream"))
+        assertFalse(Glue.isLaneStreamUrl("http://127.0.0.1:41234/api/lane-stream?x=1"))
+        assertFalse(Glue.isLaneStreamUrl(null))
+    }
+
+    @Test
+    fun `the lane stream's frames are read in chunks of any size, each field checked, and anything else ends it`() {
+        val frames = mutableListOf<LaneFrame>()
+        val reader = Glue.LaneStreamReader { frames.add(it) }
+        val jpeg = byteArrayOf(0xff.toByte(), 0xd8.toByte(), 7)
+        val stream = laneRecord("{$laneHead,\"width\":800,\"height\":600,\"page\":\"p1\",\"pinned\":true}", jpeg) +
+            "\n".toByteArray() + "{$laneHead,\"refused\":\"The page is closed.\"}\n".toByteArray()
+        // One byte at a time: a record and a line cut anywhere are read once whole.
+        for (byte in stream) assertTrue(reader.feed(byteArrayOf(byte)))
+        assertEquals(2, frames.size)
+        val frame = frames[0]
+        assertEquals(LaneFrame("ed-1", 0, 2, "t0", null, width = 800, height = 600, page = "p1", pinned = true), frame.copy(bytes = null))
+        assertTrue(jpeg.contentEquals(frame.bytes))
+        assertEquals(LaneFrame("ed-1", 0, 2, "t0", null, refused = "The page is closed."), frames[1])
+        assertFalse(Glue.LaneStreamReader {}.feed("{\"type\":\"session\"}\n".toByteArray()))
+        assertFalse(Glue.LaneStreamReader {}.feed(laneRecord("{$laneHead,\"width\":800}", jpeg)))
+        assertFalse(Glue.LaneStreamReader {}.feed(laneRecord("{$laneHead,\"width\":800,\"height\":600}", ByteArray(0))))
+        assertFalse(Glue.LaneStreamReader {}.feed(laneRecord("{$laneHead,\"width\":800,\"height\":600}", ByteArray(400 * 1024))))
+        assertFalse(Glue.LaneStreamReader {}.feed(laneRecord("{$laneHead,\"lane\":-1,\"width\":800,\"height\":600}", jpeg)))
+        assertFalse(Glue.LaneStreamReader {}.feed("x".repeat(70_000).toByteArray()))
+    }
 }

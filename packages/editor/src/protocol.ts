@@ -3001,7 +3001,7 @@ export interface LaneViewParams {
  * `worker` while its test `test` (Playwright's id) runs, or at the stop `since` names; or why its page has no frame now
  * (`refused`). From a reporter that lists its pages, `page` names the page it shows (`RunWorker.pages`), and `pinned`
  * says it is the one the view pins (`piwi/lanePin`). Never stored; the worker sends none of a test it left, and the
- * service none of a stop that ended.
+ * service none of a stop that ended. While the client's lane stream is open (`piwi/laneStream`), its frames go there.
  */
 export type LaneFrame = { ref: string; lane: number; worker: number; test: string | null; since: string | null } & (
   | { data: string; width: number; height: number; page?: string; pinned?: true }
@@ -3038,6 +3038,22 @@ export interface LanePinParams {
   page?: string;
 }
 
+/**
+ * `piwi/laneStream`: a byte stream of the frames of the lane the editor watches (`piwi/laneView`), for a client that
+ * reads them on the machine the service runs on: `GET url` with the token as `Authorization: Bearer` and no `Origin`.
+ * Each frame is a run record of its `piwi/laneFrame` message without `data`, `type` `lane-frame`, and its JPEG's bytes:
+ * the byte 0, the message's length in 4 bytes (big-endian), the message as UTF-8 JSON, the JPEG's length in 4 bytes,
+ * then the JPEG; a frame that says why none comes (`refused`) is a line of that JSON, and a blank line comes every
+ * 15 s. While the stream is open, `piwi/laneFrame` carries no frame of it. Each ask gives a new token and closes the
+ * stream of the last one. Null while the hub does not listen: the frames stay on `piwi/laneFrame`.
+ */
+export interface LaneStreamResult {
+  /** `http://127.0.0.1:<port>/api/lane-stream`; null while the hub does not listen. */
+  url: string | null;
+  token: string | null;
+}
+
+export const LANE_STREAM_REQUEST = 'piwi/laneStream';
 export const LANE_VIEW_REQUEST = 'piwi/laneView';
 export const LANE_PIN_REQUEST = 'piwi/lanePin';
 export const LANE_FRAME_NOTIFICATION = 'piwi/laneFrame';

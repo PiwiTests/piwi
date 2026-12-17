@@ -120,6 +120,9 @@ import java.awt.event.MouseEvent
 import java.awt.event.MouseMotionAdapter
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
+import java.net.HttpURLConnection
+import java.net.Proxy
+import java.net.URI
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.CompletableFuture
@@ -271,6 +274,9 @@ class PiwiRunSessions(private val project: Project) : Disposable {
     private val traceAsking = mutableSetOf<Pair<String, Int>>()
     private val pendingLaneFrame = AtomicReference<LaneFrame?>(null)
     private val drawingLaneFrame = AtomicBoolean(false)
+    /** The lane stream, open, which brings the watched slot's frames as bytes; and whether one is being opened. */
+    @Volatile private var laneStream: HttpURLConnection? = null
+    private val laneStreamOpening = AtomicBoolean(false)
     /** The CI run's lane the Worker tab shows in place of a slot (on the event thread), and its watch. */
     private var ciTarget: Glue.CiLane? = null
     @Volatile private var watchingCi: CiWatchParams? = null
@@ -350,6 +356,8 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         override fun laneView(params: LaneViewParams) = existingServer()?.laneView(params)?.orNull()
 
         override fun lanePin(params: LanePinParams) = existingServer()?.lanePin(params)?.orNull()
+
+        override fun laneStream() = existingServer()?.laneStream()?.orNull()
 
         override fun ciWatch(params: CiWatchParams) = existingServer()?.ciWatch(params)?.orNull()
         override fun ciLetGo(params: CiLetGoParams) = existingServer()?.ciLetGo(params)?.orNull()
@@ -1834,6 +1842,7 @@ class PiwiRunSessions(private val project: Project) : Disposable {
             if (!on) draw()
             return
         }
+        openLaneStream()
         val asked = layersAsked()
         val params = LaneViewParams(ref, lane, true, asked)
         watchingLane = params
@@ -1859,6 +1868,47 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         }
     }
 
+    /**
+     * Opens the lane stream when none is open (`piwi/laneStream`), read on a pooled thread until it ends: the service
+     * sends the watched slot's frames there as bytes, and on `piwi/laneFrame` again once it ends. The token goes only to
+     * the loopback address the service gave (`Glue.isLaneStreamUrl`), never through a proxy; the service disposed
+     * closes the stream.
+     */
+    private fun openLaneStream() {
+        if (laneStream != null || disposed || !laneStreamOpening.compareAndSet(false, true)) return
+        ApplicationManager.getApplication().executeOnPooledThread {
+            var connection: HttpURLConnection? = null
+            try {
+                val given = remote.laneStream()
+                val url = given?.url
+                val token = given?.token
+                if (disposed || url == null || !Glue.isLaneStreamUrl(url) || token.isNullOrEmpty()) return@executeOnPooledThread
+                val opened = URI(url).toURL().openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                connection = opened
+                opened.instanceFollowRedirects = false
+                opened.connectTimeout = 5_000
+                opened.setRequestProperty("Authorization", "Bearer $token")
+                laneStream = opened
+                laneStreamOpening.set(false)
+                if (disposed || opened.responseCode != 200) return@executeOnPooledThread
+                val reader = Glue.LaneStreamReader { frame -> laneFrame(frame) }
+                opened.inputStream.use { input ->
+                    val chunk = ByteArray(64 * 1024)
+                    while (!disposed) {
+                        val read = input.read(chunk)
+                        if (read < 0 || !reader.feed(chunk, read)) break
+                    }
+                }
+            } catch (_: Exception) {
+                // The stream ended: the frames go on `piwi/laneFrame` until the next watch opens another.
+            } finally {
+                connection?.disconnect()
+                if (laneStream === connection) laneStream = null
+                laneStreamOpening.set(false)
+            }
+        }
+    }
+
     /** A frame of the slot the Worker tab watches: one is decoded off the event thread, the newest alone waiting behind it. */
     fun laneFrame(frame: LaneFrame) {
         val own = watchingLane ?: return
@@ -1871,8 +1921,13 @@ class PiwiRunSessions(private val project: Project) : Disposable {
         if (pendingLaneFrame.get() == null || !drawingLaneFrame.compareAndSet(false, true)) return
         ApplicationManager.getApplication().executeOnPooledThread {
             val frame = pendingLaneFrame.getAndSet(null)
-            val picture = frame?.takeIf { it.refused == null && (it.data?.length ?: Int.MAX_VALUE) <= 524288 }
-                ?.let { Glue.pausedImageBytes(PausedImage("image/jpeg", it.data, it.width, it.height)) }
+            // A frame of the lane stream brings its JPEG's bytes; one of `piwi/laneFrame`, its base64.
+            val picture = frame?.takeIf { it.refused == null }
+                ?.let { f ->
+                    f.bytes?.takeIf { it.isNotEmpty() && it.size <= Glue.MAX_LANE_STREAM_FRAME }
+                        ?: f.takeIf { it.bytes == null && (it.data?.length ?: Int.MAX_VALUE) <= 524288 }
+                            ?.let { Glue.pausedImageBytes(PausedImage("image/jpeg", it.data, it.width, it.height)) }
+                }
                 ?.let(::decode)
             ApplicationManager.getApplication().invokeLater({
                 val own = watchingLane
@@ -2617,6 +2672,9 @@ class PiwiRunSessions(private val project: Project) : Disposable {
 
     override fun dispose() {
         // Off the event thread too: only the thread-safe state, and the service told the watch ends.
+        // The lane stream closes on a pooled thread: closing a chunked body waits for the read in progress.
+        laneStream?.let { open -> runCatching { ApplicationManager.getApplication().executeOnPooledThread { open.disconnect() } } }
+        laneStream = null
         val watched = watchingPage
         watchingPage = null
         pendingPageFrame.set(null)
@@ -2769,6 +2827,9 @@ internal interface RunRemote {
 
     /** The Worker tab's view of its slot shows one of the slot's pages (`page`), or the one its test shows (none). */
     fun lanePin(params: LanePinParams): RunControlResult?
+
+    /** The address and the token of the lane stream (`piwi/laneStream`); none keeps the frames on `piwi/laneFrame`. */
+    fun laneStream(): LaneStreamResult? = null
 
     /** The Worker tab watches a CI run's lane (`on`), or stops. */
     fun ciWatch(params: CiWatchParams): RunControlResult?

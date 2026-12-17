@@ -285,14 +285,34 @@ window.addEventListener('message', (event: MessageEvent<{ type: string; view: Pa
   drawPages(view.pages ?? null);
   picture.classList.toggle('pick', !!view.pick && !active());
   picture.classList.toggle('stale', !!view.stale);
-  if (view.image?.data) {
-    picture.src = `data:image/jpeg;base64,${view.image.data}`;
+  showImage(view.image);
+});
+
+/** The `blob:` address of the frame the lane stream brought last, by its count: let go of as another shows. */
+let streamed: { key: number; url: string } | null = null;
+
+/** The image the view shows: a JPEG in base64, or the bytes of a frame the lane stream brought; none hides it. */
+function showImage(image: PausedPageView['image']): void {
+  if (image && 'bytes' in image && image.bytes instanceof Uint8Array && image.bytes.length) {
+    if (streamed?.key !== image.key) {
+      const url = URL.createObjectURL(new Blob([image.bytes as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }));
+      if (streamed) URL.revokeObjectURL(streamed.url);
+      streamed = { key: image.key, url };
+      picture.src = url;
+    }
+    picture.hidden = false;
+    return;
+  }
+  if (streamed) URL.revokeObjectURL(streamed.url);
+  streamed = null;
+  if (image && 'data' in image && image.data) {
+    picture.src = `data:image/jpeg;base64,${image.data}`;
     picture.hidden = false;
   } else {
     picture.removeAttribute('src');
     picture.hidden = true;
   }
-});
+}
 /**
  * The worker panel's sections under the image, when the document has them: every text of the run is set as text,
  * never as markup, and an image of the filmstrip only from base64 of a JPEG.

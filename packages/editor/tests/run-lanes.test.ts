@@ -4,6 +4,7 @@
  */
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
+import * as http from 'node:http';
 import type * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -11,7 +12,13 @@ import { pathToFileURL } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { WebSocket } from 'ws';
 import type { LaneLayer } from '@piwitests/core/live-layers';
-import { RUN_TAKES, type HubToRun, type RunFeature, type RunToHub } from '@piwitests/core/run-channel';
+import {
+  RUN_TAKES,
+  runChannelReader,
+  type HubToRun,
+  type RunFeature,
+  type RunToHub,
+} from '@piwitests/core/run-channel';
 import {
   parseHubMessage,
   type HubAnswer,
@@ -20,7 +27,8 @@ import {
   type HubSession,
 } from '@piwitests/core/run-hub';
 import { ClientLaneView } from '../src/client-page-view';
-import type { LaneFrame, RunningLine, RunningLinesChoice, RunSession } from '../src/protocol';
+import { laneFrameMessage } from '../src/lane-stream';
+import type { LaneFrame, LaneStreamResult, RunningLine, RunningLinesChoice, RunSession } from '../src/protocol';
 import {
   RunSessions,
   type LaneViewFrame,
@@ -740,7 +748,7 @@ describe('a lane the editor client watches', () => {
     const { sessions, sent, join } = harness();
     const w = join(0, 0);
     const frames: LaneFrame[] = [];
-    const client = new ClientLaneView(sessions, async (frame) => void frames.push(frame));
+    const client = new ClientLaneView(sessions, async (frame) => void frames.push(laneFrameMessage(frame)));
     expect(await watch(w, client.watch({ ref: 'ed-1', lane: 0, on: true }))).toMatchObject({ ok: true });
     w.read(laneFrame('t0', null));
     expect(await waitFor(() => last(frames))).toEqual({
@@ -955,7 +963,7 @@ describe('a lane the editor client watches', () => {
     const frames: LaneFrame[] = [];
     const client = new ClientLaneView(
       sessions,
-      async (frame) => void frames.push(frame),
+      async (frame) => void frames.push(laneFrameMessage(frame)),
       () => 'VS Code',
     );
     const pins = () => w.heard().flatMap((m) => (m.type === 'pins' ? [m.pages] : []));
@@ -1254,6 +1262,82 @@ describe('a lane the editor client watches, through the language server', () => 
         message: 'This client does not show running tests.',
       });
     } finally {
+      worker.socket.destroy();
+    }
+  });
+
+  test('sends a watched lane’s frames as bytes on the lane stream while it is open, on the connection once it closes', async () => {
+    const frames: LaneFrame[] = [];
+    svc.client.onNotification('piwi/laneFrame', (frame: LaneFrame) => void frames.push(frame));
+    const { ref, channel } = await svc.command();
+    const worker = new FakeWorker(channel.path, dir);
+    worker.send({
+      type: 'run-attach',
+      token: channel.token,
+      ref,
+      cwd: dir,
+      workerIndex: 0,
+      parallelIndex: 0,
+      pid: process.pid,
+      playwright: '1.64.1',
+      reporter: '0.70.0',
+      takes: [...RUN_TAKES],
+      features: ['view-lane'],
+    });
+    let stream: http.IncomingMessage | null = null;
+    try {
+      worker.begin();
+      expect(await waitFor(() => svc.latest(ref)?.workers[0])).toMatchObject({ watchable: true });
+      const given = await svc.client.sendRequest<LaneStreamResult>('piwi/laneStream');
+      expect(given.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/api\/lane-stream$/);
+      const elsewhere = await new Promise<http.IncomingMessage>((resolve, reject) =>
+        http
+          .get(given.url!, { headers: { Authorization: `Bearer ${given.token}`, Host: 'piwi.example' } }, resolve)
+          .on('error', reject),
+      );
+      elsewhere.resume();
+      expect(elsewhere.statusCode).toBe(403);
+      stream = await new Promise<http.IncomingMessage>((resolve, reject) =>
+        http.get(given.url!, { headers: { Authorization: `Bearer ${given.token}` } }, resolve).on('error', reject),
+      );
+      expect(stream.statusCode).toBe(200);
+      const records: Array<{ header: Record<string, unknown>; data: Uint8Array }> = [];
+      const take = runChannelReader(
+        () => {},
+        (header, data) => records.push({ header, data }),
+        () => {},
+      );
+      stream.on('data', (chunk: Buffer) => take(new Uint8Array(chunk)));
+      const watching = svc.client.sendRequest('piwi/laneView', { ref, lane: 0, on: true });
+      const asked = await worker.next('request');
+      worker.send({ type: 'answer', request: asked.request, what: 'view-lane', value: { ok: true, message: 'On.' } });
+      expect(await watching).toMatchObject({ ok: true });
+      worker.send({ type: 'lane-frame', test: 'id-adds a mug', stop: null, width: 800, height: 600, data: '/9j/AA==' });
+      const record = await waitFor(() => records[0]);
+      expect(record.header).toEqual({
+        type: 'lane-frame',
+        ref,
+        lane: 0,
+        worker: 0,
+        test: 'id-adds a mug',
+        since: null,
+        width: 800,
+        height: 600,
+      });
+      expect(Buffer.from(record.data).toString('base64')).toBe('/9j/AA==');
+      const before = frames.length;
+      // Another ask closes the stream: the frames go on the connection until one opens with its token.
+      const ended = new Promise<void>((resolve) => stream!.on('end', resolve));
+      await svc.client.sendRequest<LaneStreamResult>('piwi/laneStream');
+      await ended;
+      worker.send({ type: 'lane-frame', test: 'id-adds a mug', stop: null, width: 800, height: 600, data: '/9j/AQ==' });
+      expect(await waitFor(() => (frames.length > before ? last(frames) : undefined))).toMatchObject({
+        test: 'id-adds a mug',
+        data: '/9j/AQ==',
+      });
+      expect(records).toHaveLength(1);
+    } finally {
+      stream?.destroy();
       worker.socket.destroy();
     }
   });

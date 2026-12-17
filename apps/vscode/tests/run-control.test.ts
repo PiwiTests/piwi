@@ -20,6 +20,9 @@ import type {
 import {
   attentionStops,
   countWords,
+  isLaneStreamUrl,
+  readLaneStreamFrame,
+  readLaneStreamLine,
   ciLaneArg,
   ciLaneCaption,
   ciCommandParams,
@@ -2059,6 +2062,68 @@ describe('the paused page view', () => {
     expect(pausedPageHtml({ image: null, caption: 'CI', lane: true, ci: true, live }, 'n', script)).not.toContain(
       'id="pages"',
     );
+  });
+});
+
+describe('the lane stream the worker panel reads', () => {
+  const head = { type: 'lane-frame', ref: 'ed-1', lane: 0, worker: 2, test: 't0', since: null };
+  const jpeg = new Uint8Array([0xff, 0xd8, 1]);
+
+  test('takes the service’s hub on this machine alone as its address', () => {
+    expect(isLaneStreamUrl('http://127.0.0.1:41234/api/lane-stream')).toBe(true);
+    expect(isLaneStreamUrl('http://localhost:41234/api/lane-stream')).toBe(false);
+    expect(isLaneStreamUrl('http://127.0.0.1.evil.test:1/api/lane-stream')).toBe(false);
+    expect(isLaneStreamUrl('https://127.0.0.1:41234/api/lane-stream')).toBe(false);
+    expect(isLaneStreamUrl('http://127.0.0.1:41234/api/lane-stream?x=1')).toBe(false);
+    expect(isLaneStreamUrl(null)).toBe(false);
+  });
+
+  test('reads a frame’s record field by field, its JPEG as bytes', () => {
+    expect(readLaneStreamFrame({ ...head, width: 800, height: 600, page: 'p1', pinned: true }, jpeg)).toEqual({
+      ref: 'ed-1',
+      lane: 0,
+      worker: 2,
+      test: 't0',
+      since: null,
+      width: 800,
+      height: 600,
+      page: 'p1',
+      pinned: true,
+      bytes: jpeg,
+    });
+    expect(readLaneStreamFrame({ ...head, width: 800, height: 600, pinned: 'yes' }, jpeg)).not.toHaveProperty('pinned');
+    expect(readLaneStreamFrame({ ...head, width: 800 }, jpeg)).toBeNull();
+    expect(readLaneStreamFrame({ ...head, type: 'frame', width: 800, height: 600 }, jpeg)).toBeNull();
+    expect(readLaneStreamFrame({ ...head, lane: -1, width: 800, height: 600 }, jpeg)).toBeNull();
+    expect(readLaneStreamFrame({ ...head, width: 800, height: 600 }, new Uint8Array())).toBeNull();
+    expect(readLaneStreamFrame({ ...head, width: 800, height: 600 }, new Uint8Array(400 * 1024))).toBeNull();
+  });
+
+  test('reads a line that says why no frame comes, and nothing else', () => {
+    expect(readLaneStreamLine(JSON.stringify({ ...head, refused: 'The page is closed.' }))).toEqual({
+      ref: 'ed-1',
+      lane: 0,
+      worker: 2,
+      test: 't0',
+      since: null,
+      refused: 'The page is closed.',
+    });
+    expect(readLaneStreamLine(JSON.stringify({ ...head, refused: '' }))).toBeNull();
+    expect(readLaneStreamLine(JSON.stringify(head))).toBeNull();
+    expect(readLaneStreamLine('not json')).toBeNull();
+  });
+
+  test('lets a live view show the bytes by a blob: address, and draws no image of them before its script does', () => {
+    const live = { shown: 1, on: true, input: false, interacting: false, clickCounts: true };
+    const image = { mime: 'image/jpeg' as const, bytes: jpeg, key: 1, width: 800, height: 600 };
+    const lane = pausedPageHtml(
+      { image, caption: 'Worker 1', lane: true, live },
+      'n',
+      'https://webview/paused-page.js',
+    );
+    expect(lane).toContain('img-src data: blob:;');
+    expect(lane).not.toContain('src="data:');
+    expect(pausedPageHtml({ image: null, caption: 'Paused' }, 'n')).toContain('img-src data:;');
   });
 });
 
