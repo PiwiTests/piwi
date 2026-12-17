@@ -9,6 +9,8 @@ const props = defineProps<{
   pressed: boolean;
   /** Replaces the dot, for a signal chip such as "New regressions". */
   icon?: string;
+  /** The dot drawn as a ring: a result another instance tells, as the Runs window's Tests panel marks the team's. */
+  ring?: boolean;
 }>();
 
 const palette = computed(() => STATUS_PALETTE[props.status]);
@@ -26,6 +28,7 @@ const palette = computed(() => STATUS_PALETTE[props.status]);
     :aria-pressed="pressed"
   >
     <UIcon v-if="icon" :name="icon" class="size-3 shrink-0" />
+    <span v-else-if="ring" class="size-2 rounded-full shrink-0 ring-[1.5px] ring-inset" :class="palette.ring" />
     <span v-else class="size-2 rounded-full shrink-0" :class="palette.bg" />
     {{ label }}
   </button>

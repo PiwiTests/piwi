@@ -9646,7 +9646,7 @@ const SCENES = [
   {
     name: 'desktop-runs-window',
     description:
-      'Runs window (desktop app): a run of four workers as tiles, each page live with its worker’s CPU and memory, the run’s timeline under them, the linked folder’s Tests panel beside them with a test that runs on change; then one worker large on a click, the others beside it; then at the window’s smallest width',
+      'Runs window (desktop app): a run of four workers as tiles, each page live with its worker’s CPU and memory, the run’s timeline under them, the linked folder’s Tests panel beside them under its folders, its result chips counting, the tests running spinning, a test that runs on change and a row’s actions under the pointer; then the panel wider with a row’s context menu, and the tests not run yet alone; then one worker large on a click, the others beside it; then at the window’s smallest width',
     tags: ['desktop', 'docs'],
     out: 'docs',
     colorScheme: 'light',
@@ -9769,12 +9769,35 @@ const SCENES = [
       for (const lane of [0, 1, 2, 3]) await frame(lane);
       for (const lane of [0, 1, 2, 3]) await tiles.nth(lane).locator('img').waitFor();
       const testsPanel = page.getByTestId('runs-window-tests');
-      await testsPanel.getByRole('button', { name: 'Open tests/checkout.spec.ts' }).click();
-      await testsPanel.getByRole('button', { name: 'Open checkout' }).click();
-      await testsPanel.getByRole('button', { name: 'Open tests/cart.spec.ts' }).click();
+      // A row's name is its label, then how it stands ("cart.spec.ts, passed here, 4 tests").
+      const testRow = (label) =>
+        testsPanel.getByRole('treeitem', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(,|$)`) });
+      await testRow('checkout.spec.ts').click();
+      await testRow('checkout').click();
+      await testRow('cart.spec.ts').click();
       await testsPanel.getByTestId('runs-window-tests-watching').waitFor();
+      await testRow('applies a coupon').hover();
       await settle();
       await shoot('');
+
+      // The panel wider, a spec opened from the keyboard, a row's context menu open, then the tests not run yet alone
+      // (report material).
+      await page.mouse.move(640, 10);
+      await testsPanel.getByTestId('runs-window-tests-resize').focus();
+      for (let i = 0; i < 6; i++) await page.keyboard.press('ArrowRight');
+      await testRow('account.spec.ts').focus();
+      for (const key of ['ArrowRight', 'ArrowRight', 'ArrowLeft', 'ArrowLeft', 'Space']) await page.keyboard.press(key);
+      await testRow('signs in with a password').waitFor();
+      await testRow('cart.spec.ts').click({ button: 'right' });
+      await page.getByRole('menu').waitFor();
+      await settle();
+      await shoot('tests-menu');
+      await page.keyboard.press('Escape');
+      await testsPanel.getByRole('button', { name: /^Not run \d/ }).click();
+      await settle();
+      await shoot('tests-not-run');
+      await testsPanel.getByRole('button', { name: /^Not run \d/ }).click();
+      await testsPanel.getByTestId('runs-window-tests-resize').dblclick();
 
       await tiles.nth(0).getByRole('button', { name: 'Show worker 1 large' }).click();
       await page.locator('[data-shot="desktop-run-worker"]').waitFor();
