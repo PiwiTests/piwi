@@ -34,8 +34,10 @@
  * keeps the runs an end took off for a minute (`SWEPT_MS`): a late message of
  * theirs brings none back.
  *
- * Activates only inside the shell (the IPC bridge is present); the shared web
- * build has no bridge and this no-ops.
+ * Activates only in the dashboard window of the shell, the one window whose
+ * grant holds `desktop_set_run_progress`; the shared web build has no bridge,
+ * and a run's own windows open no desktop event stream of their own: each one
+ * holds a connection of the few the webview keeps open per origin.
  */
 import { firstWaiting, runsAttention } from '@piwitests/run-model/attention';
 import { desktopEditorRuns } from '#shared/desktop-runs';
@@ -108,7 +110,7 @@ function doneOf(c: Counts): number {
 
 export default defineNuxtPlugin(() => {
   const core = tauriCore();
-  if (!core) return; // not running inside the desktop shell
+  if (!core || tauriWindowLabel() !== 'main') return;
 
   // runId → its current counts; only in-flight runs are kept.
   const active = new Map<number, LiveRun>();
