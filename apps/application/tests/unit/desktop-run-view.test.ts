@@ -47,6 +47,7 @@ import { LIVE_SHARE_MISSING } from '@piwitests/core/live-view';
 import { hideSecretsInText } from '@piwitests/core/mask';
 import { MAX_RUN_FAILURE_TEXT } from '@piwitests/core/run-channel';
 import { FOCUSED_LANE_PACE } from '@piwitests/core/run-view';
+import { LANE_QUALITIES } from '@piwitests/run-model/grid';
 
 /**
  * The desktop window's view of the runs its shell starts: which run of the Local runs tray a hub session is, what a
@@ -912,9 +913,11 @@ describe('the window’s stream of its runs', () => {
     await runs.setLaneWatch('desktop-7', 0, true);
     const paces = () => posted.filter((body) => body.type === 'watch').map((body) => [body.on, body.pace]);
     const tile = { fps: 5, width: 640, height: 384 };
+    // Each pace goes at the window's image quality, the standard one while none is chosen.
+    const asked = (pace: object) => ({ ...pace, quality: LANE_QUALITIES.standard });
     const tileListener = () => {};
     const offTile = runs.onLaneFrame('desktop-7', 0, tileListener, tile);
-    await vi.waitFor(() => expect(paces()).toEqual([[true, tile]]));
+    await vi.waitFor(() => expect(paces()).toEqual([[true, asked(tile)]]));
 
     // The same pace again, or a listener of another lane, asks nothing of this one.
     runs.paceLane('desktop-7', 0, tileListener, { ...tile });
@@ -925,7 +928,7 @@ describe('the window’s stream of its runs', () => {
     // A view that names no pace shows the lane alone: the lane asks the fastest and largest of the two.
     const offLarge = runs.onLaneFrame('desktop-7', 0, () => {});
     await vi.waitFor(() => expect(paces()).toHaveLength(2));
-    expect(paces()[1]).toEqual([true, FOCUSED_LANE_PACE]);
+    expect(paces()[1]).toEqual([true, asked(FOCUSED_LANE_PACE)]);
     // The tile grows while the large view shows: the fastest is the same, and nothing is said.
     runs.paceLane('desktop-7', 0, tileListener, { fps: 5, width: 1280, height: 704 });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -934,15 +937,15 @@ describe('the window’s stream of its runs', () => {
     // The large view goes: the lane asks the tile's pace again, as it is now.
     offLarge();
     await vi.waitFor(() => expect(paces()).toHaveLength(3));
-    expect(paces()[2]).toEqual([true, { fps: 5, width: 1280, height: 704 }]);
+    expect(paces()[2]).toEqual([true, asked({ fps: 5, width: 1280, height: 704 })]);
     runs.paceLane('desktop-7', 0, tileListener, { fps: 2, width: 1280, height: 704 });
     await vi.waitFor(() => expect(paces()).toHaveLength(4));
-    expect(paces()[3]).toEqual([true, { fps: 2, width: 1280, height: 704 }]);
+    expect(paces()[3]).toEqual([true, asked({ fps: 2, width: 1280, height: 704 })]);
 
     // A new stream tells the lane at the pace it shows at now.
     source.send({ type: 'hello', viewer: 'c'.repeat(32) });
     await vi.waitFor(() => expect(paces()).toHaveLength(5));
-    expect(paces()[4]).toEqual([true, { fps: 2, width: 1280, height: 704 }]);
+    expect(paces()[4]).toEqual([true, asked({ fps: 2, width: 1280, height: 704 })]);
     offTile();
     await vi.waitFor(() => expect(paces()).toHaveLength(6));
     expect(paces()[5]).toEqual([false, undefined]);
