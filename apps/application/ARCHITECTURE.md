@@ -506,7 +506,11 @@ The main files of `server/utils/`, by area.
   tools and Inspect through `ShellRuns`' hooks (`sessionChanged`, `relaying`, `windowCommand`, `windowLeft`,
   `sendToWindow`). The `/api/desktop/run-channel` route and, of `/api/desktop/runs/*`, `started`, `ended`, `commands`
   and `picks` call `@piwitests/editor/shell-runs-routes`, and `events` serves the hub's stream through
-  `@piwitests/editor/shell-runs-http`. What the desktop needs that the editor's classes lack is an option or a hook
+  `@piwitests/editor/shell-runs-http`. The windows read that stream on a WebSocket (`/api/desktop/runs/socket`), which
+  takes none of the webview's six HTTP connections to the server: `desktop-run-socket.ts` serves it through
+  `@piwitests/editor/shell-runs-socket`, on the server the first request reaches, where `plugins/desktop-runs.ts`
+  attaches it. A run's picks (`picks`) are the pause bar's pick and a pick on the image, which reach the window to copy
+  (`pick`); a pick on the image answers that it goes there (`ShellRunsWords.picked`). What the desktop needs that the editor's classes lack is an option or a hook
   of theirs that names no app feature (`declines`, `host`, `token`, `words`, `RunHub.join`).
 
 ### Scheduled tasks

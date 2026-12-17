@@ -30,6 +30,9 @@ export const DESKTOP_RUN_CHANNEL_PATH = '/api/desktop/run-channel';
 /** The window's stream of the runs. */
 export const DESKTOP_RUN_EVENTS_PATH = '/api/desktop/runs/events';
 
+/** The same stream on a WebSocket (`serveRunSocket`), which the desktop app's windows read. */
+export const DESKTOP_RUN_SOCKET_PATH = '/api/desktop/runs/socket';
+
 /** The window's commands to the runs. */
 export const DESKTOP_RUN_COMMANDS_PATH = '/api/desktop/runs/commands';
 

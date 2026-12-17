@@ -9,8 +9,8 @@ const RERUN_FAILED = /^Re-run \d+ failed tests?/;
 /**
  * The desktop window's live view of a run its shell started, in the Local runs tray, driven against the regular web
  * build: a faked Tauri bridge starts the run (as `desktop-local-run.spec.ts` does), and the bundled server's hub of
- * the runs is played by the spec, its stream (`/api/desktop/runs/events`, a body the page fetches from the spec)
- * and its commands (`/api/desktop/runs/commands`, routed). The server's own side is covered by
+ * the runs is played by the spec, its stream (the socket `/api/desktop/runs/socket` the shell's windows read, the
+ * body `/api/desktop/runs/events` a page outside it fetches) and its commands (`/api/desktop/runs/commands`, routed). The server's own side is covered by
  * `tests/unit/desktop-runs.test.ts` and, with a real Playwright run, `tests/unit/desktop-runs-run.test.ts`.
  */
 
@@ -28,7 +28,7 @@ interface Command {
 
 declare global {
   interface Window {
-    __hub: { send(event: unknown): void; open(): number };
+    __hub: { send(event: unknown): void; open(): number; sockets(): number };
     /** The native notifications the page asked the shell for, as `title | body`. */
     __notes: string[];
     /** What the page asked the shell to run its tests with, last. */
@@ -101,15 +101,15 @@ async function installBridge(page: Page, label: string | null = null) {
 }
 
 /**
- * The hub's stream as the page fetches it: a body of the spec's, which `window.__hub.send` speaks on, each message a
- * line and each frame a run record of its message and the bytes of its base64 `data`, as the server writes them; every
- * other request is the browser's own. And the hub's commands, answered by `answer`.
+ * The hub's stream as the page reads it: the socket a window of the shell reads, or the body a page outside it
+ * fetches, the spec's either way, which `window.__hub.send` speaks on, each message a line or a run record of its
+ * message and the bytes of its base64 `data`, as the server sends them; every other socket and request is the
+ * browser's own. And the hub's commands, answered by `answer`.
  */
 async function playHub(page: Page, answer: (command: Command) => Record<string, unknown> = () => ({})) {
   await page.addInitScript(() => {
-    const realFetch = window.fetch.bind(window);
     const encoder = new TextEncoder();
-    const open: Array<{ closed: boolean; push(bytes: Uint8Array): void }> = [];
+    const open: Array<{ closed: boolean; socket?: boolean; push(bytes: Uint8Array): void }> = [];
     /** A run record (`@piwitests/core/run-channel`): its mark, its header's length and JSON, its data's length and bytes. */
     const record = (head: object, data: Uint8Array) => {
       const json = encoder.encode(JSON.stringify(head));
@@ -121,6 +121,8 @@ async function playHub(page: Page, answer: (command: Command) => Record<string, 
       bytes.set(data, 9 + json.length);
       return bytes;
     };
+    const realFetch = window.fetch.bind(window);
+    /** The hub's HTTP stream (`/api/desktop/runs/events`), which a page outside the shell reads. */
     window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       if (!url.includes('/api/desktop/runs/events')) return realFetch(input, init);
@@ -137,6 +139,39 @@ async function playHub(page: Page, answer: (command: Command) => Record<string, 
       open.push(stream);
       return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
     };
+    const RealSocket = window.WebSocket;
+    /** The hub's socket (`/api/desktop/runs/socket`), which every window of the shell reads; any other is the browser's. */
+    const HubSocket = function (url: string | URL, protocols?: string | string[]) {
+      if (!String(url).includes('/api/desktop/runs/socket')) return new RealSocket(url, protocols);
+      const socket = {
+        binaryType: 'blob' as BinaryType,
+        readyState: RealSocket.CONNECTING as number,
+        onopen: null as ((event: Event) => void) | null,
+        onmessage: null as ((event: MessageEvent) => void) | null,
+        onclose: null as ((event: CloseEvent) => void) | null,
+        onerror: null as ((event: Event) => void) | null,
+        close() {
+          if (stream.closed) return;
+          stream.closed = true;
+          socket.readyState = RealSocket.CLOSED;
+          setTimeout(() => socket.onclose?.(new CloseEvent('close', { code: 1000 })));
+        },
+      };
+      const stream = {
+        closed: false,
+        socket: true,
+        push: (bytes: Uint8Array) => socket.onmessage?.(new MessageEvent('message', { data: bytes.slice().buffer })),
+      };
+      open.push(stream);
+      setTimeout(() => {
+        if (stream.closed) return;
+        socket.readyState = RealSocket.OPEN;
+        socket.onopen?.(new Event('open'));
+      });
+      return socket;
+    } as unknown as typeof WebSocket;
+    Object.assign(HubSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+    window.WebSocket = HubSocket;
     Object.assign(window, {
       __hub: {
         send: (event: unknown) => {
@@ -151,6 +186,7 @@ async function playHub(page: Page, answer: (command: Command) => Record<string, 
           for (const stream of open) if (!stream.closed) stream.push(bytes);
         },
         open: () => open.filter((stream) => !stream.closed).length,
+        sockets: () => open.filter((stream) => !stream.closed && stream.socket).length,
       },
     });
   });
@@ -324,8 +360,9 @@ test.describe('Desktop run live view', () => {
     await rerunFailed(page);
     await expect(tray(page)).toBeVisible();
 
-    // The run runs: the window holds the hub's stream, and shows the run live once the hub tells it.
+    // The run runs: the window holds the hub's stream, on its socket, and shows the run live once the hub tells it.
     await expect.poll(() => page.evaluate(() => window.__hub.open())).toBe(1);
+    expect(await page.evaluate(() => window.__hub.sockets())).toBe(1);
     await page.evaluate((viewer) => window.__hub.send({ type: 'hello', viewer }), VIEWER);
     await page.evaluate((event) => window.__hub.send(event), session(RUNNING));
     const worker = tray(page).locator('[data-shot="desktop-run-worker"]');

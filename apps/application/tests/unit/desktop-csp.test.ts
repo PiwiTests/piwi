@@ -32,4 +32,18 @@ describe('desktopContentSecurityPolicy', () => {
     const ipc = (directive('connect-src', platform) ?? []).filter((s) => s.startsWith('ipc') || s.includes('ipc.'));
     expect(ipc).toEqual([origin]);
   });
+
+  test("adds the WebSocket origin of the page's own loopback host, and of no other host", () => {
+    const connect = (host?: string) =>
+      desktopContentSecurityPolicy('abc', 'linux', host)
+        .split('; ')
+        .find((d) => d.startsWith('connect-src '))
+        ?.split(' ')
+        .filter((s) => s.startsWith('ws'));
+    expect(connect('127.0.0.1:3000')).toEqual(['ws://127.0.0.1:3000']);
+    expect(connect('localhost:3001')).toEqual(['ws://localhost:3001']);
+    for (const host of [undefined, 'evil.example:3000', '127.0.0.1:3000; script-src *', '127.0.0.1']) {
+      expect(connect(host)).toEqual([]);
+    }
+  });
 });

@@ -6,7 +6,11 @@ import {
   desktopTokenProof,
   newDesktopChallenge,
 } from '@piwitests/core/desktop-proof';
-import { answerDesktopChallenge, presentsDesktopToken } from '../../server/utils/desktop-access';
+import {
+  answerDesktopChallenge,
+  desktopRunSocketRefusal,
+  presentsDesktopToken,
+} from '../../server/utils/desktop-access';
 
 const TOKEN = 'pd_desktop_token';
 
@@ -108,5 +112,33 @@ describe('/api/health in the desktop app', () => {
     expect(none.sent.size).toBe(0);
     const malformed = await getHealth({ [DESKTOP_CHALLENGE_HEADER]: 'not-a-challenge' });
     expect(malformed.sent.size).toBe(0);
+  });
+});
+
+describe('a window’s WebSocket to the runs’ hub', () => {
+  const own = { host: '127.0.0.1:3000', origin: 'http://127.0.0.1:3000', cookie: `piwi_token=${TOKEN}` };
+
+  it('opens for a page of the app’s own origin that holds the token', () => {
+    expect(desktopRunSocketRefusal(own, { token: TOKEN, signIn: false })).toBeNull();
+  });
+
+  it('is refused outside the desktop app, and while sign-in is on', () => {
+    expect(desktopRunSocketRefusal(own, { token: undefined, signIn: false })).toBe(404);
+    expect(desktopRunSocketRefusal(own, { token: TOKEN, signIn: true })).toBe(403);
+  });
+
+  it('is refused to another origin, a host off this machine and a page without the token', () => {
+    expect(desktopRunSocketRefusal({ ...own, origin: 'https://evil.example' }, { token: TOKEN, signIn: false })).toBe(
+      403,
+    );
+    expect(
+      desktopRunSocketRefusal(
+        { ...own, host: 'evil.example:3000', origin: 'http://evil.example:3000' },
+        { token: TOKEN, signIn: false },
+      ),
+    ).toBe(403);
+    expect(desktopRunSocketRefusal({ ...own, cookie: 'piwi_token=pd_other' }, { token: TOKEN, signIn: false })).toBe(
+      401,
+    );
   });
 });

@@ -14,3 +14,21 @@ export function setRunHubToken(token: string | null): void {
 export function runHubHeaders(): Record<string, string> {
   return hubToken ? { Authorization: `Bearer ${hubToken}` } : {};
 }
+
+/**
+ * The path of the WebSocket a host serves its hub's stream on as well, which the page reads in place of the HTTP stream
+ * (`openDesktopRunStream`): the desktop app's windows, which the webview gives six HTTP connections to the server for
+ * all of them together. None by default: Piwi Runner's window and the editors' Runs window read the HTTP stream. A
+ * socket carries no header, so a page with a hub token (`setRunHubToken`) names none.
+ */
+let hubSocket: string | null = null;
+
+/** The page's hub socket path, or none. */
+export function setRunHubSocket(path: string | null): void {
+  hubSocket = path;
+}
+
+/** The path of the hub's WebSocket the page reads, or null for the HTTP stream. */
+export function runHubSocket(): string | null {
+  return hubSocket;
+}

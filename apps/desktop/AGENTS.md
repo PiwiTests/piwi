@@ -30,15 +30,15 @@ shell and are feature-equivalent.
   - A run's window (`desktop_open_output_window`, labeled `output-<name>_<n>`) shows the dashboard's
     `/desktop/run-output` page, stays on the sidecar's origin and holds no IPC grant: the dashboard window feeds it
     over a `BroadcastChannel` (`app/utils/run-output-channel.ts`) and does what it asks there, and the page reads the
-    runs' hub through the routes behind the desktop guard. Never give it the opener link of `window.open()`:
+    runs' hub on its socket and through the routes, both behind the desktop token. Never give it the opener link of `window.open()`:
     on macOS the new web view then shares the main window's script handlers, and closing it drops the main window's
     IPC. A reload of the dashboard window closes none: its next page asks for them, and closes those no run of it
     shows (`desktop_close_other_output_windows`); the dashboard window's end closes all.
   - A page window (`desktop_open_page_window`, labeled `page-<run ref>-<lane>[-<page>]`, the ref checked by
     `is_run_ref` and the page by `is_lane_page_id`, its size held to `page_window_size`'s bounds) and the Runs window
     (`desktop_open_runs_window`, labeled `runs`, one window) show the dashboard's `/desktop/run-page` and
-    `/desktop/runs` pages, stay on the sidecar's origin and hold no IPC grant: each page reads the runs' hub through the
-    routes behind the desktop guard, and asks the dashboard window over the `BroadcastChannel` for a page window.
+    `/desktop/runs` pages, stay on the sidecar's origin and hold no IPC grant: each page reads the runs' hub on its socket
+    and through the routes, both behind the desktop token, and asks the dashboard window over the `BroadcastChannel` for a page window.
   - The IPC capability (`src-tauri/runtime-capabilities/remote.json`) is added at startup for that origin only, never
     for a port wildcard, and no capability under `src-tauri/capabilities/` grants remote content.
   - A command that turns webview input into a path or a process takes only known values: digits-only project ids,
@@ -63,7 +63,8 @@ shell and are feature-equivalent.
   per-install access token (`PIWI_DESKTOP_TOKEN`), enforced by `apps/application/server/middleware/desktop-guard.ts`
   with `@piwitests/editor/host-guard`,
   so only the app and the tools given the token (the reporter, the `piwi` commands), not other local processes or
-  browser pages, can reach the bundled API. Any new desktop-only route must stay behind that guard.
+  browser pages, can reach the bundled API. Any new desktop-only route must stay behind that guard; the one upgrade it
+  takes, the runs' socket, which no middleware sees, checks the same token in `desktopRunSocketRefusal`.
 - **Three routes are open without the token, and each one needs the same care** (`isOpenDesktopRoute` in
   `server/utils/desktop-access.ts`; `tests/unit/desktop-pairing.test.ts` pins the list):
   - the readiness probe, which also answers Piwi Picker's challenge with the proof that this server holds the token

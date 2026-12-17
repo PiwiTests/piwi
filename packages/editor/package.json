@@ -31,6 +31,7 @@
     "./shell-runs-routes": "./src/shell-runs-routes.ts",
     "./shell-run-events": "./src/shell-run-events.ts",
     "./shell-runs-http": "./src/shell-runs-http.ts",
+    "./shell-runs-socket": "./src/shell-runs-socket.ts",
     "./mcp-protocol": "./src/mcp-protocol.ts",
     "./server": "./dist/piwi-language-server.cjs"
   },

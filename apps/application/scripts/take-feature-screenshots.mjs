@@ -1487,14 +1487,14 @@ async function routeDesktopTests(page) {
 
 /**
  * The bundled server's hub of the runs the desktop shell starts, played in the page for a desktop scene: its stream
- * (`/api/desktop/runs/events`) is a body of the scene's, which `window.__hub.send` speaks on, each message a line and
- * each frame a run record of its message and the bytes of its base64 `data`, as the server writes them; every other
- * request is the browser's own. Its commands (`/api/desktop/runs/commands`) are answered by `answer`. Installed before
+ * (the socket `/api/desktop/runs/socket` a window of the shell reads, or the body `/api/desktop/runs/events` a page
+ * outside it fetches) is the scene's, which `window.__hub.send` speaks on, each message a line or a run record of its
+ * message and the bytes of its base64 `data`, as the server sends them; every other socket and request is the
+ * browser's own. Its commands (`/api/desktop/runs/commands`) are answered by `answer`. Installed before
  * the page loads.
  */
 async function playDesktopRunHub(page, answer) {
   await page.addInitScript(() => {
-    const realFetch = window.fetch.bind(window);
     const encoder = new TextEncoder();
     const open = [];
     const record = (head, data) => {
@@ -1507,6 +1507,7 @@ async function playDesktopRunHub(page, answer) {
       bytes.set(data, 9 + json.length);
       return bytes;
     };
+    const realFetch = window.fetch.bind(window);
     window.fetch = (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
       if (!url.includes('/api/desktop/runs/events')) return realFetch(input, init);
@@ -1524,6 +1525,35 @@ async function playDesktopRunHub(page, answer) {
       open.push(stream);
       return Promise.resolve(new Response(body, { headers: { 'Content-Type': 'application/octet-stream' } }));
     };
+    const RealSocket = window.WebSocket;
+    const HubSocket = function (url, protocols) {
+      if (!String(url).includes('/api/desktop/runs/socket')) return new RealSocket(url, protocols);
+      const stream = { closed: false };
+      const socket = {
+        binaryType: 'blob',
+        readyState: RealSocket.CONNECTING,
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        onerror: null,
+        close() {
+          if (stream.closed) return;
+          stream.closed = true;
+          socket.readyState = RealSocket.CLOSED;
+          setTimeout(() => socket.onclose?.(new CloseEvent('close', { code: 1000 })));
+        },
+      };
+      stream.push = (bytes) => socket.onmessage?.(new MessageEvent('message', { data: bytes.slice().buffer }));
+      open.push(stream);
+      setTimeout(() => {
+        if (stream.closed) return;
+        socket.readyState = RealSocket.OPEN;
+        socket.onopen?.(new Event('open'));
+      });
+      return socket;
+    };
+    Object.assign(HubSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+    window.WebSocket = HubSocket;
     window.__hub = {
       send: (event) => {
         const { data, ...head } = event;

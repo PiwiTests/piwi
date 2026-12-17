@@ -8,6 +8,7 @@ import {
   presentsToken,
   type HostRequest,
 } from '@piwitests/editor/host-guard';
+import { runSocketRefusal } from '@piwitests/editor/shell-runs-socket';
 import { DESKTOP_PICKS_PATH } from '#shared/desktop-runs';
 import { timingSafeEqualStr } from './timing-safe';
 import { bearerToken } from './bearer';
@@ -87,4 +88,20 @@ export function isBrowserRequest(event: H3Event): boolean {
 export function hostRequestOf(event: H3Event): HostRequest {
   const headers = headersOf(event.node.req.headers);
   return { headers, cookies: cookiesOf(headers.cookie) };
+}
+
+/**
+ * Why the server refuses a window's WebSocket to the runs' hub (`desktop-run-socket.ts`), as the status of its
+ * answer, or null to accept it. The desktop guard never sees an upgrade, so this decides what it would: 404 outside the
+ * desktop app (no `token`), 403 with sign-in on (`signIn`: the HTTP stream checks the session, which an upgrade does
+ * not reach, and the window reads that one), then the editor service's check of the host, the origin and the token
+ * (`runSocketRefusal`).
+ */
+export function desktopRunSocketRefusal(
+  headers: Readonly<Record<string, string | undefined>>,
+  options: { token: string | undefined; signIn: boolean },
+): number | null {
+  if (!options.token) return 404;
+  if (options.signIn) return 403;
+  return runSocketRefusal({ headers, cookies: cookiesOf(headers.cookie) }, options.token);
 }
