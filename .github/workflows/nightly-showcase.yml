@@ -60,7 +60,7 @@ jobs:
       # kokoro-onnx runs on a Python from 3.10 to 3.13, set up here.
       - name: Set up Python for Kokoro
         if: ${{ inputs.film && inputs.voice }}
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
