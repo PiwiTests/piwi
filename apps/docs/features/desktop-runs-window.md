@@ -10,8 +10,9 @@ lang: en-US
 
 The [desktop app](./desktop) shows a whole run in its Runs window: every worker's page live, side by side, and under
 them the run's timeline. It opens as each run of tests you start in the [Local runs tray](./local-runs-tray) begins,
-and **Runs window**, in the tray's head, opens it at any time. A run nobody attends, such as [Flake Lab](./flake-lab),
-a bisect or a run with `--repeat-each`, does not open it.
+and **Runs window**, in the tray's head, opens it at any time; the menu beside that button turns off **Open it as each
+run begins**. A run nobody attends, such as [Flake Lab](./flake-lab), a bisect or a run with `--repeat-each`, does not
+open it.
 
 ## The tiles
 

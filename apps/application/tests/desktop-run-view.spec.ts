@@ -2991,6 +2991,32 @@ test.describe('Desktop run live view', () => {
     await expect(edge).toHaveAttribute('aria-valuenow', String(await edge.getAttribute('aria-valuemax')));
   });
 
+  test('opens the Runs window as a run begins until the menu beside its button turns that off', async ({ page }) => {
+    await installBridge(page);
+    await playHub(page);
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    const opened = () =>
+      page.evaluate(() => window.__invoked.filter((i) => i.cmd === 'desktop_open_runs_window').length);
+    await rerunFailed(page);
+    await expect.poll(opened).toBe(1);
+
+    await tray(page).getByRole('button', { name: 'When the Runs window opens' }).click();
+    const opensOnRun = page.getByRole('menuitemcheckbox', { name: 'Open it as each run begins' });
+    await expect(opensOnRun).toHaveAttribute('aria-checked', 'true');
+    await opensOnRun.click();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window')))
+      .toContain('"openOnRun":false');
+
+    // The next run begins with the window closed.
+    await page.evaluate(() => (window as unknown as { __endRun(): void }).__endRun());
+    await page.evaluate(() => ((window as unknown as { __runArgs?: unknown }).__runArgs = undefined));
+    await tray(page).getByRole('button', { name: 'Run again' }).click();
+    await expect.poll(() => page.evaluate(() => window.__runArgs !== undefined), { timeout: 15_000 }).toBe(true);
+    expect(await opened()).toBe(1);
+  });
+
   test('shows each worker of a run as a tile in the Runs window, one large as it is clicked, its timeline, Stop and its end', async ({
     page,
   }) => {
