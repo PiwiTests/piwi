@@ -6,7 +6,7 @@
  * latest line**. Above it, a filter that keeps the lines holding its text (case and accents ignored), **Go to the first
  * error** (`runOutputFirstError`), a toggle that wraps long lines, and **Copy output**, which copies every line kept,
  * without colors. The pane can be dragged taller; `fill` makes it take its container's height instead (a window of its
- * own).
+ * own, or the room a runs panel has left under the run shown).
  */
 import { renderAnsi } from '@piwitests/run-ui/ansi';
 import { PRESSED_TOGGLE_CLASS } from '@piwitests/run-ui/ui-classes';

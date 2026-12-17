@@ -13195,14 +13195,19 @@ const SCENES = [
   {
     name: 'desktop-run-output',
     description:
-      "A local run in the desktop shell: Playwright's list output in its colors in the tray, then the whole run in a separate window, its worker live and its Hold failures, and once it failed, what it failed on with Run again",
+      "A local run in the desktop shell: Playwright's list output in its colors in the tray, the tray made taller and its output with it, then the whole run in a separate window, its worker live and its Hold failures, and once it failed, what it failed on with Run again",
     tags: ['desktop'],
     mode: 'desktop',
     route: `/test-runs/${DEMO_RUNS.checkoutFailing}`,
     viewport: { width: 1280, height: 860 },
     link: { path: READY_INSPECTION.path, exists: true },
     localRunId: 61,
-    outputs: ['desktop-run-output-tray.png', 'desktop-run-output-window.png', 'desktop-run-output-window-ended.png'],
+    outputs: [
+      'desktop-run-output-tray.png',
+      'desktop-run-output-tray-tall.png',
+      'desktop-run-output-window.png',
+      'desktop-run-output-window-ended.png',
+    ],
     async run({ page, base, settle, shoot }) {
       const rerun = page.getByRole('button', { name: /^Re-run \d+ failed tests?/ });
       await rerun.waitFor({ timeout: 60_000 });
@@ -13219,6 +13224,14 @@ const SCENES = [
       const box = await tray.boundingBox();
       await shoot('tray', {
         clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 },
+      });
+      // The tray made taller from its top edge: its output takes the room.
+      const edge = tray.getByRole('separator', { name: 'Resize local runs' });
+      for (let i = 0; i < 8; i++) await edge.press('ArrowUp');
+      await settle();
+      const tall = await tray.boundingBox();
+      await shoot('tray-tall', {
+        clip: { x: tall.x - 8, y: tall.y - 8, width: tall.width + 16, height: tall.height + 16 },
       });
       // The shell opens the window on the run's page, which the tray feeds over their BroadcastChannel; the window
       // holds the hub's stream for the run's worker itself.

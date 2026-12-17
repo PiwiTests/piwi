@@ -4,10 +4,12 @@
  * runs). On the left, the runs in their groups (`groups`, a group with no run left out), each line named by its run's
  * title and described by how it stands (`status`), whether a test of it waits at a stop (`waits`) and how long it ran
  * (`duration`); a click shows it (`select`). On the right, the run shown (`shown`), which the host draws in the default
- * slot. Narrower than `WIDE_PX`, a select names the run shown above it, each choice saying how its run stands and
- * whether a test of it waits, wrapped rather than cut, the groups' actions beside it; a panel the host hides keeps the layout it had. A group's
- * `#group-actions` slot holds its own buttons (Clear finished). `isWorking()` says whether the keyboard is in the run
- * shown: a host leaves it shown then, as a run starts or a test stops.
+ * slot, a column: a block of it with `flex-1` takes the height left, an output in it that grows from a zero basis
+ * (`DesktopRunOutputPane`'s `fill`, `grow basis-0`) fills that room, and the column scrolls once its content is taller
+ * than the panel. Narrower than `WIDE_PX`, a select names the run shown above it, each choice saying how its run
+ * stands and whether a test of it waits, wrapped rather than cut, the groups' actions beside it; a panel the host hides
+ * keeps the layout it had. A group's `#group-actions` slot holds its own buttons (Clear finished). `isWorking()` says
+ * whether the keyboard is in the run shown: a host leaves it shown then, as a run starts or a test stops.
  *
  * Each run shown comes back where it was scrolled, and one shown for the first time at its top. When an update takes
  * away what the keyboard was on (a line that moves to another group as its run ends, a Force stop gone with its run),
@@ -189,7 +191,7 @@ onUpdated(() => {
       </section>
     </nav>
 
-    <div ref="detail" class="min-h-0 min-w-0 flex-1 overflow-y-auto px-3 py-2">
+    <div ref="detail" class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-3 py-2">
       <slot />
     </div>
   </div>

@@ -104,7 +104,7 @@ on disk in the folder linked to the project.
 Each run shows its output under its workers, in Playwright's terminal colors, following its newest line until you
 scroll up; **Go to the latest line** follows it again. Above it, a field keeps only the lines holding what you type,
 case and accents ignored; **Go to the first error** scrolls to the first failure Playwright printed; a toggle wraps
-long lines; and **Copy output** copies every line the tray keeps, without the colors. Its corner drags it taller.
+long lines; and **Copy output** copies every line the tray keeps, without the colors. It fills the tray's height.
 
 ## A reload
 

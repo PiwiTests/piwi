@@ -511,7 +511,7 @@ const groups = computed(() => [
         :key="run.key"
         :data-run="run.key"
         :aria-label="localRunTitle(run)"
-        class="space-y-2"
+        class="flex flex-1 flex-col gap-2"
       >
         <div class="flex flex-wrap items-center gap-2">
           <p class="min-w-0 flex-1 basis-60 truncate font-mono text-[11px] text-muted" :title="localRunDetail(run)">
@@ -607,7 +607,7 @@ const groups = computed(() => [
         <p v-if="separate[run.key]" class="text-xs text-muted">The run is in a separate window.</p>
         <template v-else>
           <DesktopLocalRunResults :run="run" @keep-open="keepRunShown(run)" />
-          <DesktopRunOutputPane :lines="run.lines" />
+          <DesktopRunOutputPane :lines="run.lines" fill class="min-h-48 grow basis-0" />
         </template>
       </article>
       <DesktopRunSession v-if="shownSession" :session="shownSession" named @announce="announce" />
