@@ -151,6 +151,9 @@ afterEach(() => {
 describe('the windows that show the OS progress', () => {
   test('the dashboard window alone hears the desktop events: a run’s own windows hold no stream for it', async () => {
     expect((await plugin('main')).subscribed()).toBe(1);
+    // A shell that names no window label: the dashboard window.
+    vi.resetModules();
+    expect((await plugin(null)).subscribed()).toBe(1);
     for (const label of ['runs', 'output-tests_1', 'page-desktop-7-0']) {
       vi.resetModules();
       const { subscribed, emit, shown } = await plugin(label);

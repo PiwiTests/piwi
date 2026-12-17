@@ -120,7 +120,7 @@ const session = computed<HubSession | null>(() => {
       <h3 class="text-xs font-medium text-muted">
         {{ `${t('runner_output')} · ${tn('runner_outputLines', run.linesTotal)}` }}
       </h3>
-      <DesktopRunOutputPane :lines="run.lines" fill class="min-h-48 grow basis-0" />
+      <DesktopRunOutputPane :lines="run.lines" grow />
     </section>
   </article>
 </template>

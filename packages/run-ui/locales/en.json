@@ -1678,7 +1678,7 @@
     "description": "Label of the setting of how sharp the frames of a moving page are."
   },
   "runui_runsWindowQualityHint": {
-    "message": "A sharper image takes more of the machine. A page that stands still is always sent sharp.",
+    "message": "A sharper image takes more of the machine. A page that stands still gets a sharper image of its own.",
     "description": "Under the image quality setting."
   },
   "runui_runsWindowQualityLight": {

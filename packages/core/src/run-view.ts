@@ -68,17 +68,17 @@ export function readLanePace(value: unknown): LanePace | null {
 }
 
 /**
- * What the viewers of one page ask together: the fastest pace, the largest size and the highest quality one names;
- * `DEFAULT_LANE_PACE` for none.
+ * What the viewers of one page ask together: the fastest pace, the largest size and the highest quality, a viewer that
+ * names none asking `VIEW_QUALITY`; no quality when none names one, and `DEFAULT_LANE_PACE` for no viewer.
  */
 export function fastestLanePace(paces: readonly LanePace[]): LanePace {
   if (!paces.length) return DEFAULT_LANE_PACE;
-  const qualities = paces.flatMap((pace) => (pace.quality === undefined ? [] : [pace.quality]));
+  const named = paces.some((pace) => pace.quality !== undefined);
   return {
     fps: Math.max(...paces.map((pace) => pace.fps)),
     width: Math.max(...paces.map((pace) => pace.width)),
     height: Math.max(...paces.map((pace) => pace.height)),
-    ...(qualities.length ? { quality: Math.max(...qualities) } : {}),
+    ...(named ? { quality: Math.max(...paces.map((pace) => pace.quality ?? VIEW_QUALITY)) } : {}),
   };
 }
 

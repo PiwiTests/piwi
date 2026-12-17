@@ -31,7 +31,7 @@ const runsSettings = useRunsWindowSettings();
 // The Runs window's image quality, set here or in another window of the app, for every lane watched.
 watch(
   () => runsSettings.value.quality,
-  (quality) => hub.askLaneQuality(quality),
+  () => hub.laneQualityChanged(),
 );
 const words = useRunUiWords();
 const { t } = words;

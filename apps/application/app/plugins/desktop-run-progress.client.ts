@@ -35,9 +35,8 @@
  * theirs brings none back.
  *
  * Activates only in the dashboard window of the shell, the one window whose
- * grant holds `desktop_set_run_progress`; the shared web build has no bridge,
- * and a run's own windows open no desktop event stream of their own: each one
- * holds a connection of the few the webview keeps open per origin.
+ * grant holds `desktop_set_run_progress`: the shared web build has no bridge,
+ * and a run's own windows (`isDesktopRunWindow`) open no desktop event stream.
  */
 import { firstWaiting, runsAttention } from '@piwitests/run-model/attention';
 import { desktopEditorRuns } from '#shared/desktop-runs';
@@ -57,6 +56,7 @@ import {
   type LocalRunOwner,
   type RunProgressState,
 } from '~/utils/desktop-run-progress';
+import { isDesktopRunWindow } from '~/utils/desktop-runs-window';
 
 /** What a run's message names of what launched it, once the run has begun (`server/utils/desktop-run-facts.ts`). */
 interface RunFactsFields {
@@ -110,7 +110,7 @@ function doneOf(c: Counts): number {
 
 export default defineNuxtPlugin(() => {
   const core = tauriCore();
-  if (!core || tauriWindowLabel() !== 'main') return;
+  if (!core || isDesktopRunWindow(tauriWindowLabel())) return;
 
   // runId → its current counts; only in-flight runs are kept.
   const active = new Map<number, LiveRun>();

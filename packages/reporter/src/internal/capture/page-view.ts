@@ -324,6 +324,8 @@ export interface PageViewOptions {
   still?: { quality: number; maxBytes: number };
   /** The JPEG quality of the lighter image taken in place of a frame too long to send. */
   lightQuality: number;
+  /** Told as a frame at `quality` is too long to send, before a lighter image is taken in its place. */
+  heavy?(): void;
   /**
    * How often the view takes an image of the page where it cannot use the screencast, and a lighter one at most; and
    * how long it waits, after a frame that did not go, before it takes an image of a still page in its place.
@@ -575,7 +577,10 @@ export async function openPageView(page: Page, options: PageViewOptions): Promis
     again = false;
     last = data;
     given++;
-    if (goingLength(data, width, height, fit) > options.maxFrameBytes) return lighten();
+    if (goingLength(data, width, height, fit) > options.maxFrameBytes) {
+      options.heavy?.();
+      return lighten();
+    }
     const named = isViewSize(width, height);
     const shown = { width: named ? width : viewport.width, height: named ? height : viewport.height };
     pacer.offer({ data, ...shown, at, ...(fit ? { fit } : {}) });

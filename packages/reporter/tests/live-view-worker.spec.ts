@@ -192,7 +192,14 @@ const showsShot = (data: string, shade: number): boolean => {
 };
 
 /** A page as the view reads it: its viewport, a screencast that paints when told, and its close. */
-function fakePage(shot: Buffer = SHOT): { page: Page; paint: (data: string) => void; close: () => void } {
+function fakePage(shot: Buffer = SHOT): {
+  page: Page;
+  paint: (data: string) => void;
+  close: () => void;
+  /** The quality each screencast of it started at. */
+  qualities: number[];
+} {
+  const qualities: number[] = [];
   let onFrame: ((frame: { data: Buffer; viewportWidth: number; viewportHeight: number }) => unknown) | null = null;
   let closed = false;
   const onClose = new Set<() => void>();
@@ -214,7 +221,8 @@ function fakePage(shot: Buffer = SHOT): { page: Page; paint: (data: string) => v
     },
     screenshot: async () => shot,
     screencast: {
-      start: async (options: { onFrame: typeof onFrame }) => {
+      start: async (options: { onFrame: typeof onFrame; quality: number }) => {
+        qualities.push(options.quality);
         onFrame = options.onFrame;
         return { dispose: async () => void (onFrame = null) };
       },
@@ -222,6 +230,7 @@ function fakePage(shot: Buffer = SHOT): { page: Page; paint: (data: string) => v
   };
   return {
     page: page as unknown as Page,
+    qualities,
     paint: (data) => void onFrame?.({ data: Buffer.from(data), viewportWidth: 1280, viewportHeight: 720 }),
     close: () => {
       closed = true;
@@ -456,6 +465,46 @@ describe("the worker's live view connection", () => {
       await laneTestEnded();
       first.close();
       second.close();
+    }
+  });
+
+  it('opens the view of a page too heavy at the quality the sinks ask again at the quality they take of one', async () => {
+    const heavy = fakePage(shotOf(40));
+    laneSawPage(heavy.page);
+    laneTestBegan('lane-heavy-1');
+    const sharp = (heavyQuality?: number) => ({
+      maxWidth: 1280,
+      maxHeight: 800,
+      quality: 85,
+      ...(heavyQuality === undefined ? {} : { heavyQuality }),
+      fps: 10,
+      maxFrameBytes: 1024,
+      lightQuality: 30,
+      shotMs: 200,
+      busy: () => false,
+      send: () => undefined,
+      refuse: () => undefined,
+    });
+    const lane = subscribeLane(sharp(60));
+    try {
+      await waitFor(() => heavy.qualities.length > 0);
+      expect(heavy.qualities).toEqual([85]);
+      await waitFor(() => {
+        heavy.paint('x'.repeat(2048));
+        return heavy.qualities.length > 1;
+      });
+      expect(heavy.qualities).toEqual([85, 60]);
+      // A sink that takes a heavy page at the quality it asks keeps the view at that quality.
+      const other = subscribeLane(sharp());
+      await waitFor(() => heavy.qualities.length > 2);
+      expect(heavy.qualities[2]).toBe(85);
+      await other.close();
+      await waitFor(() => heavy.qualities.length > 3);
+      expect(heavy.qualities[3]).toBe(60);
+    } finally {
+      await lane.close();
+      await laneTestEnded();
+      heavy.close();
     }
   });
 

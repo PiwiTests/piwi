@@ -56,6 +56,11 @@ export interface LaneSink {
   maxHeight: number;
   /** The JPEG quality it asks. */
   quality: number;
+  /**
+   * The JPEG quality it takes, at most, of a page whose frames ran longer than the sinks take at the quality they ask,
+   * while that page stays open; `quality` when left out.
+   */
+  heavyQuality?: number;
   /** The most frames it takes a second. */
   fps: number;
   /** The least time after a frame it took before the next one, when longer than a frame's interval. */
@@ -155,6 +160,8 @@ const pageIds = new WeakMap<Page, string>();
 let pagesSeen = 0;
 /** The close of each page's views still settling: a view of that page opens once it settled. */
 const closingOf = new WeakMap<Page, Promise<void>>();
+/** The pages whose frames ran longer than the sinks take, at the quality they asked (`LaneSink.heavyQuality`). */
+const heavyPages = new WeakSet<Page>();
 
 /** A test with Playwright's id `id` begins: its page shows once known. */
 export function laneTestBegan(id: string): void {
@@ -512,11 +519,15 @@ type Asked = Pick<
 > & { still: { quality: number; maxBytes: number } | null };
 
 /**
- * What `fed` ask together: the largest size, the highest quality and pace, the smallest frame in bytes; and of a page
- * that stood still, the highest quality the sinks that take one ask, within the smallest frame they take.
+ * What `fed` ask together of `page`: the largest size, the highest quality and pace, the smallest frame in bytes; and
+ * of a page that stood still, the highest quality the sinks that take one ask, within the smallest frame they take. Of
+ * a page whose frames ran too long, each sink asks its `heavyQuality` at most.
  */
-function asked(fed: Subscriber[]): Asked {
+function asked(page: Page, fed: Subscriber[]): Asked {
   const sinks = fed.map((subscriber) => subscriber.sink);
+  const heavy = heavyPages.has(page);
+  const qualityOf = (sink: LaneSink): number =>
+    heavy ? Math.min(sink.quality, sink.heavyQuality ?? sink.quality) : sink.quality;
   const sharp = sinks.filter((sink) => sink.stillQuality);
   return {
     still: sharp.length
@@ -527,7 +538,7 @@ function asked(fed: Subscriber[]): Asked {
       : null,
     maxWidth: Math.max(...sinks.map((sink) => sink.maxWidth)),
     maxHeight: Math.max(...sinks.map((sink) => sink.maxHeight)),
-    quality: Math.max(...sinks.map((sink) => sink.quality)),
+    quality: Math.max(...sinks.map(qualityOf)),
     fps: Math.max(...sinks.map((sink) => sink.fps)),
     maxFrameBytes: Math.min(...sinks.map((sink) => sink.maxFrameBytes)),
     lightQuality: Math.min(...sinks.map((sink) => sink.lightQuality)),
@@ -557,13 +568,13 @@ function sync(): Promise<void> {
     }
     if (page) wanted.set(page, [...(wanted.get(page) ?? []), subscriber]);
   }
-  const keyOf = (page: Page): string => JSON.stringify(asked(wanted.get(page)!));
+  const keyOf = (page: Page): string => JSON.stringify(asked(page, wanted.get(page)!));
   const stale = [...sources.values()].filter((shown) => !wanted.has(shown.page) || shown.asked !== keyOf(shown.page));
   const fresh = [...wanted.keys()].filter((page) => sources.get(page)?.asked !== keyOf(page));
   if (!stale.length && !fresh.length) return Promise.resolve();
   return outsideCalls(() => {
     const closed = Promise.all(stale.map(close)).then(() => undefined);
-    for (const page of fresh) sources.set(page, open(page, asked(wanted.get(page)!), keyOf(page)));
+    for (const page of fresh) sources.set(page, open(page, asked(page, wanted.get(page)!), keyOf(page)));
     return closed;
   });
 }
@@ -601,6 +612,7 @@ function open(page: Page, options: Asked, key: string): Source {
     masks,
     quality: options.quality,
     lightQuality: options.lightQuality,
+    heavy: () => weighs(shown),
     maxBytes: options.maxFrameBytes,
     size: (viewport) => fitViewSize(viewport, options.maxWidth, options.maxHeight),
   });
@@ -622,6 +634,16 @@ function open(page: Page, options: Asked, key: string): Source {
   return shown;
 }
 
+/**
+ * The frames of a page shown ran longer than the sinks take: its view opens again at the quality each sink takes of
+ * such a page (`LaneSink.heavyQuality`), when that is lower, until the page closes.
+ */
+function weighs(shown: Source): void {
+  if (sources.get(shown.page) !== shown || heavyPages.has(shown.page)) return;
+  heavyPages.add(shown.page);
+  void sync();
+}
+
 function openView(shown: Source, options: Asked): Promise<PageView | null> {
   const live = (): boolean => sources.get(shown.page) === shown;
   const sinks = () => subscribersOf(shown.page).map((subscriber) => subscriber.sink);
@@ -638,6 +660,7 @@ function openView(shown: Source, options: Asked): Promise<PageView | null> {
     maxFrameBytes: options.maxFrameBytes,
     ...(options.still ? { still: options.still } : {}),
     lightQuality: options.lightQuality,
+    heavy: () => weighs(shown),
     shotMs: options.shotMs,
     busy: () => shown.mask.resting || sinks().every((sink) => sink.busy()),
     live,

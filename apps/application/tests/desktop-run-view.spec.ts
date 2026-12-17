@@ -2989,6 +2989,16 @@ test.describe('Desktop run live view', () => {
     await tray(page).getByRole('button', { name: 'Maximize local runs' }).click();
     await expect(tray(page).getByRole('button', { name: 'Restore local runs' })).toBeVisible();
     await expect(edge).toHaveAttribute('aria-valuenow', String(await edge.getAttribute('aria-valuemax')));
+
+    // The run's output, under its worker at the stop, drags taller by its corner.
+    const output = tray(page).getByRole('region', { name: 'Output', exact: true });
+    await output.scrollIntoViewIfNeeded();
+    const box = (await output.boundingBox())!;
+    await page.mouse.move(box.x + box.width - 3, box.y + box.height - 3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 3, box.y + box.height + 97, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await output.boundingBox())!.height).toBeGreaterThan(box.height + 50);
   });
 
   test('opens the Runs window as a run begins until the menu beside its button turns that off', async ({ page }) => {

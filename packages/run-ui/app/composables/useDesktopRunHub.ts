@@ -70,7 +70,7 @@ import {
   type DesktopRunPick,
 } from '@piwitests/editor/shell-run-events';
 import { errorMessage } from '@piwitests/run-ui/text';
-import { LANE_QUALITIES, samePace, type LaneQuality } from '@piwitests/run-model/grid';
+import { LANE_QUALITIES, samePace } from '@piwitests/run-model/grid';
 import { tabsAdvanced, tabsAfter, tabsChosen, type WorkerTabs } from '@piwitests/run-model/tabs';
 import { takeAttempt, type RunAttempts } from '@piwitests/run-model/timeline';
 import { RUN_ANSWER_KEYS } from '@piwitests/run-model/words';
@@ -773,19 +773,11 @@ function forgetLane(ref: string, lane: number): void {
 
 /**
  * The JPEG quality every lane the window watches asks of a moving page's frames: the Runs window's Settings' image
- * quality, read from the app's local storage as the window first watches a lane, then as a view of the settings tells it
- * (`askLaneQuality`).
+ * quality, read from the app's local storage each time a lane's pace is told, which every window of the app shares.
  */
-let laneQuality: number | null = null;
-
 function laneQualityNow(): number {
-  laneQuality ??=
-    LANE_QUALITIES[
-      readStoredRunsWindowSettings(
-        typeof localStorage === 'undefined' ? null : localStorage.getItem(RUNS_WINDOW_SETTINGS_KEY),
-      ).quality
-    ];
-  return laneQuality;
+  const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(RUNS_WINDOW_SETTINGS_KEY);
+  return LANE_QUALITIES[readStoredRunsWindowSettings(stored).quality];
 }
 
 /**
@@ -1125,12 +1117,11 @@ export function useDesktopRunHub() {
       };
     },
     /**
-     * The image quality the person chose in the Runs window's Settings (`LANE_QUALITIES`): every lane the window watches
-     * asks it from now on, the hub hearing each watch again once the tick ends, when it changed.
+     * The image quality of the Runs window's Settings changed, in this window or another of the app: every lane the
+     * window watches asks the stored one (`LANE_QUALITIES`), the hub hearing each watch again once the tick ends, when
+     * its pace changed.
      */
-    askLaneQuality(quality: LaneQuality): void {
-      if (laneQualityNow() === LANE_QUALITIES[quality]) return;
-      laneQuality = LANE_QUALITIES[quality];
+    laneQualityChanged(): void {
       void tellLanesSoon();
     },
     /**

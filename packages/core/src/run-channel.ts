@@ -806,9 +806,10 @@ export type HubToRun =
   | { type: 'pins'; pages: string[] }
   /**
    * How the lane's viewers show its frames, to a worker that lists `pace` in `features`, while its lane view is on: the
-   * fastest pace and the largest size the viewers of the page the lane shows ask (`lane`), and of each page they pin
-   * (`pins`), whose frames go at that pace at most, fitting that size. Until one comes, and for a pinned page it leaves
-   * out, frames go as a stop's own view sends them (`DEFAULT_LANE_PACE`).
+   * fastest pace, the largest size and the highest quality the viewers of the page the lane shows ask (`lane`), and of
+   * each page they pin (`pins`), whose frames go at that pace at most, fitting that size, a moving page's at that JPEG
+   * quality (`VIEW_QUALITY` when it names none; a worker older than the quality sends its own). Until one comes, and for
+   * a pinned page it leaves out, frames go as a stop's own view sends them (`DEFAULT_LANE_PACE`).
    */
   | { type: 'pace'; lane: LanePace; pins: LanePinPace[] }
   /** The run's breakpoints from now on, in place of `PIWI_PAUSE_AT` and of the ones sent before. */

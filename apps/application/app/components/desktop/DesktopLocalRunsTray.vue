@@ -635,7 +635,7 @@ const groups = computed(() => [
         <p v-if="separate[run.key]" class="text-xs text-muted">The run is in a separate window.</p>
         <template v-else>
           <DesktopLocalRunResults :run="run" @keep-open="keepRunShown(run)" />
-          <DesktopRunOutputPane :lines="run.lines" fill class="min-h-48 grow basis-0" />
+          <DesktopRunOutputPane :lines="run.lines" grow />
         </template>
       </article>
       <DesktopRunSession v-if="shownSession" :session="shownSession" named @announce="announce" />

@@ -1457,7 +1457,7 @@
     "description": "Label of the setting of how sharp the frames of a moving page are."
   },
   "runui_runsWindowQualityHint": {
-    "message": "Una imagen más nítida exige más a la máquina. Una página quieta siempre se envía nítida.",
+    "message": "Una imagen más nítida exige más a la máquina. Una página quieta recibe una imagen propia, más nítida.",
     "description": "Under the image quality setting."
   },
   "runui_runsWindowQualityLight": {

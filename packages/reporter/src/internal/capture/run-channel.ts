@@ -175,6 +175,8 @@ const VIEW_FRAMES: Omit<LaneSink, 'busy' | 'send' | 'refuse'> = {
   maxWidth: MAX_VIEW_WIDTH,
   maxHeight: MAX_VIEW_HEIGHT,
   quality: VIEW_QUALITY,
+  // A page too heavy at a sharper quality a viewer asks goes at the usual one, before a lighter image of it.
+  heavyQuality: VIEW_QUALITY,
   fps: MAX_VIEW_FPS,
   maxFrameBytes: MAX_VIEW_FRAME,
   stillQuality: STILL_QUALITY,

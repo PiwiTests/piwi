@@ -1457,7 +1457,7 @@
     "description": "Label of the setting of how sharp the frames of a moving page are."
   },
   "runui_runsWindowQualityHint": {
-    "message": "Une image plus nette demande plus à la machine. Une page immobile est toujours envoyée nette.",
+    "message": "Une image plus nette demande plus à la machine. Une page immobile reçoit sa propre image, plus nette.",
     "description": "Under the image quality setting."
   },
   "runui_runsWindowQualityLight": {
