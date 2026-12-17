@@ -28,9 +28,9 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.0",
-    "@types/chrome": "^0.3.6",
+    "@types/chrome": "^0.3.10",
     "archiver": "^8.0.0",
-    "sharp": "^0.35.5",
+    "sharp": "^0.35.6",
     "vite": "^8.0.16"
   }
 }
