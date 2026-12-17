@@ -91,7 +91,7 @@ export function hostRequestOf(event: H3Event): HostRequest {
 }
 
 /**
- * Why the server refuses a window's WebSocket to the runs' hub (`api/desktop/runs/socket.ts`), as the status of its
+ * Why the server refuses a window's WebSocket to the runs' hub (`desktop-run-socket.ts`), as the status of its
  * answer, or null to accept it. The desktop guard never sees an upgrade, so this decides what it would: 404 outside the
  * desktop app (no `token`), 403 with sign-in on (`signIn`: the HTTP stream checks the session, which an upgrade does
  * not reach, and the window reads that one), then the editor service's check of the host, the origin and the token

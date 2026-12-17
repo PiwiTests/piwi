@@ -11,6 +11,7 @@ class FakeSocket {
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;
   onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
 
   constructor(readonly url: string) {
     FakeSocket.opened.push(this);
@@ -28,6 +29,12 @@ class FakeSocket {
     if (this.closed) return;
     this.closed = true;
     this.onclose?.();
+  }
+
+  /** Fails, as a socket a page's policy blocks does in Chromium: an `error` and no `close`. */
+  fail(): void {
+    this.closed = true;
+    this.onerror?.();
   }
 }
 
@@ -105,6 +112,32 @@ describe('the window’s stream of its runs', () => {
     await vi.waitFor(() => expect(ended()).toBe(1));
     expect(fetched.map((call) => call.url)).toEqual(['/api/desktop/runs/events']);
     expect(heard).toEqual([{ type: 'hello', viewer: 'h' }]);
+  });
+
+  test('reads the HTTP stream once when the socket fails before it opened, with or without a close', async () => {
+    setRunHubSocket('/api/desktop/runs/socket');
+    const { heard, handlers: on, ended } = handlers();
+    openDesktopRunStream('/api/desktop/runs/events', on);
+    const [socket] = FakeSocket.opened;
+    socket!.fail();
+    await vi.waitFor(() => expect(ended()).toBe(1));
+    socket!.onclose?.();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(fetched.map((call) => call.url)).toEqual(['/api/desktop/runs/events']);
+    expect(heard).toEqual([{ type: 'hello', viewer: 'h' }]);
+    expect(ended()).toBe(1);
+  });
+
+  test('ends once when an open socket fails, then closes', () => {
+    setRunHubSocket('/api/desktop/runs/socket');
+    const { handlers: on, ended } = handlers();
+    openDesktopRunStream('/api/desktop/runs/events', on);
+    const [socket] = FakeSocket.opened;
+    socket!.open();
+    socket!.fail();
+    socket!.onclose?.();
+    expect(ended()).toBe(1);
+    expect(fetched).toHaveLength(0);
   });
 
   test('hears nothing and never ends once closed', () => {

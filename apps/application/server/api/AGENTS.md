@@ -29,7 +29,8 @@ Rules for the Nitro routes (`server/api/`, `server/routes/`) and the authorizati
   `storageQuotaBytes`, `resolveMaxUploadBytes`, `resolveMaxSubmitBytes`, `retentionDays`, `isReadOnly`, which take the
   operator's value first (`shared/operator-limits.ts`, `tests/unit/operator-limits.test.ts`).
 - On the desktop app, every `/api` and `/mcp` request also needs the desktop token
-  (`server/middleware/desktop-guard.ts`); its open routes: [`apps/desktop/AGENTS.md`](../../../desktop/AGENTS.md).
+  (`server/middleware/desktop-guard.ts`, and `desktopRunSocketRefusal` for the runs' socket, which no middleware sees);
+  its open routes: [`apps/desktop/AGENTS.md`](../../../desktop/AGENTS.md).
 
 ## Authentication & authorization
 

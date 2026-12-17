@@ -3,7 +3,7 @@
  * connection is (`@piwitests/core/run-channel`): each message a line of JSON (`line`), each frame a run record of its
  * message without the image and the JPEG's bytes (`record`), a blank line now and then. A page that names its hub's
  * WebSocket (`setRunHubSocket`) reads the same stream there, each binary message a line or a record, and the HTTP
- * stream only when the socket closes before it opened. `ended` runs once, as the stream ends, fails, is refused or
+ * stream only when the socket fails or closes before it opened. `ended` runs once, as the stream ends, fails, is refused or
  * holds what no run connection may; never after `close`.
  */
 import { runChannelReader } from '@piwitests/core/run-channel';
@@ -80,8 +80,10 @@ export function openDesktopRunStream(url: string, handlers: DesktopRunStreamHand
     socket.onmessage = (event: MessageEvent<unknown>) => {
       if (!over && event.data instanceof ArrayBuffer) read(new Uint8Array(event.data));
     };
-    socket.onclose = () => {
-      if (over) return;
+    let failed = false;
+    socket.onerror = socket.onclose = () => {
+      if (over || failed) return;
+      failed = true;
       if (opened) end();
       else readHttp();
     };

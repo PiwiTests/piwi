@@ -26,8 +26,7 @@ export function tauriIpcOrigin(platform: NodeJS.Platform = process.platform): st
  * `connect-src` allows the page's own origin, Tauri's IPC endpoint and the
  * JetBrains IDE's built-in server on the loopback interface, so a request can
  * reach no other host. `host`, the page's own loopback host and port, adds its
- * WebSocket origin (the runs' hub socket) by name, as some webviews do not count
- * `ws:` as `'self'`.
+ * WebSocket origin (the runs' hub socket) by name.
  */
 export function desktopContentSecurityPolicy(
   nonce: string,

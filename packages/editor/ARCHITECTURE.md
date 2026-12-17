@@ -175,6 +175,7 @@ own requests and notifications (`piwi/…`) for what each editor draws natively.
   desktop app's server and Piwi Runner's host run, and what its window reads and sends.
 - `src/shell-runs-routes.ts`, `src/shell-runs-http.ts`: that hub's routes, framework-neutral, and on a bare
   `node:http` host.
+- `src/shell-runs-socket.ts`: a window's stream of that hub on a WebSocket the host accepts, and its upgrade check.
 - `src/run-target.ts`, `src/run-target-view.ts`: a run target of one team instance (**Run on my machine**) as a host
   serves it, the desktop app's server on its `/api/desktop/run-target` routes, and what its window shows.
 - `src/run-target-routes.ts`, `src/run-target-http.ts`: those routes, framework-neutral, and on a bare `node:http` host.

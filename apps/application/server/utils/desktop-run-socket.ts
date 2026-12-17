@@ -1,12 +1,12 @@
 // Desktop-only: the window's stream of its runs (`runs/events.get.ts`) on a WebSocket, as each window of the desktop
-// app reads it, since a WebSocket takes none of the six HTTP connections the webview keeps to this server for all its
-// windows together. Each message is binary, framed as a chunk of the HTTP stream (a line of JSON, or a run record of a
-// frame); the window sends nothing on it, its commands going to `POST /api/desktop/runs/commands`. The desktop build
-// alone listens for upgrades (`plugins/desktop-runs.ts`), on `DESKTOP_RUN_SOCKET_PATH` alone: a request to any other
-// path is served as a plain request, whatever it asks to upgrade to.
+// app reads it, outside the six HTTP connections the webview keeps to this server for all its windows together. Each
+// message is binary, framed as a chunk of the HTTP stream (a line of JSON, or a run record of a frame); the window
+// sends nothing on it, its commands going to `POST /api/desktop/runs/commands`. The desktop build alone listens for
+// upgrades (`plugins/desktop-runs.ts`), on `DESKTOP_RUN_SOCKET_PATH` alone (`listenForRunSockets`).
 import { STATUS_CODES, Server, type IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
+import { headersOf } from '@piwitests/editor/host-guard';
 import { serveRunSocket } from '@piwitests/editor/shell-runs-socket';
 import { DESKTOP_RUN_SOCKET_PATH } from '#shared/desktop-runs';
 import { desktopRunSocketRefusal } from './desktop-access';
@@ -29,13 +29,6 @@ export interface DesktopRunSocketOptions {
 /** Whether a request names the run socket's path, whatever its query. */
 function isRunSocketUrl(url: string | undefined): boolean {
   return (url ?? '').split('?', 1)[0] === DESKTOP_RUN_SOCKET_PATH;
-}
-
-/** A request's headers, one string each. */
-function headersOf(request: IncomingMessage): Record<string, string | undefined> {
-  return Object.fromEntries(
-    Object.entries(request.headers).map(([name, value]) => [name, Array.isArray(value) ? value.join(', ') : value]),
-  );
 }
 
 /** Answers an upgrade with `status` and closes its connection. */
@@ -88,7 +81,7 @@ export function listenForRunSockets(server: Server, options: DesktopRunSocketOpt
   server.on('upgrade', (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => {});
     const refusal = isRunSocketUrl(request.url)
-      ? desktopRunSocketRefusal(headersOf(request), { token: options.token, signIn: options.signIn() })
+      ? desktopRunSocketRefusal(headersOf(request.headers), { token: options.token, signIn: options.signIn() })
       : 404;
     if (refusal !== null) refuse(socket, refusal);
     else sockets.handleUpgrade(request, socket, head, (accepted) => serve(accepted, options));

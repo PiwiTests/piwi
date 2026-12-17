@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, test } from 'vitest';
@@ -171,6 +172,13 @@ describe('a window’s WebSocket to the runs’ hub', () => {
     const again = open(port);
     await new Promise((resolve) => again.once('message', resolve));
     again.close();
+  });
+});
+
+describe('Nitro’s own WebSockets', () => {
+  test('stay off, as they take an upgrade on every path of every build', () => {
+    const config = readFileSync(new URL('../../nuxt.config.ts', import.meta.url), 'utf8');
+    expect(config).not.toMatch(/\bwebsocket\s*:/);
   });
 });
 
