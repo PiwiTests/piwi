@@ -248,14 +248,15 @@ runs (`@piwitests/editor/run-host`), plus these:
   `Host` and `Origin` rules (an extension's, or none from a process of this machine), limits and closed command set;
   the window reaches the same hub as a joined peer through `/api/desktop/runs/*`, behind the desktop guard. None of the
   routes is an open route (`isOpenDesktopRoute`).
-- **The window's stream counts what the window has not read.** `runs/events.get.ts` writes to the response itself, its
-  sink's `buffered()` being `res.writableLength`, so a frame waits past 1 MB unread and the stream is cut past 32 MB, as
-  the hub does with a WebSocket; a `ReadableStream` handed to h3 counts nothing (`desktop-runs-events.test.ts`).
+- **The shell's windows read the hub on its WebSocket, which counts what a window has not read.** The webview shares six
+  HTTP connections among them (`00.desktop-run-socket.client.ts`); `runs/socket.ts` (its upgrade checked by
+  `desktopRunSocketRefusal`, as no middleware sees it) and `runs/events.get.ts` write to the socket or the response
+  itself (`buffered()`): a frame waits past 1 MB unread, the stream is cut past 32 MB (`desktop-runs-events.test.ts`).
 - **The run target's part of the window's streams and the session is the editor service's.** `desktop/events.get.ts`
   and `desktop/notifications.get.ts` call `openWindowStream` and `openShellStream`, and `__piwi/session.get.ts` sets
   the answer of `answerSession` (`@piwitests/editor/run-target-stream`, `run-target-session`): never a copy of what they
-  say or of the token check. These streams hand h3 a `ReadableStream`, so they count nothing unread, unlike
-  `runs/events.get.ts` (`desktop-session-routes.test.ts`, `desktop-events-stream.test.ts`).
+  say or of the token check. These streams hand h3 a `ReadableStream`, so they count nothing unread
+  (`desktop-session-routes.test.ts`, `desktop-events-stream.test.ts`).
 - **The run channel goes to the shell alone.** `GET /api/desktop/run-channel` refuses a request a browser sends
   (`isBrowserRequest`); `GET /api/desktop/live` names the hub to Piwi Picker, never the channel. So does the editor's
   run channel it names for a job in a throwaway checkout (`editor`, `desktop-editor-hub.ts`): never in a window's
@@ -274,7 +275,6 @@ runs (`@piwitests/editor/run-host`), plus these:
   the reporter's secret removal (what every frame's secret fields held, learned before any snapshot is let go) and
   resource allow list; nothing is kept past the test or the last window's Inspect (`tests/unit/desktop-inspect.test.ts`).
   A lane's trace view (`desktop-lane-trace.ts`) reads the same files, only for a window with Inspect open on the lane.
-  Its event and command are `shared/desktop-runs.ts`'s; Piwi Runner's host has no Inspect.
 - **An agent's run starts only in the main window, as a person's run of a spec of a linked folder.** `ShellRuns`
   checks the spec and builds what the run is (`ShellRunStart`), `desktop-agent-runs.ts` hands it to the windows on the
   desktop event stream (`agent-run`) and waits for the ref the window answers, refusing at once with no window open;

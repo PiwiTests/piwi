@@ -1398,8 +1398,8 @@ viewers alone, paced as a stop's frames are, and none once its stop ended or its
 then sends each image (`frame`, `lane-frame`) as a run record, the JPEG's bytes behind a JSON header, among its lines
 (`encodeRunRecord`, read by `runChannelReader` in `RecordChannel.accept`); a record anywhere but a worker's run
 connection closes it. The service keeps the image as it came (`FrameData`) and hands it on as bytes to a transport that
-takes them (`HubTransport.image`: the desktop window's stream, `serveRunEvents`, writes it as a run record among its
-lines, and the editor's lane stream), else in base64 (`frameText`: the WebSocket, `piwi/laneFrame` and
+takes them (`HubTransport.image`: the desktop window's stream, `serveRunEvents` or `serveRunSocket`, writes it as a
+run record among its lines, and the editor's lane stream), else in base64 (`frameText`: the WebSocket, `piwi/laneFrame` and
 `piwi/pageFrame`). The viewers waiting for a lane share one
 start; a start the worker answers too late, or refuses, is turned off again, and a worker that leaves before it answered leaves its viewers watching the next one. At a
 stop of its running test, which the lane's frames show, a viewer of the lane is a viewer of that stop: input, the
@@ -1796,7 +1796,11 @@ runs' picks (`POST /api/desktop/runs/picks`, on a token for that route alone), t
 (`POST /api/desktop/runs/started`, `{ ref, args }`, refused to a browser), which the hub names as the run's command
 (`npx playwright test …`) on its session and in the agents' `run_list`, as an editor names the runs it started;
 `tests/shell-runs-routes.test.ts` holds
-them on a bare `node:http` host (`src/shell-runs-http.ts`), and the app's Nitro routes call the same functions. A host
+them on a bare `node:http` host (`src/shell-runs-http.ts`), and the app's Nitro routes call the same functions. The
+window's stream can also go on a WebSocket the host accepts (`src/shell-runs-socket.ts`): `runSocketRefusal` checks the
+upgrade (a loopback `Host`, an `Origin` of that host, the access token), and `serveRunSocket` sends each line or record
+as a binary message. The desktop app's windows read it there (`GET /api/desktop/runs/socket`), since the webview keeps
+six HTTP connections to the server for all of them; `tests/shell-runs-socket.test.ts` holds it on a `ws` server. A host
 that does more for its window extends `ShellRuns` through hooks that name no feature of its: `sessionChanged` (a run
 changed, as the hub tells its peers), `relaying` (a hub message on its way to a window's stream), `windowCommand` (a
 window command of a type the hub does not know, answered before `parseHubCommand` reads it), `windowLeft` (a window's

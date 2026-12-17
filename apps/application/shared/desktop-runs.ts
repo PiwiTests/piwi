@@ -48,7 +48,7 @@ export function isUnattendedDesktopRun(ref: string): boolean {
   return isUnattendedRef(ref);
 }
 
-export { DESKTOP_PICKS_PATH, isDesktopRunViewer } from '@piwitests/editor/shell-run-events';
+export { DESKTOP_PICKS_PATH, DESKTOP_RUN_SOCKET_PATH, isDesktopRunViewer } from '@piwitests/editor/shell-run-events';
 
 /**
  * A snapshot of a lane's page **Inspect** read from its test's trace, as the window hears of it: its call, title and
