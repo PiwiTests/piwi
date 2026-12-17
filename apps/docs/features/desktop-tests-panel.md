@@ -1,6 +1,6 @@
 ---
 title: Tests panel in the desktop app
-description: 'The Tests panel of the desktop app’s Runs window: a linked folder’s Playwright tests as a tree, searched and filtered by their last result, run once or each time a file they reach changes, last failures first.'
+description: 'The Tests panel of the desktop app’s Runs window: a linked folder’s Playwright tests as a tree under their folders, searched and filtered by their last result, run once or each time a file they reach changes, last failures first.'
 lang: en-US
 ---
 
@@ -13,18 +13,37 @@ of a folder linked to a project, which it runs once, or again each time a file t
 
 ## The tree
 
-The panel lists the tests as the folder's own Playwright lists them: a spec file, then its describes, then its tests,
-and a test's projects when it runs in several. With several folders linked, **Project** picks one; **List the tests
-again** lists them anew. The search box takes the [test search](/reference/test-search) language (`file:`,
-`describe:`, `tag:`, `browser:` for a project), and the result filter keeps the tests that failed, passed or have not
-run in this window. A dot shows each test's last result here. With the app connected to a team instance and the
-folder linked to a team project, as [Compare with team instance](./compare-with-team#setting-it-up) sets up, the
-filter also keeps the tests whose last result failed there, or else that are flaky there, and a ring marks each, on
-every project of the test. **List the tests again** asks the team instance again too.
+The panel lists the tests as the folder's own Playwright lists them: the folders of their spec files, a spec, then its
+describes, then its tests, and a test's projects when it runs in several. A folder holding one folder alone shows the
+two as one row (`e2e/tests`). With several folders linked, **Project** picks one; **List the tests again** lists them
+anew.
 
-**Run**, on a file, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you start
-there, its failures held. It runs in the projects the panel shows of it: when the search or the result filter leaves
-out some of its tests' projects, in each project shown alone, and **Run on change** keeps it in those.
+- **A click on a row folds or unfolds it**, and the arrow keys move through the tree, as the
+  [keyboard shortcuts](/reference/keyboard-shortcuts#tests-panel) list. **Unfold all** and **Fold all** sit by the
+  title. The panel keeps the rows left open for each project; a project shown the first time opens its folders.
+- **A row's actions show under the pointer and on the row that holds the focus**: **Open in the editor** opens its spec
+  at its line, as the dashboard's file links do, **Run on change** and **Run**. A right-click, or a long press, opens
+  the same actions in a menu, with **Copy the title** and **Copy the path**, and unfolds or folds everything under the
+  row.
+- **Each row says how it stands.** A dot shows a test's last result here and how long its last attempt took, its
+  pauses left out; a spinner, a test a run of this window runs now. A folder, a spec or a describe shows its worst
+  result, its failed tests and how many tests it holds.
+- **Drag the panel's edge to resize it**, or move it with the arrow keys once it has the focus; a double-click puts it
+  back. In a narrow window the panel sits above the runs, and its bottom edge sets its height.
+
+The search box takes the [test search](/reference/test-search) language (`file:`, `describe:`, `tag:`, `browser:` for
+a project). The result chips keep the tests that failed, passed or have not run in this window, each counting the tests
+the search keeps; a pressed chip pressed again shows every test. While the search or a chip leaves tests out, every row
+is open but those you fold. With the app connected to a team instance and the folder linked to a team project, as
+[Compare with team instance](./compare-with-team#setting-it-up) sets up, two more chips keep the tests whose last
+result failed there, or that are flaky there, and a ring marks each, on every project of the test. **List the tests
+again** asks the team instance again too.
+
+**Run**, on a folder, a spec, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you
+start there, its failures held. It runs in the projects the panel shows of it: when the search or a chip leaves out
+some of its tests' projects, in each project shown alone, and **Run on change** keeps it in those. **Run all** runs
+every test of the folder, or **Run shown**, while the search or a chip leaves tests out, each test shown. One run takes
+500 specs or tests at most: run a folder or a search under it.
 
 ## Run on change
 

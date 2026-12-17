@@ -59,6 +59,22 @@ it: then `Tab` and `Shift+Tab` go to the page too, until `Esc` turns **Interact*
 Japanese, Korean) do not reach the page; paste them instead. The desktop app's Local runs tray takes the same keys.
 On a run's worker tabs, the arrow keys, `Home` and `End` move between the workers.
 
+## Tests panel
+
+In the desktop app's [Tests panel](/features/desktop-tests-panel), on the row that holds the focus. A click folds or
+unfolds a folder, a spec or a describe, and a double-click runs a test.
+
+| Keys | Action |
+|---|---|
+| `↓` / `↑` | Next / previous row |
+| `Home` / `End` | First / last row |
+| `Page Down` / `Page Up` | A screen down / up |
+| `→` | Unfold the row; on an open row, go to its first row |
+| `←` | Fold the row; on a folded row, go to the row above it |
+| `Space` | Fold or unfold the row |
+| `Enter` | Run the row |
+| Context menu key or `Shift` + `F10` | Open the row's menu |
+
 ## The run shortcut
 
 Piwi Picker's run shortcut works from any window. It resumes the stopped tests, else pauses every run, but a run

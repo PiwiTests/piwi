@@ -1,31 +1,38 @@
 <script setup lang="ts">
 /**
  * Desktop shell only: the Runs window's Tests panel. The tests of a project's linked folder, as Playwright lists them
- * (`GET /api/desktop/tests`), as a tree (`desktopTestsTree`): searched as the test lists are (`TestSearchInput`, with
- * `tag:` and `browser:`), and shown by their last result in the runs the hub holds, or by what the team instance's
- * results say of them (`GET /api/desktop/tests/team`). **Run** on a node starts it in
- * the main window, in the projects the panel shows of it, holding its failures (`POST /api/desktop/tests/run`);
- * **Run on change** keeps the same cases in watch mode, which runs
- * it again once a file its spec imports changes (`PUT /api/desktop/tests/watch`), a change during its run queued or
- * stopping that run as **During a run** says. The project shown is kept per window (local storage).
+ * (`GET /api/desktop/tests`), as a tree under their folders (`desktopTestsTree`, `desktopTestsByFolder`, drawn by
+ * `DesktopTestsTree`): searched as the test lists are (`TestSearchInput`, with `tag:` and `browser:`), and shown by
+ * their last result in the runs the hub holds, or by what the team instance's results say of them
+ * (`GET /api/desktop/tests/team`), each result chip counting its tests. A test a live run runs spins. **Run** on a
+ * node, or **Run all**, starts it in the main window, in the projects the panel shows of it, holding its failures
+ * (`POST /api/desktop/tests/run`); **Run on change** keeps the same cases in watch mode, which runs it again once a
+ * file its spec imports changes (`PUT /api/desktop/tests/watch`), a change during its run queued or stopping that run
+ * as **During a run** says. The project shown, the panel's size and the nodes left open in each project are kept per
+ * window (local storage); while a filter is on, every node is open but those folded since.
  */
-import { compileTestSearch, parseTestSearch } from '#shared/test-search';
+import { compileTestSearch, parseTestSearch, testSearchHighlights } from '#shared/test-search';
 import {
+  MAX_RUN_CASES,
   desktopRunCaseKey,
   type DesktopRunCase,
   type DesktopTestsAnswer,
   type DesktopTestsWatch,
   type DesktopWatchBusy,
 } from '#shared/desktop-tests';
-import { statusPalette } from '@piwitests/run-ui/status-palette';
+import type { StatusPaletteKey } from '@piwitests/run-ui/status-palette';
 import {
   DESKTOP_TESTS_SEARCH_FIELDS,
+  desktopContainerKeys,
   desktopLastResults,
+  desktopRunAllCases,
+  desktopRunningTests,
+  desktopShownCounts,
   desktopTeamResults,
   desktopTestRows,
+  desktopTestsByFolder,
   desktopTestsSearchValues,
   desktopTestsTree,
-  isWatchedNode,
   toggledWatch,
   type DesktopTestNode,
   type DesktopTestsShown,
@@ -39,15 +46,30 @@ const hub = useDesktopRunHub();
 type Projects = ApiResponse<typeof import('~~/server/api/desktop/tests/projects.get').default>;
 type TeamHistory = ApiResponse<typeof import('~~/server/api/desktop/tests/team.get').default>;
 
+/** The panel's width beside the runs, and its height above them in a narrow window, in rem. */
+const WIDTH = { min: 16, max: 40, initial: 20 };
+const HEIGHT = { min: 10, max: 48, initial: 20 };
+/** The open nodes kept for each project, at most. */
+const MAX_KEPT_OPEN = 2000;
+/** The key of Run all while it starts. */
+const RUN_ALL = '\x1fall';
+
 const projects = ref<Projects['projects']>([]);
 const projectId = useLocalStorage<number | null>('piwi-runs-window-tests-project', null, { initOnMounted: true });
+const width = useLocalStorage('piwi-runs-window-tests-width', WIDTH.initial, { initOnMounted: true });
+const height = useLocalStorage('piwi-runs-window-tests-height', HEIGHT.initial, { initOnMounted: true });
+/** The open nodes of each project, by project id. */
+const keptOpen = useLocalStorage<Record<string, string[]>>('piwi-runs-window-tests-open', {}, { initOnMounted: true });
 const answer = ref<DesktopTestsAnswer | null>(null);
 const loading = ref(false);
 const watched = ref<DesktopTestsWatch | null>(null);
 const teamHistory = ref<TeamHistory | null>(null);
 const query = ref('');
 const shown = ref<DesktopTestsShown>('all');
+/** The open nodes while no filter is on. */
 const open = ref(new Set<string>());
+/** The nodes folded while a filter is on; every other one is open. */
+const folded = ref(new Set<string>());
 
 /** The project picked, as the select reads it. */
 const projectModel = computed({
@@ -59,22 +81,47 @@ const projectModel = computed({
 const projectItems = computed(() =>
   projects.value.map((p) => ({ label: `${p.name} · ${p.folderName}`, value: p.projectId })),
 );
-const SHOWN_ITEMS: Array<{ label: string; value: DesktopTestsShown }> = [
-  { label: 'Every result', value: 'all' },
-  { label: 'Failed here', value: 'failed' },
-  { label: 'Passed here', value: 'passed' },
-  { label: 'Not run here', value: 'notRun' },
+const projectName = computed(() => projects.value.find((p) => p.projectId === projectId.value)?.name ?? null);
+
+interface Chip {
+  value: DesktopTestsShown;
+  label: string;
+  status: StatusPaletteKey;
+  title: string;
+  ring?: boolean;
+}
+const CHIPS: Chip[] = [
+  { value: 'failed', label: 'Failed', status: 'failed', title: 'The tests whose last run here failed' },
+  { value: 'passed', label: 'Passed', status: 'passed', title: 'The tests whose last run here passed' },
+  { value: 'notRun', label: 'Not run', status: 'didnotrun', title: 'The tests not run here since the window opened' },
 ];
-const TEAM_ITEMS: Array<{ label: string; value: DesktopTestsShown }> = [
-  { label: 'Failed last on the team instance', value: 'teamFailed' },
-  { label: 'Flaky on the team instance', value: 'teamFlaky' },
+const TEAM_CHIPS: Chip[] = [
+  {
+    value: 'teamFailed',
+    label: 'Failed on team',
+    status: 'failed',
+    title: 'The tests that failed last on the team instance',
+    ring: true,
+  },
+  {
+    value: 'teamFlaky',
+    label: 'Flaky on team',
+    status: 'flaky',
+    title: 'The tests the team instance finds flaky',
+    ring: true,
+  },
 ];
 /** The tests the team instance's results name, once it answered for the project. */
 const teamTests = computed(() => (teamHistory.value?.status === 'ok' ? teamHistory.value.history.tests : null));
-const shownItems = computed(() => (teamTests.value ? [...SHOWN_ITEMS, ...TEAM_ITEMS] : SHOWN_ITEMS));
+const chips = computed(() => (teamTests.value ? [...CHIPS, ...TEAM_CHIPS] : CHIPS));
 watch(teamTests, (tests) => {
   if (!tests && (shown.value === 'teamFailed' || shown.value === 'teamFlaky')) shown.value = 'all';
 });
+
+/** A chip shows its tests, or all of them once pressed again. */
+function pick(value: DesktopTestsShown) {
+  shown.value = shown.value === value ? 'all' : value;
+}
 
 async function loadProjects() {
   try {
@@ -140,11 +187,12 @@ onMounted(async () => {
   await loadProjects();
   watch(
     projectId,
-    () => {
+    (id) => {
       answer.value = null;
       watched.value = null;
       teamHistory.value = null;
-      open.value = new Set();
+      open.value = new Set(id === null ? [] : (keptOpen.value[id] ?? []));
+      folded.value = new Set();
       void loadTests();
       void loadWatch();
       void loadTeam();
@@ -154,46 +202,120 @@ onMounted(async () => {
 });
 
 const results = computed(() => desktopLastResults(hub.state.attempts));
-const matches = computed(() => compileTestSearch(parseTestSearch(query.value, DESKTOP_TESTS_SEARCH_FIELDS)));
+const running = computed(() =>
+  desktopRunningTests(hub.state.attempts, (ref) => hub.state.sessions[ref]?.ended === false),
+);
+const parsedQuery = computed(() => parseTestSearch(query.value, DESKTOP_TESTS_SEARCH_FIELDS));
+const matches = computed(() => compileTestSearch(parsedQuery.value));
+const highlights = computed(() => testSearchHighlights(parsedQuery.value));
 const filtering = computed(() => query.value.trim() !== '' || shown.value !== 'all');
 const teamOf = computed(() =>
   desktopTeamResults(teamHistory.value?.status === 'ok' ? teamHistory.value.history : { tests: [], files: [] }),
 );
+const tests = computed(() => answer.value?.tests ?? []);
 const tree = computed(() =>
-  desktopTestsTree(answer.value?.tests ?? [], {
-    matches: matches.value,
-    shown: shown.value,
-    results: results.value,
-    team: teamOf.value,
-  }),
+  desktopTestsByFolder(
+    desktopTestsTree(tests.value, {
+      matches: matches.value,
+      shown: shown.value,
+      results: results.value,
+      team: teamOf.value,
+      running: running.value,
+    }),
+  ),
 );
-const rows = computed(() => desktopTestRows(tree.value, open.value, filtering.value));
-const searchValues = computed(() => desktopTestsSearchValues(answer.value?.tests ?? []));
+const counts = computed(() =>
+  desktopShownCounts(tests.value, { matches: matches.value, results: results.value, team: teamOf.value }),
+);
+const shownTests = computed(() => tree.value.reduce((sum, node) => sum + node.tests, 0));
+const isOpen = (node: DesktopTestNode) => (filtering.value ? !folded.value.has(node.key) : open.value.has(node.key));
+const rows = computed(() => desktopTestRows(tree.value, isOpen));
+const searchValues = computed(() => desktopTestsSearchValues(tests.value));
 const watchedKeys = computed(() => new Set((watched.value?.cases ?? []).map(desktopRunCaseKey)));
 
-function toggleOpen(node: DesktopTestNode) {
-  const next = new Set(open.value);
-  if (next.has(node.key)) next.delete(node.key);
-  else next.add(node.key);
+/** A project with no open nodes kept opens on its folders, its specs folded. */
+watch(tree, (nodes) => {
+  const id = projectId.value;
+  if (id === null || !answer.value || keptOpen.value[id] || !nodes.length) return;
+  setOpen(new Set(desktopContainerKeys(nodes, (node) => node.kind === 'folder')));
+});
+
+/** A new filter shows every node it keeps again. */
+watch([query, shown], () => {
+  folded.value = new Set();
+});
+
+/** Keeps the open nodes, and those of the project. */
+function setOpen(next: Set<string>) {
   open.value = next;
+  const id = projectId.value;
+  if (id !== null) keptOpen.value = { ...keptOpen.value, [id]: [...next].slice(0, MAX_KEPT_OPEN) };
 }
 
-const running = ref<string | null>(null);
-async function run(node: DesktopTestNode) {
-  if (projectId.value === null || running.value) return;
-  running.value = node.key;
+/** Opens or folds the nodes, in the set the filters read. */
+function setNodes(keys: readonly string[], opened: boolean) {
+  if (filtering.value) {
+    const next = new Set(folded.value);
+    for (const key of keys) {
+      if (opened) next.delete(key);
+      else next.add(key);
+    }
+    folded.value = next;
+    return;
+  }
+  const next = new Set(open.value);
+  for (const key of keys) {
+    if (opened) next.add(key);
+    else next.delete(key);
+  }
+  setOpen(next);
+}
+
+const toggle = (node: DesktopTestNode, opened: boolean) => setNodes([node.key], opened);
+const unfoldUnder = (node: DesktopTestNode) => setNodes(desktopContainerKeys([node]), true);
+const foldUnder = (node: DesktopTestNode) => setNodes(desktopContainerKeys([node]), false);
+const unfoldAll = () => setNodes(desktopContainerKeys(tree.value), true);
+const foldAll = () => setNodes(desktopContainerKeys(tree.value), false);
+
+/** The key of the run starting: one at a time. */
+const starting = ref<string | null>(null);
+
+async function start(key: string, cases: DesktopRunCase[], started: string) {
+  if (projectId.value === null || starting.value || !cases.length) return;
+  starting.value = key;
   try {
-    const started = await $fetch<{ ref: string } | { refused: string }>('/api/desktop/tests/run', {
+    const answered = await $fetch<{ ref: string } | { refused: string }>('/api/desktop/tests/run', {
       method: 'POST',
-      body: { projectId: projectId.value, cases: node.cases },
+      body: { projectId: projectId.value, cases },
     });
-    emit('announce', 'refused' in started ? started.refused : `${node.label} runs.`);
+    emit('announce', 'refused' in answered ? answered.refused : started);
   } catch (error) {
     emit('announce', errorMessage(error));
   } finally {
-    running.value = null;
+    starting.value = null;
   }
 }
+
+const run = (node: DesktopTestNode) => void start(node.key, node.cases, `${node.label} runs.`);
+
+const runAllCases = computed(() => desktopRunAllCases(tree.value, filtering.value));
+const runAllLabel = computed(() => (filtering.value ? 'Run shown' : 'Run all'));
+const runAllTitle = computed(() => {
+  if (runAllCases.value.length > MAX_RUN_CASES) {
+    return `More than ${MAX_RUN_CASES} cases at once: search, filter, or run a folder`;
+  }
+  return filtering.value ? 'Run the tests shown, in the projects shown' : 'Run every test of the folder';
+});
+function runAll() {
+  const words = filtering.value ? `The ${shownTests.value} tests shown run.` : 'Every test runs.';
+  void start(RUN_ALL, runAllCases.value, words);
+}
+
+function openInEditor(node: DesktopTestNode) {
+  if (!node.file || projectId.value === null) return;
+  void openInIde({ filePath: node.file, line: node.line, projectKey: projectId.value, projectName: projectName.value });
+}
+const { openInIde } = useOpenInIde();
 
 async function setWatched(cases: DesktopRunCase[], busy?: DesktopWatchBusy) {
   if (projectId.value === null) return;
@@ -227,36 +349,85 @@ const busy = computed({
   set: (value: DesktopWatchBusy) => void setWatched(watched.value?.cases ?? [], value),
 });
 
-const RESULT_WORDS = { passed: 'Passed here', failed: 'Failed here', skipped: 'Skipped here' } as const;
-const TEAM_WORDS = { failed: 'Failed last on the team instance', flaky: 'Flaky on the team instance' } as const;
-
 /** List the tests again, and ask the team instance again. */
 function refresh() {
   void loadTests(true);
   void loadTeam(true);
 }
+
+/** The widths of the placeholder rows while the tests are listed, with their depth. */
+const SKELETON = [
+  [0, 40],
+  [1, 55],
+  [1, 70],
+  [2, 60],
+  [2, 80],
+  [1, 50],
+  [2, 75],
+  [2, 65],
+] as const;
 </script>
 
 <template>
   <aside
-    class="flex min-h-0 shrink-0 flex-col border-default max-lg:max-h-80 max-lg:border-b lg:w-80 lg:border-r"
+    class="relative flex min-h-0 shrink-0 flex-col border-default max-lg:max-h-(--tests-height) max-lg:border-b lg:w-(--tests-width) lg:border-r"
+    :style="{ '--tests-width': `${width}rem`, '--tests-height': `${height}rem` }"
     aria-label="Tests"
     data-testid="runs-window-tests"
   >
-    <div class="flex items-center gap-2 px-3 pt-2">
+    <div class="flex items-center gap-1 px-3 pt-2">
       <h2 class="text-sm font-semibold text-highlighted">Tests</h2>
+      <span v-if="answer?.tests.length" class="text-xs text-muted tabular-nums" data-testid="runs-window-tests-count">
+        {{ filtering ? `${shownTests} of ${tests.length}` : tests.length }}
+      </span>
       <span class="flex-1" />
-      <UButton
-        v-if="projectId !== null"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        icon="i-lucide-refresh-cw"
-        :loading="loading"
-        title="List the tests again"
-        aria-label="List the tests again"
-        @click="refresh"
-      />
+      <template v-if="projectId !== null">
+        <UButton
+          v-if="tree.length"
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-play"
+          class="mr-1"
+          :loading="starting === RUN_ALL"
+          :disabled="!runAllCases.length || runAllCases.length > MAX_RUN_CASES || starting !== null"
+          :title="runAllTitle"
+          data-testid="runs-window-tests-run-all"
+          @click="runAll"
+        >
+          {{ runAllLabel }}
+        </UButton>
+        <UButton
+          v-if="tree.length"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-chevrons-up-down"
+          title="Unfold every folder, spec and block"
+          aria-label="Unfold all"
+          @click="unfoldAll"
+        />
+        <UButton
+          v-if="tree.length"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-chevrons-down-up"
+          title="Fold every folder, spec and block"
+          aria-label="Fold all"
+          @click="foldAll"
+        />
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-refresh-cw"
+          :loading="loading"
+          title="List the tests again"
+          aria-label="List the tests again"
+          @click="refresh"
+        />
+      </template>
     </div>
     <p v-if="!projects.length" class="px-3 py-2 text-sm text-muted">
       Link a project to its folder on this computer to list its tests here.
@@ -276,7 +447,18 @@ function refresh() {
           :values="searchValues"
           :find-shortcut="false"
         />
-        <USelect v-model="shown" size="sm" :items="shownItems" aria-label="Last result" />
+        <div class="flex flex-wrap gap-1" role="group" aria-label="Last result" data-testid="runs-window-tests-shown">
+          <StatusFilterChip
+            v-for="chip in chips"
+            :key="chip.value"
+            :status="chip.status"
+            :label="`${chip.label} ${counts[chip.value]}`"
+            :pressed="shown === chip.value"
+            :ring="chip.ring"
+            :title="chip.title"
+            @click="pick(chip.value)"
+          />
+        </div>
       </div>
       <p
         v-if="answer?.error"
@@ -290,86 +472,35 @@ function refresh() {
         <li v-for="line in answer.errors" :key="line" class="truncate" :title="line">{{ line }}</li>
       </ul>
       <p v-if="watched?.error" role="status" class="px-3 pb-2 text-xs text-muted">{{ watched.error }}</p>
-      <div class="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-        <p v-if="loading && !answer" class="px-2 text-sm text-muted">Listing the tests…</p>
-        <p v-else-if="answer && !rows.length && !answer.error" class="px-2 text-sm text-muted">
-          {{ answer.tests.length ? 'No test matches.' : 'Playwright lists no test in this folder.' }}
-        </p>
-        <ul v-else role="tree" aria-label="Tests">
-          <li
-            v-for="{ node, depth, open: isOpen } in rows"
-            :key="node.key"
-            role="treeitem"
-            :aria-expanded="node.children.length ? isOpen : undefined"
-            :aria-level="depth + 1"
-            class="group flex items-center gap-1 rounded px-1 py-0.5 hover:bg-elevated"
-            :style="{ paddingLeft: `${depth * 12 + 4}px` }"
-            data-testid="runs-window-test-row"
-          >
-            <UButton
-              v-if="node.children.length"
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              :icon="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-              :aria-label="isOpen ? `Fold ${node.label}` : `Open ${node.label}`"
-              :disabled="filtering"
-              @click="toggleOpen(node)"
-            />
-            <span v-else class="w-6 shrink-0" />
-            <span
-              v-if="node.result"
-              class="size-2 shrink-0 rounded-full"
-              :class="statusPalette(node.result).bg"
-              :title="RESULT_WORDS[node.result]"
-              role="img"
-              :aria-label="RESULT_WORDS[node.result]"
-            />
-            <span
-              v-if="node.team"
-              class="size-2 shrink-0 rounded-full ring-[1.5px] ring-inset"
-              :class="statusPalette(node.team).ring"
-              :title="TEAM_WORDS[node.team]"
-              role="img"
-              :aria-label="TEAM_WORDS[node.team]"
-              data-testid="runs-window-test-team"
-            />
-            <span
-              class="min-w-0 flex-1 truncate text-sm"
-              :class="node.kind === 'file' ? 'font-mono text-xs text-highlighted' : 'text-highlighted'"
-              :title="node.line ? `${node.label} · line ${node.line}` : node.label"
-            >
-              {{ node.label }}
-            </span>
-            <span v-if="node.kind === 'file' || node.kind === 'describe'" class="shrink-0 text-xs text-muted">
-              {{ node.tests }}
-            </span>
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-repeat"
-              :class="isWatchedNode(node, watchedKeys) ? PRESSED_TOGGLE_CLASS : 'opacity-60 group-hover:opacity-100'"
-              :aria-pressed="isWatchedNode(node, watchedKeys)"
-              :aria-label="`Run ${node.label} on change`"
-              title="Run on change: run it again when a file it imports changes"
-              data-testid="runs-window-test-watch"
-              @click="toggleWatch(node)"
-            />
-            <UButton
-              size="xs"
-              color="neutral"
-              variant="ghost"
-              icon="i-lucide-play"
-              :loading="running === node.key"
-              :aria-label="`Run ${node.label}`"
-              title="Run"
-              data-testid="runs-window-test-run"
-              @click="run(node)"
-            />
-          </li>
-        </ul>
+      <div
+        v-if="loading && !answer"
+        class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden px-3 py-1"
+        aria-busy="true"
+        aria-label="Listing the tests"
+      >
+        <USkeleton
+          v-for="([depth, size], i) in SKELETON"
+          :key="i"
+          class="h-3.5"
+          :style="{ marginLeft: `${depth * 14}px`, width: `${size}%` }"
+        />
       </div>
+      <p v-else-if="answer && !rows.length && !answer.error" class="flex-1 px-3 text-sm text-muted">
+        {{ answer.tests.length ? 'No test matches.' : 'Playwright lists no test in this folder.' }}
+      </p>
+      <DesktopTestsTree
+        v-else-if="rows.length"
+        :rows="rows"
+        :watched-keys="watchedKeys"
+        :starting="starting"
+        :highlights="highlights"
+        @toggle="toggle"
+        @run="run"
+        @watch="toggleWatch"
+        @open="openInEditor"
+        @unfold-under="unfoldUnder"
+        @fold-under="foldUnder"
+      />
       <div v-if="watched?.cases.length" class="flex flex-col gap-2 border-t border-default px-3 py-2">
         <div class="flex items-center gap-2">
           <span class="min-w-0 flex-1 truncate text-xs text-muted" data-testid="runs-window-tests-watching">
@@ -388,5 +519,26 @@ function refresh() {
         />
       </div>
     </template>
+    <ResizeHandle
+      v-model:size="width"
+      :min="WIDTH.min"
+      :max="WIDTH.max"
+      :initial="WIDTH.initial"
+      label="Resize the tests"
+      axis="x"
+      measure="parent"
+      class="absolute inset-y-0 -right-1 w-2 max-lg:hidden"
+      data-testid="runs-window-tests-resize"
+    />
+    <ResizeHandle
+      v-model:size="height"
+      :min="HEIGHT.min"
+      :max="HEIGHT.max"
+      :initial="HEIGHT.initial"
+      label="Resize the tests"
+      axis="y"
+      measure="parent"
+      class="absolute inset-x-0 -bottom-1 h-2 lg:hidden"
+    />
   </aside>
 </template>
