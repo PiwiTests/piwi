@@ -27,8 +27,9 @@ anew.
   test or a describe, **Copy the path** on any row but a folder, and, on a row with rows under it, unfolding or
   folding everything under it.
 - **Each row says how it stands.** A dot shows a test's last result here and how long its last attempt took, its
-  pauses left out; a spinner, a test a run of this window runs now, or a row holding one. A folder, a spec or a
-  describe shows its worst result, its failed tests and how many tests it holds.
+  pauses left out; a spinner, a test a run of this window runs now, or a row holding one. Only the runs of the linked
+  folder count, or of a folder in it or holding it: a run of another linked folder never marks this one's tests. A
+  folder, a spec or a describe shows its worst result, its failed tests and how many tests it holds.
 - **Drag the panel's edge to resize it**, or move it with the arrow keys once it has the focus; a double-click puts it
   back. In a narrow window the panel sits above the runs, and its bottom edge sets its height.
 

@@ -147,7 +147,14 @@ async function loadTests(refresh = false) {
     if (projectId.value === id) answer.value = listed;
   } catch (error) {
     if (projectId.value === id) {
-      answer.value = { projectId: id, tests: [], errors: [], error: errorMessage(error), listedAt: null };
+      answer.value = {
+        projectId: id,
+        folder: null,
+        tests: [],
+        errors: [],
+        error: errorMessage(error),
+        listedAt: null,
+      };
     }
   } finally {
     if (projectId.value === id) loading.value = false;
@@ -202,9 +209,10 @@ onMounted(async () => {
   );
 });
 
-const results = computed(() => desktopLastResults(hub.state.attempts));
+const runFolders = computed(() => ({ folder: answer.value?.folder ?? null, roots: hub.state.roots }));
+const results = computed(() => desktopLastResults(hub.state.attempts, runFolders.value));
 const running = computed(() =>
-  desktopRunningTests(hub.state.attempts, (ref) => hub.state.sessions[ref]?.ended === false),
+  desktopRunningTests(hub.state.attempts, (ref) => hub.state.sessions[ref]?.ended === false, runFolders.value),
 );
 const parsedQuery = computed(() => parseTestSearch(query.value, DESKTOP_TESTS_SEARCH_FIELDS));
 const matches = computed(() => compileTestSearch(parsedQuery.value));

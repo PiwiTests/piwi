@@ -16,6 +16,7 @@ import {
   desktopTestsTree,
   isWatchedNode,
   toggledWatch,
+  type DesktopRunFolders,
 } from '../../app/utils/desktop-tests-tree';
 
 /** The Runs window's Tests panel: a linked folder's tests as a tree, searched and shown by their last result here. */
@@ -47,6 +48,9 @@ const SIGNS: DesktopListedTest = {
   projects: [''],
   tags: [],
 };
+
+/** Runs of folders the hub does not name, for a listing that names none: each is matched by the tails of its paths. */
+const UNKNOWN_FOLDERS: DesktopRunFolders = { folder: null, roots: {} };
 
 const search = (query: string) => compileTestSearch(parseTestSearch(query, DESKTOP_TESTS_SEARCH_FIELDS));
 
@@ -118,13 +122,16 @@ describe('the tests tree', () => {
   });
 
   test('shows each test by its last result in the runs the hub holds, the worst one up the tree', () => {
-    const results = desktopLastResults({
-      'desktop-1': runOf(
-        { title: 'tests/cart.spec.ts › checkout › pays', project: 'chromium', ok: false },
-        { title: 'cart.spec.ts › adds', project: 'chromium', ok: true },
-        { title: 'cart.spec.ts › checkout › pays', project: 'firefox', ok: true },
-      ),
-    });
+    const results = desktopLastResults(
+      {
+        'desktop-1': runOf(
+          { title: 'tests/cart.spec.ts › checkout › pays', project: 'chromium', ok: false },
+          { title: 'cart.spec.ts › adds', project: 'chromium', ok: true },
+          { title: 'cart.spec.ts › checkout › pays', project: 'firefox', ok: true },
+        ),
+      },
+      UNKNOWN_FOLDERS,
+    );
     const tree = desktopTestsTree([ADDS, PAYS, SIGNS], { results });
     const cart = tree[1]!;
     expect(cart.result).toBe('failed');
@@ -138,12 +145,15 @@ describe('the tests tree', () => {
     const two = desktopTestsTree([three], { matches: search('-browser:webkit') });
     expect(two[0]!.cases.map((c) => c.project)).toEqual(['chromium', 'firefox']);
     expect(two[0]!.children[0]!.cases.map((c) => c.project)).toEqual(['chromium', 'firefox']);
-    const results = desktopLastResults({
-      'desktop-1': runOf(
-        { title: 'cart.spec.ts › adds', project: 'chromium', ok: false },
-        { title: 'cart.spec.ts › checkout › pays', project: 'firefox', ok: false },
-      ),
-    });
+    const results = desktopLastResults(
+      {
+        'desktop-1': runOf(
+          { title: 'cart.spec.ts › adds', project: 'chromium', ok: false },
+          { title: 'cart.spec.ts › checkout › pays', project: 'firefox', ok: false },
+        ),
+      },
+      UNKNOWN_FOLDERS,
+    );
     const failed = desktopTestsTree([ADDS, PAYS], { results, shown: 'failed' });
     expect(failed[0]!.cases.map((c) => c.project)).toEqual([null]);
     expect(failed[0]!.children.map((n) => n.cases.map((c) => c.project))).toEqual([['chromium'], ['firefox']]);
@@ -197,11 +207,48 @@ describe('the tests tree', () => {
 
   test('tells two tests of one title apart by the spec their attempt names', () => {
     const other: DesktopListedTest = { ...ADDS, file: 'tests/other.spec.ts' };
-    const results = desktopLastResults({
-      'desktop-2': runOf({ title: 'adds', project: 'chromium', ok: false, file: 'e2e/tests/other.spec.ts' }),
-    });
+    const results = desktopLastResults(
+      {
+        'desktop-2': runOf({ title: 'adds', project: 'chromium', ok: false, file: 'e2e/tests/other.spec.ts' }),
+      },
+      UNKNOWN_FOLDERS,
+    );
     expect(desktopTestResult(results, other, 'chromium')).toBe('failed');
     expect(desktopTestResult(results, ADDS, 'chromium')).toBeNull();
+  });
+
+  test('counts only the runs of the linked folder, of a folder in it and of a folder holding it', () => {
+    const adds = (file?: string, running = false) =>
+      runOf({ title: 'adds', project: 'chromium', ok: false, running, ...(file ? { file } : {}) });
+    const resultOf = (
+      root: string | null,
+      run: ReturnType<typeof runOf>,
+      test = ADDS,
+      folder = '/code/shop/apps/web',
+    ) => desktopTestResult(desktopLastResults({ r: run }, { folder, roots: { r: root } }), test, 'chromium');
+    expect(resultOf('/code/shop/apps/web', adds('tests/cart.spec.ts'))).toBe('failed');
+    expect(resultOf('/code/shop/apps/admin', adds('tests/cart.spec.ts'))).toBeNull();
+    expect(resultOf('/code/shop/apps/web-old', adds('tests/cart.spec.ts'))).toBeNull();
+    expect(resultOf('/code/shop', adds('apps/web/tests/cart.spec.ts'))).toBe('failed');
+    expect(resultOf('/code/shop', adds('apps/admin/tests/cart.spec.ts'))).toBeNull();
+    expect(resultOf('/code/shop/apps/web/e2e', adds('cart.spec.ts'), { ...ADDS, file: 'e2e/cart.spec.ts' })).toBe(
+      'failed',
+    );
+    expect(resultOf('/code/shop/apps/web/e2e', adds('tests/cart.spec.ts'))).toBeNull();
+    expect(resultOf('c:/code/shop/apps/web/', adds('tests/cart.spec.ts'), ADDS, 'C:\\code\\shop\\apps\\web')).toBe(
+      'failed',
+    );
+    expect(resultOf('/code/shop/apps/web', adds())).toBe('failed');
+    expect(resultOf('/code/shop/apps/admin', adds())).toBeNull();
+    expect(resultOf(null, adds('e2e/tests/cart.spec.ts'))).toBe('failed');
+    expect(resultOf('/code/shop/apps/admin', adds('tests/cart.spec.ts'), ADDS, '')).toBe('failed');
+    const folders = {
+      folder: '/code/shop/apps/web',
+      roots: { web: '/code/shop/apps/web', admin: '/code/shop/apps/admin' },
+    };
+    const live = () => true;
+    expect(desktopRunningTests({ admin: adds('tests/cart.spec.ts', true) }, live, folders).size).toBe(0);
+    expect(desktopRunningTests({ web: adds('tests/cart.spec.ts', true) }, live, folders).size).toBe(1);
   });
 
   test('lists the rows under open nodes, each with its parent and its place among its siblings, and tells a watched node', () => {
@@ -256,9 +303,9 @@ describe('the tests tree', () => {
       ),
       'desktop-0': runOf({ title: 'signs in', project: '', ok: true, running: true }),
     };
-    const running = desktopRunningTests(runs, (ref) => ref === 'desktop-1');
+    const running = desktopRunningTests(runs, (ref) => ref === 'desktop-1', UNKNOWN_FOLDERS);
     const tree = desktopTestsByFolder(
-      desktopTestsTree([ADDS, PAYS, SIGNS], { results: desktopLastResults(runs), running }),
+      desktopTestsTree([ADDS, PAYS, SIGNS], { results: desktopLastResults(runs, UNKNOWN_FOLDERS), running }),
     );
     const folder = tree[0]!;
     expect([folder.label, folder.running, folder.failed]).toEqual(['tests', 1, 1]);
@@ -292,12 +339,15 @@ describe('the tests tree', () => {
   });
 
   test('counts the tests each result filter would show, a test once in each filter one of its projects passes', () => {
-    const results = desktopLastResults({
-      'desktop-1': runOf(
-        { title: 'cart.spec.ts › adds', project: 'chromium', ok: false },
-        { title: 'cart.spec.ts › adds', project: 'firefox', ok: true },
-      ),
-    });
+    const results = desktopLastResults(
+      {
+        'desktop-1': runOf(
+          { title: 'cart.spec.ts › adds', project: 'chromium', ok: false },
+          { title: 'cart.spec.ts › adds', project: 'firefox', ok: true },
+        ),
+      },
+      UNKNOWN_FOLDERS,
+    );
     const team = desktopTeamResults({
       tests: [{ filePath: 'tests/a-login.spec.ts', titles: ['signs in'], status: 'flaky' }],
       files: ['tests/a-login.spec.ts'],

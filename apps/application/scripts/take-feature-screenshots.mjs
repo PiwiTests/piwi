@@ -1469,7 +1469,16 @@ async function routeDesktopTests(page) {
     ),
   );
   await page.route('**/api/desktop/tests?**', (route) =>
-    route.fulfill(json({ projectId, tests, errors: [], error: null, listedAt: new Date().toISOString() })),
+    route.fulfill(
+      json({
+        projectId,
+        folder: '/home/dev/code/acme-checkout',
+        tests,
+        errors: [],
+        error: null,
+        listedAt: new Date().toISOString(),
+      }),
+    ),
   );
   await page.addInitScript(() => {
     localStorage.setItem('piwi-runs-window-tests-project', '1');

@@ -9,7 +9,7 @@ defineRouteMeta({
     tags: ['System'],
     summary: 'The tests of a linked folder (desktop app)',
     description:
-      'Desktop build only — 404 on the server build. Query: `projectId`, a project whose folder the desktop app links, and `refresh=1` to list again. Answers `{ projectId, tests, errors, error, listedAt }`: each test Playwright lists in the folder (`playwright test --list --reporter=json`, with the folder’s own Playwright), with its spec relative to the folder, its line, `describe` blocks, projects and tags; what Playwright could not load; why the listing failed. The last listing is kept until `refresh`. 400 without a project id, 404 for a project with no linked folder.',
+      'Desktop build only — 404 on the server build. Query: `projectId`, a project whose folder the desktop app links, and `refresh=1` to list again. Answers `{ projectId, folder, tests, errors, error, listedAt }`: the folder’s absolute path, each test Playwright lists in the folder (`playwright test --list --reporter=json`, with the folder’s own Playwright), with its spec relative to the folder, its line, `describe` blocks, projects and tags; what Playwright could not load; why the listing failed. The last listing is kept until `refresh`. 400 without a project id, 404 for a project with no linked folder.',
     'x-required-permission': 'signed-in',
   },
 });

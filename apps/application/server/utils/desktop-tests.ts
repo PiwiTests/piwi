@@ -364,10 +364,11 @@ export class DesktopTests {
     let answer: DesktopTestsAnswer;
     try {
       const { tests, errors } = await (this.options.list ?? listFolderTests)(folder);
-      answer = { projectId, tests, errors, error: null, listedAt };
+      answer = { projectId, folder, tests, errors, error: null, listedAt };
     } catch (error) {
       answer = {
         projectId,
+        folder,
         tests: [],
         errors: [],
         error: error instanceof Error ? error.message : String(error),
