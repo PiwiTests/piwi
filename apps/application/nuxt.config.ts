@@ -439,8 +439,6 @@ export default defineNuxtConfig({
     },
     experimental: {
       openAPI: true,
-      // The desktop app's windows read the runs' hub over a WebSocket (`server/api/desktop/runs/socket.ts`).
-      websocket: true,
       // Windows-only workaround to avoid Nitro build issues caused by ESM/CJS externals
       // resolution on Windows. legacyExternals swaps the plugin that traces the externals
       // above for Nitro's older one, which avoids intermittent build timeouts / failures

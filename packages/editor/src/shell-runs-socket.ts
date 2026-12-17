@@ -1,7 +1,6 @@
 /**
  * A window's stream of a desktop shell's run hub (`openRunWindow`) on a WebSocket, as the desktop app's windows read
- * it: a WebSocket takes none of the six HTTP connections a webview keeps to one origin, which the windows' long-lived
- * responses would otherwise fill. Each message is binary and framed as a chunk of the HTTP stream is
+ * it: a WebSocket takes none of the six HTTP connections a webview keeps to one origin. Each message is binary and framed as a chunk of the HTTP stream is
  * (`serveRunEvents`): a line of JSON, or a run record of a frame (`encodeRecord`). The host checks the upgrade with
  * `runSocketRefusal` before it accepts the socket; the window sends nothing on it, its commands going to
  * `DESKTOP_RUN_COMMANDS_PATH`.

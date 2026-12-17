@@ -237,26 +237,26 @@ The desktop build's server is the hub of the Playwright runs its shell starts (`
 `server/plugins/desktop-runs.ts` only with `PIWI_DESKTOP_TOKEN`). Its rules are the editor service's, whose classes it
 runs (`@piwitests/editor/run-host`), plus these:
 
-- **Never a copy of the run control.** The run channel, the sessions, the hub, the code from a stop and the run's lines
-  are the editor service's classes, wired by its `ShellRuns`, which Piwi Runner's host runs too: `DesktopRuns` gives
-  it the app's words and adds what the app alone does (the editors' runs, the agents' tools, Inspect) through its
-  hooks, and what the desktop needs that the classes lack is an option or a hook of theirs that names no app feature,
-  added in `packages/editor` with its tests there. `tests/unit/desktop-runs.test.ts` and
-  `desktop-runs-run.test.ts` (a real run through the built reporter) drive the wiring
-  ([the classes and hooks](../../ARCHITECTURE.md#server-utilities)).
+- **Never a copy of the run control.** It is the editor service's classes, wired by its `ShellRuns` as in Piwi Runner's
+  host ([the classes and hooks](../../ARCHITECTURE.md#server-utilities)): `DesktopRuns` adds what the app alone does
+  (the editors' runs, the agents' tools, Inspect) through its hooks, and what the desktop needs that they lack is an
+  option or a hook that names no app feature, added in `packages/editor` with its tests there.
+  `tests/unit/desktop-runs.test.ts` and `desktop-runs-run.test.ts` (a real run through the built reporter) drive it.
 - **The hub takes the desktop token in `hello`, and nothing else opens without it.** Its WebSocket keeps the editor's
   `Host` and `Origin` rules (an extension's, or none from a process of this machine), limits and closed command set;
   the window reaches the same hub as a joined peer through `/api/desktop/runs/*`, behind the desktop guard. None of the
   routes is an open route (`isOpenDesktopRoute`).
-- **The shell's windows read the hub on its WebSocket, which counts what a window has not read.** The webview shares six
-  HTTP connections among them (`00.desktop-run-socket.client.ts`); `runs/socket.ts` (its upgrade checked by
-  `desktopRunSocketRefusal`, as no middleware sees it) and `runs/events.get.ts` write to the socket or the response
-  itself (`buffered()`): a frame waits past 1 MB unread, the stream is cut past 32 MB (`desktop-runs-events.test.ts`).
+- **Only the desktop build takes an upgrade, and only on the runs' socket.** `plugins/desktop-runs.ts` attaches
+  `listenForRunSockets` (`desktop-run-socket.ts`) with `PIWI_DESKTOP_TOKEN` alone; it serves any other path as a plain
+  request and checks the socket with `desktopRunSocketRefusal`, as no middleware sees an upgrade. Never turn on Nitro's
+  `experimental.websocket`: it takes upgrades on every path of every build (`desktop-run-socket.test.ts`).
+- **A window's stream counts what it has not read**, on the socket the windows read (`01.desktop-run-socket.client.ts`)
+  and on `runs/events.get.ts` (sign-in on): past 1 MB unread a frame waits, past 32 MB the stream is cut (`buffered()`;
+  `shell-runs-socket.test.ts`, `desktop-runs-events.test.ts`).
 - **The run target's part of the window's streams and the session is the editor service's.** `desktop/events.get.ts`
   and `desktop/notifications.get.ts` call `openWindowStream` and `openShellStream`, and `__piwi/session.get.ts` sets
   the answer of `answerSession` (`@piwitests/editor/run-target-stream`, `run-target-session`): never a copy of what they
-  say or of the token check. These streams hand h3 a `ReadableStream`, so they count nothing unread
-  (`desktop-session-routes.test.ts`, `desktop-events-stream.test.ts`).
+  say or of the token check (`desktop-session-routes.test.ts`, `desktop-events-stream.test.ts`).
 - **The run channel goes to the shell alone.** `GET /api/desktop/run-channel` refuses a request a browser sends
   (`isBrowserRequest`); `GET /api/desktop/live` names the hub to Piwi Picker, never the channel. So does the editor's
   run channel it names for a job in a throwaway checkout (`editor`, `desktop-editor-hub.ts`): never in a window's
@@ -275,6 +275,7 @@ runs (`@piwitests/editor/run-host`), plus these:
   the reporter's secret removal (what every frame's secret fields held, learned before any snapshot is let go) and
   resource allow list; nothing is kept past the test or the last window's Inspect (`tests/unit/desktop-inspect.test.ts`).
   A lane's trace view (`desktop-lane-trace.ts`) reads the same files, only for a window with Inspect open on the lane.
+  Its event and command are `shared/desktop-runs.ts`'s; Piwi Runner's host has no Inspect.
 - **An agent's run starts only in the main window, as a person's run of a spec of a linked folder.** `ShellRuns`
   checks the spec and builds what the run is (`ShellRunStart`), `desktop-agent-runs.ts` hands it to the windows on the
   desktop event stream (`agent-run`) and waits for the ref the window answers, refusing at once with no window open;
@@ -285,9 +286,8 @@ runs (`@piwitests/editor/run-host`), plus these:
   (`tests/unit/desktop-editor-runs.test.ts`).
 - **A run's picks come back to this server, with a token for that route alone.** The run channel's route also names
   `POST /api/desktop/runs/picks` with the picks token (`picksAddress`, `desktopPicksToken`), never the desktop token,
-  which the shell gives each run as `PIWI_EDITOR_SEND`: the pause bar's pick and a pick on the image reach the window to
-  copy (`pick`), and a pick on the image answers that it goes there (`ShellRunsWords.picked`). The guard takes that token
-  on that route alone (`presentsDesktopPicksToken`).
+  which the shell gives each run as `PIWI_EDITOR_SEND`. The guard takes that token on that route alone
+  (`presentsDesktopPicksToken`).
 
 ## CI targets
 

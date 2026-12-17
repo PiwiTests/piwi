@@ -1799,8 +1799,9 @@ runs' picks (`POST /api/desktop/runs/picks`, on a token for that route alone), t
 them on a bare `node:http` host (`src/shell-runs-http.ts`), and the app's Nitro routes call the same functions. The
 window's stream can also go on a WebSocket the host accepts (`src/shell-runs-socket.ts`): `runSocketRefusal` checks the
 upgrade (a loopback `Host`, an `Origin` of that host, the access token), and `serveRunSocket` sends each line or record
-as a binary message. The desktop app's windows read it there (`GET /api/desktop/runs/socket`), since the webview keeps
-six HTTP connections to the server for all of them; `tests/shell-runs-socket.test.ts` holds it on a `ws` server. A host
+as a binary message. The desktop app's windows read it there (`/api/desktop/runs/socket`, on the desktop build's
+server alone), as the webview keeps six HTTP connections to the server for all of them; `tests/shell-runs-socket.test.ts`
+holds it on a `ws` server. A host
 that does more for its window extends `ShellRuns` through hooks that name no feature of its: `sessionChanged` (a run
 changed, as the hub tells its peers), `relaying` (a hub message on its way to a window's stream), `windowCommand` (a
 window command of a type the hub does not know, answered before `parseHubCommand` reads it), `windowLeft` (a window's
