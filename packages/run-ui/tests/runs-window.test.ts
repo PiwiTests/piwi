@@ -133,10 +133,15 @@ describe('desktopTimelineTick', () => {
 
 describe('readStoredRunsWindowSettings', () => {
   test('reads what was stored, and the defaults for nothing or what is not JSON', () => {
-    expect(readStoredRunsWindowSettings('{"tileFps":3,"focusedFps":10,"openOnRun":false}')).toEqual({
+    expect(readStoredRunsWindowSettings('{"tileFps":3,"focusedFps":10,"quality":"light","openOnRun":false}')).toEqual({
       tileFps: 3,
       focusedFps: 10,
+      quality: 'light',
       openOnRun: false,
+    });
+    // Settings that name no image quality: the standard one.
+    expect(readStoredRunsWindowSettings('{"tileFps":3,"focusedFps":10,"openOnRun":false}')).toMatchObject({
+      quality: 'standard',
     });
     expect(readStoredRunsWindowSettings(null)).toEqual(DEFAULT_RUNS_WINDOW_SETTINGS);
     expect(readStoredRunsWindowSettings('{nope')).toEqual(DEFAULT_RUNS_WINDOW_SETTINGS);

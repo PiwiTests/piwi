@@ -90,8 +90,11 @@ the tray's **Stop** does. The window shows the runs of the app's own server: tho
 
 ## Settings
 
-**Settings** set the frames a second of a tile and of the worker shown large, from 1 to 15, and whether the window
-opens as each run begins. They apply at once, in every window of the app, and are kept for the next runs.
+**Settings** set the frames a second of a tile and of the worker shown large, from 1 to 15, the image quality of a
+moving page, and whether the window opens as each run begins. **Light**, **Standard** or **Sharp**: a sharper image
+takes more of the machine, and a page that stands still is sent sharp whatever the choice. They apply at once, in every
+window of the app, and are kept for the next runs. A reporter older than the app sends its moving frames at its own
+quality.
 
 ## From `npx piwi runs`
 

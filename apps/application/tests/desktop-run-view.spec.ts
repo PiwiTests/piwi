@@ -3044,7 +3044,7 @@ test.describe('Desktop run live view', () => {
     expect(next!.x).toBeGreaterThan(first!.x);
     const lastWatch = (lane: number) =>
       commands.filter((c) => c.type === 'watch' && c.lane === lane).at(-1) as
-        | (Command & { on: boolean; pace: { fps: number; width: number; height: number } })
+        | (Command & { on: boolean; pace: { fps: number; width: number; height: number; quality?: number } })
         | undefined;
     for (const lane of [0, 1]) {
       await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(5);
@@ -3102,7 +3102,7 @@ test.describe('Desktop run live view', () => {
     await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toBeVisible();
     await expect(tiles).toHaveCount(1);
     await expect(tiles.nth(0)).toContainText('cart › adds');
-    await expect.poll(() => lastWatch(0)?.pace).toEqual({ fps: 15, width: 1280, height: 800 });
+    await expect.poll(() => lastWatch(0)?.pace).toEqual({ fps: 15, width: 1280, height: 800, quality: 75 });
     await expect(timeline.getByRole('button', { name: 'Worker 1' })).toHaveAttribute('aria-current', 'true');
     await runsWindow.getByRole('button', { name: 'All workers' }).click();
     await expect(tiles).toHaveCount(2);
@@ -3120,9 +3120,17 @@ test.describe('Desktop run live view', () => {
     await settings.getByRole('slider').first().focus();
     await page.keyboard.press('ArrowLeft');
     await expect.poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window'))).toContain('"tileFps":4');
+    // A sharper image of a moving page: every lane asks the quality the choice names.
+    await expect(settings.getByRole('radio', { name: 'Standard' })).toBeChecked();
+    await settings.getByRole('radio', { name: 'Sharp' }).check();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window')))
+      .toContain('"quality":"sharp"');
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
-    for (const lane of [0, 1]) await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(4);
+    for (const lane of [0, 1]) {
+      await expect.poll(() => lastWatch(lane)?.pace).toMatchObject({ fps: 4, quality: 85 });
+    }
 
     // Stop asks the hub to stop the run, as the window that started it does.
     await runsWindow.getByRole('button', { name: 'Stop', exact: true }).click();

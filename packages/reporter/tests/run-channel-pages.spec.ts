@@ -27,7 +27,7 @@ const VIEWPORT = { width: 1000, height: 640 };
 const SECOND = { width: 500, height: 400 };
 /** The pace the service asks of the lane view and of the page pinned, once a page to pin is listed. */
 const LANE_PACE = { fps: 5, width: 400, height: 256 };
-const PIN_PACE = { fps: 15, width: 250, height: 200 };
+const PIN_PACE = { fps: 15, width: 250, height: 200, quality: 80 };
 /** How long the test looks at its pages, before and after the second one navigates. */
 const LOOK_MS = 1500;
 
@@ -283,5 +283,14 @@ describe('the pages of a worker’s lane', () => {
     const moving = quanta('two pages');
     expect(moving.length).toBeGreaterThan(0);
     expect(moving.every((q) => q !== null && q >= 10)).toBe(true);
+  });
+
+  it('sends a page’s moving frames at the quality its pace names', () => {
+    // Quality 80 scales the table's 16 to 6; the lane's own frames, at quality 60, to 13.
+    const pinnedQuanta = laneFrames()
+      .filter((m) => m.pinned)
+      .map((m) => firstQuantum(m.data));
+    expect(pinnedQuanta.length, output).toBeGreaterThan(0);
+    expect(pinnedQuanta.every((q) => q !== null && q <= 6), JSON.stringify(pinnedQuanta)).toBe(true);
   });
 });

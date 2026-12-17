@@ -29,16 +29,22 @@ export const MAX_LANE_FPS = 15;
 export const TILE_LANE_FPS = 5;
 /** The smallest frame a lane's viewer asks, in pixels each way (`LanePace`). */
 export const MIN_LANE_SIDE = 64;
+/** The lowest and the highest JPEG quality a lane's viewer may ask of a moving page's frames (`LanePace.quality`). */
+export const MIN_LANE_QUALITY = 30;
+export const MAX_LANE_QUALITY = 90;
 
 /**
- * How a viewer shows a lane's frames: the most it takes a second (1 to `MAX_LANE_FPS`), and the largest frame it draws,
- * in device pixels (`MIN_LANE_SIDE` to `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`): the CSS pixels it draws at times the
- * screen's pixel ratio. The worker sends the frames of a page at the fastest pace and the largest size its viewers ask.
+ * How a viewer shows a lane's frames: the most it takes a second (1 to `MAX_LANE_FPS`), the largest frame it draws, in
+ * device pixels (`MIN_LANE_SIDE` to `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`): the CSS pixels it draws at times the
+ * screen's pixel ratio, and, when it names one, the JPEG quality of a moving page's frames (`MIN_LANE_QUALITY` to
+ * `MAX_LANE_QUALITY`; `VIEW_QUALITY` when none names one). The worker sends the frames of a page at the fastest pace,
+ * the largest size and the highest quality its viewers ask.
  */
 export interface LanePace {
   fps: number;
   width: number;
   height: number;
+  quality?: number;
 }
 
 /** The pace of a viewer that asks none: a stop's own view's (`MAX_VIEW_FPS`, `MAX_VIEW_WIDTH` by `MAX_VIEW_HEIGHT`). */
@@ -50,22 +56,29 @@ export const FOCUSED_LANE_PACE: LanePace = { fps: MAX_LANE_FPS, width: MAX_VIEW_
 export function readLanePace(value: unknown): LanePace | null {
   if (typeof value !== 'object' || value === null) return null;
   const { fps, width, height } = value as Record<string, unknown>;
+  const { quality } = value as Record<string, unknown>;
   const within = (n: unknown, min: number, max: number): n is number =>
     typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
+  if (quality !== undefined && !within(quality, MIN_LANE_QUALITY, MAX_LANE_QUALITY)) return null;
   return within(fps, 1, MAX_LANE_FPS) &&
     within(width, MIN_LANE_SIDE, MAX_VIEW_WIDTH) &&
     within(height, MIN_LANE_SIDE, MAX_VIEW_HEIGHT)
-    ? { fps, width, height }
+    ? { fps, width, height, ...(quality === undefined ? {} : { quality }) }
     : null;
 }
 
-/** What the viewers of one page ask together: the fastest pace and the largest size; `DEFAULT_LANE_PACE` for none. */
+/**
+ * What the viewers of one page ask together: the fastest pace, the largest size and the highest quality one names;
+ * `DEFAULT_LANE_PACE` for none.
+ */
 export function fastestLanePace(paces: readonly LanePace[]): LanePace {
   if (!paces.length) return DEFAULT_LANE_PACE;
+  const qualities = paces.flatMap((pace) => (pace.quality === undefined ? [] : [pace.quality]));
   return {
     fps: Math.max(...paces.map((pace) => pace.fps)),
     width: Math.max(...paces.map((pace) => pace.width)),
     height: Math.max(...paces.map((pace) => pace.height)),
+    ...(qualities.length ? { quality: Math.max(...qualities) } : {}),
   };
 }
 

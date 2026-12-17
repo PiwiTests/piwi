@@ -28,6 +28,11 @@ const emit = defineEmits<{ announce: [text: string] }>();
 
 const hub = useDesktopRunHub();
 const runsSettings = useRunsWindowSettings();
+// The Runs window's image quality, set here or in another window of the app, for every lane watched.
+watch(
+  () => runsSettings.value.quality,
+  (quality) => hub.askLaneQuality(quality),
+);
 const words = useRunUiWords();
 const { t } = words;
 /** Who else has the run open while it runs, said only while the window hears the hub. */

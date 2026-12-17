@@ -70,7 +70,7 @@ import {
   type DesktopRunPick,
 } from '@piwitests/editor/shell-run-events';
 import { errorMessage } from '@piwitests/run-ui/text';
-import { samePace } from '@piwitests/run-model/grid';
+import { LANE_QUALITIES, samePace, type LaneQuality } from '@piwitests/run-model/grid';
 import { tabsAdvanced, tabsAfter, tabsChosen, type WorkerTabs } from '@piwitests/run-model/tabs';
 import { takeAttempt, type RunAttempts } from '@piwitests/run-model/timeline';
 import { RUN_ANSWER_KEYS } from '@piwitests/run-model/words';
@@ -85,6 +85,7 @@ import {
 } from '../utils/run-view';
 import type { RunViewInspect } from '../utils/run-view-host';
 import { runHubHeaders } from '../utils/run-hub-access';
+import { RUNS_WINDOW_SETTINGS_KEY, readStoredRunsWindowSettings } from '../utils/runs-window';
 import { openDesktopRunStream } from '../utils/run-stream';
 import { ENGLISH_RUN_UI_WORDS, RUN_UI_WORDS, type RunUiWords } from '../utils/run-ui-words';
 
@@ -770,10 +771,31 @@ function forgetLane(ref: string, lane: number): void {
   endTextWait(key);
 }
 
-/** The pace a lane asks: the fastest its listeners show it at, `FOCUSED_LANE_PACE` while none listens. */
+/**
+ * The JPEG quality every lane the window watches asks of a moving page's frames: the Runs window's Settings' image
+ * quality, read from the app's local storage as the window first watches a lane, then as a view of the settings tells it
+ * (`askLaneQuality`).
+ */
+let laneQuality: number | null = null;
+
+function laneQualityNow(): number {
+  laneQuality ??=
+    LANE_QUALITIES[
+      readStoredRunsWindowSettings(
+        typeof localStorage === 'undefined' ? null : localStorage.getItem(RUNS_WINDOW_SETTINGS_KEY),
+      ).quality
+    ];
+  return laneQuality;
+}
+
+/**
+ * The pace a lane asks: the fastest its listeners show it at, `FOCUSED_LANE_PACE` while none listens, at the window's
+ * image quality.
+ */
 function lanePaceOf(key: string): LanePace {
   const listeners = laneListeners.get(key);
-  return listeners?.size ? fastestLanePace([...listeners.values()]) : FOCUSED_LANE_PACE;
+  const pace = listeners?.size ? fastestLanePace([...listeners.values()]) : FOCUSED_LANE_PACE;
+  return { ...pace, quality: laneQualityNow() };
 }
 
 /**
@@ -1101,6 +1123,15 @@ export function useDesktopRunHub() {
         if (listeners.size === 0) laneListeners.delete(key);
         void tellLanesSoon();
       };
+    },
+    /**
+     * The image quality the person chose in the Runs window's Settings (`LANE_QUALITIES`): every lane the window watches
+     * asks it from now on, the hub hearing each watch again once the tick ends, when it changed.
+     */
+    askLaneQuality(quality: LaneQuality): void {
+      if (laneQualityNow() === LANE_QUALITIES[quality]) return;
+      laneQuality = LANE_QUALITIES[quality];
+      void tellLanesSoon();
     },
     /**
      * The pace a listener of a lane shows its frames at now (`onLaneFrame`'s `pace`): the hub hears the lane's watch
