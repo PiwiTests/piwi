@@ -121,6 +121,23 @@ describe('the tests of a linked folder', () => {
     expect(await tests.tests(9)).toBeNull();
   });
 
+  test('names its folder as the runs in it name theirs, one folder linked twice taking one spelling', async () => {
+    const link = `${dir}-link`;
+    fs.symlinkSync(dir, link, 'junction');
+    try {
+      const tests = new DesktopTests({
+        folders: () => [
+          { id: 1, path: dir },
+          { id: 3, path: link },
+        ],
+        list: async () => ({ tests: [], errors: [] }),
+      });
+      expect((await tests.tests(3))?.folder).toBe(dir);
+    } finally {
+      fs.rmSync(link, { force: true });
+    }
+  });
+
   test('says why a listing failed', async () => {
     const tests = new DesktopTests({
       folders: () => [{ id: 3, path: dir }],

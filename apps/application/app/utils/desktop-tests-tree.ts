@@ -114,18 +114,21 @@ const fileTails = (file: string) => file.split('/').map((_part, i, parts) => par
 
 /** The folders the runs the hub holds ran in, for the panel's linked folder. */
 export interface DesktopRunFolders {
-  /** The linked folder, absolute (`DesktopTestsAnswer.folder`); null when the listing names none. */
+  /** The linked folder as the hub spells a run's folder in it (`DesktopTestsAnswer.folder`); null for none. */
   folder: string | null;
-  /** The folder each run ran in, by ref (`HubSession.root`); absent or null when the hub does not know it. */
+  /**
+   * The folder each run ran in, by ref (`HubSession.root`): null for a run outside every linked folder (a job of a
+   * worktree), absent until the hub names the run.
+   */
   roots: Readonly<Record<string, string | null>>;
 }
 
 /**
  * Where a run sits for the linked folder: the path an attempt's spec needs before it when the run ran in the folder or
  * below it (`prefix`, empty for the folder), or the path to take off it when the run ran in a folder holding it
- * (`strip`); null for a run of another folder, undefined when the run's folder or the linked folder is unknown.
+ * (`strip`); null for a run of any other folder, or of one not known.
  */
-type RunPlace = { prefix: string } | { strip: string } | null | undefined;
+type RunPlace = { prefix: string } | { strip: string } | null;
 
 /** A folder's path with forward slashes, without a trailing one, its drive letter lower case. */
 function folderPath(folder: string): string {
@@ -135,7 +138,7 @@ function folderPath(folder: string): string {
 
 function runPlace(folders: DesktopRunFolders, ref: string): RunPlace {
   const root = folders.roots[ref];
-  if (!folders.folder || !root) return undefined;
+  if (!folders.folder || !root) return null;
   const linked = folderPath(folders.folder);
   const ran = folderPath(root);
   if (ran === linked) return { prefix: '' };
@@ -145,24 +148,20 @@ function runPlace(folders: DesktopRunFolders, ref: string): RunPlace {
 }
 
 /**
- * The keys an attempt is kept by. One that names its spec, of a run whose folder is known, is kept by that spec from
- * the linked folder, and by none when the spec is outside it. With the folder unknown, each tail of its spec's path is
- * a key, since the run's folder can sit above the linked one. One that names no spec is kept by each tail of its title
- * path, which names the test from its spec or its root.
+ * The keys an attempt of a run in `place` is kept by: its spec from the linked folder, by its whole title path, and
+ * none for a spec outside it. One that names no spec is kept by each tail of its title path, which names the test from
+ * its spec or its root.
  */
-function attemptKeys(attempt: HubAttempt, place: RunPlace): string[] {
+function attemptKeys(attempt: HubAttempt, place: Exclude<RunPlace, null>): string[] {
   const titles = attempt.title.split(TITLE_JOINER);
-  if (attempt.file && place) {
-    const file =
-      'prefix' in place
-        ? place.prefix + attempt.file
-        : attempt.file.startsWith(place.strip)
-          ? attempt.file.slice(place.strip.length)
-          : null;
-    return file ? [resultKey(attempt.project, file, titles)] : [];
-  }
-  if (attempt.file) return fileTails(attempt.file).map((file) => resultKey(attempt.project, file, titles));
-  return titles.map((_title, i) => resultKey(attempt.project, '', titles.slice(i)));
+  if (!attempt.file) return titles.map((_title, i) => resultKey(attempt.project, '', titles.slice(i)));
+  const file =
+    'prefix' in place
+      ? place.prefix + attempt.file
+      : attempt.file.startsWith(place.strip)
+        ? attempt.file.slice(place.strip.length)
+        : null;
+  return file ? [resultKey(attempt.project, file, titles)] : [];
 }
 
 /** The keys a listed test in a project is found by, its spec's first. */
@@ -173,7 +172,8 @@ function testKeys(test: DesktopListedTest, project: string): [string, string] {
 
 /**
  * The last attempt of each test in the runs the hub holds, by project, spec and title path (`attemptKeys`), the latest
- * attempt to end winning. Only the runs of the linked folder, of a folder in it or of a folder holding it count.
+ * attempt to end winning. Only the runs of the linked folder, of a folder in it or of a folder holding it count
+ * (`runPlace`).
  */
 export function desktopLastResults(
   runs: Record<string, RunAttempts>,
@@ -182,7 +182,7 @@ export function desktopLastResults(
   const latest = new Map<string, { at: number; run: DesktopTestRun }>();
   for (const [ref, run] of Object.entries(runs)) {
     const place = runPlace(folders, ref);
-    if (place === null) continue;
+    if (!place) continue;
     for (const attempt of run.attempts) {
       const result = attemptResult(attempt);
       if (!result || attempt.ended === null) continue;
@@ -228,7 +228,7 @@ export function desktopRunningTests(
   const running = new Set<string>();
   for (const [ref, run] of Object.entries(runs)) {
     const place = runPlace(folders, ref);
-    if (!live(ref) || place === null) continue;
+    if (!live(ref) || !place) continue;
     for (const attempt of run.attempts) {
       if (attempt.ended === null) for (const key of attemptKeys(attempt, place)) running.add(key);
     }

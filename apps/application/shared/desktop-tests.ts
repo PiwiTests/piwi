@@ -12,7 +12,10 @@ export type DesktopListedTest = JsonListedTest;
 /** What the window hears of a linked folder's tests. */
 export interface DesktopTestsAnswer {
   projectId: number;
-  /** The linked folder, absolute, which each test's spec is relative to; null when the window could not read the answer. */
+  /**
+   * The linked folder, absolute, which each test's spec is relative to, as the hub spells the folder of a run in it
+   * (`HubSession.root`); null when the window could not read the answer.
+   */
   folder: string | null;
   tests: DesktopListedTest[];
   /** What Playwright could not load, a line each. */
