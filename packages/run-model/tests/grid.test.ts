@@ -1,7 +1,16 @@
 import { describe, expect, test } from 'vitest';
-import { MAX_LANE_FPS, MAX_VIEW_HEIGHT, MAX_VIEW_WIDTH, MIN_LANE_SIDE, TILE_LANE_FPS } from '@piwitests/core/run-view';
+import {
+  MAX_LANE_FPS,
+  MAX_LANE_QUALITY,
+  MAX_VIEW_HEIGHT,
+  MAX_VIEW_WIDTH,
+  MIN_LANE_QUALITY,
+  MIN_LANE_SIDE,
+  TILE_LANE_FPS,
+} from '@piwitests/core/run-view';
 import {
   DEFAULT_RUNS_WINDOW_SETTINGS,
+  LANE_QUALITIES,
   TILE_SIZE_STEP,
   gridColumns,
   readRunsWindowSettings,
@@ -49,6 +58,7 @@ describe('a view’s pace', () => {
     expect(samePace(viewPace(300, 170, 2, 5), viewPace(310, 175, 2, 5))).toBe(true);
     expect(samePace(viewPace(300, 170, 2, 5), viewPace(330, 170, 2, 5))).toBe(false);
     expect(samePace(viewPace(300, 170, 2, 5), viewPace(300, 170, 2, 15))).toBe(false);
+    expect(samePace(viewPace(300, 170, 2, 5), { ...viewPace(300, 170, 2, 5), quality: 75 })).toBe(false);
     expect(samePace(null, null)).toBe(true);
   });
 
@@ -64,17 +74,22 @@ describe('the window’s settings', () => {
   test('are the defaults until the person sets them', () => {
     expect(readRunsWindowSettings(undefined)).toEqual(DEFAULT_RUNS_WINDOW_SETTINGS);
     expect(readRunsWindowSettings('garbage')).toEqual(DEFAULT_RUNS_WINDOW_SETTINGS);
-    expect(DEFAULT_RUNS_WINDOW_SETTINGS).toEqual({ tileFps: 5, focusedFps: 15, openOnRun: true });
+    expect(DEFAULT_RUNS_WINDOW_SETTINGS).toEqual({ tileFps: 5, focusedFps: 15, quality: 'standard', openOnRun: true });
   });
 
   test('keeps each field the person set, and the default in place of one a lane cannot take', () => {
-    expect(readRunsWindowSettings({ tileFps: 2, focusedFps: 10, openOnRun: false })).toEqual({
+    expect(readRunsWindowSettings({ tileFps: 2, focusedFps: 10, quality: 'sharp', openOnRun: false })).toEqual({
       tileFps: 2,
       focusedFps: 10,
+      quality: 'sharp',
       openOnRun: false,
     });
-    expect(readRunsWindowSettings({ tileFps: 0, focusedFps: 16.5, openOnRun: 'no' })).toEqual(
+    expect(readRunsWindowSettings({ tileFps: 0, focusedFps: 16.5, quality: 'toString', openOnRun: 'no' })).toEqual(
       DEFAULT_RUNS_WINDOW_SETTINGS,
     );
+    for (const quality of Object.values(LANE_QUALITIES)) {
+      expect(quality).toBeGreaterThanOrEqual(MIN_LANE_QUALITY);
+      expect(quality).toBeLessThanOrEqual(MAX_LANE_QUALITY);
+    }
   });
 });

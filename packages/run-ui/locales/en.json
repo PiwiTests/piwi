@@ -1673,6 +1673,26 @@
     "message": "Frames a second, the worker shown large",
     "description": "Label of the setting of how many frames a second the worker shown large shows."
   },
+  "runui_runsWindowQuality": {
+    "message": "Image quality of a moving page",
+    "description": "Label of the setting of how sharp the frames of a moving page are."
+  },
+  "runui_runsWindowQualityHint": {
+    "message": "A sharper image takes more of the machine. A page that stands still gets a sharper image of its own.",
+    "description": "Under the image quality setting."
+  },
+  "runui_runsWindowQualityLight": {
+    "message": "Light",
+    "description": "Choice of the image quality setting: the smallest, least sharp frames."
+  },
+  "runui_runsWindowQualityStandard": {
+    "message": "Standard",
+    "description": "Choice of the image quality setting: the default."
+  },
+  "runui_runsWindowQualitySharp": {
+    "message": "Sharp",
+    "description": "Choice of the image quality setting: the sharpest, largest frames."
+  },
   "runui_runsWindowOpenOnRun": {
     "message": "Open this window as each run begins",
     "description": "Checkbox of the Runs window's settings: the app opens the window each time it starts a run."

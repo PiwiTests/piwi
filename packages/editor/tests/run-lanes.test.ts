@@ -1958,6 +1958,14 @@ describe('a lane watched on the hub', () => {
         lane: { fps: 5, width: 320, height: 200 },
         pins: [{ page: 'p1', ...focused }],
       });
+      // A viewer that names the quality of a moving page's frames: the worker hears it with the page's pace.
+      a.send({ type: 'watch', id: 9, ref, lane: 0, on: true, page: 'p1', pace: { ...focused, quality: 85 } });
+      await a.answer(9);
+      expect(await worker.next('pace', 7)).toEqual({
+        type: 'pace',
+        lane: { fps: 5, width: 320, height: 200 },
+        pins: [{ page: 'p1', ...focused, quality: 85 }],
+      });
     } finally {
       worker.socket.destroy();
       for (const viewer of [a, b, c]) viewer.socket.close();

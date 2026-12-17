@@ -46,7 +46,7 @@ const session = computed<HubSession | null>(() => {
 </script>
 
 <template>
-  <article class="space-y-4" :aria-label="name" data-testid="runner-run" :data-status="run.status">
+  <article class="flex flex-1 flex-col gap-4" :aria-label="name" data-testid="runner-run" :data-status="run.status">
     <div class="flex flex-wrap items-start gap-x-3 gap-y-2">
       <span :class="['flex size-9 shrink-0 items-center justify-center rounded-full', status.mark]" aria-hidden="true">
         <UIcon :name="status.icon" :class="['size-5', run.status === 'running' && 'animate-spin']" />
@@ -112,11 +112,15 @@ const session = computed<HubSession | null>(() => {
       </ul>
     </section>
 
-    <section v-if="run.lines.length || run.status === 'running'" class="space-y-2" data-testid="runner-run-output">
+    <section
+      v-if="run.lines.length || run.status === 'running'"
+      class="flex flex-1 flex-col gap-2"
+      data-testid="runner-run-output"
+    >
       <h3 class="text-xs font-medium text-muted">
         {{ `${t('runner_output')} · ${tn('runner_outputLines', run.linesTotal)}` }}
       </h3>
-      <DesktopRunOutputPane :lines="run.lines" />
+      <DesktopRunOutputPane :lines="run.lines" grow />
     </section>
   </article>
 </template>

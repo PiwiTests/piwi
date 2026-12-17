@@ -21,6 +21,9 @@ import {
   isViewPoint,
   isViewSize,
   fastestLanePace,
+  MAX_LANE_QUALITY,
+  MIN_LANE_QUALITY,
+  VIEW_QUALITY,
   readLanePace,
   readViewInput,
   readViewOverlay,
@@ -294,6 +297,31 @@ describe('the pace of the view', () => {
         { fps: 15, width: 320, height: 400 },
       ]),
     ).toEqual({ fps: 15, width: 640, height: 400 });
+  });
+
+  test('a viewer may name the quality of a moving page’s frames, the highest going, one naming none the usual', () => {
+    expect(readLanePace({ fps: 5, width: 640, height: 400, quality: 75 })).toEqual({
+      fps: 5,
+      width: 640,
+      height: 400,
+      quality: 75,
+    });
+    for (const quality of [MIN_LANE_QUALITY - 1, MAX_LANE_QUALITY + 1, 75.5, '75', null]) {
+      expect(readLanePace({ fps: 5, width: 640, height: 400, quality }), String(quality)).toBeNull();
+    }
+    expect(
+      fastestLanePace([
+        { fps: 5, width: 640, height: 300, quality: 50 },
+        { fps: 15, width: 320, height: 400 },
+        { fps: 1, width: 64, height: 64, quality: 85 },
+      ]),
+    ).toEqual({ fps: 15, width: 640, height: 400, quality: 85 });
+    expect(
+      fastestLanePace([
+        { fps: 5, width: 640, height: 300, quality: 50 },
+        { fps: 5, width: 640, height: 300 },
+      ]).quality,
+    ).toBe(VIEW_QUALITY);
   });
 
   test('counts at most so many units in each second', () => {

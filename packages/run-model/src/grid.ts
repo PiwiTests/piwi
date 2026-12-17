@@ -70,8 +70,17 @@ export function viewPace(width: number, height: number, pixelRatio: number, fps:
 
 /** Whether two paces ask the same of a lane. */
 export function samePace(a: LanePace | null, b: LanePace | null): boolean {
-  return a?.fps === b?.fps && a?.width === b?.width && a?.height === b?.height;
+  return a?.fps === b?.fps && a?.width === b?.width && a?.height === b?.height && a?.quality === b?.quality;
 }
+
+/**
+ * The JPEG quality each of the Runs window's image qualities asks of a moving page's frames (`LanePace.quality`): a
+ * sharper image is larger, so it takes more of the machine. A page that stands still is sent sharper still, whatever
+ * the choice.
+ */
+export const LANE_QUALITIES = { light: 50, standard: 75, sharp: 85 } as const;
+/** One of the Runs window's image qualities. */
+export type LaneQuality = keyof typeof LANE_QUALITIES;
 
 /** What the person sets in the Runs window, kept by the window between runs. */
 export interface RunsWindowSettings {
@@ -79,14 +88,20 @@ export interface RunsWindowSettings {
   tileFps: number;
   /** The frames a second the lane shown large asks. */
   focusedFps: number;
+  /** The quality of a moving page's frames each lane of the app's windows asks (`LANE_QUALITIES`). */
+  quality: LaneQuality;
   /** The window opens as each run the app starts begins, for a host that opens it so. */
   openOnRun: boolean;
 }
 
-/** The settings of a window the person set nothing in: 5 frames a second a tile, 15 for the lane shown large. */
+/**
+ * The settings of a window the person set nothing in: 5 frames a second a tile, 15 for the lane shown large, at the
+ * standard quality.
+ */
 export const DEFAULT_RUNS_WINDOW_SETTINGS: Readonly<RunsWindowSettings> = {
   tileFps: TILE_LANE_FPS,
   focusedFps: MAX_LANE_FPS,
+  quality: 'standard',
   openOnRun: true,
 };
 
@@ -98,6 +113,10 @@ export function readRunsWindowSettings(value: unknown): RunsWindowSettings {
   return {
     tileFps: fps(kept.tileFps, DEFAULT_RUNS_WINDOW_SETTINGS.tileFps),
     focusedFps: fps(kept.focusedFps, DEFAULT_RUNS_WINDOW_SETTINGS.focusedFps),
+    quality:
+      typeof kept.quality === 'string' && Object.keys(LANE_QUALITIES).includes(kept.quality)
+        ? (kept.quality as LaneQuality)
+        : DEFAULT_RUNS_WINDOW_SETTINGS.quality,
     openOnRun: typeof kept.openOnRun === 'boolean' ? kept.openOnRun : DEFAULT_RUNS_WINDOW_SETTINGS.openOnRun,
   };
 }

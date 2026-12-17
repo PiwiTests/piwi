@@ -2989,6 +2989,42 @@ test.describe('Desktop run live view', () => {
     await tray(page).getByRole('button', { name: 'Maximize local runs' }).click();
     await expect(tray(page).getByRole('button', { name: 'Restore local runs' })).toBeVisible();
     await expect(edge).toHaveAttribute('aria-valuenow', String(await edge.getAttribute('aria-valuemax')));
+
+    // The run's output, under its worker at the stop, drags taller by its corner.
+    const output = tray(page).getByRole('region', { name: 'Output', exact: true });
+    await output.scrollIntoViewIfNeeded();
+    const box = (await output.boundingBox())!;
+    await page.mouse.move(box.x + box.width - 3, box.y + box.height - 3);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width - 3, box.y + box.height + 97, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await output.boundingBox())!.height).toBeGreaterThan(box.height + 50);
+  });
+
+  test('opens the Runs window as a run begins until the menu beside its button turns that off', async ({ page }) => {
+    await installBridge(page);
+    await playHub(page);
+    await page.goto(`/test-runs/${runId}`);
+    await waitForHydration(page);
+    const opened = () =>
+      page.evaluate(() => window.__invoked.filter((i) => i.cmd === 'desktop_open_runs_window').length);
+    await rerunFailed(page);
+    await expect.poll(opened).toBe(1);
+
+    await tray(page).getByRole('button', { name: 'When the Runs window opens' }).click();
+    const opensOnRun = page.getByRole('menuitemcheckbox', { name: 'Open it as each run begins' });
+    await expect(opensOnRun).toHaveAttribute('aria-checked', 'true');
+    await opensOnRun.click();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window')))
+      .toContain('"openOnRun":false');
+
+    // The next run begins with the window closed.
+    await page.evaluate(() => (window as unknown as { __endRun(): void }).__endRun());
+    await page.evaluate(() => ((window as unknown as { __runArgs?: unknown }).__runArgs = undefined));
+    await tray(page).getByRole('button', { name: 'Run again' }).click();
+    await expect.poll(() => page.evaluate(() => window.__runArgs !== undefined), { timeout: 15_000 }).toBe(true);
+    expect(await opened()).toBe(1);
   });
 
   test('shows each worker of a run as a tile in the Runs window, one large as it is clicked, its timeline, Stop and its end', async ({
@@ -3018,7 +3054,7 @@ test.describe('Desktop run live view', () => {
     expect(next!.x).toBeGreaterThan(first!.x);
     const lastWatch = (lane: number) =>
       commands.filter((c) => c.type === 'watch' && c.lane === lane).at(-1) as
-        | (Command & { on: boolean; pace: { fps: number; width: number; height: number } })
+        | (Command & { on: boolean; pace: { fps: number; width: number; height: number; quality?: number } })
         | undefined;
     for (const lane of [0, 1]) {
       await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(5);
@@ -3076,7 +3112,7 @@ test.describe('Desktop run live view', () => {
     await expect(runsWindow.locator('[data-shot="desktop-run-worker"]')).toBeVisible();
     await expect(tiles).toHaveCount(1);
     await expect(tiles.nth(0)).toContainText('cart › adds');
-    await expect.poll(() => lastWatch(0)?.pace).toEqual({ fps: 15, width: 1280, height: 800 });
+    await expect.poll(() => lastWatch(0)?.pace).toEqual({ fps: 15, width: 1280, height: 800, quality: 75 });
     await expect(timeline.getByRole('button', { name: 'Worker 1' })).toHaveAttribute('aria-current', 'true');
     await runsWindow.getByRole('button', { name: 'All workers' }).click();
     await expect(tiles).toHaveCount(2);
@@ -3094,9 +3130,17 @@ test.describe('Desktop run live view', () => {
     await settings.getByRole('slider').first().focus();
     await page.keyboard.press('ArrowLeft');
     await expect.poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window'))).toContain('"tileFps":4');
+    // A sharper image of a moving page: every lane asks the quality the choice names.
+    await expect(settings.getByRole('radio', { name: 'Standard' })).toBeChecked();
+    await settings.getByRole('radio', { name: 'Sharp' }).check();
+    await expect
+      .poll(() => page.evaluate(() => localStorage.getItem('piwi-runs-window')))
+      .toContain('"quality":"sharp"');
     await page.keyboard.press('Escape');
     await expect(settings).toHaveCount(0);
-    for (const lane of [0, 1]) await expect.poll(() => lastWatch(lane)?.pace.fps).toBe(4);
+    for (const lane of [0, 1]) {
+      await expect.poll(() => lastWatch(lane)?.pace).toMatchObject({ fps: 4, quality: 85 });
+    }
 
     // Stop asks the hub to stop the run, as the window that started it does.
     await runsWindow.getByRole('button', { name: 'Stop', exact: true }).click();

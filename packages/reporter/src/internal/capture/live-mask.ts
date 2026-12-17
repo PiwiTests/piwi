@@ -527,6 +527,8 @@ export interface SecretFieldMaskOptions {
    * `maxBytes`.
    */
   lightQuality?: number;
+  /** Told as an image at `quality` is longer than `maxBytes`. */
+  heavy?(): void;
   /** The longest image that goes, in bytes of JPEG. */
   maxBytes: number;
   /** The size the view asks for an image of a viewport, in pixels: a screenshot taken in a frame's place goes within it. */
@@ -599,6 +601,7 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
     try {
       data = await paintBoxes(work, frame, [...boxes, ...also], size, options.quality);
       // A page too heavy for an image at the view's quality is painted at the lighter one.
+      if (data.length > options.maxBytes) options.heavy?.();
       if (data.length > options.maxBytes && options.lightQuality !== undefined) {
         data = await paintBoxes(work, frame, [...boxes, ...also], size, options.lightQuality);
       }
@@ -652,6 +655,7 @@ export function maskSecretFields(page: Page, options: SecretFieldMaskOptions): S
         ).catch(() => null);
       let shot = await take(options.quality);
       // A page too heavy for an image at the view's quality goes at the lighter one, as the view's own images do.
+      if (shot && shot.length > options.maxBytes) options.heavy?.();
       if (shot && shot.length > options.maxBytes && options.lightQuality !== undefined) {
         shot = await take(options.lightQuality);
       }

@@ -10,8 +10,9 @@ lang: en-US
 
 The [desktop app](./desktop) shows a whole run in its Runs window: every worker's page live, side by side, and under
 them the run's timeline. It opens as each run of tests you start in the [Local runs tray](./local-runs-tray) begins,
-and **Runs window**, in the tray's head, opens it at any time. A run nobody attends, such as [Flake Lab](./flake-lab),
-a bisect or a run with `--repeat-each`, does not open it.
+and **Runs window**, in the tray's head, opens it at any time; the menu beside that button turns off **Open it as each
+run begins**. A run nobody attends, such as [Flake Lab](./flake-lab), a bisect or a run with `--repeat-each`, does not
+open it.
 
 ## The tiles
 
@@ -89,8 +90,11 @@ the tray's **Stop** does. The window shows the runs of the app's own server: tho
 
 ## Settings
 
-**Settings** set the frames a second of a tile and of the worker shown large, from 1 to 15, and whether the window
-opens as each run begins. They apply at once, in every window of the app, and are kept for the next runs.
+**Settings** set the frames a second of a tile and of the worker shown large, from 1 to 15, the image quality of a
+moving page, and whether the window opens as each run begins. **Light**, **Standard** or **Sharp**: a sharper image
+takes more of the machine, a page that stands still gets a sharper image of its own whatever the choice, and a page
+whose images run too long at the chosen quality goes at a lighter one. They apply at once, in every window of the app,
+and are kept for the next runs. A reporter older than the app sends its moving frames at its own quality.
 
 ## From `npx piwi runs`
 

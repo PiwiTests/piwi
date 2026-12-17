@@ -175,6 +175,8 @@ const VIEW_FRAMES: Omit<LaneSink, 'busy' | 'send' | 'refuse'> = {
   maxWidth: MAX_VIEW_WIDTH,
   maxHeight: MAX_VIEW_HEIGHT,
   quality: VIEW_QUALITY,
+  // A page too heavy at a sharper quality a viewer asks goes at the usual one, before a lighter image of it.
+  heavyQuality: VIEW_QUALITY,
   fps: MAX_VIEW_FPS,
   maxFrameBytes: MAX_VIEW_FRAME,
   stillQuality: STILL_QUALITY,
@@ -976,7 +978,14 @@ function applyPace(lane: LanePace, pins: readonly LanePinPace[]): void {
 
 /** Have a view go at a pace from now on, when it goes at another. */
 function repace(view: LaneSubscription, sink: LaneSink, pace: LanePace): void {
-  if (sink.fps === pace.fps && sink.maxWidth === pace.width && sink.maxHeight === pace.height) return;
+  if (
+    sink.fps === pace.fps &&
+    sink.maxWidth === pace.width &&
+    sink.maxHeight === pace.height &&
+    sink.quality === (pace.quality ?? VIEW_QUALITY)
+  ) {
+    return;
+  }
   paced(sink, pace);
   view.asked();
 }
@@ -988,11 +997,15 @@ function paceOf(page: string | null): LanePace {
   return paceAsked.pins.find((pin) => pin.page === page) ?? DEFAULT_LANE_PACE;
 }
 
-/** A view's sink at a pace: as many frames a second, and none larger than its size. */
+/**
+ * A view's sink at a pace: as many frames a second, none larger than its size, at the quality it names (`VIEW_QUALITY`
+ * when it names none).
+ */
 function paced(sink: LaneSink, pace: LanePace): LaneSink {
   sink.fps = pace.fps;
   sink.maxWidth = pace.width;
   sink.maxHeight = pace.height;
+  sink.quality = pace.quality ?? VIEW_QUALITY;
   return sink;
 }
 

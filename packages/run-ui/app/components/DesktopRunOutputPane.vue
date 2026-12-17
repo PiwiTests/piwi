@@ -5,14 +5,15 @@
  * stderr line in red, on a dark pane that follows the newest line until the person scrolls up, then offers **Go to the
  * latest line**. Above it, a filter that keeps the lines holding its text (case and accents ignored), **Go to the first
  * error** (`runOutputFirstError`), a toggle that wraps long lines, and **Copy output**, which copies every line kept,
- * without colors. The pane can be dragged taller; `fill` makes it take its container's height instead (a window of its
+ * without colors. The pane can be dragged taller; `grow` makes it take the room its column leaves too, the height it
+ * was dragged to at least (the run shown in a runs panel), and `fill` its container's height instead (a window of its
  * own).
  */
 import { renderAnsi } from '@piwitests/run-ui/ansi';
 import { PRESSED_TOGGLE_CLASS } from '@piwitests/run-ui/ui-classes';
 import type { RunOutputLine } from '@piwitests/run-ui/run-output';
 
-const props = defineProps<{ lines: readonly RunOutputLine[]; fill?: boolean }>();
+const props = defineProps<{ lines: readonly RunOutputLine[]; fill?: boolean; grow?: boolean }>();
 
 /** How close to the end, in pixels, the reader still follows the newest line. */
 const AT_END_PX = 24;
@@ -91,7 +92,7 @@ useResizeObserver(pane, () => {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-1" :class="fill ? 'h-full' : ''" data-testid="run-output">
+  <div class="flex min-w-0 flex-col gap-1" :class="fill ? 'h-full' : grow ? 'grow' : ''" data-testid="run-output">
     <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <UInput
         v-model="query"
@@ -139,7 +140,7 @@ useResizeObserver(pane, () => {
         {{ copied ? t('runui_commonCopied') : t('runui_outputCopy') }}
       </UButton>
     </div>
-    <div class="relative min-h-0" :class="fill ? 'flex-1' : ''">
+    <div class="relative min-h-0" :class="fill ? 'flex-1' : grow ? 'flex grow flex-col' : ''">
       <!-- The pane scrolls with the keyboard too: it takes the focus. -->
       <div
         ref="pane"
@@ -147,7 +148,7 @@ useResizeObserver(pane, () => {
         tabindex="0"
         :aria-label="t('runui_outputLabel')"
         class="relative overflow-auto rounded-md bg-neutral-950 p-3 font-mono text-xs leading-5 text-neutral-300 ring ring-neutral-800 focus-visible:outline-2 focus-visible:outline-primary"
-        :class="fill ? 'h-full' : 'h-48 min-h-24 resize-y'"
+        :class="fill ? 'h-full' : ['h-48 min-h-24 resize-y', grow ? 'grow' : '']"
         @scroll.passive="onScroll"
       >
         <template v-for="line in shown" :key="line.id">

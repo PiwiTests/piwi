@@ -7,7 +7,8 @@
  * stops anything. Renders nothing without the IPC bridge.
  *
  * **Runs window**, in its head, opens the window that shows a whole run live, each worker a tile, with its timeline
- * (`pages/desktop/runs.vue`), which each run a person attends opens as it begins while its Settings say so.
+ * (`pages/desktop/runs.vue`), which each run a person attends opens as it begins while its Settings say so; the menu
+ * beside the button holds that setting too (`openOnRun`, **Open it as each run begins**).
  *
  * Its runs and the run shown are the layer's runs panel (`DesktopRunsPanel`, as Piwi Runner's window shows its own). On
  * its left, the runs: **Running now**, the runs another window of the app started, then **Finished**, each line saying
@@ -264,6 +265,21 @@ function announce(text: string) {
   });
 }
 
+/** The Runs window's settings, which its own Settings dialog changes too: here, whether it opens as each run begins. */
+const runsWindowSettings = useRunsWindowSettings();
+const runsWindowMenu = computed(() => [
+  [
+    {
+      label: 'Open it as each run begins',
+      type: 'checkbox' as const,
+      checked: runsWindowSettings.value.openOnRun,
+      onUpdateChecked: (on: boolean) => {
+        runsWindowSettings.value = { ...runsWindowSettings.value, openOnRun: on };
+      },
+    },
+  ],
+]);
+
 /** Opens the Runs window, or brings it forward; the live region says why the shell could not. */
 async function openRunsWindow() {
   const refused = await openDesktopRunsWindow();
@@ -455,16 +471,28 @@ const groups = computed(() => [
       <h2 class="text-sm font-semibold">Local runs</h2>
       <UBadge v-if="activeCount > 0" color="info" variant="subtle" size="sm">{{ activeCount }} active</UBadge>
       <span class="flex-1" />
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        icon="i-lucide-layout-grid"
-        data-testid="open-runs-window"
-        @click="openRunsWindow"
-      >
-        Runs window
-      </UButton>
+      <UFieldGroup size="xs">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          icon="i-lucide-layout-grid"
+          data-testid="open-runs-window"
+          @click="openRunsWindow"
+        >
+          Runs window
+        </UButton>
+        <UDropdownMenu :items="runsWindowMenu" :content="{ align: 'end' }">
+          <UButton
+            color="neutral"
+            variant="ghost"
+            icon="i-lucide-chevron-down"
+            square
+            aria-label="When the Runs window opens"
+            title="When the Runs window opens"
+            data-testid="runs-window-menu"
+          />
+        </UDropdownMenu>
+      </UFieldGroup>
       <UTooltip v-if="finished.length > 0" text="Clear finished runs">
         <UButton
           size="xs"
@@ -511,7 +539,7 @@ const groups = computed(() => [
         :key="run.key"
         :data-run="run.key"
         :aria-label="localRunTitle(run)"
-        class="space-y-2"
+        class="flex flex-1 flex-col gap-2"
       >
         <div class="flex flex-wrap items-center gap-2">
           <p class="min-w-0 flex-1 basis-60 truncate font-mono text-[11px] text-muted" :title="localRunDetail(run)">
@@ -607,7 +635,7 @@ const groups = computed(() => [
         <p v-if="separate[run.key]" class="text-xs text-muted">The run is in a separate window.</p>
         <template v-else>
           <DesktopLocalRunResults :run="run" @keep-open="keepRunShown(run)" />
-          <DesktopRunOutputPane :lines="run.lines" />
+          <DesktopRunOutputPane :lines="run.lines" grow />
         </template>
       </article>
       <DesktopRunSession v-if="shownSession" :session="shownSession" named @announce="announce" />

@@ -49,9 +49,11 @@ import {
   isViewPoint,
   isViewSize,
   MAX_LANE_FPS,
+  MAX_LANE_QUALITY,
   MAX_VIEW_FRAME,
   MAX_VIEW_HEIGHT,
   MAX_VIEW_WIDTH,
+  MIN_LANE_QUALITY,
   MIN_LANE_SIDE,
   readLanePace,
   readViewInput,
@@ -1167,8 +1169,9 @@ export function parseHubCommand(text: string): ParsedHubCommand | null {
     const pace = value.pace === undefined ? null : readLanePace(value.pace);
     if (value.pace !== undefined && !pace) {
       return invalid(
-        `watch names its pace as frames a second, 1 to ${MAX_LANE_FPS}, and the largest frame it draws, ` +
-          `${MIN_LANE_SIDE} to ${MAX_VIEW_WIDTH} by ${MAX_VIEW_HEIGHT} pixels: { fps, width, height }.`,
+        `watch names its pace as frames a second, 1 to ${MAX_LANE_FPS}, the largest frame it draws, ` +
+          `${MIN_LANE_SIDE} to ${MAX_VIEW_WIDTH} by ${MAX_VIEW_HEIGHT} pixels, and its JPEG quality if it names one, ` +
+          `${MIN_LANE_QUALITY} to ${MAX_LANE_QUALITY}: { fps, width, height, quality? }.`,
       );
     }
     const paced = pace ? { pace } : {};

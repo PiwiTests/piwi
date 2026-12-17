@@ -34,8 +34,9 @@ interface TrayRun {
   repro: null;
 }
 
-async function plugin() {
+async function plugin(label: string | null = 'main') {
   const shown: Shown[] = [];
+  let subscribed = 0;
   const waits: number[] = [];
   const listeners = new Map<string, (event: { payload: unknown }) => unknown>();
   const shownWorkers: Array<{ ref: string; worker: number; mounts: number }> = [];
@@ -49,6 +50,7 @@ async function plugin() {
   vi.stubGlobal('defineNuxtPlugin', (setup: unknown) => setup);
   vi.stubGlobal('useDesktopRunHub', () => hub);
   vi.stubGlobal('watch', watch);
+  vi.stubGlobal('tauriWindowLabel', () => label);
   vi.stubGlobal('navigateTo', async (to: string) => {
     visited.push(to);
     trayMounts.value = 1;
@@ -70,6 +72,7 @@ async function plugin() {
   const editorRuns = ref<unknown[]>([]);
   vi.stubGlobal('useDesktopEditorRuns', () => editorRuns);
   vi.stubGlobal('subscribeDesktopEvents', (listener: typeof emit) => {
+    subscribed++;
     emit = listener;
     return () => {};
   });
@@ -88,6 +91,8 @@ async function plugin() {
   return {
     shown,
     waits,
+    /** How many times the window opened the desktop event stream. */
+    subscribed: () => subscribed,
     shownWorkers,
     visited,
     trayMounts,
@@ -141,6 +146,22 @@ const NOTHING = { state: 'none', fraction: null, label: null, failing: false };
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
+});
+
+describe('the windows that show the OS progress', () => {
+  test('the dashboard window alone hears the desktop events: a run’s own windows hold no stream for it', async () => {
+    expect((await plugin('main')).subscribed()).toBe(1);
+    // A shell that names no window label: the dashboard window.
+    vi.resetModules();
+    expect((await plugin(null)).subscribed()).toBe(1);
+    for (const label of ['runs', 'output-tests_1', 'page-desktop-7-0']) {
+      vi.resetModules();
+      const { subscribed, emit, shown } = await plugin(label);
+      emit({ type: 'run-started', runId: 5, projectId: 1 });
+      expect(subscribed(), label).toBe(0);
+      expect(shown, label).toEqual([]);
+    }
+  });
 });
 
 describe('the OS progress of a job of the Local runs tray', () => {
