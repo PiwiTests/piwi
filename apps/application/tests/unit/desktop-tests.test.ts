@@ -111,14 +111,31 @@ function harness(
 }
 
 describe('the tests of a linked folder', () => {
-  test('lists once, keeps the listing until asked again, and answers null for a project with no folder', async () => {
+  test('lists once, naming its folder, keeps the listing until asked again, and answers null for a project with no folder', async () => {
     const { tests, listedCount } = harness();
-    expect((await tests.tests(3))?.errors).toEqual(['listing 1']);
+    expect(await tests.tests(3)).toMatchObject({ folder: dir, errors: ['listing 1'] });
     expect((await tests.tests(3))?.errors).toEqual(['listing 1']);
     const [one, two] = await Promise.all([tests.tests(3, { refresh: true }), tests.tests(3, { refresh: true })]);
     expect(one).toBe(two);
     expect(listedCount()).toBe(2);
     expect(await tests.tests(9)).toBeNull();
+  });
+
+  test('names its folder as the runs in it name theirs, one folder linked twice taking one spelling', async () => {
+    const link = `${dir}-link`;
+    fs.symlinkSync(dir, link, 'junction');
+    try {
+      const tests = new DesktopTests({
+        folders: () => [
+          { id: 1, path: dir },
+          { id: 3, path: link },
+        ],
+        list: async () => ({ tests: [], errors: [] }),
+      });
+      expect((await tests.tests(3))?.folder).toBe(dir);
+    } finally {
+      fs.rmSync(link, { force: true });
+    }
   });
 
   test('says why a listing failed', async () => {
@@ -128,7 +145,7 @@ describe('the tests of a linked folder', () => {
         throw new Error('Playwright is not installed');
       },
     });
-    expect(await tests.tests(3)).toMatchObject({ tests: [], error: 'Playwright is not installed' });
+    expect(await tests.tests(3)).toMatchObject({ folder: dir, tests: [], error: 'Playwright is not installed' });
   });
 
   test('names a case whose spec is no file of the folder, which Playwright would read as a pattern', () => {

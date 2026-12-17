@@ -22,6 +22,7 @@ import * as path from 'node:path';
 import { sameFilePath } from '@piwitests/core/locator-break';
 import { ImportGraph } from '@piwitests/editor/import-graph';
 import { listFolderTests } from '@piwitests/editor/json-listing';
+import { linkedSpelling } from '@piwitests/editor/shell-runs';
 import {
   MAX_RUN_CASES,
   desktopRunCaseKey,
@@ -345,6 +346,14 @@ export class DesktopTests {
     return folders.find((f) => f.id === projectId)?.path ?? null;
   }
 
+  /**
+   * A linked folder as the hub spells the folder of a run in it (`linkedSpelling`, a session's `root`): a folder
+   * linked twice, through a symlink or in another letter case, takes the spelling of one of its links.
+   */
+  private hubSpelling(folder: string): string {
+    return linkedSpelling(this.options.folders?.() ?? desktopLinkedFolders(), folder) ?? folder;
+  }
+
   /** The project's tests as last listed, listed first when never, or again with `refresh`. */
   async tests(projectId: number, { refresh = false } = {}): Promise<DesktopTestsAnswer | null> {
     const folder = this.folderOf(projectId);
@@ -364,10 +373,11 @@ export class DesktopTests {
     let answer: DesktopTestsAnswer;
     try {
       const { tests, errors } = await (this.options.list ?? listFolderTests)(folder);
-      answer = { projectId, tests, errors, error: null, listedAt };
+      answer = { projectId, folder: this.hubSpelling(folder), tests, errors, error: null, listedAt };
     } catch (error) {
       answer = {
         projectId,
+        folder: this.hubSpelling(folder),
         tests: [],
         errors: [],
         error: error instanceof Error ? error.message : String(error),

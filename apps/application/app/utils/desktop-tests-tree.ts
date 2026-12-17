@@ -112,15 +112,56 @@ const resultKey = (project: string, file: string, titles: readonly string[]) =>
 /** A spec's path and each of its tails, longest first: `e2e/tests/a.spec.ts`, `tests/a.spec.ts`, `a.spec.ts`. */
 const fileTails = (file: string) => file.split('/').map((_part, i, parts) => parts.slice(i).join('/'));
 
+/** The folders the runs the hub holds ran in, for the panel's linked folder. */
+export interface DesktopRunFolders {
+  /** The linked folder as the hub spells a run's folder in it (`DesktopTestsAnswer.folder`); null for none. */
+  folder: string | null;
+  /**
+   * The folder each run ran in, by ref (`HubSession.root`): null for a run outside every linked folder (a job of a
+   * worktree), absent until the hub names the run.
+   */
+  roots: Readonly<Record<string, string | null>>;
+}
+
 /**
- * The keys an attempt is kept by: an attempt names its spec from the run's folder, which can sit above the config's,
- * so each tail of its path is a key, by its whole title path; one that names none is kept by each tail of its title
- * path, which names the test from its spec or its root.
+ * Where a run sits for the linked folder: the path an attempt's spec needs before it when the run ran in the folder or
+ * below it (`prefix`, empty for the folder), or the path to take off it when the run ran in a folder holding it
+ * (`strip`); null for a run of any other folder, or of one not known.
  */
-function attemptKeys(attempt: HubAttempt): string[] {
+type RunPlace = { prefix: string } | { strip: string } | null;
+
+/** A folder's path with forward slashes, without a trailing one, its drive letter lower case. */
+function folderPath(folder: string): string {
+  const slashed = folder.replace(/\\/g, '/').replace(/\/+$/, '');
+  return /^[A-Za-z]:/.test(slashed) ? slashed[0]!.toLowerCase() + slashed.slice(1) : slashed;
+}
+
+function runPlace(folders: DesktopRunFolders, ref: string): RunPlace {
+  const root = folders.roots[ref];
+  if (!folders.folder || !root) return null;
+  const linked = folderPath(folders.folder);
+  const ran = folderPath(root);
+  if (ran === linked) return { prefix: '' };
+  if (ran.startsWith(`${linked}/`)) return { prefix: `${ran.slice(linked.length + 1)}/` };
+  if (linked.startsWith(`${ran}/`)) return { strip: `${linked.slice(ran.length + 1)}/` };
+  return null;
+}
+
+/**
+ * The keys an attempt of a run in `place` is kept by: its spec from the linked folder, by its whole title path, and
+ * none for a spec outside it. One that names no spec is kept by each tail of its title path, which names the test from
+ * its spec or its root.
+ */
+function attemptKeys(attempt: HubAttempt, place: Exclude<RunPlace, null>): string[] {
   const titles = attempt.title.split(TITLE_JOINER);
-  if (attempt.file) return fileTails(attempt.file).map((file) => resultKey(attempt.project, file, titles));
-  return titles.map((_title, i) => resultKey(attempt.project, '', titles.slice(i)));
+  if (!attempt.file) return titles.map((_title, i) => resultKey(attempt.project, '', titles.slice(i)));
+  const file =
+    'prefix' in place
+      ? place.prefix + attempt.file
+      : attempt.file.startsWith(place.strip)
+        ? attempt.file.slice(place.strip.length)
+        : null;
+  return file ? [resultKey(attempt.project, file, titles)] : [];
 }
 
 /** The keys a listed test in a project is found by, its spec's first. */
@@ -131,17 +172,23 @@ function testKeys(test: DesktopListedTest, project: string): [string, string] {
 
 /**
  * The last attempt of each test in the runs the hub holds, by project, spec and title path (`attemptKeys`), the latest
- * attempt to end winning.
+ * attempt to end winning. Only the runs of the linked folder, of a folder in it or of a folder holding it count
+ * (`runPlace`).
  */
-export function desktopLastResults(runs: Record<string, RunAttempts>): Map<string, DesktopTestRun> {
+export function desktopLastResults(
+  runs: Record<string, RunAttempts>,
+  folders: DesktopRunFolders,
+): Map<string, DesktopTestRun> {
   const latest = new Map<string, { at: number; run: DesktopTestRun }>();
-  for (const run of Object.values(runs)) {
+  for (const [ref, run] of Object.entries(runs)) {
+    const place = runPlace(folders, ref);
+    if (!place) continue;
     for (const attempt of run.attempts) {
       const result = attemptResult(attempt);
       if (!result || attempt.ended === null) continue;
       const at = run.started + attempt.ended;
       const ms = Math.max(0, attempt.ended - attempt.began - attempt.pausedMs);
-      for (const key of attemptKeys(attempt)) {
+      for (const key of attemptKeys(attempt, place)) {
         const kept = latest.get(key);
         if (!kept || kept.at <= at) latest.set(key, { at, run: { result, ms } });
       }
@@ -169,13 +216,21 @@ export function desktopTestResult(
   return desktopTestRun(results, test, project)?.result ?? null;
 }
 
-/** The keys of the tests the runs `live` says go on are running now, as `desktopLastResults` keeps them. */
-export function desktopRunningTests(runs: Record<string, RunAttempts>, live: (ref: string) => boolean): Set<string> {
+/**
+ * The keys of the tests the runs `live` says go on are running now, as `desktopLastResults` keeps them and from the
+ * runs it counts.
+ */
+export function desktopRunningTests(
+  runs: Record<string, RunAttempts>,
+  live: (ref: string) => boolean,
+  folders: DesktopRunFolders,
+): Set<string> {
   const running = new Set<string>();
   for (const [ref, run] of Object.entries(runs)) {
-    if (!live(ref)) continue;
+    const place = runPlace(folders, ref);
+    if (!live(ref) || !place) continue;
     for (const attempt of run.attempts) {
-      if (attempt.ended === null) for (const key of attemptKeys(attempt)) running.add(key);
+      if (attempt.ended === null) for (const key of attemptKeys(attempt, place)) running.add(key);
     }
   }
   return running;
