@@ -44,12 +44,36 @@ const list = useTemplateRef<HTMLElement>('list');
 const scrollTop = ref(0);
 const { height } = useElementSize(scroller);
 
-/** The node the keyboard is on, by its key, which outlives the rows. */
+/** The node the keyboard is on, by its key, which outlives the rows; once its row goes, the row now in its place. */
 const activeKey = ref<string | null>(null);
+const lastActive = ref(0);
 const active = computed(() => {
   const at = props.rows.findIndex((row) => row.node.key === activeKey.value);
-  return at >= 0 ? at : 0;
+  return at >= 0 ? at : Math.min(lastActive.value, Math.max(0, props.rows.length - 1));
 });
+watch(active, (at) => {
+  lastActive.value = at;
+});
+
+/** The node whose row holds the focus, until the focus goes to an element outside the tree. */
+const focusedKey = ref<string | null>(null);
+
+function onFocusOut(event: FocusEvent) {
+  const next = event.relatedTarget as Node | null;
+  if (next && !list.value?.contains(next)) focusedKey.value = null;
+}
+
+/** A focused row the rows leave hands the focus to the row the keyboard is on now. */
+watch(
+  () => props.rows,
+  (rows) => {
+    const key = focusedKey.value;
+    if (key === null || rows.some((row) => row.node.key === key)) return;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    void moveTo(active.value);
+  },
+  { flush: 'post' },
+);
 
 const shown = computed(() => {
   const first = Math.max(0, Math.floor(scrollTop.value / ROW_PX) - OVERSCAN);
@@ -71,6 +95,20 @@ function patternsOf(node: DesktopTestNode): readonly string[] {
   if (node.kind === 'describe') return props.highlights.describe;
   if (node.kind === 'file' || node.kind === 'folder') return props.highlights.file;
   return [];
+}
+
+/** What a screen reader says of a row: its label, then how it stands. */
+function spokenOf(node: DesktopTestNode): string {
+  const words = [node.kind === 'folder' ? `${node.label}/` : node.label];
+  if (node.running) words.push('running now');
+  if (node.result) words.push(RESULT_WORDS[node.result].toLowerCase());
+  if (node.team) words.push(TEAM_WORDS[node.team].toLowerCase());
+  if (isWatched(node)) words.push('runs on change');
+  if (node.children.length && !isLeaf(node)) {
+    if (node.failed) words.push(`${node.failed} failed`);
+    words.push(`${node.tests} ${node.tests === 1 ? 'test' : 'tests'}`);
+  }
+  return words.join(', ');
 }
 
 function titleOf(node: DesktopTestNode): string {
@@ -115,7 +153,16 @@ function onDoubleClick(row: DesktopTestRow) {
   if (isLeaf(row.node)) emit('run', row.node);
 }
 
+/** A row's action puts the keyboard on its row. */
+function onAction(index: number) {
+  const row = props.rows[index];
+  if (!row) return;
+  activeKey.value = row.node.key;
+  void nextTick(() => rowElement(index)?.focus({ preventScroll: true }));
+}
+
 function onKeydown(event: KeyboardEvent) {
+  if ((event.target as HTMLElement).getAttribute('role') !== 'treeitem') return;
   const at = active.value;
   const row = props.rows[at];
   if (!row) return;
@@ -158,13 +205,13 @@ function openMenu(index: number) {
   );
 }
 
-/** The row the context menu is for. */
-const menuIndex = ref<number | null>(null);
-const menuRow = computed(() => (menuIndex.value === null ? null : (props.rows[menuIndex.value] ?? null)));
+/** The node the context menu is for. */
+const menuKey = ref<string | null>(null);
+const menuRow = computed(() => props.rows.find((row) => row.node.key === menuKey.value) ?? null);
 
-function onContextMenu(index: number) {
-  menuIndex.value = index;
-  activeKey.value = props.rows[index]?.node.key ?? null;
+function onContextMenu(row: DesktopTestRow) {
+  menuKey.value = row.node.key;
+  activeKey.value = row.node.key;
 }
 
 const { copy } = useCopy();
@@ -226,11 +273,9 @@ const menuItems = computed<ContextMenuItem[][]>(() => {
   return [run, source, fold].filter((group) => group.length);
 });
 
-/** Back on the row the menu was for, once it closes. */
+/** Back on the row the keyboard is on, the menu's own unless it went, once the menu closes. */
 function onMenuOpen(open: boolean) {
-  if (open || menuIndex.value === null) return;
-  const index = menuIndex.value;
-  void nextTick(() => rowElement(index)?.focus({ preventScroll: true }));
+  if (!open) void nextTick(() => rowElement(active.value)?.focus({ preventScroll: true }));
 }
 </script>
 
@@ -249,6 +294,7 @@ function onMenuOpen(open: boolean) {
         :style="{ height: `${rows.length * ROW_PX}px` }"
         data-testid="runs-window-tests-tree"
         @keydown="onKeydown"
+        @focusout="onFocusOut"
       >
         <li
           v-for="{ index, row } in shown"
@@ -261,7 +307,7 @@ function onMenuOpen(open: boolean) {
           :aria-setsize="row.size"
           :aria-posinset="row.position"
           :aria-selected="index === active"
-          :aria-label="row.node.label"
+          :aria-label="spokenOf(row.node)"
           :title="titleOf(row.node)"
           class="group absolute inset-x-0 top-0 flex h-7 cursor-pointer select-none items-center gap-1.5 rounded-md pr-1 outline-none transition-colors hover:bg-elevated focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/60"
           :class="index === active ? 'bg-elevated/60' : ''"
@@ -269,8 +315,8 @@ function onMenuOpen(open: boolean) {
           data-testid="runs-window-test-row"
           @click="onClick(row)"
           @dblclick="onDoubleClick(row)"
-          @focus="activeKey = row.node.key"
-          @contextmenu="onContextMenu(index)"
+          @focus="activeKey = focusedKey = row.node.key"
+          @contextmenu="onContextMenu(row)"
         >
           <span
             v-for="level in row.depth"
@@ -320,7 +366,7 @@ function onMenuOpen(open: boolean) {
               row.node.kind === 'folder'
                 ? 'font-mono text-xs text-muted'
                 : row.node.kind === 'file'
-                  ? 'font-mono text-xs text-highlighted'
+                  ? 'font-mono text-sm text-highlighted'
                   : row.node.kind === 'project'
                     ? 'text-xs text-muted'
                     : 'text-sm text-highlighted'
@@ -332,7 +378,7 @@ function onMenuOpen(open: boolean) {
             ><span v-if="row.node.tags.length" class="ml-1.5 text-xs text-muted">{{ row.node.tags.join(' ') }}</span>
           </span>
           <span
-            class="flex shrink-0 items-center gap-1.5 text-xs text-muted tabular-nums group-hover:hidden group-focus-visible:hidden [@media(hover:none)]:hidden"
+            class="flex shrink-0 items-center gap-1.5 text-xs text-muted tabular-nums group-hover:hidden group-focus-visible:hidden"
           >
             <UIcon
               v-if="isWatched(row.node)"
@@ -349,7 +395,7 @@ function onMenuOpen(open: boolean) {
           </span>
           <span
             class="hidden shrink-0 items-center group-hover:flex group-focus-visible:flex [@media(hover:none)]:flex"
-            @click.stop
+            @click.stop="onAction(index)"
             @dblclick.stop
           >
             <UButton

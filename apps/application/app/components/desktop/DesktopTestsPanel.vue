@@ -29,6 +29,7 @@ import {
   desktopRunningTests,
   desktopShownCounts,
   desktopTeamResults,
+  desktopTestCounts,
   desktopTestRows,
   desktopTestsByFolder,
   desktopTestsSearchValues,
@@ -233,10 +234,10 @@ const rows = computed(() => desktopTestRows(tree.value, isOpen));
 const searchValues = computed(() => desktopTestsSearchValues(tests.value));
 const watchedKeys = computed(() => new Set((watched.value?.cases ?? []).map(desktopRunCaseKey)));
 
-/** A project with no open nodes kept opens on its folders, its specs folded. */
+/** A project with no open nodes kept opens on its folders, its specs folded, once no filter is on. */
 watch(tree, (nodes) => {
   const id = projectId.value;
-  if (id === null || !answer.value || keptOpen.value[id] || !nodes.length) return;
+  if (id === null || !answer.value || filtering.value || keptOpen.value[id] || !nodes.length) return;
   setOpen(new Set(desktopContainerKeys(nodes, (node) => node.kind === 'folder')));
 });
 
@@ -245,11 +246,14 @@ watch([query, shown], () => {
   folded.value = new Set();
 });
 
-/** Keeps the open nodes, and those of the project. */
+/** Keeps the open nodes, and those of the project the tree still holds. */
 function setOpen(next: Set<string>) {
   open.value = next;
   const id = projectId.value;
-  if (id !== null) keptOpen.value = { ...keptOpen.value, [id]: [...next].slice(0, MAX_KEPT_OPEN) };
+  if (id === null) return;
+  const held = new Set(desktopContainerKeys(tree.value));
+  const kept = [...next].filter((key) => held.has(key)).slice(-MAX_KEPT_OPEN);
+  keptOpen.value = { ...keptOpen.value, [id]: kept };
 }
 
 /** Opens or folds the nodes, in the set the filters read. */
@@ -298,7 +302,11 @@ async function start(key: string, cases: DesktopRunCase[], started: string) {
 
 const run = (node: DesktopTestNode) => void start(node.key, node.cases, `${node.label} runs.`);
 
-const runAllCases = computed(() => desktopRunAllCases(tree.value, filtering.value));
+/** The tests each node holds without filters, while one is on. */
+const wholeCounts = computed(() =>
+  filtering.value ? desktopTestCounts(desktopTestsByFolder(desktopTestsTree(tests.value))) : null,
+);
+const runAllCases = computed(() => desktopRunAllCases(tree.value, wholeCounts.value));
 const runAllLabel = computed(() => (filtering.value ? 'Run shown' : 'Run all'));
 const runAllTitle = computed(() => {
   if (runAllCases.value.length > MAX_RUN_CASES) {
@@ -387,7 +395,6 @@ const SKELETON = [
           size="xs"
           color="neutral"
           variant="outline"
-          icon="i-lucide-play"
           class="mr-1"
           :loading="starting === RUN_ALL"
           :disabled="!runAllCases.length || runAllCases.length > MAX_RUN_CASES || starting !== null"

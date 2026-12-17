@@ -21,13 +21,14 @@ anew.
 - **A click on a row folds or unfolds it**, and the arrow keys move through the tree, as the
   [keyboard shortcuts](/reference/keyboard-shortcuts#tests-panel) list. **Unfold all** and **Fold all** sit by the
   title. The panel keeps the rows left open for each project; a project shown the first time opens its folders.
-- **A row's actions show under the pointer and on the row that holds the focus**: **Open in the editor** opens its spec
-  at its line, as the dashboard's file links do, **Run on change** and **Run**. A right-click, or a long press, opens
-  the same actions in a menu, with **Copy the title** and **Copy the path**, and unfolds or folds everything under the
-  row.
+- **A row's actions show under the pointer, on the row that holds the focus, and always on a touch screen**: **Open in
+  the editor**, on any row but a folder, opens its spec at its line as the dashboard's file links do, then **Run on
+  change** and **Run**. A right-click, or a long press, opens the same actions in a menu, with **Copy the title** on a
+  test or a describe, **Copy the path** on any row but a folder, and, on a row with rows under it, unfolding or
+  folding everything under it.
 - **Each row says how it stands.** A dot shows a test's last result here and how long its last attempt took, its
-  pauses left out; a spinner, a test a run of this window runs now. A folder, a spec or a describe shows its worst
-  result, its failed tests and how many tests it holds.
+  pauses left out; a spinner, a test a run of this window runs now, or a row holding one. A folder, a spec or a
+  describe shows its worst result, its failed tests and how many tests it holds.
 - **Drag the panel's edge to resize it**, or move it with the arrow keys once it has the focus; a double-click puts it
   back. In a narrow window the panel sits above the runs, and its bottom edge sets its height.
 
@@ -42,8 +43,9 @@ again** asks the team instance again too.
 **Run**, on a folder, a spec, a describe or a test, runs it in the [Local runs tray](./local-runs-tray), as a run you
 start there, its failures held. It runs in the projects the panel shows of it: when the search or a chip leaves out
 some of its tests' projects, in each project shown alone, and **Run on change** keeps it in those. **Run all** runs
-every test of the folder, or **Run shown**, while the search or a chip leaves tests out, each test shown. One run takes
-500 specs or tests at most: run a folder or a search under it.
+every test of the folder; while the search or a chip leaves tests out, **Run shown** runs each folder, spec or
+describe whose tests are all shown, and each other test shown. One run takes 500 cases at most, a case being a node
+once for each project it runs in alone: run a folder or a search under it.
 
 ## Run on change
 

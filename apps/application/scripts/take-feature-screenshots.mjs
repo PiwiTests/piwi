@@ -9769,7 +9769,9 @@ const SCENES = [
       for (const lane of [0, 1, 2, 3]) await frame(lane);
       for (const lane of [0, 1, 2, 3]) await tiles.nth(lane).locator('img').waitFor();
       const testsPanel = page.getByTestId('runs-window-tests');
-      const testRow = (name) => testsPanel.getByRole('treeitem', { name, exact: true });
+      // A row's name is its label, then how it stands ("cart.spec.ts, passed here, 4 tests").
+      const testRow = (label) =>
+        testsPanel.getByRole('treeitem', { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(,|$)`) });
       await testRow('checkout.spec.ts').click();
       await testRow('checkout').click();
       await testRow('cart.spec.ts').click();

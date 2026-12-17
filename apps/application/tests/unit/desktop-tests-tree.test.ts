@@ -9,6 +9,7 @@ import {
   desktopRunningTests,
   desktopShownCounts,
   desktopTeamResults,
+  desktopTestCounts,
   desktopTestResult,
   desktopTestRows,
   desktopTestsByFolder,
@@ -273,16 +274,20 @@ describe('the tests tree', () => {
     expect(checkout!.children[0]!.children.map((p) => p.running)).toEqual([1, 0]);
   });
 
-  test('runs every node with Run all, or each test the filters show, once each', () => {
+  test('runs every node with Run all, or each node the filters show whole, else each test they show, once each', () => {
     const tree = desktopTestsByFolder(desktopTestsTree([ADDS, PAYS, SIGNS]));
-    expect(desktopRunAllCases(tree, false)).toEqual([
+    const whole = desktopTestCounts(tree);
+    expect(desktopRunAllCases(tree, null)).toEqual([
       { file: 'tests/a-login.spec.ts', line: null, titles: null, project: null },
       { file: 'tests/cart.spec.ts', line: null, titles: null, project: null },
     ]);
-    const smoke = desktopTestsByFolder(desktopTestsTree([ADDS, PAYS, SIGNS], { matches: search('browser:firefox') }));
-    expect(desktopRunAllCases(smoke, true)).toEqual([
-      { file: 'tests/cart.spec.ts', line: 3, titles: ['adds'], project: 'firefox' },
-      { file: 'tests/cart.spec.ts', line: 8, titles: ['checkout', 'pays'], project: 'firefox' },
+    const firefox = desktopTestsByFolder(desktopTestsTree([ADDS, PAYS, SIGNS], { matches: search('browser:firefox') }));
+    expect(desktopRunAllCases(firefox, whole)).toEqual([
+      { file: 'tests/cart.spec.ts', line: null, titles: null, project: 'firefox' },
+    ]);
+    const adds = desktopTestsByFolder(desktopTestsTree([ADDS, PAYS, SIGNS], { matches: search('title:adds') }));
+    expect(desktopRunAllCases(adds, whole)).toEqual([
+      { file: 'tests/cart.spec.ts', line: 3, titles: ['adds'], project: null },
     ]);
   });
 

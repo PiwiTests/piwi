@@ -1,6 +1,6 @@
 ---
 title: Keyboard shortcuts
-description: "Every keyboard shortcut the dashboard registers: the command palette, the assistant, the go-to chords, failure inbox triage, the test lists' search, the keys of the image and element viewers, and Piwi Picker's Runs window."
+description: "Every keyboard shortcut the dashboard registers: the command palette, the assistant, the go-to chords, failure inbox triage, the test lists' search, the keys of the image and element viewers, Piwi Picker's Runs window and the desktop app's Tests panel."
 lang: en-US
 ---
 
@@ -62,7 +62,7 @@ On a run's worker tabs, the arrow keys, `Home` and `End` move between the worker
 ## Tests panel
 
 In the desktop app's [Tests panel](/features/desktop-tests-panel), on the row that holds the focus. A click folds or
-unfolds a folder, a spec or a describe, and a double-click runs a test.
+unfolds a row with rows under it, and a double-click runs a test, or a test in one project.
 
 | Keys | Action |
 |---|---|
@@ -70,7 +70,7 @@ unfolds a folder, a spec or a describe, and a double-click runs a test.
 | `Home` / `End` | First / last row |
 | `Page Down` / `Page Up` | A screen down / up |
 | `→` | Unfold the row; on an open row, go to its first row |
-| `←` | Fold the row; on a folded row, go to the row above it |
+| `←` | Fold the row; on a folded row or a test, go to the row it sits under |
 | `Space` | Fold or unfold the row |
 | `Enter` | Run the row |
 | Context menu key or `Shift` + `F10` | Open the row's menu |

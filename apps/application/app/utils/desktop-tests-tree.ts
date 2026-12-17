@@ -557,16 +557,34 @@ export function desktopContainerKeys(
   return keys;
 }
 
+/** How many tests each node with nodes under it holds, by its key. */
+export function desktopTestCounts(nodes: readonly DesktopTestNode[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  const walk = (list: readonly DesktopTestNode[]) => {
+    for (const node of list) {
+      if (!node.children.length) continue;
+      counts.set(node.key, node.tests);
+      walk(node.children);
+    }
+  };
+  walk(nodes);
+  return counts;
+}
+
 /**
- * What **Run all** takes: every node of the tree, or, while the filters leave some tests out, each test they show, in
+ * What **Run all** takes: every node of the tree, or, while the filters leave some tests out, each node whose tests
+ * they all show (`whole`, the tests each node holds without filters: `desktopTestCounts`), else each test they show, in
  * the projects they show of it.
  */
-export function desktopRunAllCases(nodes: readonly DesktopTestNode[], filtering: boolean): DesktopRunCase[] {
-  if (!filtering) return uniqueCases(nodes.flatMap((node) => node.cases));
+export function desktopRunAllCases(
+  nodes: readonly DesktopTestNode[],
+  whole: ReadonlyMap<string, number> | null,
+): DesktopRunCase[] {
+  if (!whole) return uniqueCases(nodes.flatMap((node) => node.cases));
   const cases: DesktopRunCase[] = [];
   const walk = (list: readonly DesktopTestNode[]) => {
     for (const node of list) {
-      if (node.kind === 'test') cases.push(...node.cases);
+      if (node.kind === 'test' || whole.get(node.key) === node.tests) cases.push(...node.cases);
       else walk(node.children);
     }
   };

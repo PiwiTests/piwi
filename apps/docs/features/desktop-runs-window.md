@@ -26,7 +26,7 @@ resident memory elsewhere). A Chromium the worker connects to at a `localhost` a
 machine's even when the port forwards elsewhere; a browser several workers share is left out of each.
 
 <figure>
-  <img src="/screenshots/desktop-runs-window.png" alt="The desktop app's Runs window during a run of four workers, its Tests panel on the left listing a linked folder's spec files, describes and tests with their last result, one test set to run on change: each worker a tile with its number, its test and its page live, a checkout cart on two and a sign-in form on two, and under them the run's timeline, one row of tests per worker, green for passed, red for failed, blue for running">
+  <img src="/screenshots/desktop-runs-window.png" alt="The desktop app's Runs window during a run of four workers, its Tests panel on the left listing a linked folder's tests under a tests folder, its result chips counting the tests, two specs and a describe open with each test's last result and duration, the tests running now spinning, one test set to run on change and another under the pointer showing its actions: each worker a tile with its number, its test and its page live, a checkout cart on two and a sign-in form on two, and under them the run's timeline, one row of tests per worker, green for passed, red for failed, blue for running">
   <figcaption>A run of four workers, each page live, the run's timeline under them.</figcaption>
 </figure>
 
