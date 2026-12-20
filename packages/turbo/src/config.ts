@@ -1,8 +1,7 @@
 // `withOptimizations`: the public levers, applied to a Playwright config.
-import { existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import type { PlaywrightTestConfig, PlaywrightTestProject } from '@playwright/test';
+import { defaultCacheRoot, privateFolder } from './cache-folder';
 import { enableCompileCache } from './compile-cache';
 import type { BlockRule } from './types';
 
@@ -37,8 +36,9 @@ export interface Optimizations {
    */
   reuseContext?: boolean;
   /**
-   * Node's compile cache for the test workers, which shortens their start: `true` caches in
-   * `node_modules/.cache/piwi-turbo-compile`, or the temporary folder without `node_modules`. The processes the runner
+   * Node's compile cache for the test workers, which shortens their start: `true` caches in the `compile` folder of
+   * the cache folder (`node_modules/.cache/piwi-turbo`, else a folder of this user's in the temporary folder, or
+   * `PIWI_TURBO_CACHE_DIR`), and not at all when other users can write to it. The processes the runner
    * starts (the web server, global setup) use it too. The runner has loaded Playwright before the config:
    * `NODE_COMPILE_CACHE` set in the environment caches its start too. Skipped when `NODE_V8_COVERAGE` or a compile cache
    * is already set.
@@ -178,10 +178,11 @@ function applySignIn(config: AnyConfig, signIn: NonNullable<Optimizations['signI
 
 const EXPERIMENTAL_RETRY_INTERVALS = [10, 20, 40, 50];
 
-/** The run folder's `node_modules/.cache`, else the system's temporary folder: never a new `node_modules`. */
-function defaultCompileCache(): string {
-  const modules = resolve('node_modules');
-  return existsSync(modules) ? join(modules, '.cache', 'piwi-turbo-compile') : join(tmpdir(), 'piwi-turbo-compile');
+/** The `compile` folder of the cache folder, or null when other users can write to it. */
+function defaultCompileCache(): string | null {
+  const root = defaultCacheRoot();
+  const folder = join(root, 'compile');
+  return privateFolder(root) && privateFolder(folder) ? folder : null;
 }
 
 function defined<T extends object>(options: T): Partial<T> {
@@ -272,8 +273,7 @@ export function withOptimizations<T extends AnyConfig>(config: T, given: Optimiz
   if (experimental.earlyInjection) use.earlyInjection = true;
   if (experimental.fastTraces) use.fastTraces = true;
   if (experimental.fastActions) use.fastActions = true;
-  if (options.compileCache) {
-    enableCompileCache(options.compileCache === true ? defaultCompileCache() : options.compileCache);
-  }
+  const compileCache = options.compileCache === true ? defaultCompileCache() : options.compileCache;
+  if (compileCache) enableCompileCache(compileCache);
   return result as T;
 }

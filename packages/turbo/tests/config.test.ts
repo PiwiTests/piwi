@@ -1,4 +1,4 @@
-import { mkdtempSync } from 'node:fs';
+import { chmodSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -264,6 +264,23 @@ describe('compileCache', () => {
     vi.stubEnv('NODE_COMPILE_CACHE', '/somewhere/else');
     withOptimizations({}, { preset: 'safe' });
     expect(process.env.NODE_COMPILE_CACHE).toBe('/somewhere/else');
+  });
+
+  test('caches in a folder of this user alone, and nowhere other users can write to', () => {
+    vi.stubEnv('NODE_DISABLE_COMPILE_CACHE', undefined);
+    vi.stubEnv('NODE_V8_COVERAGE', undefined);
+    vi.stubEnv('NODE_COMPILE_CACHE', undefined);
+    const root = mkdtempSync(join(tmpdir(), 'piwi-turbo-root-'));
+    vi.stubEnv('PIWI_TURBO_CACHE_DIR', root);
+    withOptimizations({}, { compileCache: true });
+    expect(process.env.NODE_COMPILE_CACHE).toBe(join(root, 'compile'));
+    if (!process.getuid) return;
+    vi.stubEnv('NODE_COMPILE_CACHE', undefined);
+    const shared = mkdtempSync(join(tmpdir(), 'piwi-turbo-shared-'));
+    chmodSync(shared, 0o777);
+    vi.stubEnv('PIWI_TURBO_CACHE_DIR', shared);
+    withOptimizations({}, { compileCache: true });
+    expect(process.env.NODE_COMPILE_CACHE).toBeUndefined();
   });
 
   test('stays off while coverage is collected', () => {
