@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   announceLiveRun,
+  clearOutputFile,
   emitResourceSummary,
   emitRunOutputs,
   ciBuildUrlFromMetadata,
@@ -82,6 +83,18 @@ describe('emitRunOutputs — universal output file', () => {
     fs.writeFileSync(badPath, 'x');
     // Treating an existing file as a directory parent must be swallowed.
     expect(() => emitRunOutputs(OUTPUT, silentLogger, path.join(badPath, 'child.json'), {})).not.toThrow();
+  });
+
+  it('removes the file an earlier run wrote, and nothing that is not a file', () => {
+    const file = path.join(tmpDir, 'piwi-run.json');
+    emitRunOutputs(OUTPUT, silentLogger, file, {});
+    clearOutputFile(file, silentLogger);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(() => clearOutputFile(file, silentLogger)).not.toThrow();
+    const folder = path.join(tmpDir, 'folder');
+    fs.mkdirSync(folder);
+    clearOutputFile(folder, silentLogger);
+    expect(fs.existsSync(folder)).toBe(true);
   });
 });
 

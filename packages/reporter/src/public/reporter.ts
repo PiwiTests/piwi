@@ -169,7 +169,7 @@ import {
   type LifecycleTally,
 } from '../internal/collect/resource-verdicts.js';
 import { Logger } from '../internal/support/logger.js';
-import { emitResourceSummary } from '../internal/support/ci-output.js';
+import { clearOutputFile, emitResourceSummary } from '../internal/support/ci-output.js';
 import { RunSampler } from '../internal/collect/process-sampler.js';
 import { LiveResources } from '../internal/streaming/live-resources.js';
 import { executionResources, resourceReportWire } from '../internal/collect/resource-wire.js';
@@ -882,6 +882,7 @@ export class PiwiDashboardReporter {
       this.logger.debug('List mode (--list) detected — no run registered or report uploaded.');
       return;
     }
+    clearOutputFile(this.options.outputFile, this.logger);
     // The tests a pass reuse plan skipped are the dashboard's reused results, not this run's: none is counted or sent.
     const tests = suite.allTests().filter((test) => !this.reusedTestIds.has(test.id));
     if (this.options.shardTimings && config.shard && config.shard.total > 1) {

@@ -79,36 +79,78 @@ Other:
 Exit codes: 0 satisfied, 1 violated, 2 could not evaluate, 3 inconclusive (an environment incident).
 `.trim();
 
-/** Read `--flag value` / `--flag=value`, or undefined when absent. */
-function readOption(argv: string[], name: string): string | undefined {
-  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value && !value.startsWith('--') ? value : undefined;
+/** The options that take a value. */
+const VALUE_OPTIONS = new Set([
+  '--run-id',
+  '--from-file',
+  '--server-url',
+  '--api-key',
+  '--require-tag',
+  '--max-failed',
+  '--max-new-regressions',
+  '--max-new-flaky',
+  '--max-quarantined',
+  '--require-selection',
+  '--max-leaks',
+  '--max-new-leaks',
+  '--max-reused',
+  '--require-executed',
+  '--max-uncovered-changes',
+  '--min-patch-coverage',
+]);
+/** The options that take none. */
+const FLAGS = new Set(['--fail-on-new-cluster', '--fail-on-flaky', '--json', '-h', '--help']);
+
+/** The command line read: each option's value, and the flags given. */
+interface ReadArgs {
+  values: Map<string, string>;
+  flags: Set<string>;
 }
 
-function readPercent(argv: string[], name: string): number | undefined {
-  const raw = readOption(argv, name)?.replace(/%$/, '');
+/** Read `--option value`, `--option=value` and the flags; an unknown option, or one missing its value, throws. */
+function readArgs(argv: string[]): ReadArgs {
+  const values = new Map<string, string>();
+  const flags = new Set<string>();
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    const eq = arg.startsWith('--') ? arg.indexOf('=') : -1;
+    const name = eq > 0 ? arg.slice(0, eq) : arg;
+    if (VALUE_OPTIONS.has(name)) {
+      const value = eq > 0 ? arg.slice(eq + 1) : argv[++i];
+      if (value === undefined || value.trim() === '' || (eq < 0 && value.startsWith('--'))) {
+        throw new Error(`${name} expects a value`);
+      }
+      values.set(name, value);
+    } else if (FLAGS.has(arg)) {
+      flags.add(arg);
+    } else if (arg.startsWith('-')) {
+      throw new Error(`unknown option ${arg}`);
+    } else {
+      throw new Error(`unexpected argument "${arg}"`);
+    }
+  }
+  return { values, flags };
+}
+
+function readPercent(args: ReadArgs, name: string): number | undefined {
+  const raw = args.values.get(name)?.trim().replace(/%$/, '');
   if (raw === undefined) return undefined;
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0 || n > 100)
+  if (raw === '' || !Number.isFinite(n) || n < 0 || n > 100)
     throw new Error(`${name} expects a percentage from 0 to 100, got "${raw}"`);
   return n;
 }
 
-function readCount(argv: string[], name: string): number | undefined {
-  const raw = readOption(argv, name);
+function readCount(args: ReadArgs, name: string): number | undefined {
+  const raw = args.values.get(name)?.trim();
   if (raw === undefined) return undefined;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0) throw new Error(`${name} expects a non-negative number, got "${raw}"`);
-  return Math.floor(n);
+  if (!/^\d+$/.test(raw)) throw new Error(`${name} expects a whole number of 0 or more, got "${raw}"`);
+  return Number(raw);
 }
 
 /** `--max-reused`: a count (`300`) or a share of the run's tests (`25%`). */
-function readReused(argv: string[]): { maxReused?: number; maxReusedPercent?: number } {
-  const raw = readOption(argv, '--max-reused');
+function readReused(args: ReadArgs): { maxReused?: number; maxReusedPercent?: number } {
+  const raw = args.values.get('--max-reused');
   if (raw === undefined) return {};
   const percent = /^(\d+(?:\.\d+)?)%$/.exec(raw.trim());
   if (percent) {
@@ -116,7 +158,15 @@ function readReused(argv: string[]): { maxReused?: number; maxReusedPercent?: nu
     if (n > 100) throw new Error(`--max-reused expects a percentage from 0 to 100, got "${raw}"`);
     return { maxReusedPercent: n };
   }
-  return { maxReused: readCount(argv, '--max-reused') };
+  return { maxReused: readCount(args, '--max-reused') };
+}
+
+/** A comma-separated list of tags, without their `@`. */
+function readTags(args: ReadArgs, name: string): string[] {
+  return (args.values.get(name) ?? '')
+    .split(',')
+    .map((tag) => tag.trim().replace(/^@+/, ''))
+    .filter(Boolean);
 }
 
 /** The run id the reporter wrote for this pipeline, if it left a file behind. */
@@ -124,7 +174,7 @@ function readRunIdFromFile(path: string): number | null {
   try {
     const parsed = JSON.parse(fs.readFileSync(path, 'utf-8')) as { runId?: unknown };
     const runId = Number(parsed.runId);
-    return Number.isFinite(runId) && runId > 0 ? runId : null;
+    return Number.isSafeInteger(runId) && runId > 0 ? runId : null;
   } catch {
     return null;
   }
@@ -132,8 +182,9 @@ function readRunIdFromFile(path: string): number | null {
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseGateArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[] = []): GateArgs {
+  const args = readArgs(argv);
   const connection = resolveCliConnection(
-    { serverUrl: readOption(argv, '--server-url'), apiKey: readOption(argv, '--api-key') },
+    { serverUrl: args.values.get('--server-url'), apiKey: args.values.get('--api-key') },
     env,
     dirs,
     'piwi gate',
@@ -141,38 +192,34 @@ export function parseGateArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: stri
   if (!connection)
     throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
 
-  let runId = Number(readOption(argv, '--run-id') ?? NaN);
-  if (!Number.isFinite(runId) || runId <= 0) {
-    const candidate = readOption(argv, '--from-file') ?? env.PIWI_OUTPUT_FILE ?? 'piwi-run.json';
-    runId = readRunIdFromFile(candidate) ?? NaN;
+  const given = args.values.get('--run-id')?.trim();
+  if (given !== undefined && !/^[1-9]\d*$/.test(given)) {
+    throw new Error(`--run-id expects a run id, a whole number above 0, got "${given}"`);
   }
-  if (!Number.isFinite(runId) || runId <= 0) {
+  const fromFile = args.values.get('--from-file');
+  const runId =
+    given !== undefined ? Number(given) : readRunIdFromFile(fromFile ?? env.PIWI_OUTPUT_FILE ?? 'piwi-run.json');
+  if (runId === null) {
     throw new Error(
-      'No run to evaluate — pass --run-id, or set PIWI_OUTPUT_FILE so the reporter records the run it submitted',
+      fromFile
+        ? `No run id in ${fromFile} — the reporter writes it there when the run reached the dashboard`
+        : 'No run to evaluate — pass --run-id, or set PIWI_OUTPUT_FILE so the reporter records the run it submitted',
     );
   }
 
-  const requireTags = (readOption(argv, '--require-tag') ?? '')
-    .split(',')
-    .map((tag) => tag.trim().replace(/^@+/, ''))
-    .filter(Boolean);
-
   const policy: GatePolicy = {
-    requireTags,
-    maxFailed: readCount(argv, '--max-failed'),
-    maxNewRegressions: readCount(argv, '--max-new-regressions'),
-    maxNewFlaky: readCount(argv, '--max-new-flaky'),
-    maxQuarantined: readCount(argv, '--max-quarantined'),
-    failOnNewCluster: argv.includes('--fail-on-new-cluster'),
-    failOnFlaky: argv.includes('--fail-on-flaky'),
-    requireSelection: readOption(argv, '--require-selection'),
-    maxLeaks: readCount(argv, '--max-leaks'),
-    maxNewLeaks: readCount(argv, '--max-new-leaks'),
-    ...readReused(argv),
-    requireExecuted: (readOption(argv, '--require-executed') ?? '')
-      .split(',')
-      .map((tag) => tag.trim().replace(/^@+/, ''))
-      .filter(Boolean),
+    requireTags: readTags(args, '--require-tag'),
+    maxFailed: readCount(args, '--max-failed'),
+    maxNewRegressions: readCount(args, '--max-new-regressions'),
+    maxNewFlaky: readCount(args, '--max-new-flaky'),
+    maxQuarantined: readCount(args, '--max-quarantined'),
+    failOnNewCluster: args.flags.has('--fail-on-new-cluster'),
+    failOnFlaky: args.flags.has('--fail-on-flaky'),
+    requireSelection: args.values.get('--require-selection'),
+    maxLeaks: readCount(args, '--max-leaks'),
+    maxNewLeaks: readCount(args, '--max-new-leaks'),
+    ...readReused(args),
+    requireExecuted: readTags(args, '--require-executed'),
   };
 
   return {
@@ -180,8 +227,8 @@ export function parseGateArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: stri
     apiKey: connection.apiKey,
     runId,
     policy,
-    maxUncoveredChanges: readCount(argv, '--max-uncovered-changes'),
-    minPatchCoverage: readPercent(argv, '--min-patch-coverage'),
+    maxUncoveredChanges: readCount(args, '--max-uncovered-changes'),
+    minPatchCoverage: readPercent(args, '--min-patch-coverage'),
   };
 }
 

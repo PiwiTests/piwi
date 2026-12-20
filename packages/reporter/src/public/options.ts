@@ -558,7 +558,8 @@ export interface PiwiDashboardOptions {
    * run URL into a custom email step). Any CI can read the file. GitHub Actions
    * step outputs / job summary and GitLab dotenv reports are emitted
    * automatically when running under those systems, regardless of this option.
-   * Can also be set with `PIWI_OUTPUT_FILE`.
+   * The file an earlier run left there is removed as the run begins, so a run that
+   * reaches no dashboard leaves none. Can also be set with `PIWI_OUTPUT_FILE`.
    */
   outputFile?: string;
   /** Enable verbose logging for debugging. Defaults to `false`. */
