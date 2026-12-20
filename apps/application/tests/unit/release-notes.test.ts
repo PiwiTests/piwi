@@ -1,5 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -27,5 +29,73 @@ describe('release-notes dedupe', () => {
       `* **ide:** reproduce and bisect team CI failures (${link('0588512')})`,
     ].join('\n');
     expect(dedupe(body)).toBe(body + '\n');
+  });
+});
+
+describe('release-notes apply', () => {
+  const changelog = [
+    '# Changelog',
+    '',
+    '## [0.2.0](https://github.com/PiwiTests/piwi/compare/v0.1.0...v0.2.0) (2026-07-02)',
+    '',
+    '### Features',
+    '',
+    `* **app:** add b (${link('2222222')})`,
+    '',
+    '## [0.1.0](https://github.com/PiwiTests/piwi/compare/v0.0.1...v0.1.0) (2026-07-01)',
+    '',
+    `* **app:** add a (${link('1111111')})`,
+    '',
+  ].join('\n');
+  const notes = [
+    'Adds b.',
+    '',
+    '## Features',
+    '',
+    `- **app:** add b (${link('2222222')})`,
+    '',
+    '<!-- notes:polished -->',
+  ];
+
+  const inTempDir = (run: (dir: string) => void) => {
+    const dir = mkdtempSync(join(tmpdir(), 'release-notes-'));
+    try {
+      writeFileSync(join(dir, 'CHANGELOG.md'), changelog);
+      writeFileSync(join(dir, 'notes.md'), notes.join('\n'));
+      run(dir);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+  const apply = (dir: string, ...flags: string[]) =>
+    execFileSync('node', [script, 'apply', 'v0.2.0', '--notes', 'notes.md', '--changelog-only', ...flags], {
+      cwd: dir,
+      env: { ...process.env, TMPDIR: dir },
+      stdio: 'ignore',
+    });
+
+  test('replaces the version section, demoting the headings under its header', () => {
+    inTempDir((dir) => {
+      apply(dir);
+      const text = readFileSync(join(dir, 'CHANGELOG.md'), 'utf8');
+      expect(text).toContain(
+        '## [0.2.0](https://github.com/PiwiTests/piwi/compare/v0.1.0...v0.2.0) (2026-07-02)\n\nAdds b.',
+      );
+      expect(text).toContain('### Features\n\n- **app:** add b');
+      expect(text).toContain(`## [0.1.0]`);
+      expect(text).toContain(`* **app:** add a (${link('1111111')})`);
+    });
+  });
+
+  test('writes a dry run to the preview only, never to CHANGELOG.md', () => {
+    inTempDir((dir) => {
+      const file = join(dir, 'CHANGELOG.md');
+      const past = new Date('2020-01-01T00:00:00Z');
+      utimesSync(file, past, past);
+      apply(dir, '--dry-run');
+      expect(statSync(file).mtimeMs).toBe(past.getTime());
+      expect(readFileSync(file, 'utf8')).toBe(changelog);
+      expect(readFileSync(join(dir, 'CHANGELOG.0.2.0.preview.md'), 'utf8')).toContain('<!-- notes:polished -->');
+    });
   });
 });
