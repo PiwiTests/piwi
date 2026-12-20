@@ -39,7 +39,11 @@ if (!process.env.HOST && !process.env.NITRO_HOST) process.env.HOST = '127.0.0.1'
 const host = process.env.NITRO_HOST || process.env.HOST
 const port = process.env.PORT || process.env.NITRO_PORT || '3000'
 console.log(`Starting Piwi on http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`)
-const loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host.toLowerCase())
+const bare = host.toLowerCase().replace(/^\[(.*)\]$/, '$1').replace(/\.$/, '')
+const loopback =
+  bare === 'localhost' ||
+  /^(::ffff:)?127(\.\d{1,3}){3}$/.test(bare) ||
+  /^(0{0,4}:){2,7}0{0,3}1$/.test(bare)
 const signInOn = process.env.PIWI_AUTH_ENABLED === 'true' || process.env.NUXT_AUTH_ENABLED === 'true'
 if (!loopback && !signInOn) {
   console.warn(
