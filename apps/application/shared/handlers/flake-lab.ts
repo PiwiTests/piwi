@@ -76,6 +76,7 @@ import {
   type FlakeVerifyVerdict,
 } from '../flake-lab';
 import { median } from '../utils/stats';
+import { isSpecFilter } from '../retry-command';
 
 export * from '../flake-lab';
 
@@ -415,7 +416,11 @@ async function loadTestRefs(db: DrizzleDB, ids: number[]): Promise<Map<number, F
     .select({ id: testCases.id, filePath: testCases.filePath, suitePath: testCases.suitePath, title: testCases.title })
     .from(testCases)
     .where(inArray(testCases.id, ids));
-  return new Map(rows.map((r) => [r.id, { file: r.filePath, title: r.title, suite: splitSuite(r.suitePath) }]));
+  return new Map(
+    rows
+      .filter((r) => isSpecFilter(r.filePath))
+      .map((r) => [r.id, { file: r.filePath, title: r.title, suite: splitSuite(r.suitePath) }]),
+  );
 }
 
 /**
@@ -441,6 +446,9 @@ export async function getFlakeExperimentPlan(
     .from(testCases)
     .where(eq(testCases.id, testCaseId));
   if (!tc) throw new FlakePlanUnavailable(404, 'Test case not found');
+  if (!isSpecFilter(tc.filePath)) {
+    throw new FlakePlanUnavailable(422, `The test's file "${tc.filePath}" is not a spec file path Playwright can run`);
+  }
 
   const [profile, history] = await Promise.all([
     getFlakeProfile(db, testCaseId, { now, summary: true }),

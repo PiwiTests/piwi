@@ -129,6 +129,17 @@ afterAll(() => {
 });
 
 describe('the reproduce plan', () => {
+  test('is refused for a test whose file Playwright would read as an option', async () => {
+    await db.insert(schema.testCases).values({ id: 20, projectId: 1, title: 'y', filePath: '--output=.' });
+    try {
+      await expect(lab.getFlakeExperimentPlan(db as never, 20, { now: NOW })).rejects.toMatchObject({
+        statusCode: 422,
+      });
+    } finally {
+      await db.delete(schema.testCases).where(eq(schema.testCases.id, 20));
+    }
+  });
+
   test('orders the arms by suspect rank after a control, in the plan-file shape', async () => {
     const plan = await lab.getFlakeExperimentPlan(db as never, FLAKY, { now: NOW });
     expect(plan.experimentId).toBeNull();
