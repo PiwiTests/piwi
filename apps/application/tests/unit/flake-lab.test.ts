@@ -352,6 +352,7 @@ describe('combining arms', () => {
 });
 
 const DELAY = [{ kind: 'delay', route: 'GET /api/cart', ms: 1800 }];
+const OPTION_COMPANION = [{ kind: 'alongside', test: { file: '--output=/tmp/piwi-flake', title: 'neighbor' } }];
 
 async function newExperiment(kind: 'reproduce' | 'verify' = 'reproduce'): Promise<string> {
   const plan = await lab.getFlakeExperimentPlan(db as never, FLAKY, { now: NOW, record: true, kind });
@@ -437,6 +438,15 @@ describe('recording results', () => {
         ],
       }),
     ).rejects.toMatchObject({ statusCode: 400 });
+    await expect(
+      lab.recordFlakeResults(db as never, 1, {
+        experimentId,
+        arms: [
+          control,
+          { id: 'suspect-1', conditions: OPTION_COMPANION, runs: 2, matchingFailures: 2, otherFailures: 0 },
+        ],
+      }),
+    ).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(/not a spec file path/) });
     await lab.recordFlakeResults(db as never, 1, { experimentId, arms: [control] });
     await expect(lab.recordFlakeResults(db as never, 1, { experimentId, arms: [control] })).rejects.toMatchObject({
       statusCode: 409,
@@ -580,6 +590,22 @@ describe('recording results', () => {
 });
 
 describe('verify', () => {
+  test('refuses to rerun an arm whose other test has a file Playwright reads as an option', async () => {
+    const stored = await db
+      .select({ id: schema.flakeArms.id, conditions: schema.flakeArms.conditions })
+      .from(schema.flakeArms);
+    await db.update(schema.flakeArms).set({ conditions: OPTION_COMPANION });
+    try {
+      await expect(lab.getFlakeExperimentPlan(db as never, FLAKY, { now: NOW, kind: 'verify' })).rejects.toMatchObject({
+        statusCode: 422,
+      });
+    } finally {
+      for (const arm of stored) {
+        await db.update(schema.flakeArms).set({ conditions: arm.conditions }).where(eq(schema.flakeArms.id, arm.id));
+      }
+    }
+  });
+
   test('reruns the reproducing arm for the D9 runs and judges the fix', async () => {
     const plan = await lab.getFlakeExperimentPlan(db as never, FLAKY, { now: NOW, record: true, kind: 'verify' });
     // The arm reproduced 3 of 4 (rate 0.75): ⌈ln 0.05 / ln 0.25⌉ = 3, so the floor of 5.
