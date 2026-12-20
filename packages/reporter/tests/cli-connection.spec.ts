@@ -7,6 +7,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { desktopTokenProof } from '@piwitests/core/desktop-proof';
 import { cliFetch, connectionFolders, resolveCliConnection } from '../src/internal/support/connection.js';
+import { fetchPlan } from '../src/internal/support/selection-client.js';
 
 describe('resolveCliConnection', () => {
   let dir: string;
@@ -232,6 +233,20 @@ describe('cliFetch', () => {
     ]);
   });
 
+  it('asks for the proof before a pass reuse plan is read with the desktop key', async () => {
+    const connection = desktopConnection();
+    const options = { serverUrl: connection.serverUrl, apiKey: connection.apiKey };
+    await expect(fetchPlan(options, 7, 9)).rejects.toThrow('piwi does not run');
+    expect(seen.map((r) => [r.url, r.key])).toEqual([
+      ['/api/health', undefined],
+      ['/api/projects/7/run-plans/9', 'pd_desktop'],
+    ]);
+    answer = async () => null;
+    seen.length = 0;
+    await expect(fetchPlan(options, 7, 9)).rejects.toThrow(/token is not sent/);
+    expect(seen.map((r) => [r.url, r.key])).toEqual([['/api/health', undefined]]);
+  });
+
   it('sends no key once the server stopped proving it, with no request failing in between', async () => {
     const connection = desktopConnection();
     const headers = { 'X-API-Key': connection.apiKey! };
@@ -298,10 +313,10 @@ describe('cliFetch', () => {
     expect(seen.every((r) => r.key === undefined)).toBe(true);
   });
 
-  it('follows no redirect of a request that carries the desktop key, and follows one of any other', async () => {
+  it('follows no redirect of a request that carries the desktop key, and takes no other key to another origin', async () => {
     const reached: Array<string | undefined> = [];
     const elsewhere = http.createServer((req, res) => {
-      reached.push(req.headers['x-api-key'] as string | undefined);
+      reached.push((req.headers['x-api-key'] ?? req.headers.authorization) as string | undefined);
       res.end('{}');
     });
     await new Promise<void>((resolve) => elsewhere.listen(0, '127.0.0.1', resolve));
@@ -315,9 +330,19 @@ describe('cliFetch', () => {
         res.end('{}');
         return;
       }
+      if (req.url === '/api/moved') {
+        res.writeHead(301, { Location: '/api/here' });
+        res.end();
+        return;
+      }
+      if (req.url === '/api/here') {
+        res.end('{}');
+        return;
+      }
       res.writeHead(302, { Location: target });
       res.end();
     });
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       const connection = desktopConnection();
       await expect(
@@ -327,7 +352,26 @@ describe('cliFetch', () => {
       expect((await cliFetch(`${connection.serverUrl}/api/b`, { headers: { 'X-API-Key': 'pd_other' } })).status).toBe(
         200,
       );
-      expect(reached).toEqual(['pd_other']);
+      expect(reached).toEqual([undefined]);
+      expect(errors).toHaveBeenCalledWith(expect.stringContaining('the API key is not sent there'));
+      expect(
+        (
+          await cliFetch(`${connection.serverUrl}/api/c`, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer pd_other', 'Content-Type': 'application/json' },
+            body: '{}',
+          })
+        ).status,
+      ).toBe(200);
+      expect(reached).toEqual([undefined, undefined]);
+      seen = [];
+      expect((await cliFetch(`${connection.serverUrl}/api/moved`, { headers: { 'X-API-Key': 'pd_other' } })).status).toBe(
+        200,
+      );
+      expect(seen.map((r) => [r.url, r.key])).toEqual([
+        ['/api/moved', 'pd_other'],
+        ['/api/here', 'pd_other'],
+      ]);
     } finally {
       await new Promise((resolve) => elsewhere.close(resolve));
     }

@@ -22,6 +22,7 @@ import { defaultDesktopConfigPath, readDesktopConfig, readDesktopToken } from '.
 import { readDotEnv } from '../config/dotenv.js';
 import { PIWI_DESKTOP_CONFIG_ENV, PIWI_ENV_KEYS, desktopAppMode } from '../config/env.js';
 import { DesktopNotProvenError } from '../transport/http-client.js';
+import { isLoopbackHost } from '../transport/loopback.js';
 import { wireHeaders, wireWarningFor } from '../transport/wire-check.js';
 import { detectCi } from './ci.js';
 
@@ -172,17 +173,88 @@ export async function failedAnswerText(line: string, response: Response): Promis
   return said ? `${line}: ${said}` : line;
 }
 
+/** The redirects a request that carries a key follows before it fails. */
+const MAX_REDIRECTS = 5;
+/** The origins already warned of: a key sent in plain text, or held back from a redirect. */
+const warnedOrigins = new Set<string>();
+
+function warnOnce(key: string, line: string): void {
+  if (warnedOrigins.has(key)) return;
+  warnedOrigins.add(key);
+  console.error(`piwi: ${line}`);
+}
+
+/** Whether a key may follow a redirect from `from` to `to`: the same origin, or the same host moved to https. */
+function keyFollows(from: URL, to: URL): boolean {
+  if (from.origin === to.origin) return true;
+  return (
+    from.protocol === 'http:' &&
+    to.protocol === 'https:' &&
+    from.hostname === to.hostname &&
+    (from.port === '' || from.port === '80') &&
+    to.port === ''
+  );
+}
+
+/**
+ * `fetch` that follows a redirect itself, its key headers (`X-API-Key`, `Authorization`) dropped on a redirect
+ * {@link keyFollows} refuses, and a 301 or 302 of a POST, or a 303, made a GET without a body, as `fetch` does.
+ */
+async function fetchKeepingKey(
+  input: string | URL,
+  init: RequestInit,
+): Promise<{ response: Response; redirected: boolean }> {
+  let target: string | URL = input;
+  let url = new URL(input);
+  let request: RequestInit = { ...init, redirect: 'manual' };
+  for (let hop = 0; ; hop++) {
+    const response = await fetch(target, request);
+    const location = response.headers.get('location');
+    if (response.status < 300 || response.status > 399 || response.status === 304 || !location) {
+      return { response, redirected: hop > 0 };
+    }
+    await response.body?.cancel().catch(() => undefined);
+    if (hop === MAX_REDIRECTS) throw new TypeError(`${String(input)} redirected more than ${MAX_REDIRECTS} times`);
+    const next = new URL(location, url);
+    const headers = new Headers(request.headers);
+    if (!keyFollows(url, next) && (headers.has('x-api-key') || headers.has('authorization'))) {
+      headers.delete('x-api-key');
+      headers.delete('authorization');
+      warnOnce(
+        `redirect ${url.origin} ${next.origin}`,
+        `${url.origin} redirected to ${next.origin}: the API key is not sent there. Point the dashboard URL at ${next.origin} if it is your dashboard.`,
+      );
+    }
+    const method = (request.method ?? 'GET').toUpperCase();
+    const toGet =
+      response.status === 303
+        ? method !== 'GET' && method !== 'HEAD'
+        : [301, 302].includes(response.status) && method === 'POST';
+    if (toGet) {
+      headers.delete('content-type');
+      headers.delete('content-length');
+      request = { ...request, method: 'GET', body: undefined };
+    }
+    request = { ...request, headers };
+    url = next;
+    target = next.href;
+  }
+}
+
 /**
  * `fetch` for the commands. A request that carries the desktop app's key, in `X-API-Key` or as a bearer token, goes
  * out only after the server behind the URL proved it holds that key, a proof of its own for each request; otherwise it
- * throws and nothing is sent, and a redirect is not followed. Any other request is `fetch`. Each request names the wire
- * version the commands speak, and a gap with the dashboard is told on stderr, once per dashboard.
+ * throws and nothing is sent, and a redirect is not followed. Any other key follows a redirect only to the same origin
+ * (or the same host on https), and is told on stderr, once per dashboard, when it goes in plain `http:` to another
+ * machine. Each request names the wire version the commands speak, and a gap with the dashboard is told on stderr,
+ * once per dashboard.
  */
 export async function cliFetch(input: string | URL, init?: RequestInit): Promise<Response> {
   const headers = new Headers(init?.headers);
   const keys = [headers.get('x-api-key'), /^Bearer\s+(.+)$/i.exec(headers.get('authorization') ?? '')?.[1]];
+  const sentKeys = new Set(keys.filter((value): value is string => !!value));
   let carriesDesktopKey = false;
-  for (const key of new Set(keys.filter((value): value is string => !!value))) {
+  for (const key of sentKeys) {
     const target = keyAt(String(input), key);
     if (!desktopKeys.has(target)) continue;
     carriesDesktopKey = true;
@@ -190,16 +262,24 @@ export async function cliFetch(input: string | URL, init?: RequestInit): Promise
     const proof = await proofsInFlight(target, () => proveDesktopServer(serverUrl, key));
     if (proof !== 'proven') throw new DesktopNotProvenError(serverUrl, proof);
   }
-  const response = await fetch(input, {
-    ...init,
-    headers: withWireHeader(init?.headers),
-    ...(carriesDesktopKey ? { redirect: 'error' as const } : {}),
-  });
+  const url = new URL(input);
+  if (sentKeys.size > 0 && url.protocol === 'http:' && !isLoopbackHost(url.hostname)) {
+    warnOnce(
+      `plain ${url.origin}`,
+      `${url.origin} uses plaintext http:// — the API key goes unencrypted. Use https:// for any non-local dashboard.`,
+    );
+  }
+  const request = { ...init, headers: withWireHeader(init?.headers) };
+  const { response, redirected } = carriesDesktopKey
+    ? { response: await fetch(input, { ...request, redirect: 'error' }), redirected: false }
+    : sentKeys.size > 0
+      ? await fetchKeepingKey(input, request)
+      : { response: await fetch(input, request), redirected: false };
   const wireWarning = wireWarningFor(
     String(input),
     response.status,
     response.headers.get(WIRE_HEADER),
-    response.redirected,
+    redirected || response.redirected,
   );
   if (wireWarning) console.error(`piwi: ${wireWarning}`);
   return response;
