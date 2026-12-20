@@ -55,7 +55,8 @@ Written to `piwi.env` (`PIWI_DOTENV_FILE` to change it), which a later job inher
 
 ## The output file
 
-Written where `outputFile` (or `PIWI_OUTPUT_FILE`) names, on any CI:
+Written where `outputFile` (or `PIWI_OUTPUT_FILE`) names, on any CI. The reporter removes it as a run begins, so a run
+that reached no dashboard leaves none, never an earlier run's:
 
 ```json
 {

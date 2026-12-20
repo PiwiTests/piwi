@@ -59,10 +59,21 @@ if (existsSync(libsqlDir)) {
   }
 }
 
-// Pin sharp + @libsql/client to the versions the app was built against.
-const appPkg = JSON.parse(readFileSync(resolve(repoRoot, 'application/package.json'), 'utf8'));
-const sharpVer = appPkg.dependencies.sharp;
-const libsqlVer = appPkg.dependencies['@libsql/client'];
+// Pin sharp, @libsql/client and the libsql packages it loads (whose version picks
+// the native binding) to the exact versions the app was built against: the
+// repository's lockfile.
+const lock = JSON.parse(readFileSync(resolve(repoRoot, '../package-lock.json'), 'utf8'));
+const locked = (name) => {
+  const version = lock.packages?.[`node_modules/${name}`]?.version;
+  if (!version) {
+    console.error(`[stage] ${name} is not in package-lock.json: run npm install at the repository root`);
+    process.exit(1);
+  }
+  return version;
+};
+const pinned = Object.fromEntries(
+  ['sharp', '@libsql/client', '@libsql/core', 'libsql'].map((name) => [name, locked(name)]),
+);
 
 writeFileSync(
   join(dest, 'package.json'),
@@ -70,7 +81,7 @@ writeFileSync(
     {
       name: 'piwi-app-server',
       private: true,
-      dependencies: { sharp: sharpVer, '@libsql/client': libsqlVer },
+      dependencies: pinned,
     },
     null,
     2,
@@ -78,7 +89,9 @@ writeFileSync(
 );
 
 console.log(
-  `[stage] Installing native modules for ${process.platform}/${process.arch}: sharp@${sharpVer}, @libsql/client@${libsqlVer}`,
+  `[stage] Installing native modules for ${process.platform}/${process.arch}: ${Object.entries(pinned)
+    .map(([name, version]) => `${name}@${version}`)
+    .join(', ')}`,
 );
 execSync('npm install --omit=dev --ignore-scripts --no-audit --no-fund', {
   cwd: dest,

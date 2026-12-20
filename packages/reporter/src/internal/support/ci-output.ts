@@ -102,9 +102,28 @@ export function emitRunOutputs(
 ): void {
   logger.info(`View run: ${shownUrl(output.runUrl, env)}`);
 
-  if (outputFile) writeOutputFile(outputFile, output, logger);
-  if (env.GITHUB_ACTIONS) emitGitHubActions(output, env, logger);
-  if (env.GITLAB_CI) emitGitLabDotenv(output, env, logger);
+  const runId = dashboardId(output.runId);
+  if (runId === null) {
+    logger.warn(
+      `The dashboard answered a run id that is not a number (${JSON.stringify(output.runId)}): no run outputs written`,
+    );
+    return;
+  }
+  const checked: RunOutput = { ...output, runId, projectId: dashboardId(output.projectId) };
+  if (outputFile) writeOutputFile(outputFile, checked, logger);
+  if (env.GITHUB_ACTIONS) emitGitHubActions(checked, env, logger);
+  if (env.GITLAB_CI) emitGitLabDotenv(checked, env, logger);
+}
+
+/** A dashboard id as the outputs write it: a whole number from the dashboard's answer, else null. */
+function dashboardId(value: unknown): number | null {
+  const text = typeof value === 'number' || typeof value === 'string' ? String(value) : '';
+  return /^\d{1,15}$/.test(text) ? Number(text) : null;
+}
+
+/** A value of a `key=value` line: carriage returns and line feeds would start a line of their own. */
+function lineValue(value: string): string {
+  return value.replace(/[\r\n]/g, '');
 }
 
 /**
@@ -124,6 +143,25 @@ function shownUrl(url: string, env: NodeJS.ProcessEnv): string {
 /** A value of a GitHub Actions workflow command, its `%`, carriage returns and line feeds escaped. */
 function workflowCommandValue(value: string): string {
   return value.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
+}
+
+/**
+ * Remove the `outputFile` an earlier run left, as a run begins: a step that reads it after a run that wrote none (the
+ * dashboard did not answer, the reporter was off) finds no file, never the earlier run's id.
+ */
+export function clearOutputFile(file: string | undefined, logger: Logger): void {
+  if (!file) return;
+  try {
+    if (!fs.lstatSync(file).isFile()) return;
+  } catch {
+    return;
+  }
+  try {
+    fs.rmSync(file);
+    logger.debug(`Removed the ${file} an earlier run wrote.`);
+  } catch (error) {
+    logger.warn(`Could not remove the ${file} an earlier run wrote (${errorMessage(error)}): it names that run.`);
+  }
 }
 
 /** Portable machine-readable output: a JSON file readable by any CI system. */
@@ -180,7 +218,7 @@ function emitGitHubActions(output: RunOutput, env: NodeJS.ProcessEnv, logger: Lo
   if (env.GITHUB_OUTPUT) {
     appendFileLines(
       env.GITHUB_OUTPUT,
-      pairs.map(([k, v]) => `${k}=${v}`),
+      pairs.map(([k, v]) => `${k}=${lineValue(v)}`),
       logger,
       'step output',
     );
@@ -234,7 +272,7 @@ function emitGitLabDotenv(output: RunOutput, env: NodeJS.ProcessEnv, logger: Log
   if (output.projectId != null) lines.push(`PIWI_PROJECT_ID=${output.projectId}`);
   if (output.ciBuildUrl) lines.push(`PIWI_CI_BUILD_URL=${output.ciBuildUrl}`);
   try {
-    fs.writeFileSync(file, lines.join('\n') + '\n');
+    fs.writeFileSync(file, lines.map(lineValue).join('\n') + '\n');
     logger.info(`Wrote GitLab dotenv report to ${file} (declare it as artifacts:reports:dotenv)`);
   } catch (error) {
     logger.warn(`Failed to write GitLab dotenv file '${file}': ${errorMessage(error)}`);

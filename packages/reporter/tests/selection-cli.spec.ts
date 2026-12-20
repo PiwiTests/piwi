@@ -7,6 +7,7 @@ import type * as ChildProcess from 'node:child_process';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { parseSelectArgs, parseDuration, runRun, runSelect } from '../src/cli/select.js';
 import { readSelectionStamp } from '../src/internal/support/selection-env.js';
+import { selectionArgsRefusal } from '../src/internal/support/selection-client.js';
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof ChildProcess>();
@@ -115,6 +116,23 @@ describe('readSelectionStamp', () => {
   });
 });
 
+describe('selectionArgsRefusal', () => {
+  it('lets spec filters and grep patterns through', () => {
+    expect(selectionArgsRefusal(['tests/a.spec.ts:3', 'b.spec.ts'])).toBeNull();
+    expect(selectionArgsRefusal(['--grep', '(^| )adds to cart$', '-g', 'x', '--grep-invert', '-y'])).toBeNull();
+    expect(selectionArgsRefusal(['--grep=checkout'])).toBeNull();
+    expect(selectionArgsRefusal([])).toBeNull();
+  });
+
+  it('refuses any other option, a pattern option without its pattern and what is not a list of strings', () => {
+    expect(selectionArgsRefusal(['--output=/tmp/x'])).toContain('--output=/tmp/x');
+    expect(selectionArgsRefusal(['-c', 'other.config.ts'])).toContain('-c');
+    expect(selectionArgsRefusal(['a.spec.ts', '--grep'])).toBe('--grep has no pattern');
+    expect(selectionArgsRefusal(['a.spec.ts', 3])).not.toBeNull();
+    expect(selectionArgsRefusal('a.spec.ts')).not.toBeNull();
+  });
+});
+
 describe('runRun', () => {
   const env = { PIWI_DASHBOARD_URL: 'https://dash.example', PIWI_API_KEY: 'k' };
   const RESOLUTION = {
@@ -202,6 +220,26 @@ describe('runRun', () => {
     expect(await runRun(['smoke', '--project', 'web', '--', '--workers=1'], env)).toBe(0);
     expect(lastSpawn().args).toEqual(['--workers=1']);
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('no cached resolution, running the full suite'));
+  });
+
+  it('never passes Playwright an option the dashboard answered, nor caches it', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url.endsWith('/api/projects/menu')) {
+          return new Response(JSON.stringify({ items: [{ id: 7, name: 'Web' }] }), { status: 200 });
+        }
+        const materialization = { format: 'args', args: ['a.spec.ts:3', '--output=/tmp/elsewhere'], command: '' };
+        return new Response(JSON.stringify({ ...RESOLUTION, materialization }), { status: 200 });
+      }),
+    );
+    expect(await runRun(['smoke', '--project', 'web'], env)).toBe(0);
+    expect(lastSpawn().args).toEqual([]);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('"--output=/tmp/elsewhere" is not a test filter'));
+
+    dashboard(false);
+    expect(await runRun(['smoke', '--project', 'web'], env)).toBe(0);
+    expect(lastSpawn().args).toEqual([]);
   });
 
   it('keeps an id and a name for the same project apart', async () => {

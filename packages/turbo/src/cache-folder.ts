@@ -17,8 +17,10 @@ export function cacheRoot(cwd: string, exists: (path: string) => boolean, tempor
 
 /** This run's cache folder: `PIWI_TURBO_CACHE_DIR`, else the one `cacheRoot` finds from the working folder. */
 export function defaultCacheRoot(): string {
+  const set = process.env.PIWI_TURBO_CACHE_DIR;
+  if (set !== undefined) return resolve(set);
   const user = String(process.getuid?.() ?? userInfo().username);
-  return resolve(process.env.PIWI_TURBO_CACHE_DIR ?? cacheRoot(process.cwd(), existsSync, tmpdir(), user));
+  return resolve(cacheRoot(process.cwd(), existsSync, tmpdir(), user));
 }
 
 /**

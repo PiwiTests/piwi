@@ -110,7 +110,7 @@ export class ServerStepResolver implements StepResolver {
       method: 'POST',
       headers: { ...wireHeaders(), ...headers },
       body: JSON.stringify(request),
-      ...(carriesDesktopToken ? { redirect: 'error' as const } : {}),
+      ...(this.apiKey ? { redirect: 'error' as const } : {}),
     });
     if (!res.ok) {
       const body = (await res.json().catch(() => ({}))) as { message?: string };

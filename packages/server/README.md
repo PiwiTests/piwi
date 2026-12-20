@@ -70,7 +70,8 @@ The server listens on `127.0.0.1` only: with authentication off, anyone who reac
 administrator. To serve other machines, set `HOST=0.0.0.0` only after the first steps of the
 [production checklist](https://piwitests.dev/operate/production-checklist#before-you-expose-it):
 authentication with `PIWI_AUTH_ENABLED=true`, `PIWI_AUTH_SECRET` and `PIWI_SETUP_TOKEN`, the encryption
-key, and HTTPS in front, since browser sign-in over plain `http://` works only on `localhost`.
+key, and HTTPS in front, since browser sign-in over plain `http://` works only on `localhost`. Started with another
+`HOST` and authentication off, the server says so in a warning as it starts.
 
 ## Sending results
 

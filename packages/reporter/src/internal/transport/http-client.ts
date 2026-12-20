@@ -8,6 +8,7 @@ import { RUN_TOKEN_HEADER } from '@piwitests/core/wire';
 import { Logger } from '../support/logger.js';
 import { READ_ONLY_CODE, refusalCode } from '@piwitests/core/refusal';
 import { wireHeaders, wireWarningFor } from './wire-check.js';
+import { isLoopbackHost } from './loopback.js';
 
 export { FormData };
 
@@ -226,11 +227,7 @@ export class HttpClient {
     } catch {
       return; // a malformed URL surfaces on the first request instead
     }
-    if (url.protocol !== 'http:') return;
-    const host = url.hostname.toLowerCase();
-    const isLoopback =
-      host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1' || host === '::1' || host === '[::1]';
-    if (isLoopback) return;
+    if (url.protocol !== 'http:' || isLoopbackHost(url.hostname)) return;
     this.logger.warn(
       `Dashboard URL ${this.serverUrl} uses plaintext http:// — the API key and captured test data are transmitted unencrypted. Use https:// for any non-local server.`,
     );

@@ -134,8 +134,43 @@ describe('parseGateArgs', () => {
 
   it('rejects a negative or non-numeric threshold', () => {
     const base = ['--server-url', 'https://x.example.com', '--run-id', '1'];
-    expect(() => parseGateArgs([...base, '--max-failed', '-1'], EMPTY_ENV)).toThrow(/non-negative/);
-    expect(() => parseGateArgs([...base, '--max-failed', 'lots'], EMPTY_ENV)).toThrow(/non-negative/);
+    expect(() => parseGateArgs([...base, '--max-failed', '-1'], EMPTY_ENV)).toThrow(/whole number of 0 or more/);
+    expect(() => parseGateArgs([...base, '--max-failed', 'lots'], EMPTY_ENV)).toThrow(/whole number of 0 or more/);
+    expect(() => parseGateArgs([...base, '--max-failed', '1.5'], EMPTY_ENV)).toThrow(/whole number of 0 or more/);
+  });
+
+  it('refuses an unknown option, an option without its value and a stray argument', () => {
+    const base = ['--server-url', 'https://x.example.com', '--run-id', '1'];
+    expect(() => parseGateArgs([...base, '--max-new-regression', '0'], EMPTY_ENV)).toThrow(
+      'unknown option --max-new-regression',
+    );
+    expect(() => parseGateArgs([...base, '--max-failed'], EMPTY_ENV)).toThrow('--max-failed expects a value');
+    expect(() => parseGateArgs([...base, '--max-failed', '--fail-on-flaky'], EMPTY_ENV)).toThrow(
+      '--max-failed expects a value',
+    );
+    expect(() => parseGateArgs([...base, '--max-failed='], EMPTY_ENV)).toThrow('--max-failed expects a value');
+    expect(() => parseGateArgs([...base, '0'], EMPTY_ENV)).toThrow('unexpected argument "0"');
+  });
+
+  it('refuses an option given twice, and skips an empty argument', () => {
+    const base = ['--server-url', 'https://x.example.com', '--run-id', '1'];
+    expect(() => parseGateArgs([...base, '--max-failed', '0', '--max-failed=50'], EMPTY_ENV)).toThrow(
+      '--max-failed is given twice',
+    );
+    expect(() => parseGateArgs([...base, '--require-tag', 'smoke', '--require-tag', 'critical'], EMPTY_ENV)).toThrow(
+      /--require-tag is given twice: list the tags once/,
+    );
+    expect(parseGateArgs([...base, '--max-failed', '0', ''], EMPTY_ENV).policy.maxFailed).toBe(0);
+  });
+
+  it('refuses a --run-id that is not a run id, rather than reading the output file', () => {
+    const file = writeOutputFile({ runId: 42 });
+    const env = { PIWI_OUTPUT_FILE: file } as NodeJS.ProcessEnv;
+    for (const id of ['abc', '0', '1.5', '-3', '99999999999999999999']) {
+      expect(() => parseGateArgs(['--server-url', 'https://x.example.com', `--run-id=${id}`], env)).toThrow(
+        /--run-id expects a run id/,
+      );
+    }
   });
 
   it('reads the warn-only patch coverage minimum as a percentage', () => {
@@ -177,7 +212,7 @@ describe('parseGateArgs', () => {
     ];
     for (const file of cases) {
       expect(() => parseGateArgs(['--server-url', 'https://x.example.com', '--from-file', file], EMPTY_ENV)).toThrow(
-        /No run to evaluate/,
+        `No run id in ${file}`,
       );
     }
   });
@@ -358,6 +393,19 @@ describe('runGate exit codes', () => {
   // report success, or a misconfigured pipeline waves every merge through.
   it('exits 2 when the arguments are unusable', async () => {
     expect(await runGate(['--run-id', '1'], EMPTY_ENV)).toBe(2);
+  });
+
+  it('exits 2 for an option missing its value, without asking the dashboard', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      expect(await runGate(['--server-url', 'https://x.example.com', '--run-id', '1', '--max-failed'], EMPTY_ENV)).toBe(2);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      vi.restoreAllMocks();
+    }
   });
 
   it('exits 2 when the dashboard cannot be reached', async () => {

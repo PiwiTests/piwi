@@ -81,7 +81,7 @@ export PIWI_DASHBOARD_URL="https://piwi.example.com"   # the authoring server
 export PIWI_API_KEY="…"                                # a key with upload rights
 export PIWI_AI=resolve
 
-npx playwright test           # or: npx piwi ai resolve --grep "sign in"
+npx playwright test           # or: npx @piwitests/reporter ai resolve --grep "sign in"
 ```
 
 `piwi ai resolve` runs the suite in resolve mode for you (forcing `--workers=1` so authoring is serial). Once it finishes, review and **commit** the generated files.

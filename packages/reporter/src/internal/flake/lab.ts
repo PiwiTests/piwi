@@ -94,6 +94,28 @@ function overlaps(a: FlakeResultLine, b: FlakeResultLine): boolean {
   return a.startedAt < b.startedAt + b.duration && b.startedAt < a.startedAt + a.duration;
 }
 
+/** An arm id a file name can hold as it is: it names the arm's plan and results files. */
+const ARM_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** A file path Playwright reads as a test filter: Playwright would read one starting with `-` as an option. */
+function isSpecPath(file: unknown): file is string {
+  return typeof file === 'string' && file.length > 0 && !file.startsWith('-');
+}
+
+/**
+ * Why a plan cannot run, or null: a test or companion file that is not a spec file path, or an arm id that is not a
+ * plain name.
+ */
+export function planRefusal(plan: Pick<LabPlan, 'test' | 'control' | 'arms' | 'combined'>): string | null {
+  const arms = [plan.control, ...plan.arms, ...(plan.combined ? [plan.combined] : [])];
+  const companions = arms.flatMap((arm) => workerCondition(arm.conditions)?.test ?? []);
+  for (const test of [plan.test, ...companions]) {
+    if (!isSpecPath(test.file)) return `its test file "${String(test.file)}" is not a spec file path`;
+  }
+  const arm = arms.find((a) => typeof a.id !== 'string' || !ARM_ID.test(a.id));
+  return arm ? `its arm id "${String(arm.id)}" is not a plain name` : null;
+}
+
 /** The `alongside` or `after` condition of an arm, if any. */
 function workerCondition(conditions: FlakeCondition[]): FlakeAlongsideCondition | FlakeAfterCondition | null {
   for (const c of conditions) if (c.kind === 'alongside' || c.kind === 'after') return c;
@@ -202,6 +224,8 @@ export function playwrightArgs(test: FlakePlanTest, arm: Pick<LabArm, 'condition
   const companion = workerCondition(arm.conditions);
   const tests: FlakeTestRef[] = companion ? [test, companion.test] : [test];
   const files = [...new Set(tests.map((t) => t.file))];
+  const option = files.find((file) => !isSpecPath(file));
+  if (option !== undefined) throw new Error(`"${option}" is not a spec file path`);
   const args = [...files, '--grep', grepFor(tests), `--repeat-each=${repeat}`, '--retries=0'];
   const alongside = companion?.kind === 'alongside';
   args.push(`--workers=${alongside ? 2 : 1}`);

@@ -217,6 +217,22 @@ describe('piwi preflight', () => {
     expect(out.join('\n')).toContain('Edited 1 file:');
   });
 
+  it('--fix edits no call site the index places outside the repository', async () => {
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-preflight-outside-'));
+    fs.writeFileSync(path.join(outside, 'checkout.page.ts'), PAGE_OBJECT);
+    const site = `${path.relative(dir, outside).split(path.sep).join('/')}/checkout.page.ts:4:16`;
+    const uses = INDEX.locators[0]!.uses;
+    INDEX.locators[0]!.uses = uses.map((use) => ({ ...use, callSites: [site] }));
+    try {
+      expect(await run('--fix', '--json')).toBe(0);
+      expect(JSON.parse(out.join('\n')).breaks[0].sites).toEqual([{ callSite: site, action: 'elsewhere' }]);
+      expect(fs.readFileSync(path.join(outside, 'checkout.page.ts'), 'utf-8')).toBe(PAGE_OBJECT);
+    } finally {
+      INDEX.locators[0]!.uses = uses;
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
   it('--strict exits 1 while a likely break is left unfixed', async () => {
     expect(await run('--strict')).toBe(1);
     // The coupon break needs a hand edit, so --fix alone does not clear --strict.

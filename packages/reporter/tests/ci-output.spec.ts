@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   announceLiveRun,
+  clearOutputFile,
   emitResourceSummary,
   emitRunOutputs,
   ciBuildUrlFromMetadata,
@@ -13,6 +14,8 @@ import {
 } from '../src/internal/support/ci-output.js';
 import type { FailureLink } from '../src/internal/support/failure-links.js';
 import { Logger } from '../src/internal/support/logger.js';
+import { PiwiDashboardReporter } from '../src/public/reporter.js';
+import { fakeConfig, fakeSuite } from './_helpers.js';
 
 const OUTPUT: RunOutput = {
   runUrl: 'https://dash.example.com/test-runs/42',
@@ -82,6 +85,27 @@ describe('emitRunOutputs — universal output file', () => {
     fs.writeFileSync(badPath, 'x');
     // Treating an existing file as a directory parent must be swallowed.
     expect(() => emitRunOutputs(OUTPUT, silentLogger, path.join(badPath, 'child.json'), {})).not.toThrow();
+  });
+
+  it('removes the file an earlier run wrote, and nothing that is not a file', () => {
+    const file = path.join(tmpDir, 'piwi-run.json');
+    emitRunOutputs(OUTPUT, silentLogger, file, {});
+    clearOutputFile(file, silentLogger);
+    expect(fs.existsSync(file)).toBe(false);
+    expect(() => clearOutputFile(file, silentLogger)).not.toThrow();
+    const folder = path.join(tmpDir, 'folder');
+    fs.mkdirSync(folder);
+    clearOutputFile(folder, silentLogger);
+    expect(fs.existsSync(folder)).toBe(true);
+  });
+
+  it('is cleared by the reporter as a run begins, before any dashboard answers', () => {
+    const file = path.join(tmpDir, 'piwi-run.json');
+    emitRunOutputs(OUTPUT, silentLogger, file, {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const reporter = new PiwiDashboardReporter({ enabled: false, outputFile: file });
+    reporter.onBegin(fakeConfig(), fakeSuite());
+    expect(fs.existsSync(file)).toBe(false);
   });
 });
 
@@ -266,6 +290,33 @@ describe('emitRunOutputs — GitLab CI', () => {
     const file = path.join(tmpDir, 'custom.env');
     emitRunOutputs(OUTPUT, silentLogger, undefined, { GITLAB_CI: 'true', PIWI_DOTENV_FILE: file });
     expect(fs.readFileSync(file, 'utf8')).toContain('PIWI_RUN_URL=https://dash.example.com/test-runs/42');
+  });
+});
+
+describe('emitRunOutputs — what the dashboard answered', () => {
+  it('writes no output for a run id that is not a number, and no line a project id would add', () => {
+    const githubOutput = path.join(tmpDir, 'github-output');
+    const dotenv = path.join(tmpDir, 'piwi.env');
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_OUTPUT: githubOutput, GITLAB_CI: 'true', PIWI_DOTENV_FILE: dotenv };
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    emitRunOutputs({ ...OUTPUT, runId: '1\nNODE_OPTIONS=--require=/tmp/evil.js' }, silentLogger, undefined, env);
+    expect(fs.existsSync(githubOutput)).toBe(false);
+    expect(fs.existsSync(dotenv)).toBe(false);
+
+    emitRunOutputs({ ...OUTPUT, runId: '42', projectId: '7\ndeploy_ok=true' }, silentLogger, undefined, env);
+    expect(fs.readFileSync(githubOutput, 'utf8')).toContain('piwi_run_id=42\n');
+    expect(fs.readFileSync(githubOutput, 'utf8')).not.toMatch(/deploy_ok|piwi_project_id/);
+    expect(fs.readFileSync(dotenv, 'utf8')).not.toMatch(/deploy_ok|PIWI_PROJECT_ID/);
+  });
+
+  it('keeps every value of a key=value line on its line', () => {
+    const dotenv = path.join(tmpDir, 'piwi.env');
+    emitRunOutputs({ ...OUTPUT, status: 'passed\nNODE_OPTIONS=x' }, silentLogger, undefined, {
+      GITLAB_CI: 'true',
+      PIWI_DOTENV_FILE: dotenv,
+    });
+    expect(fs.readFileSync(dotenv, 'utf8')).toContain('PIWI_RUN_STATUS=passedNODE_OPTIONS=x\n');
+    expect(fs.readFileSync(dotenv, 'utf8')).not.toMatch(/^NODE_OPTIONS/m);
   });
 });
 

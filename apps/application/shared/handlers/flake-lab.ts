@@ -76,6 +76,7 @@ import {
   type FlakeVerifyVerdict,
 } from '../flake-lab';
 import { median } from '../utils/stats';
+import { isSpecFilter } from '../retry-command';
 
 export * from '../flake-lab';
 
@@ -292,7 +293,9 @@ export function buildFlakeReproducePlan(input: PlanInput): FlakeExperimentPlan {
       counts: s.counts,
       conditionLabel: s.conditionLabel,
       ...(s.sharedRoutes?.length ? { sharedRoutes: s.sharedRoutes } : {}),
-      skipped: condition ? null : `test #${s.testCaseId} is no longer in the catalog`,
+      skipped: condition
+        ? null
+        : `test #${s.testCaseId} is no longer in the catalog, or its file is not a spec file path Playwright can run`,
       lab: result
         ? {
             verdict: result.verdict,
@@ -415,7 +418,11 @@ async function loadTestRefs(db: DrizzleDB, ids: number[]): Promise<Map<number, F
     .select({ id: testCases.id, filePath: testCases.filePath, suitePath: testCases.suitePath, title: testCases.title })
     .from(testCases)
     .where(inArray(testCases.id, ids));
-  return new Map(rows.map((r) => [r.id, { file: r.filePath, title: r.title, suite: splitSuite(r.suitePath) }]));
+  return new Map(
+    rows
+      .filter((r) => isSpecFilter(r.filePath))
+      .map((r) => [r.id, { file: r.filePath, title: r.title, suite: splitSuite(r.suitePath) }]),
+  );
 }
 
 /**
@@ -441,6 +448,9 @@ export async function getFlakeExperimentPlan(
     .from(testCases)
     .where(eq(testCases.id, testCaseId));
   if (!tc) throw new FlakePlanUnavailable(404, 'Test case not found');
+  if (!isSpecFilter(tc.filePath)) {
+    throw new FlakePlanUnavailable(422, `The test's file "${tc.filePath}" is not a spec file path Playwright can run`);
+  }
 
   const [profile, history] = await Promise.all([
     getFlakeProfile(db, testCaseId, { now, summary: true }),
@@ -481,6 +491,13 @@ export async function getFlakeExperimentPlan(
       );
     }
     const conditions = parseConditions(last.conditions);
+    const unrunnable = unrunnableFile(conditions);
+    if (unrunnable !== undefined) {
+      throw new FlakePlanUnavailable(
+        422,
+        `The reproducing arm's test file "${unrunnable}" is not a spec file path Playwright can run`,
+      );
+    }
     const runs = opts.runs ?? flakeVerifyRuns(last.rate);
     plan.kind = 'verify';
     plan.test = { ...test, project: last.playwrightProject ?? test.project };
@@ -530,6 +547,14 @@ function parseConditions(value: unknown): PlanCondition[] {
     test: { file: 'stored', title: 'stored' },
     arm: { id: 'stored', conditions },
   }).arm.conditions;
+}
+
+/** The file of the other test an `alongside` or `after` condition names, when Playwright cannot run it as a filter. */
+function unrunnableFile(conditions: PlanCondition[]): string | undefined {
+  for (const c of conditions) {
+    if ((c.kind === 'alongside' || c.kind === 'after') && !isSpecFilter(c.test.file)) return c.test.file;
+  }
+  return undefined;
 }
 
 /** The arm of the test's latest finished reproduce experiment that reproduced it. */
@@ -707,11 +732,20 @@ export async function recordFlakeResults(
     if (arm.matchingFailures + arm.otherFailures > arm.runs) {
       throw new FlakeResultsRejected(400, `Arm "${arm.id}" has more failures than runs`);
     }
+    let conditions: PlanCondition[];
     try {
-      conditionsById.set(arm.id, parseConditions(arm.conditions));
+      conditions = parseConditions(arm.conditions);
     } catch (error) {
       throw new FlakeResultsRejected(400, `Arm "${arm.id}": ${(error as Error).message}`);
     }
+    const unrunnable = unrunnableFile(conditions);
+    if (unrunnable !== undefined) {
+      throw new FlakeResultsRejected(
+        400,
+        `Arm "${arm.id}": the test file "${unrunnable}" is not a spec file path Playwright can run`,
+      );
+    }
+    conditionsById.set(arm.id, conditions);
   }
   if (!keys.has('control')) throw new FlakeResultsRejected(400, 'The results must include the control arm');
 

@@ -13,6 +13,7 @@ import {
   grepFor,
   nextBatch,
   parseDuration,
+  planRefusal,
   playwrightArgs,
   roundKept,
   verifyVerdict,
@@ -197,6 +198,12 @@ describe('the Playwright arguments', () => {
     expect(playwrightArgs({ ...test, project: null }, arm(), 3).some((a) => a.startsWith('--project'))).toBe(false);
   });
 
+  it('refuse a file Playwright would read as an option', () => {
+    expect(() => playwrightArgs({ ...test, file: '--output=/tmp/x' }, arm(), 3)).toThrow(/not a spec file path/);
+    const companion = { conditions: [{ kind: 'alongside' as const, test: { ...ADMIN, file: '-c' } }] };
+    expect(() => playwrightArgs(test, companion, 3)).toThrow(/"-c" is not a spec file path/);
+  });
+
   it('grep for several tests joins them', () => {
     expect(grepFor([ADMIN, { file: 'a', title: 'x.y', suite: [] }])).toBe(
       '(^| )admin resets catalog( @\\S+)*$|(^| )x\\.y( @\\S+)*$',
@@ -323,6 +330,33 @@ function planOf(over: Partial<LabPlan> = {}): LabPlan {
     ...over,
   };
 }
+
+describe('a plan that cannot run', () => {
+  it('names a test or companion file starting with a dash, or an arm id that is not a plain name', () => {
+    expect(planRefusal(planOf())).toBeNull();
+    const test = { ...planOf().test, file: '--output=.' };
+    expect(planRefusal(planOf({ test }))).toMatch(/test file "--output=\." is not a spec file path/);
+    const after = arm({ conditions: [{ kind: 'after', test: { ...ADMIN, file: '--update-snapshots=all' } }] });
+    expect(planRefusal(planOf({ arms: [after] }))).toMatch(/--update-snapshots=all/);
+    expect(planRefusal(planOf({ arms: [arm({ id: '../../escaped' })] }))).toMatch(/arm id "\.\.\/\.\.\/escaped"/);
+  });
+
+  it('exits 2 before running anything', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-flake-refused-'));
+    const file = path.join(dir, 'plan.json');
+    fs.writeFileSync(file, JSON.stringify(planOf({ test: { ...planOf().test, file: '--output=.' } })));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const runner = fakeRunner({});
+    try {
+      expect(await runFlake(['--plan', file], runner)).toBe(2);
+      expect(runner.calls).toEqual([]);
+      expect(error.mock.calls.flat().join('\n')).toMatch(/the plan cannot run/);
+    } finally {
+      error.mockRestore();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
 
 /** A runner whose arms fail as scripted: `script[armId](i)` is the i-th attempt of that arm. */
 function fakeRunner(

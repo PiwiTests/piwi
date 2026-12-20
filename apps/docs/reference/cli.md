@@ -23,7 +23,7 @@ npx @piwitests/reporter <command> [options]
 | [`init`](#init) | Wire a Playwright project up to a Piwi server |
 | [`skills`](#skills) | Install the Piwi agent skills into this project |
 | [`gate`](#gate) | Fail a CI job on the dashboard's analysis of a run |
-| [`report`](#report) | Print a [quality report](/features/quality-reports) as Markdown, PDF, HTML, CSV or JSON |
+| [`report`](#report) | Print a [quality report](/features/quality-reports) as Markdown, PDF, HTML, XLSX or JSON |
 | [`coverage`](#coverage) | Upload another tool's coverage report of a commit, for [combined coverage](/features/combined-coverage) |
 | [`select`](#select-run) | Print the Playwright args for a saved test selection |
 | [`run`](#select-run) | Run a saved test selection with `playwright test` |
@@ -44,7 +44,7 @@ The commands that talk to a dashboard, all but `ai resolve`, find it in their fl
 
 The desktop app's token is held to a proof: the first request that carries it waits for the server at the address to prove it holds the token, and a command whose server does not stops with one line instead of sending it. A command the app starts marks the key it exports with `PIWI_DESKTOP_KEY=1`; a key you set yourself is sent as before.
 
-An API key goes only to the URL it came with: a key exported in the environment is never sent to a URL the `.env` names, and an `--api-key` flag is never sent to a URL that comes from a `.env` or the desktop app. The command then says so in one line on stderr; pass `--server-url` with the key to name the instance it is for.
+An API key goes only to the URL it came with: a key exported in the environment is never sent to a URL the `.env` names, and an `--api-key` flag is never sent to a URL that comes from a `.env` or the desktop app. The command then says so in one line on stderr; pass `--server-url` with the key to name the instance it is for. Nor does a key follow a redirect to another origin (only to the same one, or from `http://` to `https://` on the same host): the request goes on without it, and one line on stderr names the origin to point the dashboard URL at. A key sent in plain `http://` to another machine is told on stderr too, once per dashboard.
 
 ## `init`
 
@@ -109,7 +109,7 @@ Fail a CI job on the dashboard's analysis of a run: the [CI merge gate](/feature
 npx @piwitests/reporter gate --max-new-regressions 0 --fail-on-flaky
 ```
 
-**Exit codes:** `0` satisfied · `1` violated · `2` could not evaluate: bad arguments, an unreachable dashboard, or a run still running or in its global setup, or one the key cannot see · `3` inconclusive: the run is an [environment incident](/features/environment-incidents), so it cannot say whether the change is good.
+**Exit codes:** `0` satisfied · `1` violated · `2` could not evaluate: bad arguments (an unknown option, an option without its value or given twice, a count that is not a whole number, a `--run-id` that is not a run id), an unreachable dashboard, or a run still running or in its global setup, or one the key cannot see · `3` inconclusive: the run is an [environment incident](/features/environment-incidents), so it cannot say whether the change is good.
 
 | Flag | Description |
 |---|---|
@@ -134,7 +134,7 @@ npx @piwitests/reporter gate --max-new-regressions 0 --fail-on-flaky
 | `--json` | Print the raw result as JSON instead of a summary |
 | `-h`, `--help` | Show help |
 
-The run source is resolved first-match-wins: `--run-id`, then `--from-file`, then `PIWI_OUTPUT_FILE`, then `./piwi-run.json`. At least one policy rule or warn-only flag is required. How each rule counts (retries, quarantined tests, a tag no test carries, a run with no resource report) is on the [CI merge gate](/features/merge-gate#what-fails-it) page, and so is the [JSON result](/features/merge-gate#the-verdict). The CI key's evaluations are stored, so [merges overriding a failed gate](/features/merge-gate#on-the-pull-request) are counted; a read-only key gets the verdict only.
+The run source is resolved first-match-wins: `--run-id`, then `--from-file`, then `PIWI_OUTPUT_FILE`, then `./piwi-run.json`. The reporter removes its output file as a run begins, so a run that reached no dashboard leaves no file, never the id of an earlier run. At least one policy rule or warn-only flag is required. How each rule counts (retries, quarantined tests, a tag no test carries, a run with no resource report) is on the [CI merge gate](/features/merge-gate#what-fails-it) page, and so is the [JSON result](/features/merge-gate#the-verdict). The CI key's evaluations are stored, so [merges overriding a failed gate](/features/merge-gate#on-the-pull-request) are counted; a read-only key gets the verdict only.
 
 ## `report`
 
@@ -559,7 +559,7 @@ npx @piwitests/reporter bug 37 --write
 
 | Flag | Description |
 |---|---|
-| `--write` | Write the spec to the project's bugs folder (from the repository root), then run it once |
+| `--write` | Write the spec to the project's bugs folder (from the repository root), then run it once; a path the dashboard gives outside the repository, or not to a spec file, is refused: use `--out` |
 | `--out <file>` | Write it to this file instead, then run it once; its test import is written for that file's folder |
 | `--no-run` | With `--write` or `--out`: write it without running it |
 | `--force` | Replace an existing file |

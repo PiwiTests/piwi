@@ -38,7 +38,7 @@ Commands:
   init      Wire a Playwright project up to a Piwi server
   skills    Install the Piwi agent skills into this project
   gate      Fail a CI job on the dashboard's analysis of a run
-  report    Print a quality report (Markdown, PDF, HTML, CSV or JSON)
+  report    Print a quality report (Markdown, PDF, HTML, XLSX or JSON)
   coverage  Upload a unit-test (or other) coverage report of a commit (coverage upload)
   select    Print the Playwright args for a saved test selection
   run       Run a saved test selection with playwright test (run declare: record a job that failed before its tests)

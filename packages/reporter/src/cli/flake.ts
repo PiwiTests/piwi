@@ -31,6 +31,7 @@ import {
   formatDuration,
   nextBatch,
   parseDuration,
+  planRefusal,
   playwrightArgs,
   verifyVerdict,
   withinBudget,
@@ -627,6 +628,11 @@ export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<nu
     ({ plan, http } = await loadPlan(args, commit));
   } catch (error) {
     console.error(`piwi flake: ${(error as Error).message}`);
+    return EXIT_ERROR;
+  }
+  const refusal = planRefusal(plan);
+  if (refusal) {
+    console.error(`piwi flake: the plan cannot run: ${refusal}.`);
     return EXIT_ERROR;
   }
   if (args.suspect != null && !plan.arms.some((a) => a.rank === args.suspect)) {

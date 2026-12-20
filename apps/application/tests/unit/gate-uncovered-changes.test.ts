@@ -21,6 +21,11 @@ vi.mock('../../server/utils/project-access', async (importOriginal) =>
   (await import('./route-access')).projectAccessMock(state, await importOriginal<object>()),
 );
 vi.mock('../../server/utils/scm/change-coverage', () => ({ readChangeCoverage: vi.fn(async () => coverage.value) }));
+const postedStatus = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock('../../server/utils/gate-evaluations', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  postGateCommitStatus: postedStatus,
+}));
 
 interface RouteEvent {
   params: Record<string, string>;
@@ -81,6 +86,7 @@ beforeEach(async () => {
   state.db = db;
   state.caller = { user: { id: 0, role: InstanceRole.ADMINISTRATOR, name: 'System' } as User, access: ADMIN_ACCESS };
   coverage.value = changeCoverage();
+  postedStatus.mockClear();
 });
 
 describe('the gate’s warn-only uncovered changes', () => {
@@ -125,5 +131,12 @@ describe('the gate’s warn-only uncovered changes', () => {
     expect(result.warnings).toEqual([
       'Uncovered changes could not be counted: this run has no source control diff — warn-only.',
     ]);
+  });
+
+  test('posts no commit status for a policy of warn-only rules alone, and one for a policy with a rule', async () => {
+    await gate({ params: { id: '1' }, body: { maxUncoveredChanges: 0, minPatchCoverage: 90 } });
+    expect(postedStatus).not.toHaveBeenCalled();
+    await gate({ params: { id: '1' }, body: { maxFailed: 0, maxUncoveredChanges: 0 } });
+    expect(postedStatus).toHaveBeenCalledOnce();
   });
 });

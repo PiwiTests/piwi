@@ -34,7 +34,7 @@ jobs:
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
         with:
-          install: ${{ startsWith(github.head_ref, 'release-please--') }}
+          install: ${{ startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository }}
           ignore-scripts: 'true'
 
       - name: Check every stamped version
@@ -42,7 +42,8 @@ jobs:
 
   changes:
     name: Changes
-    if: ${{ !startsWith(github.head_ref, 'release-please--') }}
+    # A release pull request is a branch of this repository: one from a fork named the same way runs every check.
+    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -1367,11 +1368,11 @@ jobs:
     if: needs.changes.outputs.app == 'true' && github.event_name == 'pull_request'
     uses: ./.github/workflows/reusable-perf.yml
 
-  # The one check branch protection requires: it fails when any job above failed or was cancelled, and passes when
-  # each one passed or was skipped because the change does not touch its area.
+  # The one check branch protection requires: it fails when any job above failed or was cancelled, the run itself
+  # cancelled included, and passes when each one passed or was skipped because the change does not touch its area.
   ci-result:
     name: CI result
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     needs: [versions, changes, build, lint, app-unit, reporter, reporter-floor, reporter-latest, packages, e2e, measure, package-smoke, demo, aspnet, nitro, container, docs, guides, extension, vscode, jetbrains, desktop, runner, perf-base, perf, timings-file, shard-timings]
     runs-on: ubuntu-latest
     timeout-minutes: 2

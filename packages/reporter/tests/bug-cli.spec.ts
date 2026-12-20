@@ -200,6 +200,24 @@ describe('runBug', () => {
     );
   });
 
+  it('--write refuses a file the dashboard names outside the repository, or that is not a spec', async () => {
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    const repo = fs.realpathSync(dir);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const env = { PIWI_DASHBOARD_URL: 'https://dash.example' };
+    for (const named of ['../outside/owned.spec.ts', path.join(os.tmpdir(), 'owned.spec.ts'), '.husky/pre-commit']) {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => new Response(JSON.stringify({ ...SPEC, path: named }), { status: 200 })),
+      );
+      expect(await runBug(['37', '--write', '--no-run'], env, dir)).toBe(2);
+      expect(String(error.mock.calls[error.mock.calls.length - 1]?.[0])).toContain('pass --out <file>');
+    }
+    expect(fs.existsSync(path.join(repo, '..', 'outside'))).toBe(false);
+    expect(fs.existsSync(path.join(os.tmpdir(), 'owned.spec.ts'))).toBe(false);
+    expect(fs.existsSync(path.join(repo, '.husky'))).toBe(false);
+  });
+
   it('--write outside a repository reads the bugs folder from the working directory', async () => {
     vi.stubGlobal(
       'fetch',

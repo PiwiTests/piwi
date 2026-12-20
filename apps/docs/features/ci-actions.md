@@ -51,8 +51,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: npm ci
-      - run: npx playwright test ${{ inputs.args }}
+      # The inputs go through env:, never into the run line: a quote or $(…) there would run as a command.
+      # rerun splits the Playwright arguments as they were quoted, without a shell.
+      - run: npx @piwitests/reporter rerun
         env:
+          PIWI_RERUN_ARGS: ${{ inputs.args }}
           TARGET_ENV: ${{ inputs.TARGET_ENV }}
 ```
 
