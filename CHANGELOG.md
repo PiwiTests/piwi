@@ -4,7 +4,7 @@
 
 ## [0.86.0](https://github.com/PiwiTests/piwi/compare/v0.85.0...v0.86.0) (2026-12-17)
 
-This release gives each window of the desktop app the runs' hub on a WebSocket, so the Runs window, an output window and a page window keep their frames coming run after run, and lets you choose the image quality of a moving page and stop the Runs window opening on each run.
+This release gives each window of the desktop app the runs' hub on a WebSocket, keeps the run windows' frames coming after the first run, and lets you choose the image quality of a moving page and stop the Runs window opening on each run.
 
 **Full diff:** [v0.85.0…v0.86.0](https://github.com/PiwiTests/piwi/compare/v0.85.0...v0.86.0)
 
@@ -16,7 +16,7 @@ This release gives each window of the desktop app the runs' hub on a WebSocket, 
 
 ### Features
 
-- **app:** sharper live view: choose the image quality of a moving page in the Runs window ([8e11f40](https://github.com/PiwiTests/piwi/commit/8e11f404f8bd55e6684bf6be698a9967611def8f), [fff49a3](https://github.com/PiwiTests/piwi/commit/fff49a391b540a36d14995473e84611f37c9da8f))
+- **app:** for a sharper live view, choose the image quality of a moving page in the Runs window ([8e11f40](https://github.com/PiwiTests/piwi/commit/8e11f404f8bd55e6684bf6be698a9967611def8f), [fff49a3](https://github.com/PiwiTests/piwi/commit/fff49a391b540a36d14995473e84611f37c9da8f))
 - **app:** turn off the Runs window opening on each run from the tray ([fb4da18](https://github.com/PiwiTests/piwi/commit/fb4da18213b34f9ffc7bdf8f6310e5840afe2f04))
 - **app:** serve the desktop window's stream of its runs on a WebSocket ([6286f74](https://github.com/PiwiTests/piwi/commit/6286f7493e87064165bd72bb237659ccd9aeee76))
 - **ide:** serve a window's stream of the run hub on a WebSocket ([31db547](https://github.com/PiwiTests/piwi/commit/31db54747f72f2dcb15368ada25c3461414a8d84))
@@ -45,7 +45,7 @@ This release lets `npx piwi runs` open the desktop app's Runs window while the a
 - **🎯 The call's element on the image** — Every lane view's image, the desktop app's included, marks the element and the point of the running call.
 - **🧩 Capture fixtures for every test** — In a run the desktop app, an editor or `npx piwi runs` follows, every test gets the capture fixtures, so its pages show live whether its spec takes them or not.
 - **⚡ Live frames as bytes** — The editors' worker panels read the watched lane's frames as bytes on a lane stream, and the reporter masks the live view's images on a thread of the worker instead of the test's.
-- **📈 Browser CPU in a worker's cost** — A worker's cost counts the CPU of a Chromium it connects to on the same machine.
+- **📈 Browser CPU in a worker's cost** — A worker's cost counts the CPU of a Chromium it connects to.
 
 ### Features
 
@@ -91,7 +91,7 @@ This release lets `npx piwi runs` open the desktop app's Runs window while the a
 
 ## [0.84.0](https://github.com/PiwiTests/piwi/compare/v0.83.1...v0.84.0) (2026-12-15)
 
-This release adds the Runs window to Piwi Desktop, both editors and Piwi Picker: watch every worker of a run live, assist or take over a running test, let a test wait for a person, and run the tests a change reaches as you edit, while the team instance takes run requests for your own machine and posts pull-request feedback per suite to the head commit.
+This release adds the Runs window, which watches every worker of a run live, to Piwi Desktop, both editors and Piwi Picker, and lets the desktop app assist or take over a running test, let a test wait for a person, and run the tests a change reaches as you edit, while the team instance takes run requests for your own machine and posts pull-request feedback per suite to the head commit.
 
 **Full diff:** [v0.83.1…v0.84.0](https://github.com/PiwiTests/piwi/compare/v0.83.1...v0.84.0)
 
@@ -102,10 +102,10 @@ This release adds the Runs window to Piwi Desktop, both editors and Piwi Picker:
 - **🙋 Tests that wait for a person** — `piwi.waitForPerson` holds a test in the Runs window until a person presses Done or what it waits for shows.
 - **🔁 Run on change** — The Runs window's Tests panel lists a linked folder's tests and runs the ones a change reaches, code reach included, last failures first and flaky tests three times, with the team instance's results; `npx piwi runs` runs a suite in the Runs window from a terminal.
 - **🗂️ Every page of a test** — The live view lists each page a test has open, as tabs on the run page and as a list to pin from in Piwi Desktop and both editors, and a page that stood still gets a sharper image.
-- **💻 Run on my machine** — Request a run of a selection or of one spec file on your own machine, send a connected app a test request, and file an issue from a requested run's progress; Piwi Runner guides its first connection and gets installers of its own.
+- **💻 Run on my machine** — Request a run of a selection or of one spec file on your own machine, send a connected app a test request, and file an issue from a requested run's progress; Piwi Runner guides its first connection, and its installers get art of their own.
 - **🚦 Pull-request feedback per suite** — Feedback goes to the pull request's head commit, per suite, and as GitHub App check runs, with `commentWhen` choosing when to comment; `piwi run declare` records a CI job that failed before its tests.
 - **🕐 CI's time zone and locale** — Offer CI's time zone and locale as run variables, and see when a runner's time zone or locale came from them.
-- **🌿 Where a run came from** — A run's page shows the branch, pull request and commit it tested under its title, and compares it with the newest run on its own branch.
+- **🌿 Where a run came from** — A run's page shows the branch, pull request and commit it tested under its title, and a run is compared with the newest run on its own branch.
 - **🧹 Flaky and quarantine lists in bulk** — Search the flaky and quarantine lists, act on several tests at once, and quarantine several tests in one request.
 - **👁️ Blink view** — The screenshot comparisons gain a Blink view that shows the two images in turn, which can be paused and set to either one.
 - **🎭 Playwright 1.66** — The reporter supports Playwright 1.66, and Piwi Picker names and snapshots elements as it does.
@@ -154,7 +154,7 @@ This release adds the Runs window to Piwi Desktop, both editors and Piwi Picker:
 
 - **app:** carry a lane's pages and pinned frames on the live view wire ([5b9d9ac](https://github.com/PiwiTests/piwi/commit/5b9d9ac1bf30243aaf876c33f8779c42fc2f3bcb))
 - **app:** relay a lane's pages and each pinned page's frames to the watch that picked it ([bde6026](https://github.com/PiwiTests/piwi/commit/bde6026ceec30466bd658046e2db03bad5b3c786))
-- **reporter:** list every page of a lane and stream the ones a viewer pins, to the editors and the team instance ([14a0550](https://github.com/PiwiTests/piwi/commit/14a0550b5951ca8b37c30f800774efea6f9371d3), [710e3ee](https://github.com/PiwiTests/piwi/commit/710e3eedc312f79e85cf1be7831f3dc34c548539))
+- **reporter:** list every page of a lane, and show and stream the ones a viewer pins ([14a0550](https://github.com/PiwiTests/piwi/commit/14a0550b5951ca8b37c30f800774efea6f9371d3), [710e3ee](https://github.com/PiwiTests/piwi/commit/710e3eedc312f79e85cf1be7831f3dc34c548539))
 - **app:** show every page of a test as tabs on the run page's live view ([4ab5901](https://github.com/PiwiTests/piwi/commit/4ab5901f083371ca2f7aaff9d825afb27e2d28c8), [6a45e83](https://github.com/PiwiTests/piwi/commit/6a45e833d80bd08543c452b36f37d22f55d442a9))
 - **desktop:** show a page of a watched lane in place of the one its test shows ([ff65de9](https://github.com/PiwiTests/piwi/commit/ff65de9c695f611417e2bf0e0ed2e9024a0bf966))
 - **ide:** show a watched worker's pages in the worker panel and pin one ([87fb772](https://github.com/PiwiTests/piwi/commit/87fb772ea0a7573b5cebf236bd7b3425d68251e9))
@@ -300,7 +300,7 @@ This release adds the Runs window to Piwi Desktop, both editors and Piwi Picker:
 - **reporter:** keep the projects ruled out before a file walk that runs out, a naming-only walk included (closes [#1860](https://github.com/PiwiTests/piwi/issues/1860)) ([6773a21](https://github.com/PiwiTests/piwi/commit/6773a2134c3969b088e05ae70b031a8cf91f32c9), [b3f51fe](https://github.com/PiwiTests/piwi/commit/b3f51fe396f02bdf5af326d0af4b8b60dd7e68c9))
 - **reporter:** rule out a filtered-out project that shares a kept project's base URL (closes [#1860](https://github.com/PiwiTests/piwi/issues/1860)) ([3c22af6](https://github.com/PiwiTests/piwi/commit/3c22af649a91e4928d31e0a69a8e1fc65b9d12c4))
 - **reporter:** keep the test retries file in use while a long run lasts, and remove it in `onEnd`, once per run ([5992c11](https://github.com/PiwiTests/piwi/commit/5992c1146ebd36bc4206f6c2980dd4a9bed0300b), [2d03436](https://github.com/PiwiTests/piwi/commit/2d0343632823406c24db43ccc8d8d0133c3b9b0e))
-- **reporter:** open the failure overlay on the last attempt of conditional retries, a describe block's included (closes [#1875](https://github.com/PiwiTests/piwi/issues/1875)) ([ed0b483](https://github.com/PiwiTests/piwi/commit/ed0b4833778728a0d948be9b2b1e552573ad1f22), [c08e253](https://github.com/PiwiTests/piwi/commit/c08e2539c8f30a53b00036ba6d1eaf6257af4082))
+- **reporter:** open the failure overlay on the last attempt a describe block's retries give, and on the last attempt of conditional retries (closes [#1875](https://github.com/PiwiTests/piwi/issues/1875)) ([ed0b483](https://github.com/PiwiTests/piwi/commit/ed0b4833778728a0d948be9b2b1e552573ad1f22), [c08e253](https://github.com/PiwiTests/piwi/commit/c08e2539c8f30a53b00036ba6d1eaf6257af4082))
 - **reporter:** read a document's coverage before a navigation call leaves it ([277ac7f](https://github.com/PiwiTests/piwi/commit/277ac7fb25c70d6ee5f6cf9b5bffa0cf8d5b206d))
 
 #### Dashboard
@@ -348,11 +348,11 @@ A patch release that fixes how a run records its duration, metadata, branch and 
 
 ### ✨ Highlights
 
-- **⏱️ Run durations that fit** — A run duration that overflows the integer column is held within it and the run still settles, a sent zero is stored as zero, and the reporter never sends a negative duration.
+- **⏱️ Run durations that fit** — A run duration that overflows the integer column is held within it and the run still settles, a sent zero is stored as zero on the batch routes, and the reporter never sends a negative duration.
 - **🏷️ Run metadata as stored** — `/begin` and `/finish` build their metadata from the run as stored, and a run gets its origin, branch and launcher-given name at setup.
 - **🌐 A base URL check for the projects that run** — The reporter checks only the base URLs of the projects a run runs, in two stages, leaves out projects the file filters leave empty, and reports the runs the check stops.
-- **🪟 Picking over modal dialogs** — The reporter's picker and Piwi Picker follow a page's modal dialogs with their panels, in shadow roots too, and take input over them.
-- **📐 Viewport mismatches in the live view** — Live viewers are told when the page's viewport is not Playwright's, and the refusal holds steady through mask changes and refreshes.
+- **🪟 Picking over modal dialogs** — The reporter's picker and Piwi Picker follow a page's modal dialogs with their panels, in shadow roots too, and the reporter's picker takes input over them.
+- **📐 Viewport mismatches in the live view** — Live viewers are told when the page's viewport is not Playwright's, and the refusal holds through a mask change for a viewer who joins later, and through a refresh while it is still the view's latest word.
 - **🎯 The stop highlight in place** — The stop highlight lands right on a scaled or zoomed page and in a body that holds fixed boxes, and stops walking the page on each redraw.
 
 ### Bug Fixes
@@ -816,7 +816,7 @@ This release gives each execution's trace a page of its own in the dashboard: th
 
 ## [0.80.0](https://github.com/PiwiTests/piwi/compare/v0.79.0...v0.80.0) (2026-12-02)
 
-This release gives agents the part of a long ARIA snapshot a failure is about, reads a stored trace's model and each action's details, with the action titles, embedded sources and iframe content of recent Playwright traces, and tidies the project runs list into a table that scrolls on its own with one select per filter.
+This release gives agents the part of a long ARIA snapshot a failure is about, reads a stored trace's model and each action's details, with action titles, iframe content and the embedded sources of Playwright 1.63+ traces, and tidies the project runs list into a table that scrolls on its own with one select per filter.
 
 **Full diff:** [v0.79.0…v0.80.0](https://github.com/PiwiTests/piwi/compare/v0.79.0...v0.80.0)
 
@@ -1073,8 +1073,8 @@ This release supports Playwright 1.65, balances Playwright's own shards, links a
 
 - **🧩 Playwright 1.65** — The reporter supports Playwright 1.65, the dashboard reads its `expect` call-log line, and its follow-ups land in the reporter, the dashboard, the editors and the desktop app.
 - **⚖️ Balanced Playwright shards** — The reporter balances Playwright's shards and skips reused tests in its `preprocess` step, and a run's balanced split is kept for a day.
-- **🔗 A team project per folder** — A Team instance settings page links a project's folder to its team project, in the dashboard and the desktop app, and a failure says when its folder is linked to none.
-- **🖼️ Case screenshots as MCP images** — `get_case_screenshots` sends whole, resized images as MCP image content blocks, their format read from their bytes.
+- **🔗 A team project per folder** — A Team instance settings page links a project's folder to its team project in the desktop app, and a failure says when its folder is linked to none.
+- **🖼️ Case screenshots as MCP images** — `get_case_screenshots` with `content: true` sends whole, resized images as MCP image content blocks, their format read from their bytes.
 - **🎯 Failures in frames told apart** — Failures inside any frame, named, unnamed or reached through a chain, are told apart by the locator in it.
 - **🧪 Command lines read as Playwright does** — The editors list and run the tests of projects with `default: false`, and the editors and the desktop app read `--debug`, `--project` and `-G /pattern/i` as Playwright does.
 
@@ -1099,7 +1099,7 @@ This release supports Playwright 1.65, balances Playwright's own shards, links a
 - close the Playwright 1.65 follow-ups in the reporter, dashboard, editors and desktop app ([d530e1f](https://github.com/PiwiTests/piwi/commit/d530e1f99ef75b5bc416c36e636ea61028181c6e))
 - **app:** read the matcher and timeout of Playwright 1.65's `expect` call-log line ([9ac174c](https://github.com/PiwiTests/piwi/commit/9ac174cfbedf7315877aff9782c661330c757f33))
 - **reporter:** tell a `newPage()` page from a tab by its main frame's first URL, from Playwright 1.59 ([9cabe36](https://github.com/PiwiTests/piwi/commit/9cabe36a3ed59ed67d6ce59a2400cf7dc1d7f0f2))
-- **ide:** list and run the tests of Playwright projects with `default: false`, shared-name, unnamed and setup projects included, as Playwright does (closes [#1643](https://github.com/PiwiTests/piwi/issues/1643)) ([eac91b5](https://github.com/PiwiTests/piwi/commit/eac91b593eb79afa005e4bc1594897e22b6c95db), [cef5d60](https://github.com/PiwiTests/piwi/commit/cef5d60ba169dae84040ca004baa8d7cbe401aee))
+- **ide:** list and run the tests of Playwright projects with `default: false`, and run those of shared-name, unnamed and setup `default: false` projects as Playwright does (closes [#1643](https://github.com/PiwiTests/piwi/issues/1643)) ([eac91b5](https://github.com/PiwiTests/piwi/commit/eac91b593eb79afa005e4bc1594897e22b6c95db), [cef5d60](https://github.com/PiwiTests/piwi/commit/cef5d60ba169dae84040ca004baa8d7cbe401aee))
 - **ide:** read `--debug`, `--project` and a run's own `-G /pattern/i` as Playwright does (closes [#1647](https://github.com/PiwiTests/piwi/issues/1647)) ([d7d82f7](https://github.com/PiwiTests/piwi/commit/d7d82f796670df387299ab2c259df1753a514721))
 - **desktop:** read `--debug [mode]`, `--project <name...>` and `-G /pattern/i` as Playwright does ([1914048](https://github.com/PiwiTests/piwi/commit/191404823382a07a298e8e054cbb49118cd4faa3))
 
@@ -1127,7 +1127,7 @@ This release supports Playwright 1.65, balances Playwright's own shards, links a
 
 ## [0.77.0](https://github.com/PiwiTests/piwi/compare/v0.76.0...v0.77.0) (2026-11-25)
 
-This release lets the desktop app compare a failing test with the team instance's CI, runs CI server actions in the name of whoever starts them with per-user GitLab and Bitbucket credentials authorized through OAuth, and puts the history first and the evidence last on the failure pages.
+This release lets the desktop app compare a failing test with the team instance's CI, runs CI server actions in the name of whoever starts them with a per-user credential, lets each user authorize their GitLab and Bitbucket credentials through OAuth, and puts the history first and the evidence last on the failure pages.
 
 **Full diff:** [v0.76.0…v0.77.0](https://github.com/PiwiTests/piwi/compare/v0.76.0...v0.77.0)
 
@@ -1176,7 +1176,7 @@ This release lets the desktop app compare a failing test with the team instance'
 
 ## [0.76.0](https://github.com/PiwiTests/piwi/compare/v0.75.0...v0.76.0) (2026-11-24)
 
-This release puts one run button on every page that runs tests: its dialog sends the page's tests to your apps, to this computer in the desktop app, or to a CI action, through one dispatch route that keeps every CI dispatch and matches it to the run it starts.
+This release puts one run button on every page that runs tests: its dialog sends the page's tests to your apps, to this computer in the desktop app, or to a CI action, and every CI dispatch goes through one route that keeps it and matches it to the run it starts.
 
 **Full diff:** [v0.75.0…v0.76.0](https://github.com/PiwiTests/piwi/compare/v0.75.0...v0.76.0)
 
@@ -1276,15 +1276,15 @@ This release puts one run button on every page that runs tests: its dialog sends
 
 ## [0.75.0](https://github.com/PiwiTests/piwi/compare/v0.74.0...v0.75.0) (2026-11-21)
 
-This release lets someone who may control a project's runs step into a CI test while it runs: hold a failing CI test at its failure with its page open, or pause one at its next call and resume or end it, from the run page, both editors and the Runs window; Piwi's MCP servers also serve the MCP 2026-07-28 revision.
+This release lets someone who may control a project's runs step into a CI test while it runs: hold a failing CI test at its failure, or pause one at its next call and resume or end it, from the run page, both editors and the Runs window; the dashboard, the desktop app's stdio bridge and the editors also serve MCP 2026-07-28 clients.
 
 **Full diff:** [v0.74.0…v0.75.0](https://github.com/PiwiTests/piwi/compare/v0.74.0...v0.75.0)
 
 ### ✨ Highlights
 
-- **⏸️ Hold a failing CI test** — A CI test that fails while a controller (a Maintainer or a Project admin) watches its worker can wait at its failure, its page open for a look, until **Let it go**: on the run page, in the editors' worker views and in the Runs window.
+- **⏸️ Hold a failing CI test** — A CI test that fails while a controller watches its worker can wait at its failure until **Let it go**: on the run page, in the editors' worker views and in the Runs window.
 - **⏯️ Pause a CI test** — A controller watching a CI worker can pause its test at its next call, then resume it or end it, from the run page's lane panel, the editors and the Runs window; each Pause is named by who asked for it.
-- **🤖 MCP 2026-07-28** — The dashboard, the desktop app's stdio bridge, the editors and `piwi mcp` serve MCP 2026-07-28 and 2025-11-25 clients, and the dashboard accepts OAuth client ID metadata documents from MCP clients, opt-in and with a bounded fetch.
+- **🤖 MCP 2026-07-28** — The dashboard, the desktop app's stdio bridge and the editors serve MCP 2026-07-28 clients (the editors 2025-11-25 too), `piwi mcp` answers `initialize` with 2025-11-25, and the dashboard accepts OAuth client ID metadata documents from MCP clients, opt-in and with a bounded fetch.
 - **🖥️ Local runs beside the page** — The local runs tray docks under the page with its runs listed beside the run shown, Piwi Runner's runs show in the dashboard's runs panel, a whole local run pops out into its own window, and an ended run lists what it failed on.
 - **🔒 Known values hidden in every title** — The reporter hides the attempt's known values once in every title, locator and error a worker sends, including a value's start cut off at the end of a shortened text.
 - **🧑‍💻 Editors** — A run's controls sit in a run control submenu of Tools → Piwi, the status tooltips say where another person's run in progress comes from, and the failures view says each state alike in VS Code and JetBrains IDEs.
@@ -1574,7 +1574,7 @@ This release keeps every secret Piwi sends as a credential, checked and logged o
 
 ### ✨ Highlights
 
-- **🔐 A credential manager** — AI keys, SCM tokens, CI server credentials, Jira and Zephyr Scale tokens and the Slack tokens of instance channels are kept as credentials, opened only for the call that needs them, checked and logged on every use; a credential's secret can also come from a `PIWI_CREDENTIAL_*` server variable.
+- **🔐 A credential manager** — AI keys, SCM tokens, CI server credentials, Jira and Zephyr Scale tokens and the Slack tokens of instance channels are kept as credentials, checked and logged on every use, and an AI key is opened only for a call to the model; a credential's secret can also come from a `PIWI_CREDENTIAL_*` server variable.
 - **🌳 A test tree in both editors** — VS Code and JetBrains IDEs list every test Playwright finds and run any folder, spec or test by the narrowest filter Playwright takes, with a Tests tab in the JetBrains tool window.
 - **🃏 Test cards alike in both editors** — A test's card is drawn natively in JetBrains, its strip as colored bars in both editors, and a failure is said once in its line's hover.
 - **📍 Every worker's running line** — The editors mark the running line of every worker of your run, not only the watched one, from where the reporter says each call begins.
@@ -6826,16 +6826,16 @@ A patch release that points the desktop build at the Tauri project's new path, `
 
 ## [0.22.0](https://github.com/PiwiTests/platform/compare/v0.21.0...v0.22.0) (2026-07-30)
 
-This release works through a security audit: every stream and route keeps to the projects a user can access, sign-in and sessions are hardened, uploads and trace archives are contained, requests to private addresses are blocked, and the desktop app connects Claude Desktop through a built-in MCP bridge.
+This release works through a security audit: the run-event and notification streams, subscriptions and entity-link routes keep to the projects a user can access, sign-in and sessions are hardened, uploads and trace archives are contained, webhooks and link unfurling refuse private addresses, and the desktop app connects Claude Desktop through a built-in MCP bridge.
 
 **Full diff:** [v0.21.0…v0.22.0](https://github.com/PiwiTests/platform/compare/v0.21.0...v0.22.0)
 
 ### ✨ Highlights
 
-- **🔒 Project access everywhere** — Entity-link routes, the run-event stream, the trace check, notification subscriptions and the notification stream reach only the projects a user can access, and notification channel credentials are redacted.
+- **🔒 Project access enforced** — Entity-link routes, the run-event stream, the trace check, notification subscriptions and the notification stream reach only the projects a user can access, and notification channel credentials are redacted.
 - **🔑 Sign-in and sessions** — Secrets fail closed, sign-in is rate limited and takes the same time either way, tokens are compared in constant time, sessions can be revoked, the session cookie sets `SameSite`, `HttpOnly` and `Secure`, and only one first admin can be created.
 - **📦 Uploads and archives kept contained** — Uploaded HTML and SVG are isolated from the dashboard origin, decompression output is capped, and trace extraction cannot write outside its folder.
-- **🌐 No requests to private addresses** — Webhooks and link unfurling refuse private addresses, and the reporter warns when it sends results over plain `http` to a remote host.
+- **🌐 Outbound requests checked** — Webhooks and link unfurling refuse private addresses, and the reporter warns when it sends results over plain `http` to a remote host.
 - **🖥️ A stricter desktop webview** — The desktop webview runs under a strict content security policy, and a download never overwrites an existing file.
 - **🤖 Claude Desktop through a built-in bridge** — The desktop app bundles an MCP stdio bridge that Claude Desktop connects through.
 
@@ -6884,7 +6884,7 @@ This release works through a security audit: every stream and route keeps to the
 
 ## [0.21.0](https://github.com/PiwiTests/platform/compare/v0.20.0...v0.21.0) (2026-07-30)
 
-This release introduces Piwi Picker, a standalone browser extension that picks, lints and records locators and matches a recording against your own test functions, alongside a Setup page that checks what an instance can do, `piwi init` for agents, and locators scoped by `data-*` attributes and by text.
+This release introduces Piwi Picker, a standalone browser extension that picks and lints locators, records actions across pages and matches a recording against your own test functions, alongside a Setup page that checks what an instance can do, `piwi init` for agents, and locators scoped by `data-*` attributes and by text.
 
 **Full diff:** [v0.20.0…v0.21.0](https://github.com/PiwiTests/platform/compare/v0.20.0...v0.21.0)
 
@@ -6894,7 +6894,7 @@ This release introduces Piwi Picker, a standalone browser extension that picks, 
 - **⏺️ Recording across pages** — Piwi Picker records actions across pages and matches them live against your own test functions.
 - **📚 A test functions catalog** — Register test functions from pasted code with AI, test them against the live page, give them object parameters and edit their entries; agents reach the catalog through an MCP tool.
 - **✅ A Setup page** — A permanent, administrator-only Setup page detects the instance's capabilities and shows a checklist, and a capability-gated block says why it is empty.
-- **🤖 Setting up agents** — `piwi init` adds MCP prompts and agent skills, a server-aware `setup_piwi` MCP prompt shows on the MCP server page, and the desktop app installs the MCP server into OpenCode.
+- **🤖 Setting up agents** — `piwi init` sets a project up and installs the agent skills, the MCP server gains prompts, a server-aware `setup_piwi` MCP prompt shows on the MCP server page, and the desktop app installs the MCP server into OpenCode.
 - **🎯 Scoped, legible locators** — Locators anchor on app-specific `data-*` attributes, scope role-less elements by their text, single out a repeated container with `filter({ hasText })`, rank ambiguous candidates lower, and read clearly in the picker and the dashboard.
 - **🪪 One card per summary** — The run and execution summary headers are each a single adaptive card.
 
@@ -6936,7 +6936,7 @@ This release introduces Piwi Picker, a standalone browser extension that picks, 
 #### Setup and agents
 - **app:** add a permanent Setup page with capability detection and a checklist ([5a46e3e](https://github.com/PiwiTests/platform/commit/5a46e3e875357ba3dc7026129dc4447004b675de), [22b451d](https://github.com/PiwiTests/platform/commit/22b451d07d9e848a9265c73f9df930bfd6a3ad03))
 - **app:** add a server-aware `setup_piwi` MCP prompt and show it on the MCP server page ([10b2d32](https://github.com/PiwiTests/platform/commit/10b2d32ea73fc4d92bca87317659fbd4301a9deb), [3d27eda](https://github.com/PiwiTests/platform/commit/3d27eda9a7d0264a9f98319dd43bfafe02d08ea7))
-- **reporter:** add the `piwi init` command, with MCP prompts and agent skills ([ac0d24d](https://github.com/PiwiTests/platform/commit/ac0d24d382a878e7b4f129b7015253a75d3aeba0), [0735adc](https://github.com/PiwiTests/platform/commit/0735adcddbafaedc12d4cf133dd292d404043652))
+- **reporter:** add the `piwi init` command and agent skills, and MCP prompts ([ac0d24d](https://github.com/PiwiTests/platform/commit/ac0d24d382a878e7b4f129b7015253a75d3aeba0), [0735adc](https://github.com/PiwiTests/platform/commit/0735adcddbafaedc12d4cf133dd292d404043652))
 - **app:** add an OpenCode MCP auto-installer to the desktop app ([f1e1304](https://github.com/PiwiTests/platform/commit/f1e13042a01ac394c26ae5111505f74f3768a8d0), [5a053eb](https://github.com/PiwiTests/platform/commit/5a053eb0f2c3b75f5a0a0c0cd7d34d63ba089170))
 
 #### Desktop app and dashboard
@@ -7006,7 +7006,7 @@ This release lets you deploy Piwi from a one-click template on Railway, Render, 
 ### ✨ Highlights
 
 - **🚀 One-click deploy templates** — Deploy Piwi to Railway, Render, Fly, Koyeb or Coolify from a template.
-- **🔄 In-app updates** — The desktop app updates itself.
+- **🔄 In-app updates** — The desktop app checks for, downloads and installs updates from inside the app.
 - **🔔 Unread badge and tray status** — Desktop notifications show as an unread badge and in the tray status.
 - **📥 Drag-and-drop import** — Drop a local archive on the desktop app, or open it with the app, to import it.
 - **🤖 One-click MCP setup** — Configure an MCP client from the desktop app in one click.
@@ -7148,7 +7148,7 @@ A patch release that picks a project's latest run by its start time and keeps a 
 
 ### Bug Fixes
 
-- **app:** correct the latest-run selection: pick a project's latest run by start time, not max id ([788755e](https://github.com/PiwiTests/platform/commit/788755e044ed20d460f4bc704256383662074659), [c4c88e6](https://github.com/PiwiTests/platform/commit/c4c88e614fc4aa9bff0a649e63a432e1c8405b6b))
+- **app:** correct the latest-run selection and SPA routing edge cases: pick a project's latest run by start time, not max id ([788755e](https://github.com/PiwiTests/platform/commit/788755e044ed20d460f4bc704256383662074659), [c4c88e6](https://github.com/PiwiTests/platform/commit/c4c88e614fc4aa9bff0a649e63a432e1c8405b6b))
 - **demo:** fix an SPA routing edge case: keep the route on a deep-link reload instead of redirecting home ([202a486](https://github.com/PiwiTests/platform/commit/202a48646b4b0f9c8eabf511930698e9b2d06e90))
 
 <!-- notes:polished -->
@@ -7204,7 +7204,7 @@ This release lets the desktop app keep running in the background and start with 
 
 ## [0.16.0](https://github.com/PiwiTests/platform/compare/v0.15.0...v0.16.0) (2026-07-22)
 
-This release introduces the desktop app, a Tauri shell that bundles the server, runs it locally and takes results from the Playwright reporter, finds the CI time oversized timeouts and stale `test.slow()` marks cost, and carries OpenTelemetry-style server traces from the reporter to the dashboard.
+This release introduces the desktop app, a Tauri shell that bundles the server, runs it locally and takes results from the Playwright reporter, surfaces oversized timeouts, the CI time they waste and stale `test.slow()` marks, and carries OpenTelemetry-style server traces from the reporter to the dashboard.
 
 **Full diff:** [v0.15.0…v0.16.0](https://github.com/PiwiTests/platform/compare/v0.15.0...v0.16.0)
 
@@ -7213,7 +7213,7 @@ This release introduces the desktop app, a Tauri shell that bundles the server, 
 - **🖥️ The desktop app** — A Tauri desktop app bundles the server and runs it locally, behind a loopback access guard, and the Playwright reporter can submit its results to it.
 - **⏱️ Timeout hygiene** — Piwi surfaces timeout-reduction opportunities and stale `test.slow()` marks, shows the reclaimable timeout time in the Wasted CI time widget, and takes its thresholds from a settings page.
 - **🧵 Server traces** — OpenTelemetry-style server traces flow end to end from the reporter, and the demo seeds their spans on network requests.
-- **📊 Analytics by project** — Filter the analytics page by project, and read durations in a compact form with a faded unit.
+- **📊 Analytics by project** — Filter the analytics page by project; durations read in a compact form with a faded unit.
 - **🗂️ Where your data lives** — The storage settings show the resolved database and storage paths.
 
 ### Features
@@ -7623,7 +7623,7 @@ This release brings together the changes of v0.9.0, v0.9.1 and v0.10.0, whose en
 
 ## [0.10.0](https://github.com/PiwiTests/platform/compare/v0.9.1...v0.10.0) (2026-07-11)
 
-This release renames the capture fixtures to `piwiFixtures`, shows test videos as evidence, scopes flaky-test analysis to one environment, puts the failing tests' context in run and cluster alerts, and fixes the trace viewer behind a base path.
+This version's tag was never published: its changes shipped with v0.11.0. It renames the capture fixtures to `piwiFixtures`, shows test videos as evidence, scopes flaky-test analysis to one environment, puts the failing tests' context in run and cluster alerts, and fixes the trace viewer behind a base path.
 
 **Full diff:** [v0.9.1…v0.10.0](https://github.com/PiwiTests/platform/compare/v0.9.1...v0.10.0)
 
