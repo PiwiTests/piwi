@@ -98,6 +98,22 @@ export default defineConfig({
     expect(edit.detail).toMatch(/wrapConfig/);
   });
 
+  it('wraps the live export, not one commented out above it, and reads no commented-out import as the reporter', () => {
+    const config = [
+      "import { defineConfig } from '@playwright/test';",
+      "// import { wrapConfig } from '@piwitests/reporter';",
+      '/* export default defineConfig({ testDir: "./old" }); */',
+      "// export default defineConfig({ testDir: './older' });",
+      "export default defineConfig({ testDir: './tests', use: { baseURL: 'http://localhost:3000' } });",
+      '',
+    ].join('\n');
+    const edit = wrapPlaywrightConfig(config, { projectName: 'checkout' });
+    expect(edit.status).toBe('updated');
+    expect(edit.text).toContain("/* export default defineConfig({ testDir: \"./old\" }); */");
+    expect(edit.text).toContain("// export default defineConfig({ testDir: './older' });");
+    expect(edit.text).toContain("export default wrapConfig(\n  defineConfig({ testDir: './tests'");
+  });
+
   it('escapes a quote in the project name so the literal stays valid', () => {
     const edit = wrapPlaywrightConfig(CLEAN_CONFIG, { projectName: "o'brien" });
     expect(edit.text).toContain("projectName: 'o\\'brien',");

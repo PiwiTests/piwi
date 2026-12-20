@@ -79,6 +79,48 @@ function matchClosingParen(src: string, openIndex: number): number {
   return -1;
 }
 
+/** Where the comment starting at `i` ends (the index past it), or -1 when none starts there. */
+function commentEnd(src: string, i: number): number {
+  if (src[i] !== '/') return -1;
+  if (src[i + 1] === '/') {
+    const nl = src.indexOf('\n', i);
+    return nl === -1 ? src.length : nl;
+  }
+  if (src[i + 1] === '*') {
+    const end = src.indexOf('*/', i + 2);
+    return end === -1 ? src.length : end + 2;
+  }
+  return -1;
+}
+
+/** `src` with its comments blanked out, every other character (and each line break) in its place. */
+function withoutComments(src: string): string {
+  let out = '';
+  let quoteChar: string | null = null;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i]!;
+    if (quoteChar) {
+      if (c === '\\') {
+        out += src.slice(i, i + 2);
+        i++;
+        continue;
+      }
+      if (c === quoteChar) quoteChar = null;
+      out += c;
+      continue;
+    }
+    const end = commentEnd(src, i);
+    if (end !== -1) {
+      out += src.slice(i, end).replace(/[^\n]/g, ' ');
+      i = end - 1;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === '`') quoteChar = c;
+    out += c;
+  }
+  return out;
+}
+
 /**
  * The Piwi options object, printed multi-line to sit inside the wrapped call. The server URL defers to
  * `PIWI_DASHBOARD_URL`, since an option set in the config wins over the environment: a CI job that sets the variable
@@ -118,11 +160,12 @@ function withReporterImport(head: string): string {
  * uses a shape this cannot rewrite safely.
  */
 export function wrapPlaywrightConfig(source: string, opts: WrapOptions): ConfigEdit {
-  if (/@piwitests\/reporter/.test(source)) {
+  const code = withoutComments(source);
+  if (/@piwitests\/reporter/.test(code)) {
     return { text: source, status: 'already', detail: 'Piwi reporter is already wired into the config' };
   }
 
-  const match = /export\s+default\s+defineConfig\s*\(/.exec(source);
+  const match = /export\s+default\s+defineConfig\s*\(/.exec(code);
   if (!match) return { text: source, status: 'manual', detail: manualHint(opts) };
 
   const openParen = match.index + match[0].length - 1;
