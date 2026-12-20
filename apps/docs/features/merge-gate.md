@@ -108,7 +108,8 @@ judged. Any other reader of the project gets the verdict only: nothing is stored
   a run of a [suite](/features/pr-feedback#several-suites-on-one-pull-request)) on the pull request's head commit: green with *Gate policy
   satisfied*, red with the first violation. A branch rule can then require the gate rather than the run. It needs
   [pull-request feedback](/features/pr-feedback#turn-it-on) on, with **Set a commit status**, and `PIWI_SITE_URL`
-  set, since the status links the run. An inconclusive verdict posts nothing.
+  set, since the status links the run. An inconclusive verdict posts nothing, and neither does a policy of warn-only
+  flags alone (`--max-uncovered-changes`, `--min-patch-coverage`), which checks nothing a status could pass.
 - **Overrides and escapes.** Every ten minutes Piwi asks the host what became of the pull requests a gate failed on.
   One merged while its last evaluation still failed counts as an override; one fixed first, or closed, does not. When
   a cluster that evaluation caught as a new regression fails again on an eligible default-branch run within 30 days
