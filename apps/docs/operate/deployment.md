@@ -274,8 +274,7 @@ $env:PORT='8080'; npx @piwitests/server
 It listens on `127.0.0.1` only, so other machines cannot reach it: with authentication off, the default, anyone who
 reaches the port is an administrator. To serve other machines, turn [authentication](./authentication) on, set
 `HOST=0.0.0.0` and put [HTTPS](#reverse-proxy-https) in front: the session cookie is `Secure`, so sign-in over plain
-`http://` works only on `localhost`. Started with another `HOST` and authentication off, it says so in a warning as it
-starts.
+`http://` works only on `localhost`.
 
 Docker remains the recommended path for production: it ships a pinned Node runtime, runs as a non-root user and
 isolates the environment.

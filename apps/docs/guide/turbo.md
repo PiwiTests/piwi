@@ -126,7 +126,7 @@ Every preset is a set of these options; name one to override it.
 | `reducedMotion` | Emulates `prefers-reduced-motion: reduce`. Leave it off for tests of animations. |
 | `instantAnimations` | Chromium runs CSS and Web Animations 1000 times faster, whether or not the app honors reduced motion. |
 | `reuseContext` | One browser context per worker, reset between tests. |
-| `compileCache` | Node's compile cache for the test workers, in the `compile` folder of the cache folder (`node_modules/.cache/piwi-turbo`, a folder of your own in the temporary folder without `node_modules`, or `PIWI_TURBO_CACHE_DIR`), never one other users can write to, or the folder given. The runner loads Playwright before the config: [`piwi-turbo`](./piwi-turbo) caches its start too. Skipped when coverage is collected or a compile cache is already set. |
+| `compileCache` | Node's compile cache for the test workers, in `node_modules/.cache/piwi-turbo/compile` (else your own temporary folder), never one others can write to, or the folder given. The runner loads Playwright before the config: [`piwi-turbo`](./piwi-turbo) caches its start too. Skipped when coverage is collected or a compile cache is already set. |
 
 `lightTraces` cut the CPU time of a suite that traces every test by 46%, and its artifacts by 97%. A faster suite can
 surface races that slower runs hid: measure on your own suite before keeping any of these.

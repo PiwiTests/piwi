@@ -96,10 +96,10 @@ takes more of the machine, a page that stands still gets a sharper image of its 
 whose images run too long at the chosen quality goes at a lighter one. They apply at once, in every window of the app,
 and are kept for the next runs. A reporter older than the app sends its moving frames at its own quality.
 
-## From `npx piwi runs`
+## From `npx @piwitests/reporter runs`
 
-While the desktop app runs, `npx piwi runs` (or `npx @piwitests/reporter runs`, in a project that installs nothing of
-Piwi) hands its run to the app: the Runs window opens as the run begins, whatever the setting that opens it on each
+While the desktop app runs, `npx @piwitests/reporter runs` (`npx piwi runs` once the reporter is a dependency of the
+project) hands its run to the app: the Runs window opens as the run begins, whatever the setting that opens it on each
 run says, and shows it as a run started in a terminal, which Ctrl+C there stops. A run whose output goes to a file
 or another program is one nobody attends: its failures and pauses go on. Without the app, with `--no-desktop`, under
 CI, with `PIWI_EDITOR=off`, `--debug` or `--ui`, the command opens a window of its own.
@@ -116,7 +116,7 @@ command. The [CLI reference](/reference/cli#runs) lists its flags.
 
 ## Limits
 
-- **The desktop app, the editors or `npx piwi runs`.** The editors open it on the runs they start
+- **The desktop app, the editors or `npx @piwitests/reporter runs`.** The editors open it on the runs they start
   ([Every worker at once](./watch-running-test#every-worker-at-once)), without the Tests panel. Piwi Picker's
   [Runs window](./runs-window) and the team instance show one worker at a time.
 - **Pages your reporter shows.** A spec without the capture fixtures shows no page in its tile, unless the config is

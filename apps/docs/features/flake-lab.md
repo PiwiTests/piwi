@@ -163,8 +163,12 @@ jobs:
           node-version: 24
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npx @piwitests/reporter flake "${{ inputs.test }}"
+      # The input goes through env:, never into the run line, where a quote or $(…) in it would run as a command.
+      # Started from a failure's next step, the input holds the arguments (flake 1842):
+      # run: npx @piwitests/reporter $FLAKE_ARGS, with FLAKE_ARGS: ${{ inputs.piwi_flake }} under env:.
+      - run: npx @piwitests/reporter flake "$TEST"
         env:
+          TEST: ${{ inputs.test }}
           PIWI_DASHBOARD_URL: ${{ vars.PIWI_DASHBOARD_URL }}
           PIWI_API_KEY: ${{ secrets.PIWI_API_KEY }}
 ```
@@ -172,10 +176,9 @@ jobs:
 The experiment is recorded with the source `ci`. Exit code 1 (nothing reproduced) fails the job; add
 `continue-on-error: true` to the step when you only want the result on the tab.
 
-To start it from a failure's next step (**Reproduce in CI**, **Verify in CI**), make the input the command's arguments
-(<code v-pre>npx @piwitests/reporter ${{ inputs.piwi_flake }}</code>) and add the workflow as a CI action that accepts
-**Flake Lab**, in the project's **CI** settings ([CI actions](./ci-actions)). It receives `flake 1842` or
-`flake verify 1842`.
+To start it from a failure's next step (**Reproduce in CI**, **Verify in CI**), make the input the command's arguments,
+as the comment above shows, and add the workflow as a CI action that accepts **Flake Lab**, in the project's **CI**
+settings ([CI actions](./ci-actions)). It receives `flake 1842` or `flake verify 1842`.
 
 ## Without the dashboard
 

@@ -71,7 +71,7 @@ followed. A changed file of the application, in the linked folder, runs each tes
 
 ## Limits
 
-- **The desktop app alone.** The editors, and `npx piwi runs` without the desktop app, open the Runs window without
+- **The desktop app alone.** The editors, and `npx @piwitests/reporter runs` without the desktop app, open the Runs window without
   the Tests panel.
 - **Run on change follows imports and code reach.** A change to a package, a fixture file the spec does not import,
   a file outside the linked folder, or an application file no recorded run reached does not run the tests again.

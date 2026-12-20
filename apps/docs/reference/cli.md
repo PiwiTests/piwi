@@ -23,7 +23,7 @@ npx @piwitests/reporter <command> [options]
 | [`init`](#init) | Wire a Playwright project up to a Piwi server |
 | [`skills`](#skills) | Install the Piwi agent skills into this project |
 | [`gate`](#gate) | Fail a CI job on the dashboard's analysis of a run |
-| [`report`](#report) | Print a [quality report](/features/quality-reports) as Markdown, PDF, HTML, CSV or JSON |
+| [`report`](#report) | Print a [quality report](/features/quality-reports) as Markdown, PDF, HTML, XLSX or JSON |
 | [`coverage`](#coverage) | Upload another tool's coverage report of a commit, for [combined coverage](/features/combined-coverage) |
 | [`select`](#select-run) | Print the Playwright args for a saved test selection |
 | [`run`](#select-run) | Run a saved test selection with `playwright test` |
