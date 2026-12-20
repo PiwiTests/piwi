@@ -177,6 +177,9 @@ function worktreeState(): 'clean' | 'dirty' | null {
   }
 }
 
+/** A full or abbreviated commit id: what git reads as a commit, never as an option. */
+const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
+
 function commitExists(commit: string): boolean {
   try {
     execFileSync('git', ['cat-file', '-e', `${commit}^{commit}`], { stdio: 'ignore' });
@@ -204,6 +207,10 @@ async function makePlan(args: PlanArgs, projectId: number, key: string): Promise
     .filter(Boolean);
   const diffs: PlanDiff[] = [];
   for (const { commit } of sources.commits) {
+    if (typeof commit !== 'string' || !COMMIT_ID.test(commit)) {
+      console.error(`piwi plan: the dashboard named "${String(commit)}", which is not a commit id; its tests will run`);
+      continue;
+    }
     if (!ensureCommit(commit)) {
       console.error(`piwi plan: commit ${commit.slice(0, 12)} is not readable here; its tests will run`);
       continue;

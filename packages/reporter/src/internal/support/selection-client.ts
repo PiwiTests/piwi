@@ -66,6 +66,35 @@ export async function resolveProjectId(options: SelectionClientOptions): Promise
   return match.id;
 }
 
+/** The options a selection's arguments hold, each followed by its pattern. */
+const PATTERN_OPTIONS = new Set(['--grep', '-g', '--grep-invert']);
+
+/**
+ * Why arguments a dashboard answered cannot go to `playwright test`, or null: a selection holds spec filters and a
+ * `--grep`, `-g` or `--grep-invert` pattern, and nothing else.
+ */
+export function selectionArgsRefusal(args: unknown): string | null {
+  if (!Array.isArray(args)) return 'they are not a list';
+  for (let i = 0; i < args.length; i++) {
+    const arg: unknown = args[i];
+    if (typeof arg !== 'string' || arg === '') return `${JSON.stringify(arg)} is not an argument`;
+    if (PATTERN_OPTIONS.has(arg)) {
+      if (typeof args[i + 1] !== 'string') return `${arg} has no pattern`;
+      i++;
+    } else if (arg.startsWith('-') && !/^--grep(-invert)?=/.test(arg)) {
+      return `"${arg}" is not a test filter`;
+    }
+  }
+  return null;
+}
+
+/** `args`, once {@link selectionArgsRefusal} finds nothing in them; else an error naming what it found. */
+function checkedArgs<T>(args: T): T {
+  const refusal = selectionArgsRefusal(args);
+  if (refusal) throw new Error(`the dashboard answered Playwright arguments piwi does not run: ${refusal}`);
+  return args;
+}
+
 /** Resolve a saved (or built-in) selection to its runnable materialization. */
 export async function fetchResolution(
   options: SelectionClientOptions,
@@ -82,7 +111,9 @@ export async function fetchResolution(
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message || `Dashboard returned ${res.status} resolving "${options.key}"`);
   }
-  return (await res.json()) as SelectionResolution;
+  const resolution = (await res.json()) as SelectionResolution;
+  checkedArgs(resolution.materialization?.args);
+  return resolution;
 }
 
 /**
@@ -111,7 +142,9 @@ export async function fetchImpact(
     const body = (await res.json().catch(() => ({}))) as { message?: string };
     throw new Error(body.message || `Dashboard returned ${res.status} resolving impact`);
   }
-  return (await res.json()) as ImpactResolution;
+  const impact = (await res.json()) as ImpactResolution;
+  checkedArgs(impact.materialization?.args);
+  return impact;
 }
 
 /** A project's locator index: every chain its tests used, for one branch (the default branch when absent). */
@@ -267,15 +300,17 @@ export function createPlan(
 }
 
 /** A stored plan: the selection's arguments and the tests to skip. */
-export function fetchPlan(
+export async function fetchPlan(
   options: Pick<SelectionClientOptions, 'serverUrl' | 'apiKey'>,
   projectId: number,
   planId: number,
 ): Promise<StoredPlan> {
-  return planRequest(
+  const plan = await planRequest<StoredPlan>(
     `${options.serverUrl}/api/projects/${projectId}/run-plans/${planId}`,
     { method: 'GET' },
     options.apiKey,
     `reading plan ${planId}`,
   );
+  checkedArgs(plan.args);
+  return plan;
 }

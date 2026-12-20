@@ -34,6 +34,7 @@ import {
 import { buildLiteralEdit } from '@piwitests/core/locator-edit';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { diffImpactInput } from '@piwitests/core/suspect-lines';
+import { isInsideFolder } from '../internal/support/inside-folder.js';
 import { findPlaywrightRoot, resolveCliConnection } from '../internal/support/connection.js';
 import {
   fetchCodeIndex,
@@ -308,12 +309,13 @@ interface PreflightBreak {
   sites: PreflightSite[];
 }
 
-function planSites(b: LocatorBreak, testRoot: string): PreflightSite[] {
+function planSites(b: LocatorBreak, testRoot: string, repoRoot: string): PreflightSite[] {
   const sites = [...new Set(b.uses.flatMap((u) => u.callSites))];
   return sites.map((callSite): PreflightSite => {
     if (!b.rewrite || !b.replacements?.length) return { callSite, action: 'none' };
     const file = path.resolve(testRoot, callSiteFile(callSite));
     const lineNo = callSiteLine(callSite);
+    if (!isInsideFolder(repoRoot, file)) return { callSite, action: 'elsewhere' };
     const text = readText(file);
     if (text === undefined || lineNo === null) return { callSite, action: 'elsewhere' };
     const lines = text.split(/\r?\n/);
@@ -580,7 +582,7 @@ export async function runPreflight(
       actions: [...new Set(b.uses.flatMap((u) => u.actions))],
       tests: b.tests.map((t) => ({ id: t.id, title: t.title, file: t.file })),
       rewrite: b.rewrite ?? null,
-      sites: planSites(b, testRoot),
+      sites: planSites(b, testRoot, repoRoot),
     };
     replacementsOf.set(pb, b.replacements ?? []);
     return pb;

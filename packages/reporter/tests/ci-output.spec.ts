@@ -269,6 +269,33 @@ describe('emitRunOutputs — GitLab CI', () => {
   });
 });
 
+describe('emitRunOutputs — what the dashboard answered', () => {
+  it('writes no output for a run id that is not a number, and no line a project id would add', () => {
+    const githubOutput = path.join(tmpDir, 'github-output');
+    const dotenv = path.join(tmpDir, 'piwi.env');
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_OUTPUT: githubOutput, GITLAB_CI: 'true', PIWI_DOTENV_FILE: dotenv };
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    emitRunOutputs({ ...OUTPUT, runId: '1\nNODE_OPTIONS=--require=/tmp/evil.js' }, silentLogger, undefined, env);
+    expect(fs.existsSync(githubOutput)).toBe(false);
+    expect(fs.existsSync(dotenv)).toBe(false);
+
+    emitRunOutputs({ ...OUTPUT, runId: '42', projectId: '7\ndeploy_ok=true' }, silentLogger, undefined, env);
+    expect(fs.readFileSync(githubOutput, 'utf8')).toContain('piwi_run_id=42\n');
+    expect(fs.readFileSync(githubOutput, 'utf8')).not.toMatch(/deploy_ok|piwi_project_id/);
+    expect(fs.readFileSync(dotenv, 'utf8')).not.toMatch(/deploy_ok|PIWI_PROJECT_ID/);
+  });
+
+  it('keeps every value of a key=value line on its line', () => {
+    const dotenv = path.join(tmpDir, 'piwi.env');
+    emitRunOutputs({ ...OUTPUT, status: 'passed\nNODE_OPTIONS=x' }, silentLogger, undefined, {
+      GITLAB_CI: 'true',
+      PIWI_DOTENV_FILE: dotenv,
+    });
+    expect(fs.readFileSync(dotenv, 'utf8')).toContain('PIWI_RUN_STATUS=passedNODE_OPTIONS=x\n');
+    expect(fs.readFileSync(dotenv, 'utf8')).not.toMatch(/^NODE_OPTIONS/m);
+  });
+});
+
 describe('ciBuildUrlFromMetadata', () => {
   it('prefers buildUrl, then pipelineUrl, then jobUrl', () => {
     expect(ciBuildUrlFromMetadata({ ci: { buildUrl: 'b', pipelineUrl: 'p', jobUrl: 'j' } })).toBe('b');

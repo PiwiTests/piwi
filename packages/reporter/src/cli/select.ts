@@ -20,6 +20,7 @@ import {
   fetchImpact,
   fetchResolution,
   resolveProjectId,
+  selectionArgsRefusal,
   type ImpactResolution,
   type SelectionResolution,
 } from '../internal/support/selection-client.js';
@@ -219,7 +220,8 @@ function cacheKey(args: SelectArgs): string {
 function readCache(args: SelectArgs): Resolution | null {
   try {
     const store = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8')) as Record<string, Resolution>;
-    return store[cacheKey(args)] ?? null;
+    const cached = store[cacheKey(args)];
+    return cached && !selectionArgsRefusal(cached.materialization?.args) ? cached : null;
   } catch {
     return null;
   }

@@ -18,6 +18,7 @@ import {
   gitRoot,
   resolveCliConnection,
 } from '../internal/support/connection.js';
+import { isInsideFolder } from '../internal/support/inside-folder.js';
 import { resolvePlaywrightCli, spawnPlaywright } from '../internal/support/playwright-spawn.js';
 
 const EXIT_OK = 0;
@@ -26,6 +27,8 @@ const EXIT_ERROR = 2;
 /** The lowest exit code of a Playwright stopped by a signal, as `spawnPlaywright` reports it. */
 const STOPPED_BY_SIGNAL = 128;
 const REQUEST_TIMEOUT_MS = 30_000;
+/** The file names a spec the dashboard writes can take. */
+const SPEC_FILE = /\.(spec|test)\.[cm]?[jt]sx?$/;
 
 const USAGE = `
 piwi bug — a bug report's failing test, from the dashboard
@@ -218,6 +221,12 @@ export async function runBug(
     console.error('piwi bug: not in a git repository — the bugs folder is read from the working directory');
   }
   const file = outFile ?? path.resolve(root ?? cwd, spec.path);
+  if (!outFile && !(isInsideFolder(root ?? cwd, file) && SPEC_FILE.test(file))) {
+    console.error(
+      `piwi bug: the dashboard named "${spec.path}", which is not a spec file inside ${root ?? cwd} — pass --out <file> to choose one`,
+    );
+    return EXIT_ERROR;
+  }
   try {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, spec.code, { flag: args.force ? 'w' : 'wx' });

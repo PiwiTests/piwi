@@ -55,6 +55,7 @@ describe('planned runs', () => {
       status?: number;
       environment?: string | null;
       args?: string[];
+      source?: string;
     } = {},
   ): void {
     requests = [];
@@ -72,7 +73,7 @@ describe('planned runs', () => {
           });
         }
         if (url.endsWith('/api/projects/7/run-plans/sources')) {
-          return new Response(JSON.stringify({ candidates: 5, commits: [{ commit: SOURCE, tests: 3 }] }), {
+          return new Response(JSON.stringify({ candidates: 5, commits: [{ commit: options.source ?? SOURCE, tests: 3 }] }), {
             status: 200,
           });
         }
@@ -295,6 +296,24 @@ describe('planned runs', () => {
     dashboard({ up: false });
     expect(await runPlannedRun(['--plan', '9', '--strict'], env)).toBe(2);
     expect(spawned()).toEqual([]);
+  });
+
+  it('runs the whole suite for a plan whose arguments are not test filters, or exits 2 with --strict', async () => {
+    dashboard({ args: ['tests/a.spec.ts', '--output=/tmp/elsewhere'] });
+    expect(await runPlannedRun(['--plan', '9'], env)).toBe(0);
+    expect(spawned()[0]!.args).toEqual([]);
+    vi.mocked(spawn).mockClear();
+    expect(await runPlannedRun(['--plan', '9', '--strict'], env)).toBe(2);
+    expect(spawned()).toEqual([]);
+  });
+
+  it('fetches and diffs no source commit that is not a commit id', async () => {
+    dashboard({ source: '--upload-pack=touch owned' });
+    expect(await runPlannedRun(['full', '--reuse'], env)).toBe(0);
+    const created = requests.find((r) => r.url.endsWith('/run-plans'))!;
+    expect(created.body).toMatchObject({ diffs: [] });
+    expect(fs.existsSync(path.join(dir, 'owned'))).toBe(false);
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('which is not a commit id'));
   });
 
   it('plans with --reuse, sending no diff for a commit it cannot read, then runs the plan', async () => {
