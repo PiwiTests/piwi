@@ -59,10 +59,19 @@ if (existsSync(libsqlDir)) {
   }
 }
 
-// Pin sharp + @libsql/client to the versions the app was built against.
-const appPkg = JSON.parse(readFileSync(resolve(repoRoot, 'application/package.json'), 'utf8'));
-const sharpVer = appPkg.dependencies.sharp;
-const libsqlVer = appPkg.dependencies['@libsql/client'];
+// Pin sharp + @libsql/client to the exact versions the app was built against: the
+// repository's lockfile, as the Dockerfile reads it.
+const lock = JSON.parse(readFileSync(resolve(repoRoot, '../package-lock.json'), 'utf8'));
+const locked = (name) => {
+  const version = lock.packages?.[`node_modules/${name}`]?.version;
+  if (!version) {
+    console.error(`[stage] ${name} is not in package-lock.json: run npm install at the repository root`);
+    process.exit(1);
+  }
+  return version;
+};
+const sharpVer = locked('sharp');
+const libsqlVer = locked('@libsql/client');
 
 writeFileSync(
   join(dest, 'package.json'),
