@@ -175,6 +175,8 @@ export async function failedAnswerText(line: string, response: Response): Promis
 
 /** The redirects a request that carries a key follows before it fails. */
 const MAX_REDIRECTS = 5;
+/** The statuses `fetch` follows as redirects. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 /** The origins already warned of: a key sent in plain text, or held back from a redirect. */
 const warnedOrigins = new Set<string>();
 
@@ -198,7 +200,8 @@ function keyFollows(from: URL, to: URL): boolean {
 
 /**
  * `fetch` that follows a redirect itself, its key headers (`X-API-Key`, `Authorization`) dropped on a redirect
- * {@link keyFollows} refuses, and a 301 or 302 of a POST, or a 303, made a GET without a body, as `fetch` does.
+ * {@link keyFollows} refuses. As `fetch` does, it follows 301, 302, 303, 307 and 308 to an http or https URL only,
+ * and makes a 301 or 302 of a POST, or a 303, a GET without a body.
  */
 async function fetchKeepingKey(
   input: string | URL,
@@ -210,12 +213,13 @@ async function fetchKeepingKey(
   for (let hop = 0; ; hop++) {
     const response = await fetch(target, request);
     const location = response.headers.get('location');
-    if (response.status < 300 || response.status > 399 || response.status === 304 || !location) {
-      return { response, redirected: hop > 0 };
-    }
+    if (!REDIRECT_STATUSES.has(response.status) || !location) return { response, redirected: hop > 0 };
     await response.body?.cancel().catch(() => undefined);
     if (hop === MAX_REDIRECTS) throw new TypeError(`${String(input)} redirected more than ${MAX_REDIRECTS} times`);
     const next = new URL(location, url);
+    if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+      throw new TypeError(`${url.origin} redirected to a ${next.protocol} URL, which is not followed`);
+    }
     const headers = new Headers(request.headers);
     if (!keyFollows(url, next) && (headers.has('x-api-key') || headers.has('authorization'))) {
       headers.delete('x-api-key');

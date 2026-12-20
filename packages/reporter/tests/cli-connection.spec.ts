@@ -339,6 +339,16 @@ describe('cliFetch', () => {
         res.end('{}');
         return;
       }
+      if (req.url === '/api/data') {
+        res.writeHead(302, { Location: 'data:application/json,{"passed":true}' });
+        res.end();
+        return;
+      }
+      if (req.url === '/api/choices') {
+        res.writeHead(300, { Location: '/api/here' });
+        res.end();
+        return;
+      }
       res.writeHead(302, { Location: target });
       res.end();
     });
@@ -372,6 +382,12 @@ describe('cliFetch', () => {
         ['/api/moved', 'pd_other'],
         ['/api/here', 'pd_other'],
       ]);
+      await expect(
+        cliFetch(`${connection.serverUrl}/api/data`, { headers: { 'X-API-Key': 'pd_other' } }),
+      ).rejects.toThrow(/redirected to a data: URL/);
+      expect(
+        (await cliFetch(`${connection.serverUrl}/api/choices`, { headers: { 'X-API-Key': 'pd_other' } })).status,
+      ).toBe(300);
     } finally {
       await new Promise((resolve) => elsewhere.close(resolve));
     }
