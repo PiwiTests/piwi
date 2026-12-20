@@ -164,8 +164,9 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium
       # The input goes through env:, never into the run line, where a quote or $(…) in it would run as a command.
-      # Started from a failure's next step, the input holds the arguments (flake 1842):
-      # run: npx @piwitests/reporter $FLAKE_ARGS, with FLAKE_ARGS: ${{ inputs.piwi_flake }} under env:.
+      # Started from a failure's next step, declare in place of test the input the CI action names (piwi_flake
+      # here), which holds the arguments (flake 1842), and run
+      # npx @piwitests/reporter $FLAKE_ARGS, with FLAKE_ARGS: ${{ inputs.piwi_flake }} under env:.
       - run: npx @piwitests/reporter flake "$TEST"
         env:
           TEST: ${{ inputs.test }}

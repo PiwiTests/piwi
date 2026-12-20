@@ -139,7 +139,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: npm ci
       # The inputs go through env:, never into the run line, where GitHub pastes them into the script: a quote or
-      # $(…) in a test's file name would run as a command, with the job's secrets. rerun splits the arguments as
+      # $(…) in a dispatched value would run as a command, with the job's secrets. rerun splits the arguments as
       # they were quoted, without a shell.
       - run: npx @piwitests/reporter rerun
         env:
