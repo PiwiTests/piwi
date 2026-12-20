@@ -178,11 +178,15 @@ function applySignIn(config: AnyConfig, signIn: NonNullable<Optimizations['signI
 
 const EXPERIMENTAL_RETRY_INTERVALS = [10, 20, 40, 50];
 
-/** The `compile` folder of the cache folder, or null when other users can write to it. */
+/** The `compile` folder of the cache folder, or null when other users can write to it or it has no name. */
 function defaultCompileCache(): string | null {
-  const root = defaultCacheRoot();
-  const folder = join(root, 'compile');
-  return privateFolder(root) && privateFolder(folder) ? folder : null;
+  try {
+    const root = defaultCacheRoot();
+    const folder = join(root, 'compile');
+    return privateFolder(root) && privateFolder(folder) ? folder : null;
+  } catch {
+    return null;
+  }
 }
 
 function defined<T extends object>(options: T): Partial<T> {
