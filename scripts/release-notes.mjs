@@ -231,6 +231,8 @@ function cmdApply(tag, opts) {
   if (isBlank(notes)) throw new Error(`Refusing to publish empty notes from ${opts.notes}.`);
 
   const problems = [];
+  // Spliced before the release is edited, so a missing section stops apply before it writes anything.
+  const next = opts.changelog ? splicedChangelog(versionOf(tag), notes) : null;
 
   if (opts.release) {
     const current = hasGh() ? releaseBody(tag) : null;
@@ -250,7 +252,6 @@ function cmdApply(tag, opts) {
   }
 
   if (opts.changelog) {
-    const next = splicedChangelog(versionOf(tag), notes);
     if (opts.dryRun) {
       const preview = path.join(os.tmpdir(), `CHANGELOG.${versionOf(tag)}.preview.md`);
       fs.writeFileSync(preview, next);
