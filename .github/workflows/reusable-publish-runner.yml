@@ -93,7 +93,7 @@ jobs:
 
       - name: Install desktop tooling
         working-directory: apps/desktop
-        run: npm ci --no-audit --fund=false
+        run: npm ci --prefer-offline --no-audit --fund=false
 
       # Under Runner's own name (runner.conf.json's externalBin): the .deb and the .rpm install it in /usr/bin, beside
       # the desktop app's.

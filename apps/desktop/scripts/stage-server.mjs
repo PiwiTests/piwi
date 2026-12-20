@@ -59,8 +59,9 @@ if (existsSync(libsqlDir)) {
   }
 }
 
-// Pin sharp + @libsql/client to the exact versions the app was built against: the
-// repository's lockfile, as the Dockerfile reads it.
+// Pin sharp, @libsql/client and the libsql packages it loads (whose version picks
+// the native binding) to the exact versions the app was built against: the
+// repository's lockfile.
 const lock = JSON.parse(readFileSync(resolve(repoRoot, '../package-lock.json'), 'utf8'));
 const locked = (name) => {
   const version = lock.packages?.[`node_modules/${name}`]?.version;
@@ -70,8 +71,9 @@ const locked = (name) => {
   }
   return version;
 };
-const sharpVer = locked('sharp');
-const libsqlVer = locked('@libsql/client');
+const pinned = Object.fromEntries(
+  ['sharp', '@libsql/client', '@libsql/core', 'libsql'].map((name) => [name, locked(name)]),
+);
 
 writeFileSync(
   join(dest, 'package.json'),
@@ -79,7 +81,7 @@ writeFileSync(
     {
       name: 'piwi-app-server',
       private: true,
-      dependencies: { sharp: sharpVer, '@libsql/client': libsqlVer },
+      dependencies: pinned,
     },
     null,
     2,
@@ -87,7 +89,9 @@ writeFileSync(
 );
 
 console.log(
-  `[stage] Installing native modules for ${process.platform}/${process.arch}: sharp@${sharpVer}, @libsql/client@${libsqlVer}`,
+  `[stage] Installing native modules for ${process.platform}/${process.arch}: ${Object.entries(pinned)
+    .map(([name, version]) => `${name}@${version}`)
+    .join(', ')}`,
 );
 execSync('npm install --omit=dev --ignore-scripts --no-audit --no-fund', {
   cwd: dest,
