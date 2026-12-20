@@ -172,7 +172,8 @@ function promoteHeadings(text) {
     .join('\n');
 }
 
-function spliceChangelog(version, notes) {
+// CHANGELOG.md with the version's section body replaced by the notes, as text.
+function splicedChangelog(version, notes) {
   const text = fs.readFileSync(CHANGELOG, 'utf8');
   const section = findSection(text, version);
   if (!section) throw new Error(`No CHANGELOG.md section found for ${version}.`);
@@ -185,7 +186,7 @@ function spliceChangelog(version, notes) {
     '',
     ...section.lines.slice(section.end),
   ];
-  fs.writeFileSync(CHANGELOG, next.join('\n').replace(/\n{3,}$/, '\n'));
+  return next.join('\n').replace(/\n{3,}$/, '\n');
 }
 
 // --- commands ----------------------------------------------------------------------
@@ -230,6 +231,8 @@ function cmdApply(tag, opts) {
   if (isBlank(notes)) throw new Error(`Refusing to publish empty notes from ${opts.notes}.`);
 
   const problems = [];
+  // Spliced before the release is edited, so a missing section stops apply before it writes anything.
+  const next = opts.changelog ? splicedChangelog(versionOf(tag), notes) : null;
 
   if (opts.release) {
     const current = hasGh() ? releaseBody(tag) : null;
@@ -251,16 +254,10 @@ function cmdApply(tag, opts) {
   if (opts.changelog) {
     if (opts.dryRun) {
       const preview = path.join(os.tmpdir(), `CHANGELOG.${versionOf(tag)}.preview.md`);
-      const original = fs.readFileSync(CHANGELOG, 'utf8');
-      try {
-        spliceChangelog(versionOf(tag), notes);
-        fs.copyFileSync(CHANGELOG, preview);
-      } finally {
-        fs.writeFileSync(CHANGELOG, original);
-      }
+      fs.writeFileSync(preview, next);
       console.error(`[dry-run] wrote a CHANGELOG.md preview to ${preview}.`);
     } else {
-      spliceChangelog(versionOf(tag), notes);
+      fs.writeFileSync(CHANGELOG, next);
       console.error(`Updated the ${versionOf(tag)} section of ${CHANGELOG}.`);
     }
   }

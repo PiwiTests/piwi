@@ -4,1534 +4,2076 @@
 
 ## [0.86.0](https://github.com/PiwiTests/piwi/compare/v0.85.0...v0.86.0) (2026-12-17)
 
+This release gives each window of the desktop app the runs' hub on a WebSocket, keeps the run windows' frames coming after the first run, and lets you choose the image quality of a moving page and stop the Runs window opening on each run.
+
+**Full diff:** [v0.85.0…v0.86.0](https://github.com/PiwiTests/piwi/compare/v0.85.0...v0.86.0)
+
+### ✨ Highlights
+
+- **🔌 The runs' hub on a WebSocket** — Every window of the desktop app reads the runs' hub on a WebSocket instead of a long-lived HTTP response, so a few open windows do not hold all of the webview's connections; the HTTP stream stays as the fallback when the socket fails before it opens.
+- **🖼️ Image quality in the Runs window** — Choose the image quality of a moving page for a sharper live view; a page whose frames grow too heavy at that quality steps down one.
+- **🪟 A tray switch for the Runs window** — Turn off the Runs window opening on each run from the tray.
 
 ### Features
 
-* **app:** choose the image quality of a moving page in the Runs window ([8e11f40](https://github.com/PiwiTests/piwi/commit/8e11f404f8bd55e6684bf6be698a9967611def8f))
-* **app:** serve the desktop window's stream of its runs on a WebSocket ([6286f74](https://github.com/PiwiTests/piwi/commit/6286f7493e87064165bd72bb237659ccd9aeee76))
-* **app:** sharper live view, a tray switch for the Runs window and run-window fixes ([fff49a3](https://github.com/PiwiTests/piwi/commit/fff49a391b540a36d14995473e84611f37c9da8f))
-* **app:** turn off the Runs window opening on each run from the tray ([fb4da18](https://github.com/PiwiTests/piwi/commit/fb4da18213b34f9ffc7bdf8f6310e5840afe2f04))
-* **ide:** serve a window's stream of the run hub on a WebSocket ([31db547](https://github.com/PiwiTests/piwi/commit/31db54747f72f2dcb15368ada25c3461414a8d84))
-
+- **app:** for a sharper live view, choose the image quality of a moving page in the Runs window ([8e11f40](https://github.com/PiwiTests/piwi/commit/8e11f404f8bd55e6684bf6be698a9967611def8f), [fff49a3](https://github.com/PiwiTests/piwi/commit/fff49a391b540a36d14995473e84611f37c9da8f))
+- **app:** turn off the Runs window opening on each run from the tray ([fb4da18](https://github.com/PiwiTests/piwi/commit/fb4da18213b34f9ffc7bdf8f6310e5840afe2f04))
+- **app:** serve the desktop window's stream of its runs on a WebSocket ([6286f74](https://github.com/PiwiTests/piwi/commit/6286f7493e87064165bd72bb237659ccd9aeee76))
+- **ide:** serve a window's stream of the run hub on a WebSocket ([31db547](https://github.com/PiwiTests/piwi/commit/31db54747f72f2dcb15368ada25c3461414a8d84))
 
 ### Bug Fixes
 
-* **app:** keep the run windows' frames coming after the first run ([22bc67e](https://github.com/PiwiTests/piwi/commit/22bc67e69c1a8e8601b1e7be0628c05a0a7d602c))
-* **app:** let a run's output fill the local runs tray as it is resized ([487189c](https://github.com/PiwiTests/piwi/commit/487189cac19e9939e8041dbcf77df4fb4330fba6))
-* **app:** read the HTTP stream when the runs' socket fails before it opens ([b75da39](https://github.com/PiwiTests/piwi/commit/b75da39f92a6d469517ceba5a9d8488fc45d3e17))
-* **app:** read the runs' hub on a WebSocket in the desktop app's windows ([fcc7273](https://github.com/PiwiTests/piwi/commit/fcc72737015c1253b962021923e1c50621ff8e28))
-* **app:** read the runs' hub on its WebSocket in every window of the desktop app ([2f8a188](https://github.com/PiwiTests/piwi/commit/2f8a188d4a9bb0d42f4b4e3b289b24fab60a295f)), closes [#1925](https://github.com/PiwiTests/piwi/issues/1925)
-* **app:** step heavy pages down a quality, keep the output's grip and the tray's own events ([466965f](https://github.com/PiwiTests/piwi/commit/466965f84ff2d02d8250dc255d02cc35ac7a7b3f))
-* **app:** take WebSocket upgrades in the desktop build alone, on the runs' socket alone ([04e5ba0](https://github.com/PiwiTests/piwi/commit/04e5ba0c95b8403e42a58c5457d3d5ac61f64691))
+- **app:** read the runs' hub on its WebSocket in every window of the desktop app (closes [#1925](https://github.com/PiwiTests/piwi/issues/1925)) ([fcc7273](https://github.com/PiwiTests/piwi/commit/fcc72737015c1253b962021923e1c50621ff8e28), [2f8a188](https://github.com/PiwiTests/piwi/commit/2f8a188d4a9bb0d42f4b4e3b289b24fab60a295f))
+- **app:** read the HTTP stream when the runs' socket fails before it opens ([b75da39](https://github.com/PiwiTests/piwi/commit/b75da39f92a6d469517ceba5a9d8488fc45d3e17))
+- **app:** take WebSocket upgrades in the desktop build alone, and on the runs' socket alone ([04e5ba0](https://github.com/PiwiTests/piwi/commit/04e5ba0c95b8403e42a58c5457d3d5ac61f64691))
+- **app:** keep the run windows' frames coming after the first run ([22bc67e](https://github.com/PiwiTests/piwi/commit/22bc67e69c1a8e8601b1e7be0628c05a0a7d602c))
+- **app:** step a heavy page down a quality, and keep the output's grip and the tray's own events ([466965f](https://github.com/PiwiTests/piwi/commit/466965f84ff2d02d8250dc255d02cc35ac7a7b3f))
+- **app:** let a run's output fill the local runs tray as it is resized ([487189c](https://github.com/PiwiTests/piwi/commit/487189cac19e9939e8041dbcf77df4fb4330fba6))
+
+<!-- notes:polished -->
 
 ## [0.85.0](https://github.com/PiwiTests/piwi/compare/v0.84.0...v0.85.0) (2026-12-17)
 
+This release lets `npx piwi runs` open the desktop app's Runs window while the app runs, reworks that window's Tests panel as a resizable tree you can move through from the keyboard, marks the running call's element on every lane view's image, and sends the editors' live frames as bytes.
+
+**Full diff:** [v0.84.0…v0.85.0](https://github.com/PiwiTests/piwi/compare/v0.84.0...v0.85.0)
+
+### ✨ Highlights
+
+- **🪟 `npx piwi runs` in the desktop app** — While the desktop app runs, `npx piwi runs` runs the suite on the app's run channel and opens its Runs window, in place of a window of its own.
+- **🌳 A Tests panel you can drive from the keyboard** — The Runs window's Tests panel lists specs as a resizable tree you can move through from the keyboard, and counts only the linked folder's runs.
+- **🎯 The call's element on the image** — Every lane view's image, the desktop app's included, marks the element and the point of the running call.
+- **🧩 Capture fixtures for every test** — In a run the desktop app, an editor or `npx piwi runs` follows, every test gets the capture fixtures, so its pages show live whether its spec takes them or not.
+- **⚡ Live frames as bytes** — The editors' worker panels read the watched lane's frames as bytes on a lane stream, and the reporter masks the live view's images on a thread of the worker instead of the test's.
+- **📈 Browser CPU in a worker's cost** — A worker's cost counts the CPU of a Chromium it connects to.
 
 ### Features
 
-* **desktop:** npx piwi runs opens the desktop app's Runs window; lane views on run-ui ([8177339](https://github.com/PiwiTests/piwi/commit/8177339908a8d6838e105ff81f36136c1e6cbf14))
-* **desktop:** open the desktop app's runs window for npx piwi runs while the app runs ([0c87f09](https://github.com/PiwiTests/piwi/commit/0c87f09ed7a92c910074c2cb3b53e975b22d2659))
-* **desktop:** rework the Runs window Tests panel as a resizable keyboard tree ([600e034](https://github.com/PiwiTests/piwi/commit/600e0341522f7d03442d35946015884b67279b8f))
-* **desktop:** rework the Runs window's Tests panel as a resizable keyboard tree ([8420bb8](https://github.com/PiwiTests/piwi/commit/8420bb854eecb80e502470a66ac2941c0bdf31f1))
-* **ide:** read the worker panel's frames as bytes in VS Code ([3cd40c8](https://github.com/PiwiTests/piwi/commit/3cd40c813b8816c3dbd7b66e42652706bab371ca))
-* **ide:** read the Worker tab's frames as bytes in JetBrains IDEs ([437c61c](https://github.com/PiwiTests/piwi/commit/437c61c24c5bd357cb1488b1de6f52146bf6163b))
-* **ide:** send the editors' worker panel frames as bytes ([c226db3](https://github.com/PiwiTests/piwi/commit/c226db30d26472e54c3428a9d0b8ad2099c06dae))
-* **ide:** serve the watched lane's frames as bytes on a lane stream ([dd41528](https://github.com/PiwiTests/piwi/commit/dd4152872c5daf3ab8b552f3d62f6de8ae6d9996))
-* **reporter:** count a connected Chromium's CPU in its worker's cost ([7bcc0cf](https://github.com/PiwiTests/piwi/commit/7bcc0cf356d9b470e34954ed6f12a6caef4f35d7))
-* **reporter:** count a connected Chromium's CPU in its worker's cost ([c7496b8](https://github.com/PiwiTests/piwi/commit/c7496b85fe67224ddfd1740c795be27cd7bc48ab))
-* **reporter:** give every test the capture fixtures in a run a hub follows ([b997a1b](https://github.com/PiwiTests/piwi/commit/b997a1baf2ade91dae6261b808445e6d3138a2d5))
-* **reporter:** give every test the capture fixtures in a run a hub follows ([9ddff2f](https://github.com/PiwiTests/piwi/commit/9ddff2ff22ec533586ed83f006a4e185f91be4ec))
-* **ui:** mark the call's element and point on every lane view's image ([fa486cd](https://github.com/PiwiTests/piwi/commit/fa486cd42e238cfce3492a0b90ebd52afa4adbc3))
-* **ui:** mark the call's element and point on the desktop lane image ([a7a45c8](https://github.com/PiwiTests/piwi/commit/a7a45c8ac724995972739d61bf8ae29626e8756b))
+#### Runs window
+- **desktop:** `npx piwi runs` opens the desktop app's Runs window while the app runs, and the lane views move to run-ui ([8177339](https://github.com/PiwiTests/piwi/commit/8177339908a8d6838e105ff81f36136c1e6cbf14), [0c87f09](https://github.com/PiwiTests/piwi/commit/0c87f09ed7a92c910074c2cb3b53e975b22d2659))
+- **desktop:** rework the Runs window's Tests panel as a resizable keyboard tree ([600e034](https://github.com/PiwiTests/piwi/commit/600e0341522f7d03442d35946015884b67279b8f), [8420bb8](https://github.com/PiwiTests/piwi/commit/8420bb854eecb80e502470a66ac2941c0bdf31f1))
 
+#### Live view
+- **ui:** mark the call's element and point on every lane view's image, the desktop lane image included ([fa486cd](https://github.com/PiwiTests/piwi/commit/fa486cd42e238cfce3492a0b90ebd52afa4adbc3), [a7a45c8](https://github.com/PiwiTests/piwi/commit/a7a45c8ac724995972739d61bf8ae29626e8756b))
+- **reporter:** give every test the capture fixtures in a run a hub follows ([b997a1b](https://github.com/PiwiTests/piwi/commit/b997a1baf2ade91dae6261b808445e6d3138a2d5), [9ddff2f](https://github.com/PiwiTests/piwi/commit/9ddff2ff22ec533586ed83f006a4e185f91be4ec))
+- **reporter:** count a connected Chromium's CPU in its worker's cost ([7bcc0cf](https://github.com/PiwiTests/piwi/commit/7bcc0cf356d9b470e34954ed6f12a6caef4f35d7), [c7496b8](https://github.com/PiwiTests/piwi/commit/c7496b85fe67224ddfd1740c795be27cd7bc48ab))
+
+#### Editors
+- **ide:** serve the watched lane's frames as bytes on a lane stream ([dd41528](https://github.com/PiwiTests/piwi/commit/dd4152872c5daf3ab8b552f3d62f6de8ae6d9996))
+- **ide:** send the editors' worker panel frames as bytes, read as bytes in VS Code's worker panel and the JetBrains IDEs' Worker tab ([c226db3](https://github.com/PiwiTests/piwi/commit/c226db30d26472e54c3428a9d0b8ad2099c06dae), [3cd40c8](https://github.com/PiwiTests/piwi/commit/3cd40c813b8816c3dbd7b66e42652706bab371ca), [437c61c](https://github.com/PiwiTests/piwi/commit/437c61c24c5bd357cb1488b1de6f52146bf6163b))
 
 ### Bug Fixes
 
-* **app:** count only the linked folder's runs in the Tests panel ([d3bb164](https://github.com/PiwiTests/piwi/commit/d3bb1644764970a349b43524d0ea737a9f54a17f))
-* **app:** leave worktree jobs out of the Tests panel, match folders linked twice ([c6c2af1](https://github.com/PiwiTests/piwi/commit/c6c2af10485c569c1e813fdeae6b308dda3f4b30))
-* **desktop:** count only the linked folder's runs in the Tests panel ([003321a](https://github.com/PiwiTests/piwi/commit/003321acbcd5ce9b8f6c53078d56921615bb7f44)), closes [#1921](https://github.com/PiwiTests/piwi/issues/1921)
-* **desktop:** hand piwi runs only to an app that opens its window, by the reporter's rules ([28ab0d0](https://github.com/PiwiTests/piwi/commit/28ab0d0454df080c252e5371fd2b9044c45e4a9f))
-* **desktop:** keep the Tests panel's focus, menu and runs on the right rows ([2d1423b](https://github.com/PiwiTests/piwi/commit/2d1423b5584ac4124c64735aa9f3c2aa8cbb6304))
-* **ide:** close the lane stream off the event thread and open only the last ask's ([0de7d9d](https://github.com/PiwiTests/piwi/commit/0de7d9d3c97c83398687771ed22752589883c89f))
-* **ide:** serve the lane stream whatever port the hub's Host names ([80f970b](https://github.com/PiwiTests/piwi/commit/80f970b3a33e79c28c8665f9f86fec8ed6ee99a0))
-* **reporter:** keep liveFixtures off in a config wrapped again and test on the floor ([9a0c317](https://github.com/PiwiTests/piwi/commit/9a0c317e0067f0a22154f548f23d9d6a190d5814))
-* **reporter:** put the given capture fixtures last in each test's own fixtures ([b39584e](https://github.com/PiwiTests/piwi/commit/b39584e31d00a7ef6eeab52012e9472100a958a6))
-* **reporter:** read a connected Chromium's CPU per process and follow each browser once ([3866049](https://github.com/PiwiTests/piwi/commit/3866049634352de4bcd39c16a874c3c0203e736a))
-* **reporter:** start the pixel thread clean, stop it when idle or stuck, restart it after failure ([b2da051](https://github.com/PiwiTests/piwi/commit/b2da051340c82369482e6ae03a89df6204c6e0d6))
-* **reporter:** take a call's filmstrip image once the view has its first masked frame ([b760a91](https://github.com/PiwiTests/piwi/commit/b760a918c5420cc01519faadd054f3e30ef21f7e))
-* **ui:** keep the desktop lane view's layout and the lane text's words on run-ui ([e2d85d8](https://github.com/PiwiTests/piwi/commit/e2d85d8245c48674e33f64b8169d2bff8f463a4f))
-* **ui:** keep the lane marks to core's box and test when they go ([3e36ffb](https://github.com/PiwiTests/piwi/commit/3e36ffbbe4e9165ca54311604653a5fe88fd721e))
+#### Runs window and Tests panel
+- **app, desktop:** count only the linked folder's runs in the Tests panel (closes [#1921](https://github.com/PiwiTests/piwi/issues/1921)) ([d3bb164](https://github.com/PiwiTests/piwi/commit/d3bb1644764970a349b43524d0ea737a9f54a17f), [003321a](https://github.com/PiwiTests/piwi/commit/003321acbcd5ce9b8f6c53078d56921615bb7f44))
+- **app:** leave worktree jobs out of the Tests panel, and match folders linked twice ([c6c2af1](https://github.com/PiwiTests/piwi/commit/c6c2af10485c569c1e813fdeae6b308dda3f4b30))
+- **desktop:** keep the Tests panel's focus, menu and runs on the right rows ([2d1423b](https://github.com/PiwiTests/piwi/commit/2d1423b5584ac4124c64735aa9f3c2aa8cbb6304))
+- **desktop:** hand `piwi runs` only to an app that opens its window, by the reporter's rules ([28ab0d0](https://github.com/PiwiTests/piwi/commit/28ab0d0454df080c252e5371fd2b9044c45e4a9f))
 
+#### Live view
+- **reporter:** keep `liveFixtures` off in a config wrapped again, and test on the Playwright floor ([9a0c317](https://github.com/PiwiTests/piwi/commit/9a0c317e0067f0a22154f548f23d9d6a190d5814))
+- **reporter:** put the given capture fixtures last in each test's own fixtures ([b39584e](https://github.com/PiwiTests/piwi/commit/b39584e31d00a7ef6eeab52012e9472100a958a6))
+- **reporter:** read a connected Chromium's CPU per process, and follow each browser once ([3866049](https://github.com/PiwiTests/piwi/commit/3866049634352de4bcd39c16a874c3c0203e736a))
+- **reporter:** start the pixel thread clean, stop it when idle or stuck, and restart it after a failure ([b2da051](https://github.com/PiwiTests/piwi/commit/b2da051340c82369482e6ae03a89df6204c6e0d6))
+- **reporter:** take a call's filmstrip image once the view has its first masked frame ([b760a91](https://github.com/PiwiTests/piwi/commit/b760a918c5420cc01519faadd054f3e30ef21f7e))
+- **ui:** keep the desktop lane view's layout and the lane text's words on run-ui ([e2d85d8](https://github.com/PiwiTests/piwi/commit/e2d85d8245c48674e33f64b8169d2bff8f463a4f))
+- **ui:** keep the lane marks to core's box, and test when they go ([3e36ffb](https://github.com/PiwiTests/piwi/commit/3e36ffbbe4e9165ca54311604653a5fe88fd721e))
+
+#### Editors
+- **ide:** close the lane stream off the event thread, and open only the last ask's ([0de7d9d](https://github.com/PiwiTests/piwi/commit/0de7d9d3c97c83398687771ed22752589883c89f))
+- **ide:** serve the lane stream whatever port the hub's `Host` names ([80f970b](https://github.com/PiwiTests/piwi/commit/80f970b3a33e79c28c8665f9f86fec8ed6ee99a0))
 
 ### Performance Improvements
 
-* **reporter:** mask the live view's images on a thread of the worker, not the test's ([093c829](https://github.com/PiwiTests/piwi/commit/093c829b6908e9d8c35cf516f8866f980bc3fd41))
-* **reporter:** mask the live view's images on a thread of the worker, not the test's ([c278969](https://github.com/PiwiTests/piwi/commit/c278969f0929928d27bd1cf0729bfd0d45fd36f2))
+- **reporter:** mask the live view's images on a thread of the worker, not the test's ([093c829](https://github.com/PiwiTests/piwi/commit/093c829b6908e9d8c35cf516f8866f980bc3fd41), [c278969](https://github.com/PiwiTests/piwi/commit/c278969f0929928d27bd1cf0729bfd0d45fd36f2))
+
+<!-- notes:polished -->
 
 ## [0.84.0](https://github.com/PiwiTests/piwi/compare/v0.83.1...v0.84.0) (2026-12-15)
 
+This release adds the Runs window, which watches every worker of a run live, to Piwi Desktop, both editors and Piwi Picker, and lets the desktop app assist or take over a running test, let a test wait for a person, and run the tests a change reaches as you edit, while the team instance takes run requests for your own machine and posts pull-request feedback per suite to the head commit.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.83.1…v0.84.0](https://github.com/PiwiTests/piwi/compare/v0.83.1...v0.84.0)
 
-* **app:** on an instance where several projects pin the same repository, their commit status contexts and check run names gain the project's name (`piwi/tests / web`); a branch rule that requires the plain names must be updated.
-* **app:** the pull-request feedback settings (GET and PUT /api/settings/pr-feedback) replace onlyOnFailure with commentWhen ('always', 'failure' or 'change'). A stored onlyOnFailure: true still reads as 'failure'.
-* **app:** GET /api/admin/storage no longer returns storageSizeOnDisk; read it from GET /api/admin/storage/size-on-disk.
+### ✨ Highlights
+
+- **🪟 The Runs window** — Piwi Desktop opens a Runs window that shows every worker of a run live with its timeline, CPU and memory, and opens a running test's page in a window of its own at its real size; both editors and Piwi Picker open the window too.
+- **🤝 Assist and Take over** — Click, scroll and type into a running test's page from its live view while it runs, or take over the test and give it back; the live view draws the page's select lists, context menu, cursor and tooltips.
+- **🙋 Tests that wait for a person** — `piwi.waitForPerson` holds a test in the Runs window until a person presses Done or what it waits for shows.
+- **🔁 Run on change** — The Runs window's Tests panel lists a linked folder's tests and runs the ones a change reaches, code reach included, last failures first and flaky tests three times, with the team instance's results; `npx piwi runs` runs a suite in the Runs window from a terminal.
+- **🗂️ Every page of a test** — The live view lists each page a test has open, as tabs on the run page and as a list to pin from in Piwi Desktop and both editors, and a page that stood still gets a sharper image.
+- **💻 Run on my machine** — Request a run of a selection or of one spec file on your own machine, send a connected app a test request, and file an issue from a requested run's progress; Piwi Runner guides its first connection, and its installers get art of their own.
+- **🚦 Pull-request feedback per suite** — Feedback goes to the pull request's head commit, per suite, and as GitHub App check runs, with `commentWhen` choosing when to comment; `piwi run declare` records a CI job that failed before its tests.
+- **🕐 CI's time zone and locale** — Offer CI's time zone and locale as run variables, and see when a runner's time zone or locale came from them.
+- **🌿 Where a run came from** — A run's page shows the branch, pull request and commit it tested under its title, and a run is compared with the newest run on its own branch.
+- **🧹 Flaky and quarantine lists in bulk** — Search the flaky and quarantine lists, act on several tests at once, and quarantine several tests in one request.
+- **👁️ Blink view** — The screenshot comparisons gain a Blink view that shows the two images in turn, which can be paused and set to either one.
+- **🎭 Playwright 1.66** — The reporter supports Playwright 1.66, and Piwi Picker names and snapshots elements as it does.
+
+### ⚠ Breaking changes
+
+- **app:** on an instance where several projects pin the same repository, their commit status contexts and check run names gain the project's name (`piwi/tests / web`); a branch rule that requires the plain names must be updated.
+- **app:** the pull-request feedback settings (`GET` and `PUT /api/settings/pr-feedback`) replace `onlyOnFailure` with `commentWhen` (`'always'`, `'failure'` or `'change'`). A stored `onlyOnFailure: true` still reads as `'failure'`.
+- **app:** `GET /api/admin/storage` no longer returns `storageSizeOnDisk`; read it from `GET /api/admin/storage/size-on-disk`.
 
 ### Features
 
-* **app:** carry a lane's pages and pinned frames on the live view wire ([5b9d9ac](https://github.com/PiwiTests/piwi/commit/5b9d9ac1bf30243aaf876c33f8779c42fc2f3bcb))
-* **app:** file an issue from a requested run's progress, and record which app ran it ([62f8118](https://github.com/PiwiTests/piwi/commit/62f8118f0aeb39dc52e5bb4b8fe19a84a222a2ca)), closes [#1845](https://github.com/PiwiTests/piwi/issues/1845)
-* **app:** label and offer the time zone and locale of run variables ([bdd4306](https://github.com/PiwiTests/piwi/commit/bdd4306cea446580e6d58139f79a5b8f4b84d480))
-* **app:** offer CI's time zone and locale as run variables ([f1fe24f](https://github.com/PiwiTests/piwi/commit/f1fe24f77653e68fab01f0c65565d426f6a717d8)), closes [#1536](https://github.com/PiwiTests/piwi/issues/1536)
-* **app:** post pull-request feedback per suite to the head commit, with GitHub App check runs ([9bb3b22](https://github.com/PiwiTests/piwi/commit/9bb3b22e51efd0419650aa3d4b69ef36edfd66bc))
-* **app:** post pull-request feedback to the head commit, per suite, and as GitHub App check runs ([51e7f2a](https://github.com/PiwiTests/piwi/commit/51e7f2ac75e6dc9c2c3531df987a43b82862e997))
-* **app:** quarantine several tests in one request ([510951a](https://github.com/PiwiTests/piwi/commit/510951af1720112761815708e8b8c5ff00717407))
-* **app:** relay a lane's pages and each pinned page's frames to the watch that picked it ([bde6026](https://github.com/PiwiTests/piwi/commit/bde6026ceec30466bd658046e2db03bad5b3c786))
-* **app:** request a run of a selection or of one spec file on my machine ([a4cdab6](https://github.com/PiwiTests/piwi/commit/a4cdab6e24f7f8e2fb2aef9e6630e1944d000ace)), closes [#1843](https://github.com/PiwiTests/piwi/issues/1843)
-* **app:** say when a runner's time zone or locale came from run variables ([b615f3a](https://github.com/PiwiTests/piwi/commit/b615f3aee252a3fa4ec4b50d77501932a86bf8b8)), closes [#1537](https://github.com/PiwiTests/piwi/issues/1537)
-* **app:** send a test request to a connected app from connected apps ([5ac500e](https://github.com/PiwiTests/piwi/commit/5ac500efdc7dbe44fe39351f68a227a36f253420))
-* **app:** show a lane's pages as tabs on the run page's live view ([6a45e83](https://github.com/PiwiTests/piwi/commit/6a45e833d80bd08543c452b36f37d22f55d442a9))
-* **app:** show every page of a test as tabs on the team instance's live view ([4ab5901](https://github.com/PiwiTests/piwi/commit/4ab5901f083371ca2f7aaff9d825afb27e2d28c8))
-* **app:** watch all sends no image to a tile out of sight ([520e1d7](https://github.com/PiwiTests/piwi/commit/520e1d70b33ee86bc1986dafe08ed93841743980))
-* **desktop:** a Runs window of every worker of a run live, page windows, Assist and Take over ([11d0e19](https://github.com/PiwiTests/piwi/commit/11d0e191381f7b7bc29e717be68c053ffeb9a6c6))
-* **desktop:** answer piwi://connect and check the browsers a requested run needs ([3b273c0](https://github.com/PiwiTests/piwi/commit/3b273c0691d7002418492bd443e994ff44f8ee47)), closes [#1844](https://github.com/PiwiTests/piwi/issues/1844)
-* **desktop:** assist a running test from its live view ([00faadb](https://github.com/PiwiTests/piwi/commit/00faadbbc86abfb0cc43792925acc18ade586780))
-* **desktop:** draw the page's select lists, context menu, cursor and tooltips in the live view ([06e58fb](https://github.com/PiwiTests/piwi/commit/06e58fbbbbf8e2864e716aba742d0bf435593632))
-* **desktop:** finish the tests panel: stop on change, projects shown, team results ([d62ecff](https://github.com/PiwiTests/piwi/commit/d62ecff8fdafdbdb456bdcf8c8792be63a6e8e5b))
-* **desktop:** give Piwi Runner's installers art of their own ([9690cb9](https://github.com/PiwiTests/piwi/commit/9690cb9e65d0cac1839f230ab41acc7064e30fdd)), closes [#1841](https://github.com/PiwiTests/piwi/issues/1841)
-* **desktop:** guide piwi runner's first connection and say why a connected app is unreachable ([6ecbabf](https://github.com/PiwiTests/piwi/commit/6ecbabfb0d097d4e9cfee379e6fc60e1f0832830)), closes [#1847](https://github.com/PiwiTests/piwi/issues/1847)
-* **desktop:** keep each run's attempts on the hub for the window's timeline ([3d9b8e9](https://github.com/PiwiTests/piwi/commit/3d9b8e9e1d68d09d0ce9159dee6290accc816f6b))
-* **desktop:** let a change stop run on change's run, as during a run says ([385e3d5](https://github.com/PiwiTests/piwi/commit/385e3d521980a580f7d44396a737147a54954ab9))
-* **desktop:** let a test wait for a person in the Runs window with piwi.waitForPerson ([c0a11cf](https://github.com/PiwiTests/piwi/commit/c0a11cf1c0fbd4e690dc9c951821dd45eb597bb6))
-* **desktop:** list a linked folder's tests in the Runs window and run them on change ([0e29606](https://github.com/PiwiTests/piwi/commit/0e296067337fb5bec296d88926f4994a764771f0))
-* **desktop:** open a page of a running test in a window of its own at its real size ([a252af1](https://github.com/PiwiTests/piwi/commit/a252af1aadee7cd6a8f82e8742e9e9144165c74d))
-* **desktop:** open a Runs window that shows every worker of a run live with its timeline ([26c4a03](https://github.com/PiwiTests/piwi/commit/26c4a03654808f716c0dc2a013fe0c281d8e5321))
-* **desktop:** order run on change by results, and keep a picked tab's tile live ([fe40857](https://github.com/PiwiTests/piwi/commit/fe40857c813427d2c9d4f94388cfc16d6902220a))
-* **desktop:** read the team instance's results in the tests panel and run on change ([78410e8](https://github.com/PiwiTests/piwi/commit/78410e89d0861722b1b865b395df35f192653868))
-* **desktop:** refuse to install Piwi Desktop and Piwi Runner side by side ([67add8c](https://github.com/PiwiTests/piwi/commit/67add8ccba8e7913f8cc3a5027040673c7ebdfaa)), closes [#1842](https://github.com/PiwiTests/piwi/issues/1842)
-* **desktop:** run a test node in the projects the tests panel shows of it ([c2a78ee](https://github.com/PiwiTests/piwi/commit/c2a78eee76de7ab3a5d87630d99b8ec3f2a73616))
-* **desktop:** run on my machine follow-ups: connect link, browsers check, Runner setup ([18e0e1e](https://github.com/PiwiTests/piwi/commit/18e0e1e973f03fdd8929209ea3051326859ce6f3))
-* **desktop:** run the last failures first on change, and flaky tests three times ([90804ac](https://github.com/PiwiTests/piwi/commit/90804ac8b78e1eae2ac827ae9ca7fdffa1969cdb))
-* **desktop:** run the watched tests whose code reach ran a changed application file ([1817358](https://github.com/PiwiTests/piwi/commit/181735875dd0149bf517f81a50a5ce0819568621))
-* **desktop:** show a page of a watched lane in place of the one its test shows ([ff65de9](https://github.com/PiwiTests/piwi/commit/ff65de9c695f611417e2bf0e0ed2e9024a0bf966))
-* **desktop:** show each worker's CPU and memory live in the Runs window ([ad51a19](https://github.com/PiwiTests/piwi/commit/ad51a196b4f8a12e7bcc931d5ba2878de5aa2af3))
-* **desktop:** take over a running test and give it back from its worker ([40a071b](https://github.com/PiwiTests/piwi/commit/40a071b8b89c17510ed650b1250efca851881ca7))
-* **desktop:** the runs window test tree, run on change, live costs and npx piwi runs ([fa1e851](https://github.com/PiwiTests/piwi/commit/fa1e8512176b3196bb7f2d9c1a881d247b849d34))
-* **extension:** every worker opens the editor's runs window page on a live run ([365fefd](https://github.com/PiwiTests/piwi/commit/365fefd12201cdcdd891bebb149e17bca2964ec4))
-* **ide:** record from here at a take over's stop in the editor's runs window ([65b1e82](https://github.com/PiwiTests/piwi/commit/65b1e82e41973604e854e8ffcf2e8dd9cb83f80d))
-* **ide:** show a watched worker's pages in the worker panel and pin one ([87fb772](https://github.com/PiwiTests/piwi/commit/87fb772ea0a7573b5cebf236bd7b3425d68251e9))
-* **ide:** the editor's hub lists runs-window in its features while it serves the page ([480b092](https://github.com/PiwiTests/piwi/commit/480b09212152e85a549f6aface24f3c28180c5f9))
-* **ide:** the editors and piwi picker host the runs window; watch all spares hidden tiles ([608b73a](https://github.com/PiwiTests/piwi/commit/608b73a86b1094ebba89affe2a8654b34545ba18))
-* **ide:** the editors open the Runs window their service's hub serves ([5ed8fa7](https://github.com/PiwiTests/piwi/commit/5ed8fa7f542aa85685cba65e0da452ac76efe357))
-* **reporter:** list a lane's pages and stream pinned ones to the team instance ([710e3ee](https://github.com/PiwiTests/piwi/commit/710e3eedc312f79e85cf1be7831f3dc34c548539))
-* **reporter:** list every page of a lane, and show the one a viewer pins ([14a0550](https://github.com/PiwiTests/piwi/commit/14a0550b5951ca8b37c30f800774efea6f9371d3))
-* **reporter:** record a CI job that failed before its tests with piwi run declare ([3357a12](https://github.com/PiwiTests/piwi/commit/3357a126ab5eb99e341591df43f8ce76e3899828))
-* **reporter:** report the pull request's head commit, the suite and the run totals ([1da72fc](https://github.com/PiwiTests/piwi/commit/1da72fcd725f8b45562b0b962be5a2b5cc6f47d5))
-* **reporter:** run a suite in the Runs window with npx piwi runs ([657923a](https://github.com/PiwiTests/piwi/commit/657923af1ff15fbcaaa5b672404f86e225ffaa56))
-* **reporter:** send each lane viewer's frames at the pace and size it asks ([e77ae6d](https://github.com/PiwiTests/piwi/commit/e77ae6d5a17a198512c730a86617a57552a7a237))
-* **reporter:** send the editor a sharper image of a page that stood still ([3605d20](https://github.com/PiwiTests/piwi/commit/3605d2024bd07a0d67fbe94a1713363ebefbbfec))
-* **reporter:** support Playwright 1.66 ([7e100c2](https://github.com/PiwiTests/piwi/commit/7e100c2810e1aaf70fbca8222a2bf651145e3f5c))
-* **reporter:** the instance's live view takes a sharper image of a still page ([c00cf4e](https://github.com/PiwiTests/piwi/commit/c00cf4ee09d191fc29543d02056ee93b6d6b9d14))
-* **ui:** add a Blink view to the screenshot comparisons ([c00d013](https://github.com/PiwiTests/piwi/commit/c00d0139cad4545efd8e23f3df16a8b59ce9e8b2))
-* **ui:** draw watch all's tiles with the runs window's tile ([bb7a71a](https://github.com/PiwiTests/piwi/commit/bb7a71a54c16c351e66b0f04814ed18066122f9f))
-* **ui:** search and bulk actions on the flaky and quarantine lists ([33bd79e](https://github.com/PiwiTests/piwi/commit/33bd79ec00a8466afa60e3668d3024a6585ed82b))
-* **ui:** search and bulk actions on the flaky and quarantine lists ([d51ccdb](https://github.com/PiwiTests/piwi/commit/d51ccdbe0213c57064c0ebfe1714a945e8193c84)), closes [#1827](https://github.com/PiwiTests/piwi/issues/1827)
-* **ui:** show the branch a run tested under its title, and record a Jenkins job's branch ([396060d](https://github.com/PiwiTests/piwi/commit/396060d75d3a12ad3b0e39b166e7d5132589dbee))
-* **ui:** show the branch, pull request and commit a run tested under its title ([df52666](https://github.com/PiwiTests/piwi/commit/df526661f4093eb9f936d4344698f09a5b3d41ca))
+#### The Runs window
 
+- **desktop:** open a Runs window that shows every worker of a run live with its timeline, with page windows, Assist and Take over ([11d0e19](https://github.com/PiwiTests/piwi/commit/11d0e191381f7b7bc29e717be68c053ffeb9a6c6), [26c4a03](https://github.com/PiwiTests/piwi/commit/26c4a03654808f716c0dc2a013fe0c281d8e5321))
+- **desktop:** keep each run's attempts on the hub for the window's timeline ([3d9b8e9](https://github.com/PiwiTests/piwi/commit/3d9b8e9e1d68d09d0ce9159dee6290accc816f6b))
+- **desktop:** show each worker's CPU and memory live in the Runs window ([ad51a19](https://github.com/PiwiTests/piwi/commit/ad51a196b4f8a12e7bcc931d5ba2878de5aa2af3))
+- **desktop:** open a page of a running test in a window of its own at its real size ([a252af1](https://github.com/PiwiTests/piwi/commit/a252af1aadee7cd6a8f82e8742e9e9144165c74d))
+- **ui:** draw Watch all's tiles with the Runs window's tile ([bb7a71a](https://github.com/PiwiTests/piwi/commit/bb7a71a54c16c351e66b0f04814ed18066122f9f))
+- **ide:** the editors open the Runs window their service's hub serves ([5ed8fa7](https://github.com/PiwiTests/piwi/commit/5ed8fa7f542aa85685cba65e0da452ac76efe357))
+- **ide:** the editor's hub lists `runs-window` in its features while it serves the page ([480b092](https://github.com/PiwiTests/piwi/commit/480b09212152e85a549f6aface24f3c28180c5f9))
+- **ide:** the editors and Piwi Picker host the Runs window; Watch all spares hidden tiles ([608b73a](https://github.com/PiwiTests/piwi/commit/608b73a86b1094ebba89affe2a8654b34545ba18))
+- **extension:** the Every worker button opens the editor's Runs window page on a live run ([365fefd](https://github.com/PiwiTests/piwi/commit/365fefd12201cdcdd891bebb149e17bca2964ec4))
+
+#### Assist, Take over and waiting for a person
+
+- **desktop:** assist a running test from its live view ([00faadb](https://github.com/PiwiTests/piwi/commit/00faadbbc86abfb0cc43792925acc18ade586780))
+- **desktop:** take over a running test and give it back from its worker ([40a071b](https://github.com/PiwiTests/piwi/commit/40a071b8b89c17510ed650b1250efca851881ca7))
+- **desktop:** draw the page's select lists, context menu, cursor and tooltips in the live view ([06e58fb](https://github.com/PiwiTests/piwi/commit/06e58fbbbbf8e2864e716aba742d0bf435593632))
+- **ide:** record from here at a Take over's stop in the editor's Runs window ([65b1e82](https://github.com/PiwiTests/piwi/commit/65b1e82e41973604e854e8ffcf2e8dd9cb83f80d))
+- **desktop:** let a test wait for a person in the Runs window with `piwi.waitForPerson` ([c0a11cf](https://github.com/PiwiTests/piwi/commit/c0a11cf1c0fbd4e690dc9c951821dd45eb597bb6))
+
+#### Tests panel and Run on change
+
+- **desktop:** add the Runs window's test tree, Run on change, live costs and `npx piwi runs` ([fa1e851](https://github.com/PiwiTests/piwi/commit/fa1e8512176b3196bb7f2d9c1a881d247b849d34))
+- **desktop:** list a linked folder's tests in the Runs window and run them on change ([0e29606](https://github.com/PiwiTests/piwi/commit/0e296067337fb5bec296d88926f4994a764771f0))
+- **desktop:** order Run on change by results, running the last failures first and flaky tests three times, and keep a picked tab's tile live ([90804ac](https://github.com/PiwiTests/piwi/commit/90804ac8b78e1eae2ac827ae9ca7fdffa1969cdb), [fe40857](https://github.com/PiwiTests/piwi/commit/fe40857c813427d2c9d4f94388cfc16d6902220a))
+- **desktop:** run the watched tests whose code reach ran a changed application file ([1817358](https://github.com/PiwiTests/piwi/commit/181735875dd0149bf517f81a50a5ce0819568621))
+- **desktop:** let a change stop Run on change's current run, as the During a run setting says ([385e3d5](https://github.com/PiwiTests/piwi/commit/385e3d521980a580f7d44396a737147a54954ab9))
+- **desktop:** read the team instance's results in the Tests panel and Run on change ([78410e8](https://github.com/PiwiTests/piwi/commit/78410e89d0861722b1b865b395df35f192653868))
+- **desktop:** run a test node in the projects the Tests panel shows of it ([c2a78ee](https://github.com/PiwiTests/piwi/commit/c2a78eee76de7ab3a5d87630d99b8ec3f2a73616))
+- **desktop:** finish the Tests panel: stop on change, projects shown, team results ([d62ecff](https://github.com/PiwiTests/piwi/commit/d62ecff8fdafdbdb456bdcf8c8792be63a6e8e5b))
+- **reporter:** run a suite in the Runs window with `npx piwi runs` ([657923a](https://github.com/PiwiTests/piwi/commit/657923af1ff15fbcaaa5b672404f86e225ffaa56))
+
+#### Live view pages and images
+
+- **app:** carry a lane's pages and pinned frames on the live view wire ([5b9d9ac](https://github.com/PiwiTests/piwi/commit/5b9d9ac1bf30243aaf876c33f8779c42fc2f3bcb))
+- **app:** relay a lane's pages and each pinned page's frames to the watch that picked it ([bde6026](https://github.com/PiwiTests/piwi/commit/bde6026ceec30466bd658046e2db03bad5b3c786))
+- **reporter:** list every page of a lane, and show and stream the ones a viewer pins ([14a0550](https://github.com/PiwiTests/piwi/commit/14a0550b5951ca8b37c30f800774efea6f9371d3), [710e3ee](https://github.com/PiwiTests/piwi/commit/710e3eedc312f79e85cf1be7831f3dc34c548539))
+- **app:** show every page of a test as tabs on the run page's live view ([4ab5901](https://github.com/PiwiTests/piwi/commit/4ab5901f083371ca2f7aaff9d825afb27e2d28c8), [6a45e83](https://github.com/PiwiTests/piwi/commit/6a45e833d80bd08543c452b36f37d22f55d442a9))
+- **desktop:** show a page of a watched lane in place of the one its test shows ([ff65de9](https://github.com/PiwiTests/piwi/commit/ff65de9c695f611417e2bf0e0ed2e9024a0bf966))
+- **ide:** show a watched worker's pages in the worker panel and pin one ([87fb772](https://github.com/PiwiTests/piwi/commit/87fb772ea0a7573b5cebf236bd7b3425d68251e9))
+- **reporter:** send each lane viewer's frames at the pace and size it asks ([e77ae6d](https://github.com/PiwiTests/piwi/commit/e77ae6d5a17a198512c730a86617a57552a7a237))
+- **reporter:** send a sharper image of a page that stood still, to the editor and to the instance's live view ([3605d20](https://github.com/PiwiTests/piwi/commit/3605d2024bd07a0d67fbe94a1713363ebefbbfec), [c00cf4e](https://github.com/PiwiTests/piwi/commit/c00cf4ee09d191fc29543d02056ee93b6d6b9d14))
+- **app:** send no image to a Watch all tile out of sight ([520e1d7](https://github.com/PiwiTests/piwi/commit/520e1d70b33ee86bc1986dafe08ed93841743980))
+
+#### Run on my machine and Piwi Runner
+
+- **app:** request a run of a selection or of one spec file on my machine (closes [#1843](https://github.com/PiwiTests/piwi/issues/1843)) ([a4cdab6](https://github.com/PiwiTests/piwi/commit/a4cdab6e24f7f8e2fb2aef9e6630e1944d000ace))
+- **app:** send a test request to a connected app from Connected apps ([5ac500e](https://github.com/PiwiTests/piwi/commit/5ac500efdc7dbe44fe39351f68a227a36f253420))
+- **app:** file an issue from a requested run's progress, and record which app ran it (closes [#1845](https://github.com/PiwiTests/piwi/issues/1845)) ([62f8118](https://github.com/PiwiTests/piwi/commit/62f8118f0aeb39dc52e5bb4b8fe19a84a222a2ca))
+- **desktop:** answer `piwi://connect` and check the browsers a requested run needs (closes [#1844](https://github.com/PiwiTests/piwi/issues/1844)) ([3b273c0](https://github.com/PiwiTests/piwi/commit/3b273c0691d7002418492bd443e994ff44f8ee47))
+- **desktop:** follow up on Run on my machine: the connect link, the browsers check and Runner setup ([18e0e1e](https://github.com/PiwiTests/piwi/commit/18e0e1e973f03fdd8929209ea3051326859ce6f3))
+- **desktop:** guide Piwi Runner's first connection and say why a connected app is unreachable (closes [#1847](https://github.com/PiwiTests/piwi/issues/1847)) ([6ecbabf](https://github.com/PiwiTests/piwi/commit/6ecbabfb0d097d4e9cfee379e6fc60e1f0832830))
+- **desktop:** give Piwi Runner's installers art of their own (closes [#1841](https://github.com/PiwiTests/piwi/issues/1841)) ([9690cb9](https://github.com/PiwiTests/piwi/commit/9690cb9e65d0cac1839f230ab41acc7064e30fdd))
+- **desktop:** refuse to install Piwi Desktop and Piwi Runner side by side (closes [#1842](https://github.com/PiwiTests/piwi/issues/1842)) ([67add8c](https://github.com/PiwiTests/piwi/commit/67add8ccba8e7913f8cc3a5027040673c7ebdfaa))
+
+#### Run variables
+
+- **app:** offer CI's time zone and locale as run variables (closes [#1536](https://github.com/PiwiTests/piwi/issues/1536)) ([f1fe24f](https://github.com/PiwiTests/piwi/commit/f1fe24f77653e68fab01f0c65565d426f6a717d8))
+- **app:** label and offer the time zone and locale of run variables ([bdd4306](https://github.com/PiwiTests/piwi/commit/bdd4306cea446580e6d58139f79a5b8f4b84d480))
+- **app:** say when a runner's time zone or locale came from run variables (closes [#1537](https://github.com/PiwiTests/piwi/issues/1537)) ([b615f3a](https://github.com/PiwiTests/piwi/commit/b615f3aee252a3fa4ec4b50d77501932a86bf8b8))
+
+#### Pull-request feedback and CI
+
+- **app:** post pull-request feedback to the head commit, per suite, and as GitHub App check runs ([51e7f2a](https://github.com/PiwiTests/piwi/commit/51e7f2ac75e6dc9c2c3531df987a43b82862e997), [9bb3b22](https://github.com/PiwiTests/piwi/commit/9bb3b22e51efd0419650aa3d4b69ef36edfd66bc))
+- **reporter:** report the pull request's head commit, the suite and the run totals ([1da72fc](https://github.com/PiwiTests/piwi/commit/1da72fcd725f8b45562b0b962be5a2b5cc6f47d5))
+- **reporter:** record a CI job that failed before its tests with `piwi run declare` ([3357a12](https://github.com/PiwiTests/piwi/commit/3357a126ab5eb99e341591df43f8ce76e3899828))
+
+#### Dashboard and Playwright 1.66
+
+- **app:** quarantine several tests in one request ([510951a](https://github.com/PiwiTests/piwi/commit/510951af1720112761815708e8b8c5ff00717407))
+- **ui:** search and bulk actions on the flaky and quarantine lists (closes [#1827](https://github.com/PiwiTests/piwi/issues/1827)) ([d51ccdb](https://github.com/PiwiTests/piwi/commit/d51ccdbe0213c57064c0ebfe1714a945e8193c84), [33bd79e](https://github.com/PiwiTests/piwi/commit/33bd79ec00a8466afa60e3668d3024a6585ed82b))
+- **ui:** add a Blink view to the screenshot comparisons ([c00d013](https://github.com/PiwiTests/piwi/commit/c00d0139cad4545efd8e23f3df16a8b59ce9e8b2))
+- **ui:** show the branch, pull request and commit a run tested under its title, and record a Jenkins job's branch ([df52666](https://github.com/PiwiTests/piwi/commit/df526661f4093eb9f936d4344698f09a5b3d41ca), [396060d](https://github.com/PiwiTests/piwi/commit/396060d75d3a12ad3b0e39b166e7d5132589dbee))
+- **reporter:** support Playwright 1.66 ([7e100c2](https://github.com/PiwiTests/piwi/commit/7e100c2810e1aaf70fbca8222a2bf651145e3f5c))
 
 ### Bug Fixes
 
-* **app:** bound a lane's tab picks and pace its page lists ([f0fce95](https://github.com/PiwiTests/piwi/commit/f0fce95a567fe6d506489ee58ef749e59ffda544))
-* **app:** drop the run variable pre-fill query as soon as it is read ([6f3671a](https://github.com/PiwiTests/piwi/commit/6f3671a9eace51346d2c5ea78c53929e3e1657cf))
-* **app:** fail a check run closed without a verdict and annotate each test once ([6ba8e12](https://github.com/PiwiTests/piwi/commit/6ba8e120959d5a044104ffff34276762018b1898)), closes [#1902](https://github.com/PiwiTests/piwi/issues/1902)
-* **app:** fix branch recording, graph recency, relative times and seven more dashboard issues ([e1396af](https://github.com/PiwiTests/piwi/commit/e1396afeac4283aae478d9a1f688d78be3bcc748))
-* **app:** keep a picked tab's tile live and show the shown page's tab ([6879628](https://github.com/PiwiTests/piwi/commit/6879628f1fdcdb62f3ba1bb7c7cdc623256f8c6f))
-* **app:** keep a picked tab's tile quiet on large frames and drop its stale frame ([1675f42](https://github.com/PiwiTests/piwi/commit/1675f423f6bbc1e084d929eda669183a601ceb1f))
-* **app:** keep an https remote port, and show runs that ended before the hub connected ([ce937b8](https://github.com/PiwiTests/piwi/commit/ce937b8684ddc71cd4bcb563c84a6f30cc09e738))
-* **app:** keep an https remote's port in a project's pinned repository ([e114242](https://github.com/PiwiTests/piwi/commit/e114242ae5bb8b3ced83f3d0d29b39bbb31bb864)), closes [#1888](https://github.com/PiwiTests/piwi/issues/1888)
-* **app:** keep an imported trace's output, annotations and attachments ([6ea6b25](https://github.com/PiwiTests/piwi/commit/6ea6b25e5430315b26722e91edffd93a1e445fe8)), closes [#1737](https://github.com/PiwiTests/piwi/issues/1737)
-* **app:** keep surface drift's baseline by ingest order and check every fix commit link ([6a8b369](https://github.com/PiwiTests/piwi/commit/6a8b369c4238a466d3479b321455199c85123d13))
-* **app:** link a fix commit on its pinned repository's host as every commit link does ([16c4205](https://github.com/PiwiTests/piwi/commit/16c4205e6b1281d44c82def30ae31710bcd08eb8))
-* **app:** link a fix commit on the project's pinned repository, its port kept ([2889121](https://github.com/PiwiTests/piwi/commit/288912141837beb015ee9bdc8df54d15add48574))
-* **app:** list the Runs window page among the desktop pages no guide shows ([3d50eb4](https://github.com/PiwiTests/piwi/commit/3d50eb4883663aa183bb15772ea2dd9d4986516a))
-* **app:** match shared repositories in any form and move check runs to the github app guide ([48fcf63](https://github.com/PiwiTests/piwi/commit/48fcf63809143e88c277f2e7781903111ca9cf77))
-* **app:** name every sender in a test request and word how each one ends ([dd826cf](https://github.com/PiwiTests/piwi/commit/dd826cff7baa616c7d362d530b1ce9dfbf0b446d))
-* **app:** name the project in feedback statuses when projects share a repository ([10a4e75](https://github.com/PiwiTests/piwi/commit/10a4e75efd20d807f88c3c18d5c62a432bc51386))
-* **app:** name the project in feedback statuses when projects share a repository ([270c163](https://github.com/PiwiTests/piwi/commit/270c163b1176be821ea85dc42766385dcf90700e))
-* **app:** offer CI's run variables only where they apply, and say set by run variables ([7fe8171](https://github.com/PiwiTests/piwi/commit/7fe8171e62e36b3e76870a30ffabb2a50802cc11))
-* **app:** offer CI's time zone only as the tz database spells it, and name environments that set it ([854776e](https://github.com/PiwiTests/piwi/commit/854776eb3640aa9cb61f438eba9010ff79cdc0f2))
-* **app:** order the scenario graph's recency by run start time ([9fa5c2b](https://github.com/PiwiTests/piwi/commit/9fa5c2bac1aa86bf15cee028bb2bf97626ef475f)), closes [#1817](https://github.com/PiwiTests/piwi/issues/1817)
-* **app:** point a resolved cluster whose verified fix landed the diagnosed patch at its fix commit ([75b6bb6](https://github.com/PiwiTests/piwi/commit/75b6bb650877b8b5fed4e7bad08c9fd78d7ac412)), closes [#1767](https://github.com/PiwiTests/piwi/issues/1767)
-* **app:** read a blob report's locators without the visible() links locateOnlyVisible adds ([cfce612](https://github.com/PiwiTests/piwi/commit/cfce612a9080a9e598057ae34602ba0f4fb5463c)), closes [#1876](https://github.com/PiwiTests/piwi/issues/1876)
-* **app:** read a sender name of which no character shows as none, and cut it between characters ([eaaab4d](https://github.com/PiwiTests/piwi/commit/eaaab4de5ab5851667024b1c649ed19024ffc98b))
-* **app:** resolve a child frame's assets against its recorded address when masking changed it ([c3187a1](https://github.com/PiwiTests/piwi/commit/c3187a1d5e1ff8df684c183f01bb56e1b4f7eaca)), closes [#1735](https://github.com/PiwiTests/piwi/issues/1735)
-* **app:** run a job whose branch git would refuse, and keep lab runs off branch reads ([e923f8a](https://github.com/PiwiTests/piwi/commit/e923f8a984866ab28711d6b3525c57949f8f0c6d))
-* **app:** run one storage walk at a time and abort the size request on leave ([b0a1fa0](https://github.com/PiwiTests/piwi/commit/b0a1fa0fdf31afc7da2495264a82bd7720774716)), closes [#1823](https://github.com/PiwiTests/piwi/issues/1823)
-* **app:** send an app one test request at a time from any page ([3ed4511](https://github.com/PiwiTests/piwi/commit/3ed451124aedce7fa98d540cb6fef9fd05aa2fde))
-* **app:** send one test request at a time and fit the row on a phone ([5ee25f6](https://github.com/PiwiTests/piwi/commit/5ee25f6b9df01e380ed33930e21d1d3ea49d04ee))
-* **app:** serve no recorded frame address and link fix commits on the pinned repository ([884e23e](https://github.com/PiwiTests/piwi/commit/884e23e78fa96f289d4e9a710cc14cd5a0a3aeac))
-* **app:** serve no recorded frame address and link only a plain fix commit ([30277c8](https://github.com/PiwiTests/piwi/commit/30277c8844dabecfbce95c334cab4906f0922cae))
-* **app:** serve no recorded page address and link fix commits on the pinned repository ([a723ee3](https://github.com/PiwiTests/piwi/commit/a723ee3cded371394a89487d866921d83d54d386))
-* **app:** stamp declared surface and locator reach by run start time ([1512412](https://github.com/PiwiTests/piwi/commit/151241271f061edb709868896c5a83ea545f3335))
-* **app:** start a run from the test list in the environment the list shows ([2055000](https://github.com/PiwiTests/piwi/commit/2055000c3df4d1572963166cde9f002ee6e5954f))
-* **app:** watch all forgets its hidden tiles when it stops ([b6e4ad9](https://github.com/PiwiTests/piwi/commit/b6e4ad989dd5b1478f868f97801a372a6201d473))
-* **ci:** restore the shard timings once per backend, and split without them when unreadable ([86b1e74](https://github.com/PiwiTests/piwi/commit/86b1e740e3d62d29bc9d13eca8c2f7c97e756397))
-* **ci:** restore the shard timings once per backend, and split without them when unreadable ([90f158b](https://github.com/PiwiTests/piwi/commit/90f158b3ee643f35e59c1552977de79a93613ae7)), closes [#1891](https://github.com/PiwiTests/piwi/issues/1891)
-* **demo:** leave the Runs window's tests routes out of the demo router ([e54300b](https://github.com/PiwiTests/piwi/commit/e54300b1039dd66b7df96abd75c6b8a6b6ac6f41))
-* **demo:** move a seeded visual diff's screenshots with their rows ([467aec1](https://github.com/PiwiTests/piwi/commit/467aec1a74820dbdc6c3ee3945bda2bb59553b87))
-* **deps:** drop turbo's script-body hook, which Playwright 1.66 makes redundant ([bf8891c](https://github.com/PiwiTests/piwi/commit/bf8891cfa6c62c3751ae3fa4746981fa2481ca9d))
-* **deps:** keep turbo's stack-trace hook working on Playwright 1.66 ([5e8e836](https://github.com/PiwiTests/piwi/commit/5e8e836e6342e7a75bcfc01986cd64352976eaf5))
-* **desktop:** address review findings on the Runs window, Assist and pins ([4198db0](https://github.com/PiwiTests/piwi/commit/4198db01d43eefa9bc5591cf960709bd92594c15))
-* **desktop:** answer 400 to it works on a held run request ([cecc3af](https://github.com/PiwiTests/piwi/commit/cecc3af2bd25024589ce99ad839d08a97e3143d3))
-* **desktop:** arm the test request dialog before it takes an answer ([5350d36](https://github.com/PiwiTests/piwi/commit/5350d3649c45bacf243cc58e3b09a5f92a9648e8))
-* **desktop:** count a release as being published on a clock behind GitHub's ([e8c3969](https://github.com/PiwiTests/piwi/commit/e8c39692c93e34b851f816f9bc4f95eb73d89d76))
-* **desktop:** feature-check a page's main frame and fix the CI failures of the Runs window ([dc1f1b2](https://github.com/PiwiTests/piwi/commit/dc1f1b2b5dad195f0355dc1b1fa25706b432e56c))
-* **desktop:** find the other app's per-machine install as an installer's window opens ([d42065e](https://github.com/PiwiTests/piwi/commit/d42065ea732889837759c43eab5b00c51addb670))
-* **desktop:** keep watch mode going and the Tests panel's runs and results exact ([2051a70](https://github.com/PiwiTests/piwi/commit/2051a709a6e7688b4a0affb95d811ae8295d7362))
-* **desktop:** pace a lane's frames to each hub connection at the pace it asked ([c578ea4](https://github.com/PiwiTests/piwi/commit/c578ea44e02fa68197bd0fca905a50db35a0611b))
-* **desktop:** put a test that failed last first, and keep run on change's turns going ([9b6dbc7](https://github.com/PiwiTests/piwi/commit/9b6dbc77b04df8a5dbf84af5fa1f64faf3729b7d))
-* **desktop:** read a request's browsers only with the variables its command was confirmed with ([6020b35](https://github.com/PiwiTests/piwi/commit/6020b35aae625903e481d0fd3c74fbaa492f9389))
-* **desktop:** read a request's browsers without the shell's secrets, for the command confirmed ([4857f48](https://github.com/PiwiTests/piwi/commit/4857f481100547dd29f0e6f35bf91f367ae3063a))
-* **desktop:** read a requested run's browsers only once the person clicks run ([bdbd753](https://github.com/PiwiTests/piwi/commit/bdbd753cadebba196d1dfb6610543df38511b57c)), closes [#1844](https://github.com/PiwiTests/piwi/issues/1844)
-* **desktop:** record the reproduced run's branch on reproduction, bisect and flake lab runs ([59ccb92](https://github.com/PiwiTests/piwi/commit/59ccb92029dfbee705467ee7ae6a20c05d869b18)), closes [#1870](https://github.com/PiwiTests/piwi/issues/1870)
-* **desktop:** refuse an install beside the other app before any page runs ([8cc6e5e](https://github.com/PiwiTests/piwi/commit/8cc6e5efa551544401036cc1a46ab75b7ae0ac04))
-* **desktop:** relay each lane's cost to the Runs window's stream ([bb9d645](https://github.com/PiwiTests/piwi/commit/bb9d64504fd5d66edf2a5cb67c31537755a951fd))
-* **desktop:** say a newer version is being published while its update files are missing ([b9e9055](https://github.com/PiwiTests/piwi/commit/b9e9055154bf670eda06eeba9e2e4c02cf037cea)), closes [#1847](https://github.com/PiwiTests/piwi/issues/1847)
-* **desktop:** say a release is being published only in the hours after it is ([25470a2](https://github.com/PiwiTests/piwi/commit/25470a2986ad4ecaf759dab12058f6351ccd57e6))
-* **desktop:** stop a run as it starts, keep run on change off the team's wait, match by stored paths ([6199d0e](https://github.com/PiwiTests/piwi/commit/6199d0ea36d12206505b694f8d531cd252ce33e6))
-* **docs:** escape the GitHub expression on the CI outputs page ([c22937f](https://github.com/PiwiTests/piwi/commit/c22937f50387f833d28d5c0d671947b12a7ff294))
-* **extension:** every worker says the hub's own refusal, not that the editor is offline ([db1a206](https://github.com/PiwiTests/piwi/commit/db1a2064dab1ede64a484ff788fce48f6aadad08))
-* **extension:** follow late shadow roots cheaply, and fix reporter checks on 1.59 and grids ([d910650](https://github.com/PiwiTests/piwi/commit/d9106504708d602279028121dd264c54229a8e85))
-* **extension:** keep a seen run seen when the hub sends it again after a worker restart ([f0e9957](https://github.com/PiwiTests/piwi/commit/f0e9957673a3b1b730377092987600e43ff54034))
-* **extension:** name and snapshot elements as Playwright 1.66 does ([79798f8](https://github.com/PiwiTests/piwi/commit/79798f88443d65d11de01e2cea62dbafcddf0ec6))
-* **extension:** play a key whose focus sits in a frame inside a shadow root ([3aa5d64](https://github.com/PiwiTests/piwi/commit/3aa5d645e433a994543406960d71a1389e9f751e)), closes [#1856](https://github.com/PiwiTests/piwi/issues/1856)
-* **extension:** read a required control in an XHTML page as Playwright 1.66 does ([6c8fbc6](https://github.com/PiwiTests/piwi/commit/6c8fbc67a7711db52d9f0f2a1487a1d5f6106466))
-* **extension:** read role case, id lists, selected options and element labels as Playwright does ([b38623c](https://github.com/PiwiTests/piwi/commit/b38623c794738415ecff611bb0d79d45cfbf0ab1)), closes [#1877](https://github.com/PiwiTests/piwi/issues/1877)
-* **extension:** show a run that ended just before the hub connection came up ([ae1e5af](https://github.com/PiwiTests/piwi/commit/ae1e5af3ea21393d7ee6d64a70edf8f41bcbf852)), closes [#1889](https://github.com/PiwiTests/piwi/issues/1889)
-* **ide:** count an option or a menu entry chosen on a stop's page as acting on it ([1f108cd](https://github.com/PiwiTests/piwi/commit/1f108cd6f37a3d42bbcf51763eaf516637a82047))
-* **ide:** the editors open the runs window again when its address changed ([322ba28](https://github.com/PiwiTests/piwi/commit/322ba283402c472724f5c82706c674b5bb59c8bd))
-* **ide:** the runs window's address carries a one-time pass, never the hub's token ([4b7afc5](https://github.com/PiwiTests/piwi/commit/4b7afc542d54a97524893e58ced4a206dc8fe2b3))
-* **reporter:** bound code reach's navigation hold and read locateOnlyVisible from contextOptions ([7bd1eb6](https://github.com/PiwiTests/piwi/commit/7bd1eb68fd288ca8f4ff773178a6d6acb5aab002))
-* **reporter:** build the reporter's declarations on Playwright 1.59 ([59317ad](https://github.com/PiwiTests/piwi/commit/59317ad93d2095fe36440ee3177c4e890c1f0613)), closes [#1858](https://github.com/PiwiTests/piwi/issues/1858)
-* **reporter:** check a project's own web server once Playwright has started it ([ff63a49](https://github.com/PiwiTests/piwi/commit/ff63a496b7d2da4f9f8eeb159deaaab27ddb085c))
-* **reporter:** end a person wait with its test and run npx without a shell ([7f2649b](https://github.com/PiwiTests/piwi/commit/7f2649b5374a3acb02888ada48174781b83710fe))
-* **reporter:** follow Playwright 1.66 in the locator engine, blob imports and overlay retries ([7ba4c78](https://github.com/PiwiTests/piwi/commit/7ba4c78f31b081e50bf63f78e6dc470b50488ba2))
-* **reporter:** keep piwi runs' server its own and end it on every signal ([6e4e651](https://github.com/PiwiTests/piwi/commit/6e4e6512813d7d827c1ea88e81c0043a0180ffc0))
-* **reporter:** keep the projects ruled out before any file walk that runs out ([6773a21](https://github.com/PiwiTests/piwi/commit/6773a2134c3969b088e05ae70b031a8cf91f32c9)), closes [#1860](https://github.com/PiwiTests/piwi/issues/1860)
-* **reporter:** keep the projects ruled out when a naming-only walk runs out ([b3f51fe](https://github.com/PiwiTests/piwi/commit/b3f51fe396f02bdf5af326d0af4b8b60dd7e68c9)), closes [#1860](https://github.com/PiwiTests/piwi/issues/1860)
-* **reporter:** keep the test retries file in use while a long run lasts ([5992c11](https://github.com/PiwiTests/piwi/commit/5992c1146ebd36bc4206f6c2980dd4a9bed0300b))
-* **reporter:** keep why no image goes as the worker stops on the same page ([5d53399](https://github.com/PiwiTests/piwi/commit/5d53399259fbbf8f79dbc74eeffe8d511515cb9c)), closes [#1859](https://github.com/PiwiTests/piwi/issues/1859)
-* **reporter:** match the job's own run in piwi run declare and hide its reason's secrets ([ed30cbe](https://github.com/PiwiTests/piwi/commit/ed30cbec7c2a0cbf9d067fa827ded24d407c9f8f)), closes [#1902](https://github.com/PiwiTests/piwi/issues/1902)
-* **reporter:** open the failure overlay on the last attempt a describe block's retries give ([ed0b483](https://github.com/PiwiTests/piwi/commit/ed0b4833778728a0d948be9b2b1e552573ad1f22)), closes [#1875](https://github.com/PiwiTests/piwi/issues/1875)
-* **reporter:** open the failure overlay on the last attempt of conditional retries ([c08e253](https://github.com/PiwiTests/piwi/commit/c08e2539c8f30a53b00036ba6d1eaf6257af4082))
-* **reporter:** read a document's coverage before a navigation call leaves it ([277ac7f](https://github.com/PiwiTests/piwi/commit/277ac7fb25c70d6ee5f6cf9b5bffa0cf8d5b206d))
-* **reporter:** read the branch of a Jenkins job outside a multibranch pipeline ([0b14f55](https://github.com/PiwiTests/piwi/commit/0b14f55e542676e9471a21d96b657c3ce0d5b328))
-* **reporter:** read the pull request number of a Travis build ([cbbf519](https://github.com/PiwiTests/piwi/commit/cbbf5198dc1c48a1c0ea2723e740d77554d88f08))
-* **reporter:** read what a view draws best-effort, and keep it apart in the view spec ([91db581](https://github.com/PiwiTests/piwi/commit/91db581d802dac07f278a65a02497312c58ad197))
-* **reporter:** record locateOnlyVisible on every test whose context finds only visible elements ([bdf022c](https://github.com/PiwiTests/piwi/commit/bdf022c772fbdb78f29b492d15833f0e57ab4037)), closes [#1876](https://github.com/PiwiTests/piwi/issues/1876)
-* **reporter:** record no false branch for a Jenkins commit or pull request build ([9321da9](https://github.com/PiwiTests/piwi/commit/9321da9d5d1925a89c35bb4224938f0ea95d7f8d))
-* **reporter:** remove the test retries file in onEnd, once per run ([2d03436](https://github.com/PiwiTests/piwi/commit/2d0343632823406c24db43ccc8d8d0133c3b9b0e))
-* **reporter:** rule out a filtered-out project that shares a kept project's base url ([3c22af6](https://github.com/PiwiTests/piwi/commit/3c22af649a91e4928d31e0a69a8e1fc65b9d12c4)), closes [#1860](https://github.com/PiwiTests/piwi/issues/1860)
-* **reporter:** store step locators as written when locateOnlyVisible is on ([a9cf450](https://github.com/PiwiTests/piwi/commit/a9cf450a1a365c4bc17b3c336cc3848bfee17675))
-* **ui:** address the review of the run's source line and freshness pill ([5d44a38](https://github.com/PiwiTests/piwi/commit/5d44a386374bb96e2e02de85b0a795805f1ad6b9))
-* **ui:** compare a run with the newest run on its own branch ([77989f4](https://github.com/PiwiTests/piwi/commit/77989f483e19ae61984885b37ce1731bd5967729))
-* **ui:** give the remaining tab strips arrow keys and cite only listed evidence tabs ([98983d8](https://github.com/PiwiTests/piwi/commit/98983d800b4780f43293660e05b83a1c197d5da3)), closes [#1819](https://github.com/PiwiTests/piwi/issues/1819)
-* **ui:** keep relative times ticking and hydration-safe ([2239d71](https://github.com/PiwiTests/piwi/commit/2239d71152caaab71359dd92e9a8a094a4f66e5b))
-* **ui:** keep the Test Map card mounted when a project's capabilities are read again ([8fe3e0d](https://github.com/PiwiTests/piwi/commit/8fe3e0de050ed83a526435560c873f118632052a))
-* **ui:** keep the Test Map card mounted when a project's capabilities are read again ([552eca0](https://github.com/PiwiTests/piwi/commit/552eca0681653f1a7c34c6432fbf1ee8130e4366)), closes [#1893](https://github.com/PiwiTests/piwi/issues/1893)
-* **ui:** leave the source line out of a run that recorded no source ([b02b8c0](https://github.com/PiwiTests/piwi/commit/b02b8c023b85250199fe0f714d5a828d74d19824))
-* **ui:** let the Blink view be paused and set to either screenshot ([ecef0ce](https://github.com/PiwiTests/piwi/commit/ecef0ce72627edaefa09085ae343404f7dd60b65))
-* **ui:** name a newer run in the freshness pill only when it started after this one ([cae550e](https://github.com/PiwiTests/piwi/commit/cae550ed618ce2cdb6f1f4486b9b714bc2fc1bfc)), closes [#1869](https://github.com/PiwiTests/piwi/issues/1869)
-* **ui:** name a thrown error once per step chain in the attempts diff ([a67b462](https://github.com/PiwiTests/piwi/commit/a67b462eaf100f9aa6affa8872e0c317f36f177f))
-* **ui:** name the browser project on each row of a run's Changes tab ([222e0a2](https://github.com/PiwiTests/piwi/commit/222e0a20943efc75144092874a0c1ff969a431f6)), closes [#1824](https://github.com/PiwiTests/piwi/issues/1824)
-* **ui:** name the Force stop button's template ref apart from its click handler ([9e3d6b4](https://github.com/PiwiTests/piwi/commit/9e3d6b4c556fea54aeb9288e6bfc574e127cab26))
-* **ui:** print every relative time in the browser alone ([62a9fb6](https://github.com/PiwiTests/piwi/commit/62a9fb60fe6bef3331b59300df910b8b82a22323)), closes [#1818](https://github.com/PiwiTests/piwi/issues/1818)
-* **ui:** render the ANSI colors of the attempts diff's error text ([5c582d4](https://github.com/PiwiTests/piwi/commit/5c582d4484f1c816b055fc318a1d4bb65180ea89))
-* **ui:** show a step's error once in the attempts diff ([b4a08e7](https://github.com/PiwiTests/piwi/commit/b4a08e742f16b5fe59014dbeae8bb40638befa11))
-* **ui:** show each run's branch in the project's runs list on a phone ([ede903f](https://github.com/PiwiTests/piwi/commit/ede903f27cec0e7d56bbc8e853ee709b34c988dd))
-* **ui:** show the attempts diff's error text in color, and only once ([7c818c5](https://github.com/PiwiTests/piwi/commit/7c818c5364db1af0f3e0fe5bf061d12ccbb93f68))
+#### Live view and lanes
 
+- **app:** bound a lane's tab picks and pace its page lists ([f0fce95](https://github.com/PiwiTests/piwi/commit/f0fce95a567fe6d506489ee58ef749e59ffda544))
+- **app:** keep a picked tab's tile live and show the shown page's tab ([6879628](https://github.com/PiwiTests/piwi/commit/6879628f1fdcdb62f3ba1bb7c7cdc623256f8c6f))
+- **app:** keep a picked tab's tile quiet on large frames and drop its stale frame ([1675f42](https://github.com/PiwiTests/piwi/commit/1675f423f6bbc1e084d929eda669183a601ceb1f))
+- **app:** make Watch all forget its hidden tiles when it stops ([b6e4ad9](https://github.com/PiwiTests/piwi/commit/b6e4ad989dd5b1478f868f97801a372a6201d473))
+- **desktop:** pace a lane's frames to each hub connection at the pace it asked ([c578ea4](https://github.com/PiwiTests/piwi/commit/c578ea44e02fa68197bd0fca905a50db35a0611b))
+- **reporter:** keep telling a stop's viewers why no image goes when the worker stops on the same page (closes [#1859](https://github.com/PiwiTests/piwi/issues/1859)) ([5d53399](https://github.com/PiwiTests/piwi/commit/5d53399259fbbf8f79dbc74eeffe8d511515cb9c))
+- **reporter:** read what a view draws best-effort, and keep it apart in the view spec ([91db581](https://github.com/PiwiTests/piwi/commit/91db581d802dac07f278a65a02497312c58ad197))
+
+#### Runs window, Tests panel and person waits
+
+- **desktop:** keep watch mode going and the Tests panel's runs and results exact ([2051a70](https://github.com/PiwiTests/piwi/commit/2051a709a6e7688b4a0affb95d811ae8295d7362))
+- **desktop:** put a test that failed last first, and keep Run on change's turns going ([9b6dbc7](https://github.com/PiwiTests/piwi/commit/9b6dbc77b04df8a5dbf84af5fa1f64faf3729b7d))
+- **desktop:** stop a run as it starts, keep Run on change off the team's wait, and match by stored paths ([6199d0e](https://github.com/PiwiTests/piwi/commit/6199d0ea36d12206505b694f8d531cd252ce33e6))
+- **desktop:** relay each lane's cost to the Runs window's stream ([bb9d645](https://github.com/PiwiTests/piwi/commit/bb9d64504fd5d66edf2a5cb67c31537755a951fd))
+- **ide:** count an option or a menu entry chosen on a stop's page as acting on it ([1f108cd](https://github.com/PiwiTests/piwi/commit/1f108cd6f37a3d42bbcf51763eaf516637a82047))
+- **reporter:** end a person wait with its test, and run npx without a shell ([7f2649b](https://github.com/PiwiTests/piwi/commit/7f2649b5374a3acb02888ada48174781b83710fe))
+- **reporter:** keep `piwi runs`' server its own and end it on every signal ([6e4e651](https://github.com/PiwiTests/piwi/commit/6e4e6512813d7d827c1ea88e81c0043a0180ffc0))
+- **ide:** the editors open the Runs window again when its address changed ([322ba28](https://github.com/PiwiTests/piwi/commit/322ba283402c472724f5c82706c674b5bb59c8bd))
+- **ide:** the Runs window's address carries a one-time pass, never the hub's token ([4b7afc5](https://github.com/PiwiTests/piwi/commit/4b7afc542d54a97524893e58ced4a206dc8fe2b3))
+- **extension:** the Every worker button says the hub's own refusal, not that the editor is offline ([db1a206](https://github.com/PiwiTests/piwi/commit/db1a2064dab1ede64a484ff788fce48f6aadad08))
+- **extension:** keep a seen run seen when the hub sends it again after a worker restart ([f0e9957](https://github.com/PiwiTests/piwi/commit/f0e9957673a3b1b730377092987600e43ff54034))
+- **extension:** show a run that ended just before the hub connection came up (closes [#1889](https://github.com/PiwiTests/piwi/issues/1889)) ([ae1e5af](https://github.com/PiwiTests/piwi/commit/ae1e5af3ea21393d7ee6d64a70edf8f41bcbf852))
+
+#### Run on my machine and test requests
+
+- **app:** name every sender in a test request and word how each one ends ([dd826cf](https://github.com/PiwiTests/piwi/commit/dd826cff7baa616c7d362d530b1ce9dfbf0b446d))
+- **app:** read a sender name with no visible character as none, and cut it between characters ([eaaab4d](https://github.com/PiwiTests/piwi/commit/eaaab4de5ab5851667024b1c649ed19024ffc98b))
+- **app:** send an app one test request at a time from any page, and fit the row on a phone ([3ed4511](https://github.com/PiwiTests/piwi/commit/3ed451124aedce7fa98d540cb6fef9fd05aa2fde), [5ee25f6](https://github.com/PiwiTests/piwi/commit/5ee25f6b9df01e380ed33930e21d1d3ea49d04ee))
+- **desktop:** arm the test request dialog before it takes an answer ([5350d36](https://github.com/PiwiTests/piwi/commit/5350d3649c45bacf243cc58e3b09a5f92a9648e8))
+- **desktop:** answer 400 to "It works" on a held run request ([cecc3af](https://github.com/PiwiTests/piwi/commit/cecc3af2bd25024589ce99ad839d08a97e3143d3))
+- **desktop:** read a requested run's browsers only once the person clicks Run (closes [#1844](https://github.com/PiwiTests/piwi/issues/1844)) ([bdbd753](https://github.com/PiwiTests/piwi/commit/bdbd753cadebba196d1dfb6610543df38511b57c))
+- **desktop:** read a request's browsers only with the variables its command was confirmed with, without the shell's secrets ([6020b35](https://github.com/PiwiTests/piwi/commit/6020b35aae625903e481d0fd3c74fbaa492f9389), [4857f48](https://github.com/PiwiTests/piwi/commit/4857f481100547dd29f0e6f35bf91f367ae3063a))
+- **app:** start a run from the test list in the environment the list shows ([2055000](https://github.com/PiwiTests/piwi/commit/2055000c3df4d1572963166cde9f002ee6e5954f))
+- **app:** drop the run variable pre-fill query as soon as it is read ([6f3671a](https://github.com/PiwiTests/piwi/commit/6f3671a9eace51346d2c5ea78c53929e3e1657cf))
+- **app:** offer CI's run variables only where they apply, and say "set by run variables" ([7fe8171](https://github.com/PiwiTests/piwi/commit/7fe8171e62e36b3e76870a30ffabb2a50802cc11))
+- **app:** offer CI's time zone only as the tz database spells it, and name environments that set it ([854776e](https://github.com/PiwiTests/piwi/commit/854776eb3640aa9cb61f438eba9010ff79cdc0f2))
+
+#### Piwi Desktop and Piwi Runner installs and updates
+
+- **desktop:** refuse an install beside the other app before any page runs ([8cc6e5e](https://github.com/PiwiTests/piwi/commit/8cc6e5efa551544401036cc1a46ab75b7ae0ac04))
+- **desktop:** find the other app's per-machine install as an installer's window opens ([d42065e](https://github.com/PiwiTests/piwi/commit/d42065ea732889837759c43eab5b00c51addb670))
+- **desktop:** say a newer version is being published while its update files are missing (closes [#1847](https://github.com/PiwiTests/piwi/issues/1847)) ([b9e9055](https://github.com/PiwiTests/piwi/commit/b9e9055154bf670eda06eeba9e2e4c02cf037cea))
+- **desktop:** say a release is being published only in the hours after it is ([25470a2](https://github.com/PiwiTests/piwi/commit/25470a2986ad4ecaf759dab12058f6351ccd57e6))
+- **desktop:** count a release as being published on a clock behind GitHub's ([e8c3969](https://github.com/PiwiTests/piwi/commit/e8c39692c93e34b851f816f9bc4f95eb73d89d76))
+
+#### Pull-request feedback and CI
+
+- **app:** name the project in feedback statuses when projects share a repository ([10a4e75](https://github.com/PiwiTests/piwi/commit/10a4e75efd20d807f88c3c18d5c62a432bc51386), [270c163](https://github.com/PiwiTests/piwi/commit/270c163b1176be821ea85dc42766385dcf90700e))
+- **app:** match shared repositories in any form, and move check runs to the GitHub App guide ([48fcf63](https://github.com/PiwiTests/piwi/commit/48fcf63809143e88c277f2e7781903111ca9cf77))
+- **app:** fail a check run closed without a verdict, and annotate each test once (closes [#1902](https://github.com/PiwiTests/piwi/issues/1902)) ([6ba8e12](https://github.com/PiwiTests/piwi/commit/6ba8e120959d5a044104ffff34276762018b1898))
+- **reporter:** match the job's own run in `piwi run declare` and hide its reason's secrets (closes [#1902](https://github.com/PiwiTests/piwi/issues/1902)) ([ed30cbe](https://github.com/PiwiTests/piwi/commit/ed30cbec7c2a0cbf9d067fa827ded24d407c9f8f))
+- **reporter:** read the pull request number of a Travis build ([cbbf519](https://github.com/PiwiTests/piwi/commit/cbbf5198dc1c48a1c0ea2723e740d77554d88f08))
+
+#### Branches, repositories and run sources
+
+- **app:** fix branch recording, graph recency, relative times and seven more dashboard issues ([e1396af](https://github.com/PiwiTests/piwi/commit/e1396afeac4283aae478d9a1f688d78be3bcc748))
+- **app:** run a job whose branch git would refuse, and keep lab runs off branch reads ([e923f8a](https://github.com/PiwiTests/piwi/commit/e923f8a984866ab28711d6b3525c57949f8f0c6d))
+- **desktop:** record the reproduced run's branch on reproduction, bisect and Flake Lab runs (closes [#1870](https://github.com/PiwiTests/piwi/issues/1870)) ([59ccb92](https://github.com/PiwiTests/piwi/commit/59ccb92029dfbee705467ee7ae6a20c05d869b18))
+- **reporter:** read the branch of a Jenkins job outside a multibranch pipeline ([0b14f55](https://github.com/PiwiTests/piwi/commit/0b14f55e542676e9471a21d96b657c3ce0d5b328))
+- **reporter:** record no false branch for a Jenkins commit or pull request build ([9321da9](https://github.com/PiwiTests/piwi/commit/9321da9d5d1925a89c35bb4224938f0ea95d7f8d))
+- **ui:** compare a run with the newest run on its own branch ([77989f4](https://github.com/PiwiTests/piwi/commit/77989f483e19ae61984885b37ce1731bd5967729))
+- **ui:** name a newer run in the freshness pill only when it started after this one (closes [#1869](https://github.com/PiwiTests/piwi/issues/1869)) ([cae550e](https://github.com/PiwiTests/piwi/commit/cae550ed618ce2cdb6f1f4486b9b714bc2fc1bfc))
+- **ui:** leave the source line out of a run that recorded no source ([b02b8c0](https://github.com/PiwiTests/piwi/commit/b02b8c023b85250199fe0f714d5a828d74d19824))
+- **ui:** show each run's branch in the project's runs list on a phone ([ede903f](https://github.com/PiwiTests/piwi/commit/ede903f27cec0e7d56bbc8e853ee709b34c988dd))
+- **app:** keep an https remote's port in a project's pinned repository (closes [#1888](https://github.com/PiwiTests/piwi/issues/1888)) ([e114242](https://github.com/PiwiTests/piwi/commit/e114242ae5bb8b3ced83f3d0d29b39bbb31bb864))
+- **app:** keep an https remote's port, and show runs that ended before the hub connected ([ce937b8](https://github.com/PiwiTests/piwi/commit/ce937b8684ddc71cd4bcb563c84a6f30cc09e738))
+
+#### Fix commits, graphs and DOM snapshots
+
+- **app:** link a fix commit on the project's pinned repository's host, as every commit link does ([2889121](https://github.com/PiwiTests/piwi/commit/288912141837beb015ee9bdc8df54d15add48574), [16c4205](https://github.com/PiwiTests/piwi/commit/16c4205e6b1281d44c82def30ae31710bcd08eb8))
+- **app:** serve a DOM snapshot without its recorded frame and page addresses, and link only a plain fix commit, on the project's pinned repository ([30277c8](https://github.com/PiwiTests/piwi/commit/30277c8844dabecfbce95c334cab4906f0922cae), [a723ee3](https://github.com/PiwiTests/piwi/commit/a723ee3cded371394a89487d866921d83d54d386), [884e23e](https://github.com/PiwiTests/piwi/commit/884e23e78fa96f289d4e9a710cc14cd5a0a3aeac))
+- **app:** keep surface drift's baseline by ingest order, and check every fix commit link ([6a8b369](https://github.com/PiwiTests/piwi/commit/6a8b369c4238a466d3479b321455199c85123d13))
+- **app:** point a resolved cluster whose verified fix landed the diagnosed patch at its fix commit (closes [#1767](https://github.com/PiwiTests/piwi/issues/1767)) ([75b6bb6](https://github.com/PiwiTests/piwi/commit/75b6bb650877b8b5fed4e7bad08c9fd78d7ac412))
+- **app:** order the scenario graph's recency by run start time (closes [#1817](https://github.com/PiwiTests/piwi/issues/1817)) ([9fa5c2b](https://github.com/PiwiTests/piwi/commit/9fa5c2bac1aa86bf15cee028bb2bf97626ef475f))
+- **app:** stamp declared surface and locator reach by run start time ([1512412](https://github.com/PiwiTests/piwi/commit/151241271f061edb709868896c5a83ea545f3335))
+- **app:** resolve a child frame's assets against its recorded address when masking changed it (closes [#1735](https://github.com/PiwiTests/piwi/issues/1735)) ([c3187a1](https://github.com/PiwiTests/piwi/commit/c3187a1d5e1ff8df684c183f01bb56e1b4f7eaca))
+
+#### Imports, locators and Playwright versions
+
+- **app:** keep an imported trace's output, annotations and attachments (closes [#1737](https://github.com/PiwiTests/piwi/issues/1737)) ([6ea6b25](https://github.com/PiwiTests/piwi/commit/6ea6b25e5430315b26722e91edffd93a1e445fe8))
+- **app:** read a blob report's locators without the `visible()` links `locateOnlyVisible` adds (closes [#1876](https://github.com/PiwiTests/piwi/issues/1876)) ([cfce612](https://github.com/PiwiTests/piwi/commit/cfce612a9080a9e598057ae34602ba0f4fb5463c))
+- **reporter:** record `locateOnlyVisible` on every test whose context finds only visible elements (closes [#1876](https://github.com/PiwiTests/piwi/issues/1876)) ([bdf022c](https://github.com/PiwiTests/piwi/commit/bdf022c772fbdb78f29b492d15833f0e57ab4037))
+- **reporter:** store step locators as written when `locateOnlyVisible` is on ([a9cf450](https://github.com/PiwiTests/piwi/commit/a9cf450a1a365c4bc17b3c336cc3848bfee17675))
+- **reporter:** bound code reach's navigation hold, and read `locateOnlyVisible` from `contextOptions` ([7bd1eb6](https://github.com/PiwiTests/piwi/commit/7bd1eb68fd288ca8f4ff773178a6d6acb5aab002))
+- **reporter:** follow Playwright 1.66 in the locator engine, blob imports and overlay retries ([7ba4c78](https://github.com/PiwiTests/piwi/commit/7ba4c78f31b081e50bf63f78e6dc470b50488ba2))
+- **reporter:** build the reporter's declarations on Playwright 1.59 (closes [#1858](https://github.com/PiwiTests/piwi/issues/1858)) ([59317ad](https://github.com/PiwiTests/piwi/commit/59317ad93d2095fe36440ee3177c4e890c1f0613))
+- **deps:** keep turbo's stack-trace hook working on Playwright 1.66 ([5e8e836](https://github.com/PiwiTests/piwi/commit/5e8e836e6342e7a75bcfc01986cd64352976eaf5))
+- **deps:** drop turbo's script-body hook, which Playwright 1.66 makes redundant ([bf8891c](https://github.com/PiwiTests/piwi/commit/bf8891cfa6c62c3751ae3fa4746981fa2481ca9d))
+
+#### Piwi Picker
+
+- **extension:** name and snapshot elements as Playwright 1.66 does ([79798f8](https://github.com/PiwiTests/piwi/commit/79798f88443d65d11de01e2cea62dbafcddf0ec6))
+- **extension:** read a required control in an XHTML page as Playwright 1.66 does ([6c8fbc6](https://github.com/PiwiTests/piwi/commit/6c8fbc67a7711db52d9f0f2a1487a1d5f6106466))
+- **extension:** read role case, id lists, selected options and element labels as Playwright does (closes [#1877](https://github.com/PiwiTests/piwi/issues/1877)) ([b38623c](https://github.com/PiwiTests/piwi/commit/b38623c794738415ecff611bb0d79d45cfbf0ab1))
+- **extension:** play a key whose focus sits in a frame inside a shadow root (closes [#1856](https://github.com/PiwiTests/piwi/issues/1856)) ([3aa5d64](https://github.com/PiwiTests/piwi/commit/3aa5d645e433a994543406960d71a1389e9f751e))
+- **extension:** follow late shadow roots cheaply, and fix reporter checks on Playwright 1.59 and grids ([d910650](https://github.com/PiwiTests/piwi/commit/d9106504708d602279028121dd264c54229a8e85))
+
+#### Reporter
+
+- **reporter:** check a project's own web server once Playwright has started it ([ff63a49](https://github.com/PiwiTests/piwi/commit/ff63a496b7d2da4f9f8eeb159deaaab27ddb085c))
+- **reporter:** keep the projects ruled out before a file walk that runs out, a naming-only walk included (closes [#1860](https://github.com/PiwiTests/piwi/issues/1860)) ([6773a21](https://github.com/PiwiTests/piwi/commit/6773a2134c3969b088e05ae70b031a8cf91f32c9), [b3f51fe](https://github.com/PiwiTests/piwi/commit/b3f51fe396f02bdf5af326d0af4b8b60dd7e68c9))
+- **reporter:** rule out a filtered-out project that shares a kept project's base URL (closes [#1860](https://github.com/PiwiTests/piwi/issues/1860)) ([3c22af6](https://github.com/PiwiTests/piwi/commit/3c22af649a91e4928d31e0a69a8e1fc65b9d12c4))
+- **reporter:** keep the test retries file in use while a long run lasts, and remove it in `onEnd`, once per run ([5992c11](https://github.com/PiwiTests/piwi/commit/5992c1146ebd36bc4206f6c2980dd4a9bed0300b), [2d03436](https://github.com/PiwiTests/piwi/commit/2d0343632823406c24db43ccc8d8d0133c3b9b0e))
+- **reporter:** open the failure overlay on the last attempt a describe block's retries give, and on the last attempt of conditional retries (closes [#1875](https://github.com/PiwiTests/piwi/issues/1875)) ([ed0b483](https://github.com/PiwiTests/piwi/commit/ed0b4833778728a0d948be9b2b1e552573ad1f22), [c08e253](https://github.com/PiwiTests/piwi/commit/c08e2539c8f30a53b00036ba6d1eaf6257af4082))
+- **reporter:** read a document's coverage before a navigation call leaves it ([277ac7f](https://github.com/PiwiTests/piwi/commit/277ac7fb25c70d6ee5f6cf9b5bffa0cf8d5b206d))
+
+#### Dashboard
+
+- **ui:** render the ANSI colors of the attempts diff's error text, and show a step's thrown error once per step chain ([7c818c5](https://github.com/PiwiTests/piwi/commit/7c818c5364db1af0f3e0fe5bf061d12ccbb93f68), [5c582d4](https://github.com/PiwiTests/piwi/commit/5c582d4484f1c816b055fc318a1d4bb65180ea89), [b4a08e7](https://github.com/PiwiTests/piwi/commit/b4a08e742f16b5fe59014dbeae8bb40638befa11), [a67b462](https://github.com/PiwiTests/piwi/commit/a67b462eaf100f9aa6affa8872e0c317f36f177f))
+- **ui:** let the Blink view be paused and set to either screenshot ([ecef0ce](https://github.com/PiwiTests/piwi/commit/ecef0ce72627edaefa09085ae343404f7dd60b65))
+- **ui:** name the browser project on each row of a run's Changes tab (closes [#1824](https://github.com/PiwiTests/piwi/issues/1824)) ([222e0a2](https://github.com/PiwiTests/piwi/commit/222e0a20943efc75144092874a0c1ff969a431f6))
+- **ui:** keep relative times ticking and hydration-safe ([2239d71](https://github.com/PiwiTests/piwi/commit/2239d71152caaab71359dd92e9a8a094a4f66e5b))
+- **ui:** print every relative time in the browser alone (closes [#1818](https://github.com/PiwiTests/piwi/issues/1818)) ([62a9fb6](https://github.com/PiwiTests/piwi/commit/62a9fb60fe6bef3331b59300df910b8b82a22323))
+- **ui:** give the remaining tab strips arrow keys, and cite only listed evidence tabs (closes [#1819](https://github.com/PiwiTests/piwi/issues/1819)) ([98983d8](https://github.com/PiwiTests/piwi/commit/98983d800b4780f43293660e05b83a1c197d5da3))
+- **ui:** keep the Test Map card mounted when a project's capabilities are read again (closes [#1893](https://github.com/PiwiTests/piwi/issues/1893)) ([552eca0](https://github.com/PiwiTests/piwi/commit/552eca0681653f1a7c34c6432fbf1ee8130e4366), [8fe3e0d](https://github.com/PiwiTests/piwi/commit/8fe3e0de050ed83a526435560c873f118632052a))
+- **app:** run one storage walk at a time, and abort the size request on leave (closes [#1823](https://github.com/PiwiTests/piwi/issues/1823)) ([b0a1fa0](https://github.com/PiwiTests/piwi/commit/b0a1fa0fdf31afc7da2495264a82bd7720774716))
+
+<details>
+<summary><strong>Review follow-ups, CI, docs and demo</strong> — review findings, test and CI repairs, the docs build and the demo's routes and seed</summary>
+
+- **desktop:** address review findings on the Runs window, Assist and pins ([4198db0](https://github.com/PiwiTests/piwi/commit/4198db01d43eefa9bc5591cf960709bd92594c15))
+- **desktop:** feature-check a page's main frame, and fix the CI failures of the Runs window ([dc1f1b2](https://github.com/PiwiTests/piwi/commit/dc1f1b2b5dad195f0355dc1b1fa25706b432e56c))
+- **ui:** address the review of the run's source line and freshness pill ([5d44a38](https://github.com/PiwiTests/piwi/commit/5d44a386374bb96e2e02de85b0a795805f1ad6b9))
+- **ui:** name the Force stop button's template ref apart from its click handler ([9e3d6b4](https://github.com/PiwiTests/piwi/commit/9e3d6b4c556fea54aeb9288e6bfc574e127cab26))
+- **app:** list the Runs window page among the desktop pages no guide shows ([3d50eb4](https://github.com/PiwiTests/piwi/commit/3d50eb4883663aa183bb15772ea2dd9d4986516a))
+- **ci:** restore the shard timings once per backend, and split without them when unreadable (closes [#1891](https://github.com/PiwiTests/piwi/issues/1891)) ([90f158b](https://github.com/PiwiTests/piwi/commit/90f158b3ee643f35e59c1552977de79a93613ae7), [86b1e74](https://github.com/PiwiTests/piwi/commit/86b1e740e3d62d29bc9d13eca8c2f7c97e756397))
+- **docs:** escape the GitHub expression on the CI outputs page ([c22937f](https://github.com/PiwiTests/piwi/commit/c22937f50387f833d28d5c0d671947b12a7ff294))
+- **demo:** leave the Runs window's tests routes out of the demo router ([e54300b](https://github.com/PiwiTests/piwi/commit/e54300b1039dd66b7df96abd75c6b8a6b6ac6f41))
+- **demo:** move a seeded visual diff's screenshots with their rows ([467aec1](https://github.com/PiwiTests/piwi/commit/467aec1a74820dbdc6c3ee3945bda2bb59553b87))
+
+</details>
 
 ### Performance Improvements
 
-* **app:** keep the storage size on disk for 5 minutes and measure afresh on refresh ([e4be34b](https://github.com/PiwiTests/piwi/commit/e4be34b7575cc2d8a987e529e2a94b7aa5c49752)), closes [#1823](https://github.com/PiwiTests/piwi/issues/1823)
-* **app:** show Settings &gt; Storage without waiting for the storage folder walk ([b9738e3](https://github.com/PiwiTests/piwi/commit/b9738e38bcd3ab5543d83b7d8fb57911c3840912))
-* **app:** show Settings &gt; Storage without waiting for the storage folder walk ([97518ca](https://github.com/PiwiTests/piwi/commit/97518ca691e290792dc58873d7484fad79a148ea))
-* **desktop:** send the window its frames as bytes ([04658cb](https://github.com/PiwiTests/piwi/commit/04658cbee1aee6860d57e8e3987e2f7014b79dab))
-* **extension:** find late shadow roots by a scan, not on every open toggle ([3863340](https://github.com/PiwiTests/piwi/commit/3863340bed0b91159e0ce0885a04ed85ebdcce82)), closes [#1855](https://github.com/PiwiTests/piwi/issues/1855)
-* **extension:** scan for late shadow roots only while the page shows ([521d6e9](https://github.com/PiwiTests/piwi/commit/521d6e994278a23a7f2317960d662af9e5ed734a)), closes [#1855](https://github.com/PiwiTests/piwi/issues/1855)
-* **reporter:** pace a live view's screencast across the frames in flight ([31a05ce](https://github.com/PiwiTests/piwi/commit/31a05ce8d6f18b0c0d2f6c1bd8dada529826e8a7)), closes [#1894](https://github.com/PiwiTests/piwi/issues/1894)
-* **reporter:** send a run's images as bytes on the run channel ([4016e95](https://github.com/PiwiTests/piwi/commit/4016e9549c96349e354a011bde7ae5d1760696d5))
+- **app:** keep the storage size on disk for 5 minutes and measure afresh on refresh (closes [#1823](https://github.com/PiwiTests/piwi/issues/1823)) ([e4be34b](https://github.com/PiwiTests/piwi/commit/e4be34b7575cc2d8a987e529e2a94b7aa5c49752))
+- **app:** show Settings > Storage without waiting for the storage folder walk ([b9738e3](https://github.com/PiwiTests/piwi/commit/b9738e38bcd3ab5543d83b7d8fb57911c3840912), [97518ca](https://github.com/PiwiTests/piwi/commit/97518ca691e290792dc58873d7484fad79a148ea))
+- **desktop:** send the window its frames as bytes ([04658cb](https://github.com/PiwiTests/piwi/commit/04658cbee1aee6860d57e8e3987e2f7014b79dab))
+- **reporter:** send a run's images as bytes on the run channel ([4016e95](https://github.com/PiwiTests/piwi/commit/4016e9549c96349e354a011bde7ae5d1760696d5))
+- **reporter:** pace a live view's screencast across the frames in flight (closes [#1894](https://github.com/PiwiTests/piwi/issues/1894)) ([31a05ce](https://github.com/PiwiTests/piwi/commit/31a05ce8d6f18b0c0d2f6c1bd8dada529826e8a7))
+- **extension:** find late shadow roots by a scan, not on every open toggle, and only while the page shows (closes [#1855](https://github.com/PiwiTests/piwi/issues/1855)) ([3863340](https://github.com/PiwiTests/piwi/commit/3863340bed0b91159e0ce0885a04ed85ebdcce82), [521d6e9](https://github.com/PiwiTests/piwi/commit/521d6e994278a23a7f2317960d662af9e5ed734a))
+
+<!-- notes:polished -->
 
 ## [0.83.1](https://github.com/PiwiTests/piwi/compare/v0.83.0...v0.83.1) (2026-12-09)
 
+A patch release that fixes how a run records its duration, metadata, branch and origin, checks only the base URLs of the projects a run runs, keeps the pickers working over modal dialogs and inside shadow roots, and tells live viewers when the page's viewport is not the one Playwright set.
+
+**Full diff:** [v0.83.0…v0.83.1](https://github.com/PiwiTests/piwi/compare/v0.83.0...v0.83.1)
+
+### ✨ Highlights
+
+- **⏱️ Run durations that fit** — A run duration that overflows the integer column is held within it and the run still settles, a sent zero is stored as zero on the batch routes, and the reporter never sends a negative duration.
+- **🏷️ Run metadata as stored** — `/begin` and `/finish` build their metadata from the run as stored, and a run gets its origin, branch and launcher-given name at setup.
+- **🌐 A base URL check for the projects that run** — The reporter checks only the base URLs of the projects a run runs, in two stages, leaves out projects the file filters leave empty, and reports the runs the check stops.
+- **🪟 Picking over modal dialogs** — The reporter's picker and Piwi Picker follow a page's modal dialogs with their panels, in shadow roots too, and the reporter's picker takes input over them.
+- **📐 Viewport mismatches in the live view** — Live viewers are told when the page's viewport is not Playwright's, and the refusal holds through a mask change for a viewer who joins later, and through a refresh while it is still the view's latest word.
+- **🎯 The stop highlight in place** — The stop highlight lands right on a scaled or zoomed page and in a body that holds fixed boxes, and stops walking the page on each redraw.
 
 ### Bug Fixes
 
-* **ai:** retry function tools with reasoning_effort none when the server refuses them ([f1f7b6a](https://github.com/PiwiTests/piwi/commit/f1f7b6a2cdc38b6c5b3d39e77778b4619e50ee9f))
-* **ai:** retry function tools with reasoning_effort none when the server refuses them ([e3fb136](https://github.com/PiwiTests/piwi/commit/e3fb136d514f42dd3343c4e0fc689dc56f204436))
-* **app:** build the metadata /begin writes from the run as stored ([6568d7f](https://github.com/PiwiTests/piwi/commit/6568d7f4f2726ef5da94a585e9d64d6f29984e8c)), closes [#1834](https://github.com/PiwiTests/piwi/issues/1834)
-* **app:** build the metadata /finish writes from the run as stored ([9135119](https://github.com/PiwiTests/piwi/commit/9135119123cb89f7e1c63c8f1f96e7c1523c53c4)), closes [#1705](https://github.com/PiwiTests/piwi/issues/1705)
-* **app:** give a run its origin at setup, not only at its begin ([9973cd3](https://github.com/PiwiTests/piwi/commit/9973cd38721b672b9be73f00561df678d0df04e3)), closes [#1695](https://github.com/PiwiTests/piwi/issues/1695)
-* **app:** hold a sent or imported run duration within the column ([892a755](https://github.com/PiwiTests/piwi/commit/892a7552978dd9788c2052a690d73bdff164588f)), closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)
-* **app:** hold every run duration within its column, and build /begin's metadata as stored ([171757f](https://github.com/PiwiTests/piwi/commit/171757fcb0c1670992e93c12340611fcd6a874a1))
-* **app:** keep the metadata written while /finish runs, and give a CI run its origin at setup ([49a2875](https://github.com/PiwiTests/piwi/commit/49a287571007ec9ddb58c410621b7536f587eae2))
-* **app:** leave a run's metadata alone when /finish sends none ([9a5034b](https://github.com/PiwiTests/piwi/commit/9a5034b8587a3323349d1ba25e75052f19f42aaf))
-* **app:** match no run still initializing in a lookup by origin ([aa81e13](https://github.com/PiwiTests/piwi/commit/aa81e13fe0a9025ff5715e77cc78aaf5a878df82))
-* **app:** match no unnamed run still initializing in a lookup by run name ([f67224e](https://github.com/PiwiTests/piwi/commit/f67224e8f1fdcabee8f428e19338c8106ced7232))
-* **app:** name settleStreamedRun's returned column apart from a metadata write ([c931aaa](https://github.com/PiwiTests/piwi/commit/c931aaa2854ddc7294df820c42332fb0d0344ccb))
-* **app:** settle a run whose duration overflows the integer column ([86b65f9](https://github.com/PiwiTests/piwi/commit/86b65f9c45bf77c124ce60ce6c5592e5aa04217e)), closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)
-* **app:** store a sent zero run duration as zero on the batch routes ([37d68e6](https://github.com/PiwiTests/piwi/commit/37d68e63bea6b5cd094ed2fb7e8cbdc7c01d8449)), closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)
-* **demo:** give each project and each failure its own seeded worker ([c74ff24](https://github.com/PiwiTests/piwi/commit/c74ff241d5cd8309871d62cb573bf58ed93c7a72)), closes [#1741](https://github.com/PiwiTests/piwi/issues/1741) [#1766](https://github.com/PiwiTests/piwi/issues/1766)
-* **demo:** keep the demo's writes, and give its Next step the server's signals ([4e88391](https://github.com/PiwiTests/piwi/commit/4e88391131b0e9f830be15015ef126daabeff8d4))
-* **demo:** pass the next step's ci, flake lab and ai signals on the demo's failure pages ([7c7800d](https://github.com/PiwiTests/piwi/commit/7c7800db5d30d78593260c487367bb5de4a02ff1)), closes [#1613](https://github.com/PiwiTests/piwi/issues/1613)
-* **demo:** persist the demo database outside transactions and after every write ([f7b0fca](https://github.com/PiwiTests/piwi/commit/f7b0fca1143447ed3520518cd0db70a08f92cb23)), closes [#1804](https://github.com/PiwiTests/piwi/issues/1804)
-* **demo:** record the pay timeout against the app's own pay button ([e972851](https://github.com/PiwiTests/piwi/commit/e9728510a51364fc22041320e653dd93086ca7f9)), closes [#1759](https://github.com/PiwiTests/piwi/issues/1759)
-* **demo:** record the pay timeout trace from the story's own test ([962987b](https://github.com/PiwiTests/piwi/commit/962987bc5c8b3cf28ef880b998df953eba1a9c06)), closes [#1759](https://github.com/PiwiTests/piwi/issues/1759)
-* **demo:** resolve more of the seed's contradictions ([1552d14](https://github.com/PiwiTests/piwi/commit/1552d141ebdc93fd08b4e7bfa970e74ad12724ef)), closes [#1766](https://github.com/PiwiTests/piwi/issues/1766)
-* **demo:** run every browser project in each seeded run ([e39d20f](https://github.com/PiwiTests/piwi/commit/e39d20fed0487a8e3d5327ac9f06bddf7a708cc9)), closes [#1741](https://github.com/PiwiTests/piwi/issues/1741) [#1766](https://github.com/PiwiTests/piwi/issues/1766)
-* **demo:** run every browser project in each seeded run, and record the pay timeout from its test ([1e772f1](https://github.com/PiwiTests/piwi/commit/1e772f1bd9c067a8edee1536058ebc8c0b162ffc))
-* **demo:** start the checkout sprint ten days before the newest day ([8c351ed](https://github.com/PiwiTests/piwi/commit/8c351ed9d5b8659148df85f37352c7d135db75f9)), closes [#1766](https://github.com/PiwiTests/piwi/issues/1766)
-* **demo:** tell reads from writes past with clauses, close the probe, answer get with one row ([e925ed5](https://github.com/PiwiTests/piwi/commit/e925ed540b3d56268cbf6b6f0723200772b80ee8)), closes [#1804](https://github.com/PiwiTests/piwi/issues/1804)
-* **extension:** count a refused read of bug reports as an answer, drop a 404 the list never sends ([ce3dc13](https://github.com/PiwiTests/piwi/commit/ce3dc13f09d80e11035c73eeaf3173846a0abb0e))
-* **extension:** find a late shadow root's modal dialog as a watched `open` attribute changes ([501dbb1](https://github.com/PiwiTests/piwi/commit/501dbb1fa866577c602e58ca1c0dc95a9f627b9b))
-* **extension:** follow a modal dialog in a shadow root with Piwi Picker's panels and the pause bar ([b6715d3](https://github.com/PiwiTests/piwi/commit/b6715d32e584e2591c602e1bcc2fd16a7ef397f7)), closes [#1853](https://github.com/PiwiTests/piwi/issues/1853)
-* **extension:** follow modal dialogs in shadow roots, and place the stop highlight on scaled pages ([5997010](https://github.com/PiwiTests/piwi/commit/5997010dd00c31e7594a592c8c1920a3fee734d4))
-* **extension:** give the focus back to the page from a replay panel in a web component's dialog ([d3cab13](https://github.com/PiwiTests/piwi/commit/d3cab133ad97ea216942b89beeca351a68b73b9f))
-* **extension:** let Tested elements notice a modal dialog that opens or closes in a shadow root ([bdf62b4](https://github.com/PiwiTests/piwi/commit/bdf62b410f75cacba3488b73363ba03f0b396a5a))
-* **extension:** name an http request as each glossary does in the read-refused sentence ([7b79d59](https://github.com/PiwiTests/piwi/commit/7b79d590007cc7172478dba4cfa8fce6b139c972))
-* **extension:** read a 403 as a refused key only when it names the key ([0ff9889](https://github.com/PiwiTests/piwi/commit/0ff98894852e5795888eb5dc9ce0c86b08fb2e85)), closes [#1704](https://github.com/PiwiTests/piwi/issues/1704)
-* **extension:** read a 403 without a code as its status when sending ([2cbe5e9](https://github.com/PiwiTests/piwi/commit/2cbe5e9ab742637dcb3d4b4a76820fde7a25a6bf)), closes [#1704](https://github.com/PiwiTests/piwi/issues/1704)
-* **extension:** say a refused read of bug reports is about reading ([b53961f](https://github.com/PiwiTests/piwi/commit/b53961ff8a36d050ff1f28e9f846901826ac9696)), closes [#1831](https://github.com/PiwiTests/piwi/issues/1831)
-* **extension:** stop following a removed popover surface above modal dialogs ([ec69454](https://github.com/PiwiTests/piwi/commit/ec6945430586a3681f4d5196e70a74f2a7367df2)), closes [#1853](https://github.com/PiwiTests/piwi/issues/1853)
-* **extension:** tell a bug report gone from an instance without bug reports ([88d462c](https://github.com/PiwiTests/piwi/commit/88d462c81225cf8f584da3352892f06e2ee1c1fe))
-* **ide:** give the service's sentence when the instance does not answer ([855b43e](https://github.com/PiwiTests/piwi/commit/855b43ed729bdef258718c493718ac5deaa40d67)), closes [#1704](https://github.com/PiwiTests/piwi/issues/1704)
-* **reporter:** check base URLs in two stages and send nothing for a stopped run ([bf4e39d](https://github.com/PiwiTests/piwi/commit/bf4e39de38d3794935a824988cc2e5d73a044140)), closes [#1660](https://github.com/PiwiTests/piwi/issues/1660)
-* **reporter:** check no base url of a project the cli file filters leave with no test file ([d8d62d1](https://github.com/PiwiTests/piwi/commit/d8d62d1775a8ddd179e485d985c7485ade8b44c5)), closes [#1849](https://github.com/PiwiTests/piwi/issues/1849)
-* **reporter:** check only the base URLs a run runs, and tell live viewers of a viewport mismatch ([d9cd4ac](https://github.com/PiwiTests/piwi/commit/d9cd4ac57fcee3fa3730cbd85d17249ec7c94e2b))
-* **reporter:** check only the base URLs of the projects the run runs ([7e7ed1f](https://github.com/PiwiTests/piwi/commit/7e7ed1f84ae81380ed4b285417e9af8598d06ed7)), closes [#1660](https://github.com/PiwiTests/piwi/issues/1660)
-* **reporter:** follow the page's modal dialogs with the picker's panels ([8f36527](https://github.com/PiwiTests/piwi/commit/8f3652786b4a9662407cb3aa1928793d2bf17748)), closes [#1711](https://github.com/PiwiTests/piwi/issues/1711)
-* **reporter:** give the live view room to say why a viewport mismatch hides it ([d5cb161](https://github.com/PiwiTests/piwi/commit/d5cb161a291f16814b2b0ebaa4fad68305d1b710)), closes [#1710](https://github.com/PiwiTests/piwi/issues/1710)
-* **reporter:** hold the base url run spec to the floor, and say what each check stage covers ([9704eb9](https://github.com/PiwiTests/piwi/commit/9704eb90225b790d350195bef0cdf10332cbae69)), closes [#1660](https://github.com/PiwiTests/piwi/issues/1660) [#1710](https://github.com/PiwiTests/piwi/issues/1710)
-* **reporter:** keep a live view's refusal through a mask change, for a viewer that joins later ([031ed57](https://github.com/PiwiTests/piwi/commit/031ed575f282639541a099019dc86434ac027472)), closes [#1852](https://github.com/PiwiTests/piwi/issues/1852)
-* **reporter:** keep a live view's refusal through a refresh only while it is the view's latest word ([69aefb2](https://github.com/PiwiTests/piwi/commit/69aefb2920c75ed8e50f6462d6e87f706bea5fe7)), closes [#1852](https://github.com/PiwiTests/piwi/issues/1852)
-* **reporter:** keep a reaped-late worker's role, and wait on the test in the lane layers spec ([e7e5a02](https://github.com/PiwiTests/piwi/commit/e7e5a02c43bcbbcd06bb5e7aeec71ab9c353ba3e)), closes [#1838](https://github.com/PiwiTests/piwi/issues/1838)
-* **reporter:** keep the picker's panels in the topmost modal dialog ([5cea868](https://github.com/PiwiTests/piwi/commit/5cea86818a941fccc37f61a00031300f8f5e5f40)), closes [#1711](https://github.com/PiwiTests/piwi/issues/1711)
-* **reporter:** keep the stop highlight under a pick's panel on any body ([5dd903d](https://github.com/PiwiTests/piwi/commit/5dd903de20105cbdea6748fd75a23cb0862e7023)), closes [#1712](https://github.com/PiwiTests/piwi/issues/1712)
-* **reporter:** keep trying a still page until the viewport refusal can go ([dc5a8ac](https://github.com/PiwiTests/piwi/commit/dc5a8ac8dc15a117f5c0a77cf28e09fabcc161f9)), closes [#1710](https://github.com/PiwiTests/piwi/issues/1710)
-* **reporter:** mount the picker's panels in a modal dialog inside a shadow root ([c136fbe](https://github.com/PiwiTests/piwi/commit/c136fbe477f22e07c7acf856c83663aa93ede1f8)), closes [#1829](https://github.com/PiwiTests/piwi/issues/1829)
-* **reporter:** never send a negative run duration ([7412949](https://github.com/PiwiTests/piwi/commit/7412949c34fbec84b363063ddaf9b58c0d2bd54a)), closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)
-* **reporter:** place the stop highlight on a scaled or zoomed page ([f33183b](https://github.com/PiwiTests/piwi/commit/f33183b464424afa078510c9fe280d33bcccb390)), closes [#1830](https://github.com/PiwiTests/piwi/issues/1830)
-* **reporter:** place the stop highlight right in a body that holds fixed boxes ([6e0bda3](https://github.com/PiwiTests/piwi/commit/6e0bda3d885ee4cf4fca81d32bba30f672635f09)), closes [#1712](https://github.com/PiwiTests/piwi/issues/1712)
-* **reporter:** register no run from the global setup of playwright's test mcp server ([8c57fc0](https://github.com/PiwiTests/piwi/commit/8c57fc0c2eede18a6b8f68ec4eefbd83cb9d58ca)), closes [#1851](https://github.com/PiwiTests/piwi/issues/1851)
-* **reporter:** remove the pick overlay from a shadow root when its teardown is lost ([a1ba10a](https://github.com/PiwiTests/piwi/commit/a1ba10aae501f6b8c8ba6fa73ee99fd042ce6d0f))
-* **reporter:** report runs the base url check stops and check what no reporter will ([23095bc](https://github.com/PiwiTests/piwi/commit/23095bcf75bc0e640c2612a44ba5639e78e7283f)), closes [#1660](https://github.com/PiwiTests/piwi/issues/1660)
-* **reporter:** rule out a project by the file filters only where nothing else can add a test ([ccaa37c](https://github.com/PiwiTests/piwi/commit/ccaa37cab9d5c0733c1e01022021007a033f256d)), closes [#1849](https://github.com/PiwiTests/piwi/issues/1849)
-* **reporter:** send no branch at setup with collectScmInfo off ([76b1a8f](https://github.com/PiwiTests/piwi/commit/76b1a8ff2b38dcece4f6989ec3c3d46302539995)), closes [#1834](https://github.com/PiwiTests/piwi/issues/1834)
-* **reporter:** send no run name with the setup, only the run's origin ([94b5422](https://github.com/PiwiTests/piwi/commit/94b5422184f12f65beb1457024ae2369db0b6480))
-* **reporter:** send the name a launcher gave the run with its setup ([6097070](https://github.com/PiwiTests/piwi/commit/6097070c800f461cd37e1a5e1a8f225c17eb66fd))
-* **reporter:** send the run's branch with its setup ([7408bb5](https://github.com/PiwiTests/piwi/commit/7408bb5c4a4068a5acad08a0dcbc0fcb6f51a662)), closes [#1834](https://github.com/PiwiTests/piwi/issues/1834)
-* **reporter:** skip projects the file filters leave empty, and steady live view refusals ([03a698d](https://github.com/PiwiTests/piwi/commit/03a698d11f511be3336b69b61260744224fbf96d))
-* **reporter:** take a live view's stand-in screenshot no larger than the view asks ([876765e](https://github.com/PiwiTests/piwi/commit/876765ee1a555f4b20621d9c123715d7aa1d1cbc)), closes [#1838](https://github.com/PiwiTests/piwi/issues/1838)
-* **reporter:** take clicks on the picker's locator list over a modal dialog ([e0a6e18](https://github.com/PiwiTests/piwi/commit/e0a6e189a035414bed498cac8aea4448db1b29e5)), closes [#1711](https://github.com/PiwiTests/piwi/issues/1711)
-* **reporter:** take input over a page's modal dialog in the picker, and read a 403 one way ([41d44e4](https://github.com/PiwiTests/piwi/commit/41d44e41973c5b6450ad6c400dc19f8209d8404a))
-* **reporter:** tell live viewers when the page's viewport is not Playwright's ([ce3eb4a](https://github.com/PiwiTests/piwi/commit/ce3eb4ad18282509e71e117fe1f7b1dab7c982ab)), closes [#1710](https://github.com/PiwiTests/piwi/issues/1710)
-* **reporter:** watch every shadow root the picker's panels look for a modal dialog in ([20f631b](https://github.com/PiwiTests/piwi/commit/20f631b599f068e5460df6ea31e9b4d7cf723dcd))
+#### Run duration
 
+- **app:** hold every run duration within its column, and build `/begin`'s metadata as stored ([171757f](https://github.com/PiwiTests/piwi/commit/171757fcb0c1670992e93c12340611fcd6a874a1))
+- **app:** hold a sent or imported run duration within the column (closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)) ([892a755](https://github.com/PiwiTests/piwi/commit/892a7552978dd9788c2052a690d73bdff164588f))
+- **app:** settle a run whose duration overflows the integer column (closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)) ([86b65f9](https://github.com/PiwiTests/piwi/commit/86b65f9c45bf77c124ce60ce6c5592e5aa04217e))
+- **app:** store a sent zero run duration as zero on the batch routes (closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)) ([37d68e6](https://github.com/PiwiTests/piwi/commit/37d68e63bea6b5cd094ed2fb7e8cbdc7c01d8449))
+- **reporter:** never send a negative run duration (closes [#1833](https://github.com/PiwiTests/piwi/issues/1833)) ([7412949](https://github.com/PiwiTests/piwi/commit/7412949c34fbec84b363063ddaf9b58c0d2bd54a))
+
+#### Run setup, metadata and origin
+
+- **app:** keep the metadata written while `/finish` runs, and give a CI run its origin at setup ([49a2875](https://github.com/PiwiTests/piwi/commit/49a287571007ec9ddb58c410621b7536f587eae2))
+- **app:** build the metadata `/begin` writes from the run as stored (closes [#1834](https://github.com/PiwiTests/piwi/issues/1834)) ([6568d7f](https://github.com/PiwiTests/piwi/commit/6568d7f4f2726ef5da94a585e9d64d6f29984e8c))
+- **app:** build the metadata `/finish` writes from the run as stored (closes [#1705](https://github.com/PiwiTests/piwi/issues/1705)) ([9135119](https://github.com/PiwiTests/piwi/commit/9135119123cb89f7e1c63c8f1f96e7c1523c53c4))
+- **app:** leave a run's metadata alone when `/finish` sends none ([9a5034b](https://github.com/PiwiTests/piwi/commit/9a5034b8587a3323349d1ba25e75052f19f42aaf))
+- **app:** name `settleStreamedRun`'s returned column apart from a metadata write ([c931aaa](https://github.com/PiwiTests/piwi/commit/c931aaa2854ddc7294df820c42332fb0d0344ccb))
+- **app:** give a run its origin at setup, not only at its begin (closes [#1695](https://github.com/PiwiTests/piwi/issues/1695)) ([9973cd3](https://github.com/PiwiTests/piwi/commit/9973cd38721b672b9be73f00561df678d0df04e3))
+- **app:** match no run still initializing in a lookup by origin ([aa81e13](https://github.com/PiwiTests/piwi/commit/aa81e13fe0a9025ff5715e77cc78aaf5a878df82))
+- **app:** match no unnamed run still initializing in a lookup by run name ([f67224e](https://github.com/PiwiTests/piwi/commit/f67224e8f1fdcabee8f428e19338c8106ced7232))
+- **reporter:** send the run's branch with its setup (closes [#1834](https://github.com/PiwiTests/piwi/issues/1834)) ([7408bb5](https://github.com/PiwiTests/piwi/commit/7408bb5c4a4068a5acad08a0dcbc0fcb6f51a662))
+- **reporter:** send no branch at setup with `collectScmInfo` off (closes [#1834](https://github.com/PiwiTests/piwi/issues/1834)) ([76b1a8f](https://github.com/PiwiTests/piwi/commit/76b1a8ff2b38dcece4f6989ec3c3d46302539995))
+- **reporter:** send no run name with the setup, only the run's origin ([94b5422](https://github.com/PiwiTests/piwi/commit/94b5422184f12f65beb1457024ae2369db0b6480))
+- **reporter:** send the name a launcher gave the run with its setup ([6097070](https://github.com/PiwiTests/piwi/commit/6097070c800f461cd37e1a5e1a8f225c17eb66fd))
+- **reporter:** register no run from the global setup of Playwright's test MCP server (closes [#1851](https://github.com/PiwiTests/piwi/issues/1851)) ([8c57fc0](https://github.com/PiwiTests/piwi/commit/8c57fc0c2eede18a6b8f68ec4eefbd83cb9d58ca))
+
+#### Base URL check
+
+- **reporter:** check only the base URLs a run runs, and tell live viewers of a viewport mismatch ([d9cd4ac](https://github.com/PiwiTests/piwi/commit/d9cd4ac57fcee3fa3730cbd85d17249ec7c94e2b))
+- **reporter:** check only the base URLs of the projects the run runs (closes [#1660](https://github.com/PiwiTests/piwi/issues/1660)) ([7e7ed1f](https://github.com/PiwiTests/piwi/commit/7e7ed1f84ae81380ed4b285417e9af8598d06ed7))
+- **reporter:** check base URLs in two stages and send nothing for a stopped run (closes [#1660](https://github.com/PiwiTests/piwi/issues/1660)) ([bf4e39d](https://github.com/PiwiTests/piwi/commit/bf4e39de38d3794935a824988cc2e5d73a044140))
+- **reporter:** report runs the base URL check stops, and check what no reporter will (closes [#1660](https://github.com/PiwiTests/piwi/issues/1660)) ([23095bc](https://github.com/PiwiTests/piwi/commit/23095bcf75bc0e640c2612a44ba5639e78e7283f))
+- **reporter:** hold the base URL run spec to the floor, and say what each check stage covers (closes [#1660](https://github.com/PiwiTests/piwi/issues/1660) [#1710](https://github.com/PiwiTests/piwi/issues/1710)) ([9704eb9](https://github.com/PiwiTests/piwi/commit/9704eb90225b790d350195bef0cdf10332cbae69))
+- **reporter:** skip projects the file filters leave empty, and steady live view refusals ([03a698d](https://github.com/PiwiTests/piwi/commit/03a698d11f511be3336b69b61260744224fbf96d))
+- **reporter:** check no base URL of a project the CLI file filters leave with no test file (closes [#1849](https://github.com/PiwiTests/piwi/issues/1849)) ([d8d62d1](https://github.com/PiwiTests/piwi/commit/d8d62d1775a8ddd179e485d985c7485ade8b44c5))
+- **reporter:** rule out a project by the file filters only where nothing else can add a test (closes [#1849](https://github.com/PiwiTests/piwi/issues/1849)) ([ccaa37c](https://github.com/PiwiTests/piwi/commit/ccaa37cab9d5c0733c1e01022021007a033f256d))
+
+#### Live view
+
+- **reporter:** tell live viewers when the page's viewport is not Playwright's (closes [#1710](https://github.com/PiwiTests/piwi/issues/1710)) ([ce3eb4a](https://github.com/PiwiTests/piwi/commit/ce3eb4ad18282509e71e117fe1f7b1dab7c982ab))
+- **reporter:** give the live view room to say why a viewport mismatch hides it (closes [#1710](https://github.com/PiwiTests/piwi/issues/1710)) ([d5cb161](https://github.com/PiwiTests/piwi/commit/d5cb161a291f16814b2b0ebaa4fad68305d1b710))
+- **reporter:** keep trying a still page until the viewport refusal can go (closes [#1710](https://github.com/PiwiTests/piwi/issues/1710)) ([dc5a8ac](https://github.com/PiwiTests/piwi/commit/dc5a8ac8dc15a117f5c0a77cf28e09fabcc161f9))
+- **reporter:** keep a live view's refusal through a mask change, for a viewer that joins later (closes [#1852](https://github.com/PiwiTests/piwi/issues/1852)) ([031ed57](https://github.com/PiwiTests/piwi/commit/031ed575f282639541a099019dc86434ac027472))
+- **reporter:** keep a live view's refusal through a refresh only while it is the view's latest word (closes [#1852](https://github.com/PiwiTests/piwi/issues/1852)) ([69aefb2](https://github.com/PiwiTests/piwi/commit/69aefb2920c75ed8e50f6462d6e87f706bea5fe7))
+- **reporter:** take a live view's stand-in screenshot no larger than the view asks (closes [#1838](https://github.com/PiwiTests/piwi/issues/1838)) ([876765e](https://github.com/PiwiTests/piwi/commit/876765ee1a555f4b20621d9c123715d7aa1d1cbc))
+- **reporter:** keep a reaped-late worker's role, and wait on the test in the lane layers spec (closes [#1838](https://github.com/PiwiTests/piwi/issues/1838)) ([e7e5a02](https://github.com/PiwiTests/piwi/commit/e7e5a02c43bcbbcd06bb5e7aeec71ab9c353ba3e))
+
+#### Picking over modal dialogs and in shadow roots
+
+- **reporter:** follow the page's modal dialogs with the picker's panels (closes [#1711](https://github.com/PiwiTests/piwi/issues/1711)) ([8f36527](https://github.com/PiwiTests/piwi/commit/8f3652786b4a9662407cb3aa1928793d2bf17748))
+- **reporter:** keep the picker's panels in the topmost modal dialog (closes [#1711](https://github.com/PiwiTests/piwi/issues/1711)) ([5cea868](https://github.com/PiwiTests/piwi/commit/5cea86818a941fccc37f61a00031300f8f5e5f40))
+- **reporter:** take clicks on the picker's locator list over a modal dialog (closes [#1711](https://github.com/PiwiTests/piwi/issues/1711)) ([e0a6e18](https://github.com/PiwiTests/piwi/commit/e0a6e189a035414bed498cac8aea4448db1b29e5))
+- **reporter:** take input over a page's modal dialog in the picker, and read a 403 one way ([41d44e4](https://github.com/PiwiTests/piwi/commit/41d44e41973c5b6450ad6c400dc19f8209d8404a))
+- **reporter:** mount the picker's panels in a modal dialog inside a shadow root (closes [#1829](https://github.com/PiwiTests/piwi/issues/1829)) ([c136fbe](https://github.com/PiwiTests/piwi/commit/c136fbe477f22e07c7acf856c83663aa93ede1f8))
+- **reporter:** watch every shadow root the picker's panels look for a modal dialog in ([20f631b](https://github.com/PiwiTests/piwi/commit/20f631b599f068e5460df6ea31e9b4d7cf723dcd))
+- **reporter:** remove the pick overlay from a shadow root when its teardown is lost ([a1ba10a](https://github.com/PiwiTests/piwi/commit/a1ba10aae501f6b8c8ba6fa73ee99fd042ce6d0f))
+- **extension:** follow modal dialogs in shadow roots, and place the stop highlight on scaled pages ([5997010](https://github.com/PiwiTests/piwi/commit/5997010dd00c31e7594a592c8c1920a3fee734d4))
+- **extension:** follow a modal dialog in a shadow root with Piwi Picker's panels and the pause bar (closes [#1853](https://github.com/PiwiTests/piwi/issues/1853)) ([b6715d3](https://github.com/PiwiTests/piwi/commit/b6715d32e584e2591c602e1bcc2fd16a7ef397f7))
+- **extension:** find a late shadow root's modal dialog as a watched `open` attribute changes ([501dbb1](https://github.com/PiwiTests/piwi/commit/501dbb1fa866577c602e58ca1c0dc95a9f627b9b))
+- **extension:** stop following a removed popover surface above modal dialogs (closes [#1853](https://github.com/PiwiTests/piwi/issues/1853)) ([ec69454](https://github.com/PiwiTests/piwi/commit/ec6945430586a3681f4d5196e70a74f2a7367df2))
+- **extension:** let Tested elements notice a modal dialog that opens or closes in a shadow root ([bdf62b4](https://github.com/PiwiTests/piwi/commit/bdf62b410f75cacba3488b73363ba03f0b396a5a))
+- **extension:** give the focus back to the page from a replay panel in a web component's dialog ([d3cab13](https://github.com/PiwiTests/piwi/commit/d3cab133ad97ea216942b89beeca351a68b73b9f))
+
+#### Stop highlight
+
+- **reporter:** place the stop highlight on a scaled or zoomed page (closes [#1830](https://github.com/PiwiTests/piwi/issues/1830)) ([f33183b](https://github.com/PiwiTests/piwi/commit/f33183b464424afa078510c9fe280d33bcccb390))
+- **reporter:** place the stop highlight right in a body that holds fixed boxes (closes [#1712](https://github.com/PiwiTests/piwi/issues/1712)) ([6e0bda3](https://github.com/PiwiTests/piwi/commit/6e0bda3d885ee4cf4fca81d32bba30f672635f09))
+- **reporter:** keep the stop highlight under a pick's panel on any body (closes [#1712](https://github.com/PiwiTests/piwi/issues/1712)) ([5dd903d](https://github.com/PiwiTests/piwi/commit/5dd903de20105cbdea6748fd75a23cb0862e7023))
+
+#### Refused reads and unanswered requests
+
+- **extension:** read a 403 as a refused key only when it names the key (closes [#1704](https://github.com/PiwiTests/piwi/issues/1704)) ([0ff9889](https://github.com/PiwiTests/piwi/commit/0ff98894852e5795888eb5dc9ce0c86b08fb2e85))
+- **extension:** read a 403 without a code as its status when sending (closes [#1704](https://github.com/PiwiTests/piwi/issues/1704)) ([2cbe5e9](https://github.com/PiwiTests/piwi/commit/2cbe5e9ab742637dcb3d4b4a76820fde7a25a6bf))
+- **ide:** give the service's sentence when the instance does not answer (closes [#1704](https://github.com/PiwiTests/piwi/issues/1704)) ([855b43e](https://github.com/PiwiTests/piwi/commit/855b43ed729bdef258718c493718ac5deaa40d67))
+- **extension:** say a refused read of bug reports is about reading (closes [#1831](https://github.com/PiwiTests/piwi/issues/1831)) ([b53961f](https://github.com/PiwiTests/piwi/commit/b53961ff8a36d050ff1f28e9f846901826ac9696))
+- **extension:** count a refused read of bug reports as an answer, and drop a 404 the list never sends ([ce3dc13](https://github.com/PiwiTests/piwi/commit/ce3dc13f09d80e11035c73eeaf3173846a0abb0e))
+- **extension:** name an HTTP request as each glossary does in the read-refused sentence ([7b79d59](https://github.com/PiwiTests/piwi/commit/7b79d590007cc7172478dba4cfa8fce6b139c972))
+- **extension:** tell a bug report gone from an instance without bug reports ([88d462c](https://github.com/PiwiTests/piwi/commit/88d462c81225cf8f584da3352892f06e2ee1c1fe))
+
+#### AI
+
+- **ai:** retry function tools with `reasoning_effort` set to `none` when the server refuses them ([f1f7b6a](https://github.com/PiwiTests/piwi/commit/f1f7b6a2cdc38b6c5b3d39e77778b4619e50ee9f), [e3fb136](https://github.com/PiwiTests/piwi/commit/e3fb136d514f42dd3343c4e0fc689dc56f204436))
+
+<details>
+<summary><strong>Demo fixes</strong> — the seeded story's workers, browser projects and pay timeout, and the demo database's writes</summary>
+
+- **demo:** keep the demo's writes, and give its Next step the server's signals ([4e88391](https://github.com/PiwiTests/piwi/commit/4e88391131b0e9f830be15015ef126daabeff8d4))
+- **demo:** persist the demo database outside transactions and after every write (closes [#1804](https://github.com/PiwiTests/piwi/issues/1804)) ([f7b0fca](https://github.com/PiwiTests/piwi/commit/f7b0fca1143447ed3520518cd0db70a08f92cb23))
+- **demo:** tell reads from writes past `WITH` clauses, close the probe, and answer `get` with one row (closes [#1804](https://github.com/PiwiTests/piwi/issues/1804)) ([e925ed5](https://github.com/PiwiTests/piwi/commit/e925ed540b3d56268cbf6b6f0723200772b80ee8))
+- **demo:** pass the next step's CI, Flake Lab and AI signals on the demo's failure pages (closes [#1613](https://github.com/PiwiTests/piwi/issues/1613)) ([7c7800d](https://github.com/PiwiTests/piwi/commit/7c7800db5d30d78593260c487367bb5de4a02ff1))
+- **demo:** run every browser project in each seeded run, and record the pay timeout from its test ([1e772f1](https://github.com/PiwiTests/piwi/commit/1e772f1bd9c067a8edee1536058ebc8c0b162ffc))
+- **demo:** run every browser project in each seeded run (closes [#1741](https://github.com/PiwiTests/piwi/issues/1741) [#1766](https://github.com/PiwiTests/piwi/issues/1766)) ([e39d20f](https://github.com/PiwiTests/piwi/commit/e39d20fed0487a8e3d5327ac9f06bddf7a708cc9))
+- **demo:** give each project and each failure its own seeded worker (closes [#1741](https://github.com/PiwiTests/piwi/issues/1741) [#1766](https://github.com/PiwiTests/piwi/issues/1766)) ([c74ff24](https://github.com/PiwiTests/piwi/commit/c74ff241d5cd8309871d62cb573bf58ed93c7a72))
+- **demo:** resolve more of the seed's contradictions (closes [#1766](https://github.com/PiwiTests/piwi/issues/1766)) ([1552d14](https://github.com/PiwiTests/piwi/commit/1552d141ebdc93fd08b4e7bfa970e74ad12724ef))
+- **demo:** start the checkout sprint ten days before the newest day (closes [#1766](https://github.com/PiwiTests/piwi/issues/1766)) ([8c351ed](https://github.com/PiwiTests/piwi/commit/8c351ed9d5b8659148df85f37352c7d135db75f9))
+- **demo:** record the pay timeout against the app's own pay button (closes [#1759](https://github.com/PiwiTests/piwi/issues/1759)) ([e972851](https://github.com/PiwiTests/piwi/commit/e9728510a51364fc22041320e653dd93086ca7f9))
+- **demo:** record the pay timeout trace from the story's own test (closes [#1759](https://github.com/PiwiTests/piwi/issues/1759)) ([962987b](https://github.com/PiwiTests/piwi/commit/962987bc5c8b3cf28ef880b998df953eba1a9c06))
+
+</details>
 
 ### Performance Improvements
 
-* **db:** let the per-test run checks read the test-and-date index alone ([3623566](https://github.com/PiwiTests/piwi/commit/362356602d555d6830177d5bd8389a7200ea94d4))
-* **db:** let the per-test run checks read the test-and-date index alone ([3e273b0](https://github.com/PiwiTests/piwi/commit/3e273b01847e9253fcf867f2b477ff0657ae051c)), closes [#1796](https://github.com/PiwiTests/piwi/issues/1796)
-* **db:** read each test's latest run once in the tests tab's status ([885aa10](https://github.com/PiwiTests/piwi/commit/885aa105cb9312d0077217f8e1ec96519820de75))
-* **db:** read the slow-test and timeout runs from their executions alone ([bd66290](https://github.com/PiwiTests/piwi/commit/bd66290b35a399555eb2090bc5482c32a7cca279))
-* **reporter:** keep the stop highlight from walking the page on each redraw ([661b996](https://github.com/PiwiTests/piwi/commit/661b9968c4e0b2ad4e41f595ba70a5878f20f7b9))
+- **db:** let the per-test run checks read the test-and-date index alone (closes [#1796](https://github.com/PiwiTests/piwi/issues/1796)) ([3623566](https://github.com/PiwiTests/piwi/commit/362356602d555d6830177d5bd8389a7200ea94d4), [3e273b0](https://github.com/PiwiTests/piwi/commit/3e273b01847e9253fcf867f2b477ff0657ae051c))
+- **db:** read each test's latest run once in the tests tab's status ([885aa10](https://github.com/PiwiTests/piwi/commit/885aa105cb9312d0077217f8e1ec96519820de75))
+- **db:** read the slow-test and timeout runs from their executions alone ([bd66290](https://github.com/PiwiTests/piwi/commit/bd66290b35a399555eb2090bc5482c32a7cca279))
+- **reporter:** keep the stop highlight from walking the page on each redraw ([661b996](https://github.com/PiwiTests/piwi/commit/661b9968c4e0b2ad4e41f595ba70a5878f20f7b9))
+
+<!-- notes:polished -->
 
 ## [0.83.0](https://github.com/PiwiTests/piwi/compare/v0.82.0...v0.83.0) (2026-12-08)
 
+This release brings the analytics numbers into agreement, counts a project's CI runs by default and alerts on targets, quiets the automatic chart markers, and fixes how a trace keeps request bodies and cuts a capped DOM snapshot, which run counts as the latest, and how the editors run the tests of `default: false` projects.
+
+**Full diff:** [v0.82.0…v0.83.0](https://github.com/PiwiTests/piwi/compare/v0.82.0...v0.83.0)
+
+### ✨ Highlights
+
+- **📊 Analytics numbers that agree** — The analytics numbers line up with each other, a project with CI runs counts only those by default, and targets can raise alerts.
+- **📍 Fewer automatic markers** — Piwi marks a tooling version once per branch and environment, removes the automatic markers its rules do not create, and the charts can hide automatic markers and draw close ones as one line.
+- **🔒 Request bodies bounded and masked** — The request bodies a trace keeps in a resource are bounded, masked and shown, and credentials are hidden in more of the body shapes a request list shows.
+- **🧩 Capped DOM snapshots cut safely** — A DOM snapshot past its cap is cut where the frame's scripts still run, following svg and math content and the parser's end tags.
+- **🕐 The latest run is the one that started last** — Reads of the newest run order by start time rather than the highest id, and a regressed cluster names the first run it failed in after its fix.
+- **🧑‍💻 Editors and `default: false` projects** — A spec or test of `default: false` projects runs in those projects, a test selection's commands run one after another, and a JetBrains pick stops waiting on a run that never starts.
+- **⌨️ Evidence tabs and clean hydration** — The evidence tabs take arrow keys, sizes under 1 KB print as whole bytes, and run cards and relative times hydrate without a mismatch.
 
 ### Features
 
-* **app:** align the analytics numbers, read CI runs by default and add target alerts ([421ee1b](https://github.com/PiwiTests/piwi/commit/421ee1b506b32c93fd7b57c964d991ef0ab653dd))
-* **app:** cut automatic marker noise and let the charts hide automatic markers ([25a08fc](https://github.com/PiwiTests/piwi/commit/25a08fcd09a310d8a8d223e85a5ca7abccb22dd1))
-* **ui:** hide the automatic markers on charts and draw close markers as one line ([5b84641](https://github.com/PiwiTests/piwi/commit/5b846417d0025a4639d8cee369eb1b8c2fe6e7cc))
-
+- **app:** align the analytics numbers, read CI runs by default and add target alerts ([421ee1b](https://github.com/PiwiTests/piwi/commit/421ee1b506b32c93fd7b57c964d991ef0ab653dd))
+- **app:** cut automatic marker noise and let the charts hide automatic markers ([25a08fc](https://github.com/PiwiTests/piwi/commit/25a08fcd09a310d8a8d223e85a5ca7abccb22dd1))
+- **ui:** hide the automatic markers on charts and draw close markers as one line ([5b84641](https://github.com/PiwiTests/piwi/commit/5b846417d0025a4639d8cee369eb1b8c2fe6e7cc))
 
 ### Bug Fixes
 
-* **app:** bound and mask the request bodies a trace keeps in a resource ([9de15ce](https://github.com/PiwiTests/piwi/commit/9de15cefbc82b493281dccaa450517af65f85048)), closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)
-* **app:** close raw text inside svg and math integration points when cutting a snapshot ([5acf415](https://github.com/PiwiTests/piwi/commit/5acf41523e38e353c5ff76699036143146af73ed)), closes [#1776](https://github.com/PiwiTests/piwi/issues/1776)
-* **app:** cut a capped DOM snapshot where its scripts run, and show a trace's request bodies ([6eea9c7](https://github.com/PiwiTests/piwi/commit/6eea9c729f7772cbff06df6d0138d70974278477))
-* **app:** cut a capped DOM snapshot where the frame's scripts still run ([5314354](https://github.com/PiwiTests/piwi/commit/53143543b987c8cb4d015a6870bb64c20b3f242d)), closes [#1776](https://github.com/PiwiTests/piwi/issues/1776)
-* **app:** follow svg in annotation-xml and the parser's end tags when cutting a snapshot ([e4cdba4](https://github.com/PiwiTests/piwi/commit/e4cdba4c6cba72ee1a865b1c93f4c0b1b33b6f7c)), closes [#1776](https://github.com/PiwiTests/piwi/issues/1776)
-* **app:** hide credentials in more of the body shapes a request list shows ([98dfa4f](https://github.com/PiwiTests/piwi/commit/98dfa4f22c986ad388bd200062d8cb10a441da56)), closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)
-* **app:** keep a lineage's first tooling marker and mark a cleaned-up version again ([44bdb06](https://github.com/PiwiTests/piwi/commit/44bdb062587053ea67764094ea6cc673dcfc4b41))
-* **app:** keep scheduled reports and rollups whole across the upgrade and UTC days ([2f2e452](https://github.com/PiwiTests/piwi/commit/2f2e4522c7066e8cb6211d24891ca35e5e668e98))
-* **app:** mark a tooling version once per branch and environment ([97478d0](https://github.com/PiwiTests/piwi/commit/97478d0bacec0bc4089a01501118f71b7a0ecfd6))
-* **app:** name the first run a regressed cluster failed in after its fix ([cbdea11](https://github.com/PiwiTests/piwi/commit/cbdea11d6e9ae11e61b7aaf027fbb6cc9106202e)), closes [#1730](https://github.com/PiwiTests/piwi/issues/1730)
-* **app:** name the run a fix regressed in once the fix's run is gone ([af9fb4a](https://github.com/PiwiTests/piwi/commit/af9fb4a1c20be01ab022d6e06e5d10c083a21f4e)), closes [#1730](https://github.com/PiwiTests/piwi/issues/1730)
-* **app:** read late runs, group endpoints one way and format the grid's dates ([6452d06](https://github.com/PiwiTests/piwi/commit/6452d068758357ce0ce1ebf9ed51a7ee08d0e454))
-* **app:** read two builds of one app version as the same version ([4232f8f](https://github.com/PiwiTests/piwi/commit/4232f8f162381338a154e4f1274c805c1b06a5b6))
-* **app:** remove the automatic markers the marker rules do not create ([0d22c64](https://github.com/PiwiTests/piwi/commit/0d22c64d71c7bb6c13911ede0f57bf5778d4b2b7))
-* **app:** show a trace's request body kept in a resource ([b96f8ab](https://github.com/PiwiTests/piwi/commit/b96f8ab7fbd8abd903e88574d766c0bed3f45927)), closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)
-* **app:** stop inflating a ZIP entry past the size its directory declares ([dd84f64](https://github.com/PiwiTests/piwi/commit/dd84f641c1478ec29f1a22090c24acb93f9b9ce3)), closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)
-* **db:** order the remaining newest-run reads by start time and index a cluster's latest execution ([e651641](https://github.com/PiwiTests/piwi/commit/e6516415364018a333a2253903f28c66428344ce)), closes [#1725](https://github.com/PiwiTests/piwi/issues/1725)
-* **db:** take the run that started last as the latest, and name the run a fix regressed in ([859515e](https://github.com/PiwiTests/piwi/commit/859515ee7bfbecb47bbbe08bea24ac3b3542d035))
-* **db:** take the run that started last as the latest, not the highest id ([5f183a4](https://github.com/PiwiTests/piwi/commit/5f183a4ff02567aac763b9a21a686787f2c0907a)), closes [#1725](https://github.com/PiwiTests/piwi/issues/1725)
-* **demo:** fail a flaky attempt only at the step its error names ([a875409](https://github.com/PiwiTests/piwi/commit/a875409077c882efcd866d6d702fa7c50234d1b5)), closes [#1744](https://github.com/PiwiTests/piwi/issues/1744)
-* **ide:** end a JetBrains pick's wait on a run that never starts or is rerun ([ae42985](https://github.com/PiwiTests/piwi/commit/ae42985444b9db5c015995c43ffe752e5fb98b03)), closes [#1659](https://github.com/PiwiTests/piwi/issues/1659)
-* **ide:** end four intermittent test failures at their cause ([e90365b](https://github.com/PiwiTests/piwi/commit/e90365ba866980ee5569efbf170146e5170b5c1c))
-* **ide:** follow a rerun under a run's ref, and wait for no listing that is not there ([1544814](https://github.com/PiwiTests/piwi/commit/154481419dc20951b95c9557a81342c93d43e35b)), closes [#1658](https://github.com/PiwiTests/piwi/issues/1658) [#1659](https://github.com/PiwiTests/piwi/issues/1659)
-* **ide:** name the projects of a run by test id, and list a new spec first ([e1f848e](https://github.com/PiwiTests/piwi/commit/e1f848e390dcf7b273538f171e2570b4beaa04d4)), closes [#1658](https://github.com/PiwiTests/piwi/issues/1658)
-* **ide:** queue a waiting listeners' call once more per change, no further ([e4ade67](https://github.com/PiwiTests/piwi/commit/e4ade67abf70eb1a573186e3f895d999f646a482)), closes [#1616](https://github.com/PiwiTests/piwi/issues/1616)
-* **ide:** run a pick's commands in turn, and name the default: false projects of every run ([2f86794](https://github.com/PiwiTests/piwi/commit/2f867945dfc711a1dbeba7d9236a2d5438e49017))
-* **ide:** run a spec or a test of default: false projects in those projects ([99e6365](https://github.com/PiwiTests/piwi/commit/99e6365098e1653c2eae653e49ff540a2a5b0c64)), closes [#1658](https://github.com/PiwiTests/piwi/issues/1658)
-* **ide:** run the commands of a test selection one after another ([83a8a18](https://github.com/PiwiTests/piwi/commit/83a8a18d837d2f4a1e857f1b0f0e0994893a7f59)), closes [#1659](https://github.com/PiwiTests/piwi/issues/1659)
-* **ide:** wait for a running listing before naming a run's projects ([708cc39](https://github.com/PiwiTests/piwi/commit/708cc3978a99716df7c42b370ad8108b21725921)), closes [#1658](https://github.com/PiwiTests/piwi/issues/1658)
-* **ui:** drop FilterBar's unused reset and show long scope values in full ([47726b8](https://github.com/PiwiTests/piwi/commit/47726b8705b431955dfe3dfdc386968c2522049e)), closes [#1724](https://github.com/PiwiTests/piwi/issues/1724)
-* **ui:** give the evidence tabs arrow keys and keep empty tabs readable ([3a2e8f1](https://github.com/PiwiTests/piwi/commit/3a2e8f15a15c4e24e20e76c5c2a1a399765ca812)), closes [#1765](https://github.com/PiwiTests/piwi/issues/1765)
-* **ui:** keep grouped marker lines apart, their tooltip on screen and their flag legible ([7a42538](https://github.com/PiwiTests/piwi/commit/7a42538ce59e1cfecbc300e61d25a660c7f24ab4))
-* **ui:** keep the evidence strip's keyboard stop on a tab it shows ([d942dc8](https://github.com/PiwiTests/piwi/commit/d942dc8ab55bf42cce357be16515d6541713dfd8)), closes [#1765](https://github.com/PiwiTests/piwi/issues/1765)
-* **ui:** mark the trace details' empty tabs with a dash ([2066e4e](https://github.com/PiwiTests/piwi/commit/2066e4e8427b7477293a48c355951b06e14cd402)), closes [#1765](https://github.com/PiwiTests/piwi/issues/1765)
-* **ui:** name the browser project beside a diagnosis screenshot, not its configuration ([2fe9862](https://github.com/PiwiTests/piwi/commit/2fe9862cdf73608cc0e4a1ae85047cf81ca4b44b)), closes [#1726](https://github.com/PiwiTests/piwi/issues/1726)
-* **ui:** print sizes under 1 KB as whole bytes ([afbb206](https://github.com/PiwiTests/piwi/commit/afbb206d07d7aa8f5d9efe40bafb4cff088ff90a)), closes [#1764](https://github.com/PiwiTests/piwi/issues/1764)
-* **ui:** read a run's environment name with the run so the run cards hydrate cleanly ([0005d21](https://github.com/PiwiTests/piwi/commit/0005d21b64259951a215c5dcced6d44f74bc5e11)), closes [#1810](https://github.com/PiwiTests/piwi/issues/1810)
-* **ui:** readable sizes, evidence tab keys, clean hydration and long scope values ([01683a2](https://github.com/PiwiTests/piwi/commit/01683a2f99a0ff047becd979c469d140230dc142))
-* **ui:** render a CI dispatch's relative time only in the browser ([80a55cc](https://github.com/PiwiTests/piwi/commit/80a55cc85dad3bc9a712da0a5c995382aab1d52c)), closes [#1617](https://github.com/PiwiTests/piwi/issues/1617)
-* **ui:** render the project header's latest-run time only in the browser ([8cee7b7](https://github.com/PiwiTests/piwi/commit/8cee7b789f02d2f21cba15d56d58a16ab5f22958)), closes [#1617](https://github.com/PiwiTests/piwi/issues/1617)
+#### Traces and snapshots
+
+- **app:** bound and mask the request bodies a trace keeps in a resource (closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)) ([9de15ce](https://github.com/PiwiTests/piwi/commit/9de15cefbc82b493281dccaa450517af65f85048))
+- **app:** hide credentials in more of the body shapes a request list shows (closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)) ([98dfa4f](https://github.com/PiwiTests/piwi/commit/98dfa4f22c986ad388bd200062d8cb10a441da56))
+- **app:** show a trace's request body kept in a resource (closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)) ([b96f8ab](https://github.com/PiwiTests/piwi/commit/b96f8ab7fbd8abd903e88574d766c0bed3f45927))
+- **app:** stop inflating a ZIP entry past the size its directory declares (closes [#1736](https://github.com/PiwiTests/piwi/issues/1736)) ([dd84f64](https://github.com/PiwiTests/piwi/commit/dd84f641c1478ec29f1a22090c24acb93f9b9ce3))
+- **app:** cut a capped DOM snapshot where its scripts run, and show a trace's request bodies ([6eea9c7](https://github.com/PiwiTests/piwi/commit/6eea9c729f7772cbff06df6d0138d70974278477))
+- **app:** cut a capped DOM snapshot where the frame's scripts still run (closes [#1776](https://github.com/PiwiTests/piwi/issues/1776)) ([5314354](https://github.com/PiwiTests/piwi/commit/53143543b987c8cb4d015a6870bb64c20b3f242d))
+- **app:** close raw text inside svg and math integration points when cutting a snapshot (closes [#1776](https://github.com/PiwiTests/piwi/issues/1776)) ([5acf415](https://github.com/PiwiTests/piwi/commit/5acf41523e38e353c5ff76699036143146af73ed))
+- **app:** follow svg in `annotation-xml` and the parser's end tags when cutting a snapshot (closes [#1776](https://github.com/PiwiTests/piwi/issues/1776)) ([e4cdba4](https://github.com/PiwiTests/piwi/commit/e4cdba4c6cba72ee1a865b1c93f4c0b1b33b6f7c))
+
+#### The latest run and regressions
+
+- **db:** take the run that started last as the latest, not the highest id (closes [#1725](https://github.com/PiwiTests/piwi/issues/1725)) ([5f183a4](https://github.com/PiwiTests/piwi/commit/5f183a4ff02567aac763b9a21a686787f2c0907a))
+- **db:** order the remaining newest-run reads by start time and index a cluster's latest execution (closes [#1725](https://github.com/PiwiTests/piwi/issues/1725)) ([e651641](https://github.com/PiwiTests/piwi/commit/e6516415364018a333a2253903f28c66428344ce))
+- **db:** take the run that started last as the latest, and name the run a fix regressed in ([859515e](https://github.com/PiwiTests/piwi/commit/859515ee7bfbecb47bbbe08bea24ac3b3542d035))
+- **app:** name the first run a regressed cluster failed in after its fix (closes [#1730](https://github.com/PiwiTests/piwi/issues/1730)) ([cbdea11](https://github.com/PiwiTests/piwi/commit/cbdea11d6e9ae11e61b7aaf027fbb6cc9106202e))
+- **app:** name the run a fix regressed in once the fix's run is gone (closes [#1730](https://github.com/PiwiTests/piwi/issues/1730)) ([af9fb4a](https://github.com/PiwiTests/piwi/commit/af9fb4a1c20be01ab022d6e06e5d10c083a21f4e))
+
+#### Analytics, reports and markers
+
+- **app:** read late runs, group endpoints one way and format the grid's dates ([6452d06](https://github.com/PiwiTests/piwi/commit/6452d068758357ce0ce1ebf9ed51a7ee08d0e454))
+- **app:** keep scheduled reports and rollups whole across the upgrade and UTC days ([2f2e452](https://github.com/PiwiTests/piwi/commit/2f2e4522c7066e8cb6211d24891ca35e5e668e98))
+- **app:** read two builds of one app version as the same version ([4232f8f](https://github.com/PiwiTests/piwi/commit/4232f8f162381338a154e4f1274c805c1b06a5b6))
+- **app:** mark a tooling version once per branch and environment ([97478d0](https://github.com/PiwiTests/piwi/commit/97478d0bacec0bc4089a01501118f71b7a0ecfd6))
+- **app:** keep a lineage's first tooling marker and mark a cleaned-up version again ([44bdb06](https://github.com/PiwiTests/piwi/commit/44bdb062587053ea67764094ea6cc673dcfc4b41))
+- **app:** remove the automatic markers the marker rules do not create ([0d22c64](https://github.com/PiwiTests/piwi/commit/0d22c64d71c7bb6c13911ede0f57bf5778d4b2b7))
+- **ui:** keep grouped marker lines apart, their tooltip on screen and their flag legible ([7a42538](https://github.com/PiwiTests/piwi/commit/7a42538ce59e1cfecbc300e61d25a660c7f24ab4))
+
+#### Dashboard
+
+- **ui:** readable sizes, evidence tab keys, clean hydration and long scope values ([01683a2](https://github.com/PiwiTests/piwi/commit/01683a2f99a0ff047becd979c469d140230dc142))
+- **ui:** print sizes under 1 KB as whole bytes (closes [#1764](https://github.com/PiwiTests/piwi/issues/1764)) ([afbb206](https://github.com/PiwiTests/piwi/commit/afbb206d07d7aa8f5d9efe40bafb4cff088ff90a))
+- **ui:** give the evidence tabs arrow keys and keep empty tabs readable (closes [#1765](https://github.com/PiwiTests/piwi/issues/1765)) ([3a2e8f1](https://github.com/PiwiTests/piwi/commit/3a2e8f15a15c4e24e20e76c5c2a1a399765ca812))
+- **ui:** keep the evidence strip's keyboard stop on a tab it shows (closes [#1765](https://github.com/PiwiTests/piwi/issues/1765)) ([d942dc8](https://github.com/PiwiTests/piwi/commit/d942dc8ab55bf42cce357be16515d6541713dfd8))
+- **ui:** mark the trace details' empty tabs with a dash (closes [#1765](https://github.com/PiwiTests/piwi/issues/1765)) ([2066e4e](https://github.com/PiwiTests/piwi/commit/2066e4e8427b7477293a48c355951b06e14cd402))
+- **ui:** read a run's environment name with the run so the run cards hydrate cleanly (closes [#1810](https://github.com/PiwiTests/piwi/issues/1810)) ([0005d21](https://github.com/PiwiTests/piwi/commit/0005d21b64259951a215c5dcced6d44f74bc5e11))
+- **ui:** render a CI dispatch's relative time and the project header's latest-run time only in the browser (closes [#1617](https://github.com/PiwiTests/piwi/issues/1617)) ([80a55cc](https://github.com/PiwiTests/piwi/commit/80a55cc85dad3bc9a712da0a5c995382aab1d52c), [8cee7b7](https://github.com/PiwiTests/piwi/commit/8cee7b789f02d2f21cba15d56d58a16ab5f22958))
+- **ui:** drop FilterBar's unused reset and show long scope values in full (closes [#1724](https://github.com/PiwiTests/piwi/issues/1724)) ([47726b8](https://github.com/PiwiTests/piwi/commit/47726b8705b431955dfe3dfdc386968c2522049e))
+- **ui:** name the browser project beside a diagnosis screenshot, not its configuration (closes [#1726](https://github.com/PiwiTests/piwi/issues/1726)) ([2fe9862](https://github.com/PiwiTests/piwi/commit/2fe9862cdf73608cc0e4a1ae85047cf81ca4b44b))
+- **demo:** fail a flaky attempt only at the step its error names (closes [#1744](https://github.com/PiwiTests/piwi/issues/1744)) ([a875409](https://github.com/PiwiTests/piwi/commit/a875409077c882efcd866d6d702fa7c50234d1b5))
+
+#### Editors
+
+- **ide:** run a pick's commands in turn, and name the `default: false` projects of every run ([2f86794](https://github.com/PiwiTests/piwi/commit/2f867945dfc711a1dbeba7d9236a2d5438e49017))
+- **ide:** run a spec or a test of `default: false` projects in those projects (closes [#1658](https://github.com/PiwiTests/piwi/issues/1658)) ([99e6365](https://github.com/PiwiTests/piwi/commit/99e6365098e1653c2eae653e49ff540a2a5b0c64))
+- **ide:** name the projects of a run by test id, and list a new spec first (closes [#1658](https://github.com/PiwiTests/piwi/issues/1658)) ([e1f848e](https://github.com/PiwiTests/piwi/commit/e1f848e390dcf7b273538f171e2570b4beaa04d4))
+- **ide:** wait for a running listing before naming a run's projects (closes [#1658](https://github.com/PiwiTests/piwi/issues/1658)) ([708cc39](https://github.com/PiwiTests/piwi/commit/708cc3978a99716df7c42b370ad8108b21725921))
+- **ide:** follow a rerun under a run's ref, and wait for no listing that is not there (closes [#1658](https://github.com/PiwiTests/piwi/issues/1658) [#1659](https://github.com/PiwiTests/piwi/issues/1659)) ([1544814](https://github.com/PiwiTests/piwi/commit/154481419dc20951b95c9557a81342c93d43e35b))
+- **ide:** run the commands of a test selection one after another (closes [#1659](https://github.com/PiwiTests/piwi/issues/1659)) ([83a8a18](https://github.com/PiwiTests/piwi/commit/83a8a18d837d2f4a1e857f1b0f0e0994893a7f59))
+- **ide:** end a JetBrains pick's wait on a run that never starts or is rerun (closes [#1659](https://github.com/PiwiTests/piwi/issues/1659)) ([ae42985](https://github.com/PiwiTests/piwi/commit/ae42985444b9db5c015995c43ffe752e5fb98b03))
+- **ide:** queue a waiting listeners' call once more per change, no further (closes [#1616](https://github.com/PiwiTests/piwi/issues/1616)) ([e4ade67](https://github.com/PiwiTests/piwi/commit/e4ade67abf70eb1a573186e3f895d999f646a482))
+- **ide:** end four intermittent test failures at their cause ([e90365b](https://github.com/PiwiTests/piwi/commit/e90365ba866980ee5569efbf170146e5170b5c1c))
+
+<!-- notes:polished -->
 
 ## [0.82.0](https://github.com/PiwiTests/piwi/compare/v0.81.0...v0.82.0) (2026-12-07)
 
+This release opens more traces in Piwi's trace view (a trace file from your machine, a running test's trace so far, and each trace inside a ZIP export), stores execution steps compressed in a table of their own with a way to compact the database from settings, balances Playwright shards from a timings file with no dashboard, and runs the demo's simulator, tour and assistant from its seeded data.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.81.0…v0.82.0](https://github.com/PiwiTests/piwi/compare/v0.81.0...v0.82.0)
 
-* **app:** GET /api/admin/stats no longer returns storageSizeOnDisk; GET /api/admin/storage still does.
+### ✨ Highlights
+
+- **🧵 Local and running traces in the trace view** — Open a `trace.zip` from your machine, or the running test of a live run, in the trace view, from the dashboard and the desktop app; the view's actions fold and its panes resize.
+- **📦 Trace views in ZIP exports** — A ZIP export carries the trace view of each trace it holds, with the exported page kept bounded.
+- **🗜️ Steps in their own table** — New execution steps are stored compressed in a table of their own, the stored ones move there in bounded batches, and Settings can compact the SQLite database once the move is done.
+- **⚖️ Balanced shards without a dashboard** — Shards split from a timings file with no dashboard, the next timings file is built from a sharded run's records, and the run reports how each shard was split and how far apart the slowest and quickest shard ended.
+- **🔁 Looped tests kept apart** — Copies of a test that a loop declares on one line stay apart on the run page, in their worker's lane and in retry commands, and `run_start` takes a test title to run only that test.
+- **⚡ Lighter run pages** — A run's step events are read when its timeline opens, a trace is stored without blocking the event loop, and the run page and trace storage are faster on large SQLite instances.
+- **🎬 A demo built from its seed** — The demo simulates runs from the seed's test models and history, starts a guided tour as the administrator, and seeds notifications, gates, auto-heal, share links and a demo example per feature.
+
+### ⚠ Breaking changes
+
+- **app:** `GET /api/admin/stats` no longer returns `storageSizeOnDisk`; `GET /api/admin/storage` still does.
 
 ### Features
 
-* **app:** carry each trace's trace view in a ZIP export ([35003ce](https://github.com/PiwiTests/piwi/commit/35003cee45b7af6aa0860e8996e5a98c0b892723))
-* **app:** close the trace view's loose ends ([1834e55](https://github.com/PiwiTests/piwi/commit/1834e55b977a907c2ac79e7aff0d25895b969902))
-* **app:** close the trace view's loose ends ([1099b96](https://github.com/PiwiTests/piwi/commit/1099b96fc125925240a270f26320a3872e66b3bf))
-* **app:** open a live run's running test in the trace view ([4bd46dd](https://github.com/PiwiTests/piwi/commit/4bd46ddc5a325dd437311ab832f3965666815c08))
-* **app:** open a live run's running test in the trace view ([3062bc4](https://github.com/PiwiTests/piwi/commit/3062bc4c007d1d9195fc8a6badf3fd85a0097db2))
-* **app:** open a local trace file in the trace view ([d70553f](https://github.com/PiwiTests/piwi/commit/d70553fd3b9342ca70d7c31b92d611bb5d4834c1))
-* **app:** open local and running traces in the trace view, and carry it in exports ([1b97aba](https://github.com/PiwiTests/piwi/commit/1b97aba6e114e97c5021b2dfd0886fc07b686283))
-* **db:** move the stored steps to their table and compact the database from settings ([9a97078](https://github.com/PiwiTests/piwi/commit/9a97078a5b0f53a699db4813af81051b6f8205ed))
-* **db:** move the stored steps to their table and compact the database from settings ([d1cca34](https://github.com/PiwiTests/piwi/commit/d1cca34151a58a5e66acae38772687f33bbe84c7))
-* **demo:** answer questions on slow tests, gaps and the inbox ([f4224e6](https://github.com/PiwiTests/piwi/commit/f4224e6e6127bb908c96b4e8b1f5f3562c9f2ca9))
-* **demo:** build simulated checkout runs on a commit after the seeded history ([1419ecf](https://github.com/PiwiTests/piwi/commit/1419ecf5b96870847747bf4bcd88a96aac2926c7))
-* **demo:** drive the simulator, tour and assistant from the seed's data ([c7c4039](https://github.com/PiwiTests/piwi/commit/c7c4039c65aa185339ff2349ee49dfd0c2e3fa0a))
-* **demo:** record browser coverage on the checkout project ([510bc40](https://github.com/PiwiTests/piwi/commit/510bc40326dac2fd040fc46425ae2d87e560ca69))
-* **demo:** run simulated tests on their environment's host ([bacdcb3](https://github.com/PiwiTests/piwi/commit/bacdcb3e816e93c8920022ecc29c3c070ff244d9))
-* **demo:** seed notifications, gates, auto-heal and share links, and a demo example per feature ([332cf23](https://github.com/PiwiTests/piwi/commit/332cf2379bd87757dc7ba7fbf879466cf9755a97))
-* **demo:** simulate runs from the seed's test models and history ([2577d39](https://github.com/PiwiTests/piwi/commit/2577d39b6a2a7b3a9f4c8ed14eebf4ab682fdb0d))
-* **demo:** start a guided tour as the administrator ([bc5a1c3](https://github.com/PiwiTests/piwi/commit/bc5a1c3d0ee122e146c1b7b01afac6cc9325774f))
-* **desktop:** check again for updates while one is on offer ([69a6e1b](https://github.com/PiwiTests/piwi/commit/69a6e1b81e025e1c460ee83793edb12539a69727)), closes [#1779](https://github.com/PiwiTests/piwi/issues/1779)
-* **desktop:** open a running test's trace so far in the trace view ([614aaf7](https://github.com/PiwiTests/piwi/commit/614aaf73c82e1ca139e97ba69eb62aecf134171c))
-* **ide:** let run_start take a test title ([f2e3bfd](https://github.com/PiwiTests/piwi/commit/f2e3bfd81f192744bae38a1b314da260812838cc)), closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)
-* **reporter:** balance shards from a timings file, without a dashboard ([a9d1978](https://github.com/PiwiTests/piwi/commit/a9d197814b032c58be7804ce6cd9156618ba26eb))
-* **reporter:** balance shards from a timings file, without a dashboard ([89e10be](https://github.com/PiwiTests/piwi/commit/89e10becd7ef6981a8fe91f6bb55a192c4938658))
-* **reporter:** build the next timings file from a sharded run's records ([97b68f4](https://github.com/PiwiTests/piwi/commit/97b68f42363f8256f3b5897bf272fb39def86203))
-* **reporter:** build the next timings file from a sharded run's records ([0781b93](https://github.com/PiwiTests/piwi/commit/0781b9370511fb00ae2fef0a89f26c8beca0330c))
-* **reporter:** report how each shard was split and check the shards when the run settles ([14c1b46](https://github.com/PiwiTests/piwi/commit/14c1b463d3feb3c902eafec33e6608ba13e69385))
-* **reporter:** report how each shard was split and check the shards when the run settles ([616480c](https://github.com/PiwiTests/piwi/commit/616480c68011974cccd0e47f4f109eefb5b97b8f))
-* **reporter:** say how far apart the slowest and quickest shard ended ([f8c570f](https://github.com/PiwiTests/piwi/commit/f8c570ff1dd742d9b479222e977fb2489f3f1216))
-* **reporter:** say how far apart the slowest and quickest shard ended ([52db73b](https://github.com/PiwiTests/piwi/commit/52db73bec77f026011770551f92653832aa2ba6e))
-* **reporter:** send a running test's trace lines to an instance's Inspect ([6a0b83d](https://github.com/PiwiTests/piwi/commit/6a0b83d3526ba3cf0ff4de4b2fac69f4eaca6f91))
-* **ui:** fold the trace view's actions and resize its panes ([e2f9c3f](https://github.com/PiwiTests/piwi/commit/e2f9c3ff40be80de1fe27db1ba0c13bbad06379b))
+#### Trace view
 
+- **app:** open local and running traces in the trace view, and carry it in exports ([1b97aba](https://github.com/PiwiTests/piwi/commit/1b97aba6e114e97c5021b2dfd0886fc07b686283))
+- **app:** open a local trace file in the trace view ([d70553f](https://github.com/PiwiTests/piwi/commit/d70553fd3b9342ca70d7c31b92d611bb5d4834c1))
+- **app:** open a live run's running test in the trace view ([4bd46dd](https://github.com/PiwiTests/piwi/commit/4bd46ddc5a325dd437311ab832f3965666815c08), [3062bc4](https://github.com/PiwiTests/piwi/commit/3062bc4c007d1d9195fc8a6badf3fd85a0097db2))
+- **desktop:** open a running test's trace so far in the trace view ([614aaf7](https://github.com/PiwiTests/piwi/commit/614aaf73c82e1ca139e97ba69eb62aecf134171c))
+- **reporter:** send a running test's trace lines to an instance's Inspect ([6a0b83d](https://github.com/PiwiTests/piwi/commit/6a0b83d3526ba3cf0ff4de4b2fac69f4eaca6f91))
+- **app:** carry each trace's trace view in a ZIP export ([35003ce](https://github.com/PiwiTests/piwi/commit/35003cee45b7af6aa0860e8996e5a98c0b892723))
+- **ui:** fold the trace view's actions and resize its panes ([e2f9c3f](https://github.com/PiwiTests/piwi/commit/e2f9c3ff40be80de1fe27db1ba0c13bbad06379b))
+- **app:** close the trace view's loose ends ([1834e55](https://github.com/PiwiTests/piwi/commit/1834e55b977a907c2ac79e7aff0d25895b969902), [1099b96](https://github.com/PiwiTests/piwi/commit/1099b96fc125925240a270f26320a3872e66b3bf))
+
+#### Stored steps and the database
+
+- **db:** move the stored steps to their own table and compact the database from settings ([9a97078](https://github.com/PiwiTests/piwi/commit/9a97078a5b0f53a699db4813af81051b6f8205ed), [d1cca34](https://github.com/PiwiTests/piwi/commit/d1cca34151a58a5e66acae38772687f33bbe84c7))
+
+#### Balanced shards
+
+- **reporter:** balance shards from a timings file, without a dashboard ([a9d1978](https://github.com/PiwiTests/piwi/commit/a9d197814b032c58be7804ce6cd9156618ba26eb), [89e10be](https://github.com/PiwiTests/piwi/commit/89e10becd7ef6981a8fe91f6bb55a192c4938658))
+- **reporter:** build the next timings file from a sharded run's records ([97b68f4](https://github.com/PiwiTests/piwi/commit/97b68f42363f8256f3b5897bf272fb39def86203), [0781b93](https://github.com/PiwiTests/piwi/commit/0781b9370511fb00ae2fef0a89f26c8beca0330c))
+- **reporter:** report how each shard was split and check the shards when the run settles ([14c1b46](https://github.com/PiwiTests/piwi/commit/14c1b463d3feb3c902eafec33e6608ba13e69385), [616480c](https://github.com/PiwiTests/piwi/commit/616480c68011974cccd0e47f4f109eefb5b97b8f))
+- **reporter:** say how far apart the slowest and quickest shard ended ([f8c570f](https://github.com/PiwiTests/piwi/commit/f8c570ff1dd742d9b479222e977fb2489f3f1216), [52db73b](https://github.com/PiwiTests/piwi/commit/52db73bec77f026011770551f92653832aa2ba6e))
+
+#### Agents and the desktop app
+
+- **ide:** let `run_start` take a test title (closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)) ([f2e3bfd](https://github.com/PiwiTests/piwi/commit/f2e3bfd81f192744bae38a1b314da260812838cc))
+- **desktop:** check again for updates while one is on offer (closes [#1779](https://github.com/PiwiTests/piwi/issues/1779)) ([69a6e1b](https://github.com/PiwiTests/piwi/commit/69a6e1b81e025e1c460ee83793edb12539a69727))
+
+#### Demo
+
+- **demo:** simulate runs from the seed's test models and history ([2577d39](https://github.com/PiwiTests/piwi/commit/2577d39b6a2a7b3a9f4c8ed14eebf4ab682fdb0d))
+- **demo:** drive the simulator, tour and assistant from the seed's data ([c7c4039](https://github.com/PiwiTests/piwi/commit/c7c4039c65aa185339ff2349ee49dfd0c2e3fa0a))
+- **demo:** build simulated checkout runs on a commit after the seeded history ([1419ecf](https://github.com/PiwiTests/piwi/commit/1419ecf5b96870847747bf4bcd88a96aac2926c7))
+- **demo:** run simulated tests on their environment's host ([bacdcb3](https://github.com/PiwiTests/piwi/commit/bacdcb3e816e93c8920022ecc29c3c070ff244d9))
+- **demo:** record browser coverage on the checkout project ([510bc40](https://github.com/PiwiTests/piwi/commit/510bc40326dac2fd040fc46425ae2d87e560ca69))
+- **demo:** seed notifications, gates, auto-heal and share links, and a demo example per feature ([332cf23](https://github.com/PiwiTests/piwi/commit/332cf2379bd87757dc7ba7fbf879466cf9755a97))
+- **demo:** start a guided tour as the administrator ([bc5a1c3](https://github.com/PiwiTests/piwi/commit/bc5a1c3d0ee122e146c1b7b01afac6cc9325774f))
+- **demo:** let the assistant answer questions on slow tests, gaps and the inbox ([f4224e6](https://github.com/PiwiTests/piwi/commit/f4224e6e6127bb908c96b4e8b1f5f3562c9f2ca9))
 
 ### Bug Fixes
 
-* **app:** check the right to share before a report schedule sends a share link ([9b13968](https://github.com/PiwiTests/piwi/commit/9b13968e24dafe21afb7d66e93ed056ef3f7ffcb))
-* **app:** check the right to share before a report schedule sends a share link ([ffa0b41](https://github.com/PiwiTests/piwi/commit/ffa0b4158a129ff5c5003ea4af6b4ebd87334bc7))
-* **app:** count each looped test copy in its worker's lane ([05eb799](https://github.com/PiwiTests/piwi/commit/05eb7993c1988269d17f975e03471f92d7dd7f64)), closes [#1797](https://github.com/PiwiTests/piwi/issues/1797)
-* **app:** keep looped test copies apart on the live run page ([a876729](https://github.com/PiwiTests/piwi/commit/a8767296f1d38ef870a12b3f2a75ab20d294a58d)), closes [#1797](https://github.com/PiwiTests/piwi/issues/1797)
-* **app:** keep step events for the timeline's figures and across run reads ([80a35c9](https://github.com/PiwiTests/piwi/commit/80a35c930fa74566a44d32771ea134a7174a5bfd))
-* **app:** keep the copies of a looped test apart on the run page and in retry commands ([f217643](https://github.com/PiwiTests/piwi/commit/f217643cd4ab3767f8a7c834de02b07f9d01d8a9))
-* **app:** keep the exported trace page bounded and its local view consistent ([6553694](https://github.com/PiwiTests/piwi/commit/655369424c94e49963758ad4fa9fe5aaa438c31b))
-* **app:** keep the running-test trace view in step with its worker ([16af302](https://github.com/PiwiTests/piwi/commit/16af302a6544609ae28297918cfd9e355c1a1d10))
-* **app:** link the trace ZIP module on Node without zlib.crc32 ([d435330](https://github.com/PiwiTests/piwi/commit/d435330e28e2a98676e91466c13f07ff3fbd774f))
-* **app:** measure the storage folder afresh on each storage analysis ([d48da8b](https://github.com/PiwiTests/piwi/commit/d48da8bf6dfed5e0c6bcdfcd6bd61a49cce0ca48))
-* **app:** name a test sharing its line by its full title in retry commands ([e402aa5](https://github.com/PiwiTests/piwi/commit/e402aa51d0b09873fa84d1471a778f6fd5815bbb)), closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)
-* **app:** open Settings &gt; Desktop app without walking the storage folder ([49a53cd](https://github.com/PiwiTests/piwi/commit/49a53cd7289f0542c2e8ae3e59154819f0e53c09))
-* **app:** place the picker's frame note below the frame ([47ef8ac](https://github.com/PiwiTests/piwi/commit/47ef8ac4305aad07b5aa90ed16ea910b9a9fed12))
-* **app:** resend trace lines whole and keep the trace panes steady ([7f0eaa2](https://github.com/PiwiTests/piwi/commit/7f0eaa267aeef9c4906598fdbfae6e31fe342054))
-* **app:** revoke the report share links of a deleted project ([279a094](https://github.com/PiwiTests/piwi/commit/279a09407ae7d79f3246f05233b559ea39e48ad2))
-* **app:** select a looped test copy by its exact full title ([3b75744](https://github.com/PiwiTests/piwi/commit/3b75744faec3d6fd7da9243bd0c28c660143596e)), closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)
-* **app:** settle the review of the trace view's loose ends ([0dbd244](https://github.com/PiwiTests/piwi/commit/0dbd24423c4f6a6bae49a9cc8fc65d1626730353))
-* **app:** stop walking the storage folder for the admin stats ([b948c43](https://github.com/PiwiTests/piwi/commit/b948c4361f0712824db2e5e1c413686ec736e026))
-* **app:** withdraw a parked update when a check finds nothing newer ([e23fd15](https://github.com/PiwiTests/piwi/commit/e23fd157fcbf200c056f880d4282c08c8b3b094e))
-* **app:** write the trace view's opening selection into its address ([9257f6c](https://github.com/PiwiTests/piwi/commit/9257f6ca22b0dcdbd0e4946baaafede0cac9a708))
-* **db:** bound the steps move by bytes, reclaim after a resumed move, wait in the demo's compaction ([e0b2225](https://github.com/PiwiTests/piwi/commit/e0b22254f7ba0e9bd61c73f6ea6d72b0f729b1c0))
-* **db:** bound the steps move's batches by bytes, and reclaim after a resumed move ([1631615](https://github.com/PiwiTests/piwi/commit/163161597a6c1dfb1423ac32eb0424019b3a8c77))
-* **db:** compact only once the steps have moved, and stop the move as soon as writes are refused ([3cb3b69](https://github.com/PiwiTests/piwi/commit/3cb3b69b32c84032b67196d97d6ec9097c9c712d))
-* **db:** rank usual durations as the Stuck? rule does, and yield while reclaiming ([6b0f4a6](https://github.com/PiwiTests/piwi/commit/6b0f4a66a35efafbbc4c9ed9b59023c4a4f49060))
-* **db:** refuse a cleanup VACUUM while the stored steps move, and test the startup reclaim ([e79920d](https://github.com/PiwiTests/piwi/commit/e79920d5ce1bcc45c5ce475d01e11c6947041dad))
-* **db:** store a batch's steps in bounded steps, and repair them on resend ([0083875](https://github.com/PiwiTests/piwi/commit/0083875eed93eee7202b459051a94ecec0e087fa))
-* **demo:** address review findings on the simulator, assistant and tour ([0ced3cb](https://github.com/PiwiTests/piwi/commit/0ced3cbe2ed15212367e8ad4f26397eaec66ac88))
-* **demo:** break only the Apple Pay test on the email field's rename ([811f1dc](https://github.com/PiwiTests/piwi/commit/811f1dc369efc97a69928c7e838a91f78739ea3d))
-* **demo:** count the bytes a waiting compaction freed from the size it vacuumed ([2183801](https://github.com/PiwiTests/piwi/commit/2183801aabe67b027744bff724c4897781ffbde1))
-* **demo:** declare the baseline runs the suspect lines scenes name ([3d27b70](https://github.com/PiwiTests/piwi/commit/3d27b70d933848ff2199762bcba47334288e16bf))
-* **demo:** deploy to staging what a simulated staging run builds ([71705c2](https://github.com/PiwiTests/piwi/commit/71705c201c929f543f93aeff9aa30ec9b1b8deaf))
-* **demo:** diff the first-seen run's range in a cluster's diagnosis ([cee7050](https://github.com/PiwiTests/piwi/commit/cee705059ab86a02ad7df8121d9d65de1f99830e))
-* **demo:** give the trace locators and local traces pages a demo example ([64b50e0](https://github.com/PiwiTests/piwi/commit/64b50e099dcbf74eb442891d44d6df3cd3e72257))
-* **demo:** heal the renamed email field by its new name ([e82ded7](https://github.com/PiwiTests/piwi/commit/e82ded7452caf8545b98efe1a59b216fd6d6e1b2))
-* **demo:** make every number of the tour's copy a seeded fact ([e22c039](https://github.com/PiwiTests/piwi/commit/e22c0398b4370dec36517d242f38340d1d35b49e))
-* **demo:** queue the heal from the QA lead's pick, and post no commit statuses ([0f817ed](https://github.com/PiwiTests/piwi/commit/0f817ed8dd8a49d721697d53c253f68e72e0cb62))
-* **demo:** read each cluster's suspect lines over its own range ([4d2d6b8](https://github.com/PiwiTests/piwi/commit/4d2d6b892aea1f4c3cf767be9edad5231402fd6c))
-* **demo:** read run lists and gap lists as the acting persona ([c8a1279](https://github.com/PiwiTests/piwi/commit/c8a1279041c876acc6478d0ed8f1bac8fb973853))
-* **demo:** sample the Flake Lab's copy command where a test has a next step ([2c97fbe](https://github.com/PiwiTests/piwi/commit/2c97fbe8a403485b117ccb2d95d15b1835de2571))
-* **demo:** show the contact-method field in the pay timeout's screenshot ([073c61c](https://github.com/PiwiTests/piwi/commit/073c61c4d8b19e1b6f56f45e2d4496eb0a8c153d))
-* **demo:** size each checkout file version by its own lines ([d22df14](https://github.com/PiwiTests/piwi/commit/d22df14e16f32862bd217648138747e88c186928))
-* **demo:** skip in simulated runs what the newest seeded runs skip ([0fc7b51](https://github.com/PiwiTests/piwi/commit/0fc7b515a96a60cabd0426f6788869a54c8d2702))
-* **demo:** store the checkout coverage as the ingest stores it ([327c653](https://github.com/PiwiTests/piwi/commit/327c653b2732c93923b414717be429a31a329a1e))
-* **demo:** validate subscriptions in the server's order and test them by persona ([9d1c4ad](https://github.com/PiwiTests/piwi/commit/9d1c4adcac9fd4c244dbe946a190174b0f115cde))
-* **demo:** wait for an open transaction before compacting the demo database ([f576c6a](https://github.com/PiwiTests/piwi/commit/f576c6ad4327881ee06fcb359e3d8f0f2fd5dc85))
-* **desktop:** bound the running test's trace reads and find its pages by call ([447e251](https://github.com/PiwiTests/piwi/commit/447e251c46dd02daaaf511111e07f4ac254fee8a))
-* **desktop:** list the running test's trace routes as desktop-only in the demo check ([716d829](https://github.com/PiwiTests/piwi/commit/716d829bfcf522a0ceb4e467c8c62438da39f08a))
-* **ide:** run only the named test from run_start's title ([b7c145a](https://github.com/PiwiTests/piwi/commit/b7c145a9976f026b9ef3e4fd75de1932ba8beaca)), closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)
-* **notifications:** list only the global subscriptions of readable projects ([708de90](https://github.com/PiwiTests/piwi/commit/708de906076d9c8fa392a0ea2655b7498bf6074f))
-* **notifications:** list only the global subscriptions of readable projects ([e9101f4](https://github.com/PiwiTests/piwi/commit/e9101f40b4f36d35ccf56461f47e517cb8ecfe0b))
-* **reporter:** group shards by their split alone, and build shards for node ([a466800](https://github.com/PiwiTests/piwi/commit/a4668008492583445fd838d5b5a53f7b7b101563))
-* **reporter:** keep each test's recent outcomes, and save the E2E timings where shards read them ([8328c96](https://github.com/PiwiTests/piwi/commit/8328c96fb284dc9e9705ff325bea3b8e5119f1ae))
-* **reporter:** record only the run's own tests, readable by every user ([f38ad02](https://github.com/PiwiTests/piwi/commit/f38ad0221b4ebf3552bb7646099be3d4271b263b))
+#### Trace view
 
+- **app:** keep the running-test trace view in step with its worker ([16af302](https://github.com/PiwiTests/piwi/commit/16af302a6544609ae28297918cfd9e355c1a1d10))
+- **app:** resend trace lines whole and keep the trace panes steady ([7f0eaa2](https://github.com/PiwiTests/piwi/commit/7f0eaa267aeef9c4906598fdbfae6e31fe342054))
+- **app:** keep the exported trace page bounded and its local view consistent ([6553694](https://github.com/PiwiTests/piwi/commit/655369424c94e49963758ad4fa9fe5aaa438c31b))
+- **app:** write the trace view's opening selection into its address ([9257f6c](https://github.com/PiwiTests/piwi/commit/9257f6ca22b0dcdbd0e4946baaafede0cac9a708))
+- **app:** settle the review findings on the trace view's loose ends ([0dbd244](https://github.com/PiwiTests/piwi/commit/0dbd24423c4f6a6bae49a9cc8fc65d1626730353))
+- **app:** link the trace ZIP module on Node without `zlib.crc32` ([d435330](https://github.com/PiwiTests/piwi/commit/d435330e28e2a98676e91466c13f07ff3fbd774f))
+- **app:** place the picker's frame note below the frame ([47ef8ac](https://github.com/PiwiTests/piwi/commit/47ef8ac4305aad07b5aa90ed16ea910b9a9fed12))
+- **desktop:** bound the running test's trace reads and find its pages by call ([447e251](https://github.com/PiwiTests/piwi/commit/447e251c46dd02daaaf511111e07f4ac254fee8a))
+- **desktop:** list the running test's trace routes as desktop-only in the demo check ([716d829](https://github.com/PiwiTests/piwi/commit/716d829bfcf522a0ceb4e467c8c62438da39f08a))
+
+#### Looped tests
+
+- **app:** keep the copies of a looped test apart on the run page and in retry commands ([f217643](https://github.com/PiwiTests/piwi/commit/f217643cd4ab3767f8a7c834de02b07f9d01d8a9))
+- **app:** keep looped test copies apart on the live run page (closes [#1797](https://github.com/PiwiTests/piwi/issues/1797)) ([a876729](https://github.com/PiwiTests/piwi/commit/a8767296f1d38ef870a12b3f2a75ab20d294a58d))
+- **app:** count each looped test copy in its worker's lane (closes [#1797](https://github.com/PiwiTests/piwi/issues/1797)) ([05eb799](https://github.com/PiwiTests/piwi/commit/05eb7993c1988269d17f975e03471f92d7dd7f64))
+- **app:** name a test sharing its line by its full title in retry commands (closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)) ([e402aa5](https://github.com/PiwiTests/piwi/commit/e402aa51d0b09873fa84d1471a778f6fd5815bbb))
+- **app:** select a looped test copy by its exact full title (closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)) ([3b75744](https://github.com/PiwiTests/piwi/commit/3b75744faec3d6fd7da9243bd0c28c660143596e))
+- **ide:** run only the named test from `run_start`'s title (closes [#1799](https://github.com/PiwiTests/piwi/issues/1799)) ([b7c145a](https://github.com/PiwiTests/piwi/commit/b7c145a9976f026b9ef3e4fd75de1932ba8beaca))
+
+#### Stored steps and storage
+
+- **db:** store a batch's steps in bounded steps, and repair them on resend ([0083875](https://github.com/PiwiTests/piwi/commit/0083875eed93eee7202b459051a94ecec0e087fa))
+- **db:** bound the steps move's batches by bytes, reclaim after a resumed move, and wait in the demo's compaction ([1631615](https://github.com/PiwiTests/piwi/commit/163161597a6c1dfb1423ac32eb0424019b3a8c77), [e0b2225](https://github.com/PiwiTests/piwi/commit/e0b22254f7ba0e9bd61c73f6ea6d72b0f729b1c0))
+- **db:** compact only once the steps have moved, and stop the move as soon as writes are refused ([3cb3b69](https://github.com/PiwiTests/piwi/commit/3cb3b69b32c84032b67196d97d6ec9097c9c712d))
+- **db:** refuse a cleanup `VACUUM` while the stored steps move, and test the startup reclaim ([e79920d](https://github.com/PiwiTests/piwi/commit/e79920d5ce1bcc45c5ce475d01e11c6947041dad))
+- **db:** rank usual durations as the Stuck? rule does, and yield while reclaiming ([6b0f4a6](https://github.com/PiwiTests/piwi/commit/6b0f4a66a35efafbbc4c9ed9b59023c4a4f49060))
+- **app:** keep step events for the timeline's figures and across run reads ([80a35c9](https://github.com/PiwiTests/piwi/commit/80a35c930fa74566a44d32771ea134a7174a5bfd))
+- **app:** measure the storage folder afresh on each storage analysis ([d48da8b](https://github.com/PiwiTests/piwi/commit/d48da8bf6dfed5e0c6bcdfcd6bd61a49cce0ca48))
+- **app:** stop walking the storage folder for the admin stats ([b948c43](https://github.com/PiwiTests/piwi/commit/b948c4361f0712824db2e5e1c413686ec736e026))
+- **app:** open Settings → Desktop app without walking the storage folder ([49a53cd](https://github.com/PiwiTests/piwi/commit/49a53cd7289f0542c2e8ae3e59154819f0e53c09))
+- **app:** withdraw a parked desktop update when a check finds nothing newer ([e23fd15](https://github.com/PiwiTests/piwi/commit/e23fd157fcbf200c056f880d4282c08c8b3b094e))
+
+#### Sharing and permissions
+
+- **app:** check the right to share before a report schedule sends a share link ([9b13968](https://github.com/PiwiTests/piwi/commit/9b13968e24dafe21afb7d66e93ed056ef3f7ffcb), [ffa0b41](https://github.com/PiwiTests/piwi/commit/ffa0b4158a129ff5c5003ea4af6b4ebd87334bc7))
+- **app:** revoke the report share links of a deleted project ([279a094](https://github.com/PiwiTests/piwi/commit/279a09407ae7d79f3246f05233b559ea39e48ad2))
+- **notifications:** list only the global subscriptions of readable projects ([708de90](https://github.com/PiwiTests/piwi/commit/708de906076d9c8fa392a0ea2655b7498bf6074f), [e9101f4](https://github.com/PiwiTests/piwi/commit/e9101f40b4f36d35ccf56461f47e517cb8ecfe0b))
+
+#### Shards
+
+- **reporter:** group shards by their split alone, and build shards for Node ([a466800](https://github.com/PiwiTests/piwi/commit/a4668008492583445fd838d5b5a53f7b7b101563))
+- **reporter:** keep each test's recent outcomes, and save the E2E timings where shards read them ([8328c96](https://github.com/PiwiTests/piwi/commit/8328c96fb284dc9e9705ff325bea3b8e5119f1ae))
+- **reporter:** record only the run's own tests, readable by every user ([f38ad02](https://github.com/PiwiTests/piwi/commit/f38ad0221b4ebf3552bb7646099be3d4271b263b))
+
+<details>
+<summary><strong>Demo fixes</strong> — the seeded story, the simulator, the assistant and the tour</summary>
+
+- **demo:** address review findings on the simulator, assistant and tour ([0ced3cb](https://github.com/PiwiTests/piwi/commit/0ced3cbe2ed15212367e8ad4f26397eaec66ac88))
+- **demo:** make every number of the tour's copy a seeded fact ([e22c039](https://github.com/PiwiTests/piwi/commit/e22c0398b4370dec36517d242f38340d1d35b49e))
+- **demo:** read run lists and gap lists as the acting persona ([c8a1279](https://github.com/PiwiTests/piwi/commit/c8a1279041c876acc6478d0ed8f1bac8fb973853))
+- **demo:** validate subscriptions in the server's order and test them by persona ([9d1c4ad](https://github.com/PiwiTests/piwi/commit/9d1c4adcac9fd4c244dbe946a190174b0f115cde))
+- **demo:** skip in simulated runs what the newest seeded runs skip ([0fc7b51](https://github.com/PiwiTests/piwi/commit/0fc7b515a96a60cabd0426f6788869a54c8d2702))
+- **demo:** deploy to staging what a simulated staging run builds ([71705c2](https://github.com/PiwiTests/piwi/commit/71705c201c929f543f93aeff9aa30ec9b1b8deaf))
+- **demo:** break only the Apple Pay test on the email field's rename ([811f1dc](https://github.com/PiwiTests/piwi/commit/811f1dc369efc97a69928c7e838a91f78739ea3d))
+- **demo:** heal the renamed email field by its new name ([e82ded7](https://github.com/PiwiTests/piwi/commit/e82ded7452caf8545b98efe1a59b216fd6d6e1b2))
+- **demo:** queue the heal from the QA lead's pick, and post no commit statuses ([0f817ed](https://github.com/PiwiTests/piwi/commit/0f817ed8dd8a49d721697d53c253f68e72e0cb62))
+- **demo:** show the contact-method field in the pay timeout's screenshot ([073c61c](https://github.com/PiwiTests/piwi/commit/073c61c4d8b19e1b6f56f45e2d4496eb0a8c153d))
+- **demo:** declare the baseline runs the suspect lines scenes name ([3d27b70](https://github.com/PiwiTests/piwi/commit/3d27b70d933848ff2199762bcba47334288e16bf))
+- **demo:** read each cluster's suspect lines over its own range ([4d2d6b8](https://github.com/PiwiTests/piwi/commit/4d2d6b892aea1f4c3cf767be9edad5231402fd6c))
+- **demo:** diff the first-seen run's range in a cluster's diagnosis ([cee7050](https://github.com/PiwiTests/piwi/commit/cee705059ab86a02ad7df8121d9d65de1f99830e))
+- **demo:** sample the Flake Lab's copy command where a test has a next step ([2c97fbe](https://github.com/PiwiTests/piwi/commit/2c97fbe8a403485b117ccb2d95d15b1835de2571))
+- **demo:** size each checkout file version by its own lines ([d22df14](https://github.com/PiwiTests/piwi/commit/d22df14e16f32862bd217648138747e88c186928))
+- **demo:** store the checkout coverage as the ingest stores it ([327c653](https://github.com/PiwiTests/piwi/commit/327c653b2732c93923b414717be429a31a329a1e))
+- **demo:** give the trace locators and local traces pages a demo example ([64b50e0](https://github.com/PiwiTests/piwi/commit/64b50e099dcbf74eb442891d44d6df3cd3e72257))
+- **demo:** wait for an open transaction before compacting the demo database ([f576c6a](https://github.com/PiwiTests/piwi/commit/f576c6ad4327881ee06fcb359e3d8f0f2fd5dc85))
+- **demo:** count the bytes a waiting compaction freed from the size it vacuumed ([2183801](https://github.com/PiwiTests/piwi/commit/2183801aabe67b027744bff724c4897781ffbde1))
+
+</details>
 
 ### Performance Improvements
 
-* **app:** faster run page and trace storage on large SQLite instances ([b6c5082](https://github.com/PiwiTests/piwi/commit/b6c50820e0f8a80ca0cccb436dff9ac46031a28d))
-* **app:** read a run's step events when its timeline opens ([faa861e](https://github.com/PiwiTests/piwi/commit/faa861e91f4d253e4215b1620bf6f5384761504e)), closes [#1798](https://github.com/PiwiTests/piwi/issues/1798)
-* **app:** share one collection of a live dashboard link between its viewers ([7d47311](https://github.com/PiwiTests/piwi/commit/7d473118bbfb11ce0717c8ccbb1197eb8ed9d474))
-* **app:** store a trace without blocking the event loop ([e2ec41f](https://github.com/PiwiTests/piwi/commit/e2ec41f106b1f2281640d63af95b8324c11e9b6e)), closes [#1795](https://github.com/PiwiTests/piwi/issues/1795)
-* **db:** read execution projects from the unique index ([8108290](https://github.com/PiwiTests/piwi/commit/8108290b2123a1923578416c19225df1d32717ad))
-* **db:** reclaim SQLite space in checkpointed steps ([7efc0fa](https://github.com/PiwiTests/piwi/commit/7efc0fa5e0b7425346218faae1a9ab82d29f4292)), closes [#1795](https://github.com/PiwiTests/piwi/issues/1795)
-* **db:** store new execution steps compressed in their own table ([e841f3f](https://github.com/PiwiTests/piwi/commit/e841f3fe513b410255c96bd0220078d868d40d5c))
-* **db:** store new execution steps compressed in their own table ([3d83ff8](https://github.com/PiwiTests/piwi/commit/3d83ff896570bb3081722391286e921b4bcaa444))
+- **app:** speed up the run page and trace storage on large SQLite instances ([b6c5082](https://github.com/PiwiTests/piwi/commit/b6c50820e0f8a80ca0cccb436dff9ac46031a28d))
+- **app:** read a run's step events when its timeline opens (closes [#1798](https://github.com/PiwiTests/piwi/issues/1798)) ([faa861e](https://github.com/PiwiTests/piwi/commit/faa861e91f4d253e4215b1620bf6f5384761504e))
+- **app:** share one collection of a live dashboard link between its viewers ([7d47311](https://github.com/PiwiTests/piwi/commit/7d473118bbfb11ce0717c8ccbb1197eb8ed9d474))
+- **app:** store a trace without blocking the event loop (closes [#1795](https://github.com/PiwiTests/piwi/issues/1795)) ([e2ec41f](https://github.com/PiwiTests/piwi/commit/e2ec41f106b1f2281640d63af95b8324c11e9b6e))
+- **db:** read execution projects from the unique index ([8108290](https://github.com/PiwiTests/piwi/commit/8108290b2123a1923578416c19225df1d32717ad))
+- **db:** reclaim SQLite space in checkpointed steps (closes [#1795](https://github.com/PiwiTests/piwi/issues/1795)) ([7efc0fa](https://github.com/PiwiTests/piwi/commit/7efc0fa5e0b7425346218faae1a9ab82d29f4292))
+- **db:** store new execution steps compressed in their own table ([e841f3f](https://github.com/PiwiTests/piwi/commit/e841f3fe513b410255c96bd0220078d868d40d5c), [3d83ff8](https://github.com/PiwiTests/piwi/commit/3d83ff896570bb3081722391286e921b4bcaa444))
+
+<!-- notes:polished -->
 
 ## [0.81.0](https://github.com/PiwiTests/piwi/compare/v0.80.0...v0.81.0) (2026-12-03)
 
+This release gives each execution's trace a page of its own in the dashboard: the trace view shows an action's page as a screenshot, a DOM or a tree, at the action's input too, its details, attachments and requests in tabs, every moment the trace records on a time axis, and what a locator matches on the page, while each Timeline step joins the trace action it ran as.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.80.0…v0.81.0](https://github.com/PiwiTests/piwi/compare/v0.80.0...v0.81.0)
 
-* **app:** the `trace-model` route's `has.aria` and `has.screen` list `action` for a capture at an action's input, and `after` only for a capture taken after the action besides that one. `trace-snapshot?phase=after` still serves the last capture after the action began.
+### ✨ Highlights
+
+- **🧵 A trace view in the dashboard** — Read an execution's trace on its own page, its panes fed by one source, with an address for every state and a time axis for an execution that passed too.
+- **🖼️ The page at each action** — See an action's page as a screenshot, a DOM or an accessibility tree, rendered at the action's input as well, with where the action acted marked over its screenshot and canvases drawn from the trace's screencast.
+- **🗂️ Details, attachments and requests** — The selected action's details sit in tabs, its attachments show in place, and the request list reaches network parity with Playwright's trace viewer, its credentials hidden as in Piwi's other views.
+- **⏱️ Every moment on the time axis** — The axis places every moment the trace records; a mark previews the page as last captured at its moment, and hovering an action previews its page with the element it acted on boxed.
+- **🎯 Locators in the trace view** — Find a locator in the trace view's page with its accessibility snapshot, through locator tools and a locator engine that match Playwright.
+- **🔗 Timeline steps and trace actions** — Each Timeline step joins the trace action it ran as.
+- **⏳ Timeout clusters** — Piwi classifies Playwright's timeouts, names a timeout cluster by what ran out of time, and names clusters one way across analytics and reports.
+- **🩹 Diagnosed patches after a fix** — Piwi offers no diagnosed patch once a diagnosis-verified fix has landed, keeps the patch of a diagnosis made after a verified fix, and says why the patch is not the next step when a check at a fix decides.
+
+### ⚠ Breaking changes
+
+- **app:** the `trace-model` route's `has.aria` and `has.screen` list `action` for a capture at an action's input, and `after` only for a capture taken after the action besides that one. `trace-snapshot?phase=after` still serves the last capture after the action began.
 
 ### Features
 
-* **app:** a clue for a request the test's route answered ([8956b89](https://github.com/PiwiTests/piwi/commit/8956b89a46d365f0b8c4bd1008d38cc4d45f5ecd))
-* **app:** give the trace view an address for every state ([77592d3](https://github.com/PiwiTests/piwi/commit/77592d308d16a794c321999e380d8bf01d6632b2))
-* **app:** give the trace view tabs of details, an address, attachments and target marks ([cb85c7e](https://github.com/PiwiTests/piwi/commit/cb85c7e5bd65a8fdf4e6f899ca07146d95ff5dfc))
-* **app:** join each Timeline step to the trace action it ran as ([1921bf4](https://github.com/PiwiTests/piwi/commit/1921bf4867f2a96c28843de8179b7e0d390087ce))
-* **app:** mark where an action acted over its screenshot in the trace view ([99e0ba3](https://github.com/PiwiTests/piwi/commit/99e0ba3bee3e2daa982865567872e8ebb08baa1c))
-* **app:** read a trace through one source the trace view's panes share ([667c980](https://github.com/PiwiTests/piwi/commit/667c9804936b7c4f7204a8ee3006954cd48a932e))
-* **app:** read an execution's trace on its own page ([bf145e5](https://github.com/PiwiTests/piwi/commit/bf145e534595a75c0a13f159b07d2e841f3823b3))
-* **app:** render an action's page at its input in the trace view ([505fbb5](https://github.com/PiwiTests/piwi/commit/505fbb57e7162c3ba7c3b66d12dcb55ea2967775))
-* **app:** show an action's attachments in place in the trace view ([cbc6437](https://github.com/PiwiTests/piwi/commit/cbc6437f9137ac59240ec9c7a44d15cfceaa5b0a))
-* **app:** show an action's page as a screenshot, a DOM or a tree in the trace view ([c4a2896](https://github.com/PiwiTests/piwi/commit/c4a28961d9aaacfef3ead155b1c12d2d73a0f29e))
-* **app:** show the selected action's details in tabs in the trace view ([4be4236](https://github.com/PiwiTests/piwi/commit/4be423638d44cc10ce304850177f2139d6771e0e))
-* **app:** show the trace view's time axis for an execution that passed ([cb72474](https://github.com/PiwiTests/piwi/commit/cb724741496b8ce9e110f6b1a6ea47cf8fc89f03))
-* **ui:** draw a snapshot's canvases from the trace's screencast ([bbc1c85](https://github.com/PiwiTests/piwi/commit/bbc1c85fdde0650f76b8935cccae1df904dd486c))
-* **ui:** find a locator in the trace view's page, with its accessibility snapshot ([8e0fd7b](https://github.com/PiwiTests/piwi/commit/8e0fd7bb6788c0cfbf9402b3d6c8b69d5e3a7d42))
-* **ui:** locator tools, canvas content and fidelity to the trace viewer in the trace view ([86603c2](https://github.com/PiwiTests/piwi/commit/86603c258bc347724468b17dd673d92c6f8dc190))
-* **ui:** network parity in the trace view's request list ([14bf372](https://github.com/PiwiTests/piwi/commit/14bf37215c45b3bbd4a2917ef7784c8431b99be7))
-* **ui:** network parity in the trace view's request list ([8cfca53](https://github.com/PiwiTests/piwi/commit/8cfca535964cd2cdb2e55385ee682a49fdef1a4f))
-* **ui:** place every moment the trace records on the time axis ([9d2f2ef](https://github.com/PiwiTests/piwi/commit/9d2f2ef72147c7f1fb8f7934b8a672011cd715b7))
-* **ui:** place every moment the trace records on the time axis ([72fa146](https://github.com/PiwiTests/piwi/commit/72fa1466992846a3806f38ec2b17d17100a0300b))
-* **ui:** preview an action's page on hover and box the element it acted on ([f261d88](https://github.com/PiwiTests/piwi/commit/f261d88f3b94e2707fc1d820feecfbadee06edf0))
-* **ui:** preview the page as last captured at an axis mark's moment ([8faa952](https://github.com/PiwiTests/piwi/commit/8faa95289aad6c8495c6086ef3039efb5e6fa162))
-* **ui:** show the page's address and the pages open beside it in the trace view ([5a4d168](https://github.com/PiwiTests/piwi/commit/5a4d16873af942a5a499065cbf51df18fba8efa0))
+#### Trace view
 
+- **app:** read an execution's trace on its own page ([bf145e5](https://github.com/PiwiTests/piwi/commit/bf145e534595a75c0a13f159b07d2e841f3823b3))
+- **app:** read a trace through one source the trace view's panes share ([667c980](https://github.com/PiwiTests/piwi/commit/667c9804936b7c4f7204a8ee3006954cd48a932e))
+- **app:** give the trace view an address for every state ([77592d3](https://github.com/PiwiTests/piwi/commit/77592d308d16a794c321999e380d8bf01d6632b2))
+- **app:** give the trace view tabs of details, an address, attachments and target marks ([cb85c7e](https://github.com/PiwiTests/piwi/commit/cb85c7e5bd65a8fdf4e6f899ca07146d95ff5dfc))
+- **app:** show the trace view's time axis for an execution that passed ([cb72474](https://github.com/PiwiTests/piwi/commit/cb724741496b8ce9e110f6b1a6ea47cf8fc89f03))
+
+#### The page at each action
+
+- **app:** show an action's page as a screenshot, a DOM or a tree in the trace view ([c4a2896](https://github.com/PiwiTests/piwi/commit/c4a28961d9aaacfef3ead155b1c12d2d73a0f29e))
+- **app:** render an action's page at its input in the trace view ([505fbb5](https://github.com/PiwiTests/piwi/commit/505fbb57e7162c3ba7c3b66d12dcb55ea2967775))
+- **app:** mark where an action acted over its screenshot in the trace view ([99e0ba3](https://github.com/PiwiTests/piwi/commit/99e0ba3bee3e2daa982865567872e8ebb08baa1c))
+- **ui:** draw a snapshot's canvases from the trace's screencast ([bbc1c85](https://github.com/PiwiTests/piwi/commit/bbc1c85fdde0650f76b8935cccae1df904dd486c))
+- **ui:** show the page's address and the pages open beside it in the trace view ([5a4d168](https://github.com/PiwiTests/piwi/commit/5a4d16873af942a5a499065cbf51df18fba8efa0))
+
+#### Details, attachments and requests
+
+- **app:** show the selected action's details in tabs in the trace view ([4be4236](https://github.com/PiwiTests/piwi/commit/4be423638d44cc10ce304850177f2139d6771e0e))
+- **app:** show an action's attachments in place in the trace view ([cbc6437](https://github.com/PiwiTests/piwi/commit/cbc6437f9137ac59240ec9c7a44d15cfceaa5b0a))
+- **ui:** bring the trace view's request list to network parity with Playwright's trace viewer ([14bf372](https://github.com/PiwiTests/piwi/commit/14bf37215c45b3bbd4a2917ef7784c8431b99be7), [8cfca53](https://github.com/PiwiTests/piwi/commit/8cfca535964cd2cdb2e55385ee682a49fdef1a4f))
+
+#### Time axis and previews
+
+- **ui:** place every moment the trace records on the time axis ([9d2f2ef](https://github.com/PiwiTests/piwi/commit/9d2f2ef72147c7f1fb8f7934b8a672011cd715b7), [72fa146](https://github.com/PiwiTests/piwi/commit/72fa1466992846a3806f38ec2b17d17100a0300b))
+- **ui:** preview the page as last captured at an axis mark's moment ([8faa952](https://github.com/PiwiTests/piwi/commit/8faa95289aad6c8495c6086ef3039efb5e6fa162))
+- **ui:** preview an action's page on hover, and box the element it acted on ([f261d88](https://github.com/PiwiTests/piwi/commit/f261d88f3b94e2707fc1d820feecfbadee06edf0))
+
+#### Locators
+
+- **ui:** find a locator in the trace view's page, with its accessibility snapshot ([8e0fd7b](https://github.com/PiwiTests/piwi/commit/8e0fd7bb6788c0cfbf9402b3d6c8b69d5e3a7d42))
+- **ui:** add locator tools, canvas content and fidelity to Playwright's trace viewer to the trace view ([86603c2](https://github.com/PiwiTests/piwi/commit/86603c258bc347724468b17dd673d92c6f8dc190))
+
+#### Timeline and clues
+
+- **app:** join each Timeline step to the trace action it ran as ([1921bf4](https://github.com/PiwiTests/piwi/commit/1921bf4867f2a96c28843de8179b7e0d390087ce))
+- **app:** add a clue for a request the test's own route answered ([8956b89](https://github.com/PiwiTests/piwi/commit/8956b89a46d365f0b8c4bd1008d38cc4d45f5ecd))
 
 ### Bug Fixes
 
-* **app:** ask the snapshot routes for a moment's page or none ([d779a70](https://github.com/PiwiTests/piwi/commit/d779a70de05183b4b943385887dc034fcc0fcfdf))
-* **app:** bump the failure fingerprint version for the timeout classification ([808f963](https://github.com/PiwiTests/piwi/commit/808f963461945344cc5ac5bfa2511ee8410beff5))
-* **app:** classify Playwright's timeouts, load slow endpoints and name clusters one way ([a89986b](https://github.com/PiwiTests/piwi/commit/a89986bfb881e12813f02e1e9c1e45e78d7c33d5))
-* **app:** fix what the review of the page at an action's input found ([b7c0c7b](https://github.com/PiwiTests/piwi/commit/b7c0c7b6d39b2bb4f7cb5a9575dbe332b479b431))
-* **app:** fix what the review of the trace view found ([7ad5e00](https://github.com/PiwiTests/piwi/commit/7ad5e00caa9d78a70572c56035e1572d856f9342))
-* **app:** fix what the review of the trace view's details and attachments found ([8491f4a](https://github.com/PiwiTests/piwi/commit/8491f4af7a3ab0faf05e1f58bfe512de56b6d7bc))
-* **app:** fix what the review of the trace view's page pane found ([495367b](https://github.com/PiwiTests/piwi/commit/495367bb34e89e185102c4bd226e05f463a694bb))
-* **app:** give the page's Next line the reason its step gives ([c792bf7](https://github.com/PiwiTests/piwi/commit/c792bf7f7304f2d2cbbe1f0dda98341dc857325b))
-* **app:** give way to what changed only when a fix put the patch in the code ([db9c2a6](https://github.com/PiwiTests/piwi/commit/db9c2a6f1a239ae39ae96e81d92c9f947f5efb35))
-* **app:** hide the credentials in a trace's requests as its other views do ([e00ee8c](https://github.com/PiwiTests/piwi/commit/e00ee8c922f9ced599ca75a3287f2d620faef379))
-* **app:** join a step to the action that started with it, past the step cap ([c0f02ad](https://github.com/PiwiTests/piwi/commit/c0f02ad18c1e417ff6ad1889f5bb6e8e48d667a1))
-* **app:** keep the patch of a diagnosis made after a verified fix ([a0ed55d](https://github.com/PiwiTests/piwi/commit/a0ed55dd99efc45c947a0bd893f9373a0ad6bf32))
-* **app:** name a timeout cluster by what ran out of time ([b1dd8e3](https://github.com/PiwiTests/piwi/commit/b1dd8e37a7d4b5c9bc3fe86f07e8a8a34e002066))
-* **app:** name clusters one way across analytics and reports ([9a02d4b](https://github.com/PiwiTests/piwi/commit/9a02d4b2c9218446a3b960067abc9113a020699e))
-* **app:** offer no diagnosed patch once a diagnosis-verified fix landed ([e1a6be2](https://github.com/PiwiTests/piwi/commit/e1a6be2af48d97feda083cb566a57d9c2ff721c7))
-* **app:** review fixes for the trace's request list ([5d66b33](https://github.com/PiwiTests/piwi/commit/5d66b3315285e2ec21262ae9f121bb29fd1f9197))
-* **app:** say why the patch is not the step when a check at a fix decides ([9c9cf60](https://github.com/PiwiTests/piwi/commit/9c9cf602f896cb7e3ebaa969865d264ff533ca10))
-* **demo:** date and attribute what the review found out of order ([d7b3b97](https://github.com/PiwiTests/piwi/commit/d7b3b97c1555427753e45ed1f30dc3e3d5d80dd0))
-* **demo:** describe and deploy the environments the demo runs test ([e3cbb66](https://github.com/PiwiTests/piwi/commit/e3cbb66b04cf2fe56d7168b4281f7ee27ba5cc21))
-* **demo:** draw at most one marker line for three runs on a Run trend ([eaeb4c6](https://github.com/PiwiTests/piwi/commit/eaeb4c6dfe01a8a99b4d1423d01d8b302bc9ed98))
-* **demo:** give each demo project its own state ([bd53875](https://github.com/PiwiTests/piwi/commit/bd538757dc43dc6975fa7b3ff5ad1f50d0bb046b))
-* **demo:** give each test of projects 1 to 4 its own model ([205dde3](https://github.com/PiwiTests/piwi/commit/205dde3eac5d76d360e910b7749a171d2c639b92))
-* **demo:** give every failed result with an error a cluster, as ingest does ([58eca94](https://github.com/PiwiTests/piwi/commit/58eca946e7c4a9cae68d95414d9a964a4f446a72))
-* **demo:** give the demo's work to the people who would do it ([0481447](https://github.com/PiwiTests/piwi/commit/0481447e34669c2910182c00bf6d95d3899a98d1))
-* **demo:** keep each execution's requests, events and console inside the test ([7f0cb9f](https://github.com/PiwiTests/piwi/commit/7f0cb9f9956cd8ca5d258e26e60682b622d5cf4b))
-* **demo:** make cluster 1's fix another change and read checks at a fix ([9a152ae](https://github.com/PiwiTests/piwi/commit/9a152ae9a6e66eb0e42b8435bff55ed525e77cf6))
-* **demo:** make the seeded demo data agree with itself and the server's rules ([53ba9fe](https://github.com/PiwiTests/piwi/commit/53ba9fe9fd03b49a10cfc50a982adcefa1ef262d))
-* **demo:** number each Jenkins job's builds and name real fix commits ([b430b77](https://github.com/PiwiTests/piwi/commit/b430b77c23c37dcf06bb09575f4ec680bdf6297a))
-* **demo:** place each seeded fix where the server would record it ([12a185f](https://github.com/PiwiTests/piwi/commit/12a185fae4ac2b1754276d71219566cb5f19ce5d))
-* **demo:** play each checkout test's own clip in the run's Video tab ([5f0bfe1](https://github.com/PiwiTests/piwi/commit/5f0bfe145c16082840f0684e3914f094c62f1604))
-* **demo:** point every modeled step at its method and its environment's host ([61ff9e3](https://github.com/PiwiTests/piwi/commit/61ff9e3034b4e8d90f81eae38a0efb8004ccff2d))
-* **demo:** report one Playwright, reporter and browser version ([f3a63f8](https://github.com/PiwiTests/piwi/commit/f3a63f87ad9b476c19abae896658e0536565918c))
-* **demo:** run each test of projects 1 to 4 from its own model ([dd38428](https://github.com/PiwiTests/piwi/commit/dd38428d6ade9efcc4e476560dc48148ca25d15d))
-* **demo:** seed the API suite's beforeAll hook and check every test runs its model ([11e520d](https://github.com/PiwiTests/piwi/commit/11e520d854654e74b2550605531a5f2c903292b3))
-* **demo:** seed the run's remote and what fix verification records with it ([409d759](https://github.com/PiwiTests/piwi/commit/409d7591523cc7168b192b1ed4146ff5c9310e11))
-* **demo:** stop failing executions at their failing call ([e139938](https://github.com/PiwiTests/piwi/commit/e13993875a4fdfa0c6c57b8edc4f0577629c353b))
-* **demo:** store interrupted tests with a start, a lane and a partial duration ([34262b0](https://github.com/PiwiTests/piwi/commit/34262b06d5063b595e0f387e3aa8f94187f7020e))
-* **demo:** write the seeded quarantine reasons and gap evidence from the data ([5be6472](https://github.com/PiwiTests/piwi/commit/5be6472026d8cde638affe5ab06797ba83c5f03a))
-* **ui:** close the page under a Timeline row when the Screen lanes turn off ([51c26ce](https://github.com/PiwiTests/piwi/commit/51c26ce012b95595bf9fcb5bdf7a1098cf714fb5))
-* **ui:** expect the trace view's locate frames in the trace source test ([58c1336](https://github.com/PiwiTests/piwi/commit/58c1336d574cab9e7b1e9b57290d72b6a37273bb))
-* **ui:** keep the details' filters neutral and read the test timeout as a duration ([3320534](https://github.com/PiwiTests/piwi/commit/3320534033f62676525d2d49a2d766bba0186633))
-* **ui:** keep the Locator tab steady and its outlines over the page ([028d2c3](https://github.com/PiwiTests/piwi/commit/028d2c3b04d826fa5a4944b88e6ecfcf32ff0828))
-* **ui:** keep the run header's "Started … ago" in step with the clock ([cef3d9f](https://github.com/PiwiTests/piwi/commit/cef3d9f860f0cb084b843e3845f95b85cefcc1ea))
-* **ui:** keep the run header's "Started … ago" in step with the clock ([026f577](https://github.com/PiwiTests/piwi/commit/026f5774ad24cf50b39c9e69174b76b040f1f25d)), closes [#1755](https://github.com/PiwiTests/piwi/issues/1755)
-* **ui:** keep the trace's page events and retries, and open each mark where it points ([12fd2ea](https://github.com/PiwiTests/piwi/commit/12fd2ea4be17ab675a28908044157852da68e93e))
-* **ui:** match Playwright in the locator engine, canvases and the Locator tab ([790b895](https://github.com/PiwiTests/piwi/commit/790b8955cb976e9ee0137027c5db9ee7060c65c3))
-* **ui:** scroll a snapshot's child frame as its page was ([a422b68](https://github.com/PiwiTests/piwi/commit/a422b68c1b7a2cf02335c04450c6c5ad24428725))
-* **ui:** skip the slow endpoints fetch for a project that declined the fixtures ([32dd5f6](https://github.com/PiwiTests/piwi/commit/32dd5f666914a42c5d61700cae467c60702c596a))
+#### Trace view
+
+- **app:** fix what the reviews of the trace view, its page pane, the page at an action's input, its details and attachments, and its request list found ([7ad5e00](https://github.com/PiwiTests/piwi/commit/7ad5e00caa9d78a70572c56035e1572d856f9342), [495367b](https://github.com/PiwiTests/piwi/commit/495367bb34e89e185102c4bd226e05f463a694bb), [b7c0c7b](https://github.com/PiwiTests/piwi/commit/b7c0c7b6d39b2bb4f7cb5a9575dbe332b479b431), [8491f4a](https://github.com/PiwiTests/piwi/commit/8491f4af7a3ab0faf05e1f58bfe512de56b6d7bc), [5d66b33](https://github.com/PiwiTests/piwi/commit/5d66b3315285e2ec21262ae9f121bb29fd1f9197))
+- **app:** ask the snapshot routes for a moment's page or none ([d779a70](https://github.com/PiwiTests/piwi/commit/d779a70de05183b4b943385887dc034fcc0fcfdf))
+- **app:** hide the credentials in a trace's requests as its other views do ([e00ee8c](https://github.com/PiwiTests/piwi/commit/e00ee8c922f9ced599ca75a3287f2d620faef379))
+- **app:** join a step to the action that started with it, past the step cap ([c0f02ad](https://github.com/PiwiTests/piwi/commit/c0f02ad18c1e417ff6ad1889f5bb6e8e48d667a1))
+- **ui:** keep the trace's page events and retries, and open each mark where it points ([12fd2ea](https://github.com/PiwiTests/piwi/commit/12fd2ea4be17ab675a28908044157852da68e93e))
+- **ui:** keep the details' filters neutral, and read the test timeout as a duration ([3320534](https://github.com/PiwiTests/piwi/commit/3320534033f62676525d2d49a2d766bba0186633))
+- **ui:** keep the Locator tab steady and its outlines over the page ([028d2c3](https://github.com/PiwiTests/piwi/commit/028d2c3b04d826fa5a4944b88e6ecfcf32ff0828))
+- **ui:** match Playwright in the locator engine, canvases and the Locator tab ([790b895](https://github.com/PiwiTests/piwi/commit/790b8955cb976e9ee0137027c5db9ee7060c65c3))
+- **ui:** scroll a snapshot's child frame as its page was scrolled ([a422b68](https://github.com/PiwiTests/piwi/commit/a422b68c1b7a2cf02335c04450c6c5ad24428725))
+- **ui:** close the page under a Timeline row when the Screen lanes turn off ([51c26ce](https://github.com/PiwiTests/piwi/commit/51c26ce012b95595bf9fcb5bdf7a1098cf714fb5))
+- **ui:** expect the trace view's locate frames in the trace source test ([58c1336](https://github.com/PiwiTests/piwi/commit/58c1336d574cab9e7b1e9b57290d72b6a37273bb))
+
+#### Failure clusters and timeouts
+
+- **app:** classify Playwright's timeouts, load slow endpoints, and name clusters one way ([a89986b](https://github.com/PiwiTests/piwi/commit/a89986bfb881e12813f02e1e9c1e45e78d7c33d5))
+- **app:** bump the failure fingerprint version for the timeout classification ([808f963](https://github.com/PiwiTests/piwi/commit/808f963461945344cc5ac5bfa2511ee8410beff5))
+- **app:** name a timeout cluster by what ran out of time ([b1dd8e3](https://github.com/PiwiTests/piwi/commit/b1dd8e37a7d4b5c9bc3fe86f07e8a8a34e002066))
+- **app:** name clusters one way across analytics and reports ([9a02d4b](https://github.com/PiwiTests/piwi/commit/9a02d4b2c9218446a3b960067abc9113a020699e))
+- **ui:** skip the slow endpoints fetch for a project that declined the fixtures ([32dd5f6](https://github.com/PiwiTests/piwi/commit/32dd5f666914a42c5d61700cae467c60702c596a))
+
+#### Fixes and diagnosed patches
+
+- **app:** offer no diagnosed patch once a diagnosis-verified fix landed ([e1a6be2](https://github.com/PiwiTests/piwi/commit/e1a6be2af48d97feda083cb566a57d9c2ff721c7))
+- **app:** keep the patch of a diagnosis made after a verified fix ([a0ed55d](https://github.com/PiwiTests/piwi/commit/a0ed55dd99efc45c947a0bd893f9373a0ad6bf32))
+- **app:** give way to what changed only when a fix put the patch in the code ([db9c2a6](https://github.com/PiwiTests/piwi/commit/db9c2a6f1a239ae39ae96e81d92c9f947f5efb35))
+- **app:** say why the patch is not the step when a check at a fix decides ([9c9cf60](https://github.com/PiwiTests/piwi/commit/9c9cf602f896cb7e3ebaa969865d264ff533ca10))
+- **app:** give the page's Next line the reason its step gives ([c792bf7](https://github.com/PiwiTests/piwi/commit/c792bf7f7304f2d2cbbe1f0dda98341dc857325b))
+
+#### Run page
+
+- **ui:** keep the run header's "Started … ago" in step with the clock (closes [#1755](https://github.com/PiwiTests/piwi/issues/1755)) ([cef3d9f](https://github.com/PiwiTests/piwi/commit/cef3d9f860f0cb084b843e3845f95b85cefcc1ea), [026f577](https://github.com/PiwiTests/piwi/commit/026f5774ad24cf50b39c9e69174b76b040f1f25d))
+
+<details>
+<summary><strong>Demo data fixes</strong> — seeded demo data that agrees with itself and with the server's rules</summary>
+
+- **demo:** make the seeded demo data agree with itself and the server's rules ([53ba9fe](https://github.com/PiwiTests/piwi/commit/53ba9fe9fd03b49a10cfc50a982adcefa1ef262d))
+- **demo:** date and attribute what the review found out of order ([d7b3b97](https://github.com/PiwiTests/piwi/commit/d7b3b97c1555427753e45ed1f30dc3e3d5d80dd0))
+- **demo:** give each demo project its own state ([bd53875](https://github.com/PiwiTests/piwi/commit/bd538757dc43dc6975fa7b3ff5ad1f50d0bb046b))
+- **demo:** give each test of projects 1 to 4 its own model, and run each from it ([205dde3](https://github.com/PiwiTests/piwi/commit/205dde3eac5d76d360e910b7749a171d2c639b92), [dd38428](https://github.com/PiwiTests/piwi/commit/dd38428d6ade9efcc4e476560dc48148ca25d15d))
+- **demo:** seed the API suite's `beforeAll` hook, and check every test runs its model ([11e520d](https://github.com/PiwiTests/piwi/commit/11e520d854654e74b2550605531a5f2c903292b3))
+- **demo:** point every modeled step at its method and its environment's host ([61ff9e3](https://github.com/PiwiTests/piwi/commit/61ff9e3034b4e8d90f81eae38a0efb8004ccff2d))
+- **demo:** describe and deploy the environments the demo's runs test ([e3cbb66](https://github.com/PiwiTests/piwi/commit/e3cbb66b04cf2fe56d7168b4281f7ee27ba5cc21))
+- **demo:** report one Playwright, reporter and browser version ([f3a63f8](https://github.com/PiwiTests/piwi/commit/f3a63f87ad9b476c19abae896658e0536565918c))
+- **demo:** give the demo's work to the people who would do it ([0481447](https://github.com/PiwiTests/piwi/commit/0481447e34669c2910182c00bf6d95d3899a98d1))
+- **demo:** keep each execution's requests, events and console inside the test ([7f0cb9f](https://github.com/PiwiTests/piwi/commit/7f0cb9f9956cd8ca5d258e26e60682b622d5cf4b))
+- **demo:** stop failing executions at their failing call ([e139938](https://github.com/PiwiTests/piwi/commit/e13993875a4fdfa0c6c57b8edc4f0577629c353b))
+- **demo:** store interrupted tests with a start, a lane and a partial duration ([34262b0](https://github.com/PiwiTests/piwi/commit/34262b06d5063b595e0f387e3aa8f94187f7020e))
+- **demo:** give every failed result with an error a cluster, as ingest does ([58eca94](https://github.com/PiwiTests/piwi/commit/58eca946e7c4a9cae68d95414d9a964a4f446a72))
+- **demo:** write the seeded quarantine reasons and gap evidence from the data ([5be6472](https://github.com/PiwiTests/piwi/commit/5be6472026d8cde638affe5ab06797ba83c5f03a))
+- **demo:** place each seeded fix where the server would record it ([12a185f](https://github.com/PiwiTests/piwi/commit/12a185fae4ac2b1754276d71219566cb5f19ce5d))
+- **demo:** make cluster 1's fix another change, and read checks at a fix ([9a152ae](https://github.com/PiwiTests/piwi/commit/9a152ae9a6e66eb0e42b8435bff55ed525e77cf6))
+- **demo:** seed the run's remote and what fix verification records with it ([409d759](https://github.com/PiwiTests/piwi/commit/409d7591523cc7168b192b1ed4146ff5c9310e11))
+- **demo:** number each Jenkins job's builds and name real fix commits ([b430b77](https://github.com/PiwiTests/piwi/commit/b430b77c23c37dcf06bb09575f4ec680bdf6297a))
+- **demo:** play each checkout test's own clip in the run's Video tab ([5f0bfe1](https://github.com/PiwiTests/piwi/commit/5f0bfe145c16082840f0684e3914f094c62f1604))
+- **demo:** draw at most one marker line for three runs on a Run trend ([eaeb4c6](https://github.com/PiwiTests/piwi/commit/eaeb4c6dfe01a8a99b4d1423d01d8b302bc9ed98))
+
+</details>
+
+<!-- notes:polished -->
 
 ## [0.80.0](https://github.com/PiwiTests/piwi/compare/v0.79.0...v0.80.0) (2026-12-02)
 
+This release gives agents the part of a long ARIA snapshot a failure is about, reads a stored trace's model and each action's details, with action titles, iframe content and the embedded sources of Playwright 1.63+ traces, and tidies the project runs list into a table that scrolls on its own with one select per filter.
+
+**Full diff:** [v0.79.0…v0.80.0](https://github.com/PiwiTests/piwi/compare/v0.79.0...v0.80.0)
+
+### ✨ Highlights
+
+- **🤖 The part of an ARIA snapshot that matters** — Agents get the part of a long ARIA snapshot a failure is about; the cut keeps the failing element and reads quoted nodes.
+- **🧵 Stored traces, read in full** — Piwi reads a stored trace's model and each action's details, names actions by their title rather than their protocol method and a library call by its runner action, reads the embedded sources of Playwright 1.63+ traces, and renders iframe content in trace DOM snapshots.
+- **📋 A tidier project runs list** — The runs list scrolls on its own, the table sits flush with its card, Kept runs only moves into the filters, and each scope filter, the branch and environment policies included, is one select.
+- **📊 Latest run on the right** — The run bars put the latest run on the right.
 
 ### Features
 
-* **app:** give agents the part of a long ARIA snapshot a failure is about ([8289902](https://github.com/PiwiTests/piwi/commit/82899023b1015ccfab22b536c6552898ec3b6606))
-* **app:** give agents the part of a long ARIA snapshot a failure is about ([01711b8](https://github.com/PiwiTests/piwi/commit/01711b853f5025b75f53f291cf568890f18504bd)), closes [#1718](https://github.com/PiwiTests/piwi/issues/1718)
-* **app:** read a stored trace's model and each action's details ([9ce4ad5](https://github.com/PiwiTests/piwi/commit/9ce4ad54d539f590956ddfb38a50b07c96c79ea2))
-* **app:** read a stored trace's model and each action's details ([e7f99df](https://github.com/PiwiTests/piwi/commit/e7f99dfcc240b4c7af77079fd732679adc219942))
-* **ui:** drop the runs card's toolbar line and move Kept runs only into the filters ([e6cfefc](https://github.com/PiwiTests/piwi/commit/e6cfefc0925678d8adf292309278185cae35938e))
-* **ui:** fold the branch and environment policies into their selects ([5352e52](https://github.com/PiwiTests/piwi/commit/5352e527840b17004d624b084ea5769f33e2d2f6))
-* **ui:** let the project runs list scroll on its own ([a8e875a](https://github.com/PiwiTests/piwi/commit/a8e875a1601c72813be3419a692b6050616359dd))
-* **ui:** let the project runs list scroll on its own ([0c3d11f](https://github.com/PiwiTests/piwi/commit/0c3d11f2ac44bad07a901a0bb39857dd718877d2))
-* **ui:** move Kept runs only into the filters and merge each scope filter into one select ([cdd7a00](https://github.com/PiwiTests/piwi/commit/cdd7a00cc32b6252991c2d0af3f212f4b8c84407))
-* **ui:** set the runs table flush with its card ([402280c](https://github.com/PiwiTests/piwi/commit/402280c40d65a664d4e19700db2d9d4ade38fc4b))
+#### Agents and traces
 
+- **app:** give agents the part of a long ARIA snapshot a failure is about (closes [#1718](https://github.com/PiwiTests/piwi/issues/1718)) ([8289902](https://github.com/PiwiTests/piwi/commit/82899023b1015ccfab22b536c6552898ec3b6606), [01711b8](https://github.com/PiwiTests/piwi/commit/01711b853f5025b75f53f291cf568890f18504bd))
+- **app:** read a stored trace's model and each action's details ([9ce4ad5](https://github.com/PiwiTests/piwi/commit/9ce4ad54d539f590956ddfb38a50b07c96c79ea2), [e7f99df](https://github.com/PiwiTests/piwi/commit/e7f99dfcc240b4c7af77079fd732679adc219942))
+
+#### Project runs list
+
+- **ui:** let the project runs list scroll on its own ([a8e875a](https://github.com/PiwiTests/piwi/commit/a8e875a1601c72813be3419a692b6050616359dd), [0c3d11f](https://github.com/PiwiTests/piwi/commit/0c3d11f2ac44bad07a901a0bb39857dd718877d2))
+- **ui:** set the runs table flush with its card ([402280c](https://github.com/PiwiTests/piwi/commit/402280c40d65a664d4e19700db2d9d4ade38fc4b))
+- **ui:** drop the runs card's toolbar line, move Kept runs only into the filters, and merge each scope filter into one select ([e6cfefc](https://github.com/PiwiTests/piwi/commit/e6cfefc0925678d8adf292309278185cae35938e), [cdd7a00](https://github.com/PiwiTests/piwi/commit/cdd7a00cc32b6252991c2d0af3f212f4b8c84407))
+- **ui:** fold the branch and environment policies into their selects ([5352e52](https://github.com/PiwiTests/piwi/commit/5352e527840b17004d624b084ea5769f33e2d2f6))
 
 ### Bug Fixes
 
-* **app:** find the action that captured the page when a 1.65 trace shares its id ([69ff481](https://github.com/PiwiTests/piwi/commit/69ff481bcb0b18d2159b79838352083d7a70de2a))
-* **app:** hide what a trace action's details hold with core's maskers ([49c695a](https://github.com/PiwiTests/piwi/commit/49c695a1068bf417f7e2e483f9385efe6e0c2358))
-* **app:** keep trace child frames to what the renderer wrote, inert and in budget ([012ee46](https://github.com/PiwiTests/piwi/commit/012ee466a8ba8c4eecdb1381b89bdda276f54165))
-* **app:** look for a trace's source in the pool only when it embeds none ([ea7786b](https://github.com/PiwiTests/piwi/commit/ea7786ba2f926d56e959d905448b2e400d9df898))
-* **app:** name a 1.65 library call by the runner action that shares its id ([31541f8](https://github.com/PiwiTests/piwi/commit/31541f89823085ab5069e3d1b1ca654142fe1d35))
-* **app:** name a library call by its runner action, and keep the test's own words ([a471431](https://github.com/PiwiTests/piwi/commit/a471431d4bc1840702431cbd6f5af9212eb7dd01))
-* **app:** name trace actions by their title, not their protocol method ([ed09ffb](https://github.com/PiwiTests/piwi/commit/ed09ffb6b6d56e0935b4631101f817c240bf440d)), closes [#1729](https://github.com/PiwiTests/piwi/issues/1729)
-* **app:** read quoted ARIA nodes and keep the failing element in a cut snapshot ([6f284f9](https://github.com/PiwiTests/piwi/commit/6f284f99a6a639d7fe9becb7f47379fd48f7171b))
-* **app:** read the embedded sources of Playwright 1.63+ traces in the full stack ([8c09b68](https://github.com/PiwiTests/piwi/commit/8c09b68ba188954dabdbb36ca26d6c51bcce12a3)), closes [#1727](https://github.com/PiwiTests/piwi/issues/1727)
-* **app:** read the failing locator's target with the shared locator parser ([6b9d330](https://github.com/PiwiTests/piwi/commit/6b9d3306422c6442a21cba4a313d4ad0ceef8782))
-* **app:** read the failing locator's target with the shared locator parser ([5ca6bd4](https://github.com/PiwiTests/piwi/commit/5ca6bd4a2c0abd6607c26242a62b83a1db4ebb2e)), closes [#1719](https://github.com/PiwiTests/piwi/issues/1719)
-* **app:** render iframe content in trace DOM snapshots ([9f859dc](https://github.com/PiwiTests/piwi/commit/9f859dc968943d14095543757126c1429ba54552)), closes [#1728](https://github.com/PiwiTests/piwi/issues/1728)
-* **app:** show a text locator's exact option in the AI context ([57c7783](https://github.com/PiwiTests/piwi/commit/57c7783cda652cb5ad0caeb797c25c961c0c8c87))
-* **demo:** compute each seeded run's numbers from its executions ([77923f6](https://github.com/PiwiTests/piwi/commit/77923f63086cfa673b423dedad82544300073dec))
-* **demo:** correct the seeded history the code review found inconsistent ([96066a9](https://github.com/PiwiTests/piwi/commit/96066a90079ac4fbe0259d8fe31d00fa14bdafe4))
-* **demo:** date the other seeded tables within the run history ([5b1e6a1](https://github.com/PiwiTests/piwi/commit/5b1e6a1126823cb37ae8bf7e500a4ae1bbb17139))
-* **demo:** number seeded runs and executions in the order they start ([ffe62fb](https://github.com/PiwiTests/piwi/commit/ffe62fbea86471d946e9d15474e4cacb928dfaf0)), closes [#1696](https://github.com/PiwiTests/piwi/issues/1696)
-* **demo:** open the Changes tab on runs whose baseline it can compare ([c8d5f87](https://github.com/PiwiTests/piwi/commit/c8d5f87645de70b600bb1dab083237cf1cd29acc))
-* **demo:** open the run storage anchors on web-dashboard's newest run ([4c1df2e](https://github.com/PiwiTests/piwi/commit/4c1df2ea87ecf204d1a099aae782931db659c6e2))
-* **demo:** point the paused-test and reused-tests scenes at their seeded runs ([0498707](https://github.com/PiwiTests/piwi/commit/0498707fde8aafe7b6e3f67e23022abb0ad2e5c8))
-* **demo:** report resources and shards on the web-dashboard coverage run ([44ed2bb](https://github.com/PiwiTests/piwi/commit/44ed2bb2bb828a0aa6225da7376f1974344dbdbb))
-* **demo:** seed 14 days of history numbered by start time, with named ids ([7f5383b](https://github.com/PiwiTests/piwi/commit/7f5383beaa9fad563013ad6250aca93bba95b4a2))
-* **demo:** seed 14 days of runs at each project's cadence ([6240084](https://github.com/PiwiTests/piwi/commit/6240084c202f2f6df2053c1683fd07d6f2bda1b9))
-* **ui:** address the review of the merged branch and environment selects ([4ef982a](https://github.com/PiwiTests/piwi/commit/4ef982a6ace60a4f4957569670388062effc122e))
-* **ui:** address the review of the project runs list layout ([ef616fd](https://github.com/PiwiTests/piwi/commit/ef616fdfc628b6c2548b81369398bc5b67f5090a))
-* **ui:** address the review of the runs card and its Kept runs only filter ([60d20f3](https://github.com/PiwiTests/piwi/commit/60d20f3db1a58d3725c71b82fbbcc449a67aba9a))
-* **ui:** put the latest run on the right of the run bars ([231739b](https://github.com/PiwiTests/piwi/commit/231739b0247c6df3f51ead74d44d5d54cb3d0c4a))
-* **ui:** put the latest run on the right of the run bars ([298f896](https://github.com/PiwiTests/piwi/commit/298f896e86696a05e6d66fa80ad93003119e05e2))
+#### Traces
+
+- **app:** name trace actions by their title, not their protocol method (closes [#1729](https://github.com/PiwiTests/piwi/issues/1729)) ([ed09ffb](https://github.com/PiwiTests/piwi/commit/ed09ffb6b6d56e0935b4631101f817c240bf440d))
+- **app:** name a library call by its runner action, and keep the test's own words ([a471431](https://github.com/PiwiTests/piwi/commit/a471431d4bc1840702431cbd6f5af9212eb7dd01))
+- **app:** name a Playwright 1.65 library call by the runner action that shares its id ([31541f8](https://github.com/PiwiTests/piwi/commit/31541f89823085ab5069e3d1b1ca654142fe1d35))
+- **app:** find the action that captured the page when a Playwright 1.65 trace shares its id ([69ff481](https://github.com/PiwiTests/piwi/commit/69ff481bcb0b18d2159b79838352083d7a70de2a))
+- **app:** read the embedded sources of Playwright 1.63+ traces in the full stack (closes [#1727](https://github.com/PiwiTests/piwi/issues/1727)) ([8c09b68](https://github.com/PiwiTests/piwi/commit/8c09b68ba188954dabdbb36ca26d6c51bcce12a3))
+- **app:** look for a trace's source in the pool only when the trace embeds none ([ea7786b](https://github.com/PiwiTests/piwi/commit/ea7786ba2f926d56e959d905448b2e400d9df898))
+- **app:** render iframe content in trace DOM snapshots (closes [#1728](https://github.com/PiwiTests/piwi/issues/1728)) ([9f859dc](https://github.com/PiwiTests/piwi/commit/9f859dc968943d14095543757126c1429ba54552))
+- **app:** keep trace child frames to what the renderer wrote, inert and within budget ([012ee46](https://github.com/PiwiTests/piwi/commit/012ee466a8ba8c4eecdb1381b89bdda276f54165))
+- **app:** hide what a trace action's details hold with core's maskers ([49c695a](https://github.com/PiwiTests/piwi/commit/49c695a1068bf417f7e2e483f9385efe6e0c2358))
+
+#### Failure context
+
+- **app:** read the failing locator's target with the shared locator parser (closes [#1719](https://github.com/PiwiTests/piwi/issues/1719)) ([6b9d330](https://github.com/PiwiTests/piwi/commit/6b9d3306422c6442a21cba4a313d4ad0ceef8782), [5ca6bd4](https://github.com/PiwiTests/piwi/commit/5ca6bd4a2c0abd6607c26242a62b83a1db4ebb2e))
+- **app:** read quoted ARIA nodes, and keep the failing element in a cut snapshot ([6f284f9](https://github.com/PiwiTests/piwi/commit/6f284f99a6a639d7fe9becb7f47379fd48f7171b))
+- **app:** show a text locator's `exact` option in the AI context ([57c7783](https://github.com/PiwiTests/piwi/commit/57c7783cda652cb5ad0caeb797c25c961c0c8c87))
+
+#### Runs list and run bars
+
+- **ui:** put the latest run on the right of the run bars ([231739b](https://github.com/PiwiTests/piwi/commit/231739b0247c6df3f51ead74d44d5d54cb3d0c4a), [298f896](https://github.com/PiwiTests/piwi/commit/298f896e86696a05e6d66fa80ad93003119e05e2))
+- **ui:** address the review of the project runs list layout ([ef616fd](https://github.com/PiwiTests/piwi/commit/ef616fdfc628b6c2548b81369398bc5b67f5090a))
+- **ui:** address the review of the runs card and its Kept runs only filter ([60d20f3](https://github.com/PiwiTests/piwi/commit/60d20f3db1a58d3725c71b82fbbcc449a67aba9a))
+- **ui:** address the review of the merged branch and environment selects ([4ef982a](https://github.com/PiwiTests/piwi/commit/4ef982a6ace60a4f4957569670388062effc122e))
+
+<details>
+<summary><strong>Demo seed data</strong> — 14 days of seeded history, numbered and dated consistently, and scenes pointed at their runs</summary>
+
+- **demo:** seed 14 days of runs at each project's cadence ([6240084](https://github.com/PiwiTests/piwi/commit/6240084c202f2f6df2053c1683fd07d6f2bda1b9))
+- **demo:** seed 14 days of history numbered by start time, with named ids ([7f5383b](https://github.com/PiwiTests/piwi/commit/7f5383beaa9fad563013ad6250aca93bba95b4a2))
+- **demo:** number seeded runs and executions in the order they start (closes [#1696](https://github.com/PiwiTests/piwi/issues/1696)) ([ffe62fb](https://github.com/PiwiTests/piwi/commit/ffe62fbea86471d946e9d15474e4cacb928dfaf0))
+- **demo:** compute each seeded run's numbers from its executions ([77923f6](https://github.com/PiwiTests/piwi/commit/77923f63086cfa673b423dedad82544300073dec))
+- **demo:** date the other seeded tables within the run history ([5b1e6a1](https://github.com/PiwiTests/piwi/commit/5b1e6a1126823cb37ae8bf7e500a4ae1bbb17139))
+- **demo:** correct the seeded history the code review found inconsistent ([96066a9](https://github.com/PiwiTests/piwi/commit/96066a90079ac4fbe0259d8fe31d00fa14bdafe4))
+- **demo:** open the Changes tab on runs whose baseline it can compare ([c8d5f87](https://github.com/PiwiTests/piwi/commit/c8d5f87645de70b600bb1dab083237cf1cd29acc))
+- **demo:** open the run storage anchors on web-dashboard's newest run ([4c1df2e](https://github.com/PiwiTests/piwi/commit/4c1df2ea87ecf204d1a099aae782931db659c6e2))
+- **demo:** point the paused-test and reused-tests scenes at their seeded runs ([0498707](https://github.com/PiwiTests/piwi/commit/0498707fde8aafe7b6e3f67e23022abb0ad2e5c8))
+- **demo:** report resources and shards on the web-dashboard coverage run ([44ed2bb](https://github.com/PiwiTests/piwi/commit/44ed2bb2bb828a0aa6225da7376f1974344dbdbb))
+
+</details>
+
+<!-- notes:polished -->
 
 ## [0.79.0](https://github.com/PiwiTests/piwi/compare/v0.78.0...v0.79.0) (2026-11-29)
 
+This release gives whoever runs a Piwi instance more control over it: two-factor sign-in and an audit log, an operator token that sets limits, a read-only mode and a notice above every page, a storage quota the reporter follows, and private addresses refused in Settings, alongside `@piwitests/turbo`, a new package that makes Playwright runs faster without a fork.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.78.0…v0.79.0](https://github.com/PiwiTests/piwi/compare/v0.78.0...v0.79.0)
 
-* **app:** the MCP server names itself `piwi` in `serverInfo`, where it named itself `piwi-dashboard`; the desktop app's stays `piwi-desktop`.
-* **app:** a Jira site or an AI base URL set in Settings on a private address (an Ollama or LM Studio server on `localhost`, a Jira behind a VPN) is refused until `PIWI_PRIVATE_HOSTS` lists its host, or the address is set in the environment. The desktop app is unchanged.
-* **auth:** with authentication on, `GET /api/version` returns every field null unless the request carries a session or an API key, `GET /api/ai/status` answers 401 without one, and `/_openapi.json` answers 401 without one. A monitor that reads the version sends an API key.
-* **auth:** the session cookie is named __Host-piwi_session instead of piwi_session. Everyone signed in signs in once again after the upgrade, and a script that sends the session cookie by name sends the new one; h3's session header follows the name, as x-__host-piwi_session-session.
+### ✨ Highlights
+
+- **🔐 Two-factor sign-in** — Sign in with an authenticator's codes and keep recovery codes, and require two-factor sign-in of administrators or of everyone; sessions opened without a code are signed out once it is on.
+- **📜 Audit log** — Sign-ins, access changes, settings, credentials and connections are recorded in an audit log.
+- **🛂 Operator controls** — Whoever runs the instance, with the token of `PIWI_OPERATOR_TOKEN`, can read its usage, set its limits, make it read-only, show a notice above every page and invite an administrator; the dashboard shows the limits and who set them, and the reporter saves its run instead of sending it to a read-only dashboard.
+- **💾 Storage quota** — Each run's results count toward a storage quota: administrators are warned at 80% and 95%, files are refused at the quota and new runs past its ceiling, and the reporter follows it, keeping its recovery copy.
+- **🛡️ Private addresses refused** — A Jira site or an AI base URL set in Settings on a private address is refused until `PIWI_PRIVATE_HOSTS` lists its host, and every redirect hop of a connection's request is checked.
+- **🍪 Session cookie and version** — The session cookie is named `__Host-piwi_session`, and an instance tells its version only to signed-in callers.
+- **🔌 Wire versions and instance status** — The dashboard and its tools name a wire version and warn of a gap, and Piwi Picker, the editors, Piwi Runner and the `piwi` commands say when an instance is not running or read-only.
+- **📦 Large imports** — An import reads ZIP64 archives, so it sees every entry past 65,535, and reads an archive by position instead of whole; uploaded files are stored from their temp files.
+- **🏎️ `@piwitests/turbo`** — A new package that makes Playwright runs faster without a fork, with experimental hooks such as `fastActions` and `fastStackTraces`.
+- **🏷️ Called Piwi** — The dashboard, its emails, its API, the MCP server's `serverInfo` and the reporter call the product Piwi, and the picking overlay Piwi Picker.
+
+### ⚠ Breaking changes
+
+- **app:** the MCP server names itself `piwi` in `serverInfo`, where it named itself `piwi-dashboard`; the desktop app's stays `piwi-desktop`.
+- **app:** a Jira site or an AI base URL set in Settings on a private address (an Ollama or LM Studio server on `localhost`, a Jira behind a VPN) is refused until `PIWI_PRIVATE_HOSTS` lists its host, or the address is set in the environment. The desktop app is unchanged.
+- **auth:** with authentication on, `GET /api/version` returns every field null unless the request carries a session or an API key, `GET /api/ai/status` answers 401 without one, and `/_openapi.json` answers 401 without one. A monitor that reads the version sends an API key.
+- **auth:** the session cookie is named `__Host-piwi_session` instead of `piwi_session`. Everyone signed in signs in once again after the upgrade, and a script that sends the session cookie by name sends the new one; h3's session header follows the name, as `x-__host-piwi_session-session`.
 
 ### Features
 
-* add @piwitests/turbo, faster Playwright runs without a fork ([78a77fb](https://github.com/PiwiTests/piwi/commit/78a77fbba00bd11428395c4e40419fddce2c9ac0))
-* **app:** let the operator invite an administrator ([a9c97d8](https://github.com/PiwiTests/piwi/commit/a9c97d89f9b175fdf959c4d75d586b8b8310f4f2))
-* **app:** let the operator invite an administrator ([fd639ab](https://github.com/PiwiTests/piwi/commit/fd639abdd09bda7177fadd441f97e6dcd4331c55))
-* **app:** let the operator set the instance's limits and make it read-only ([0fe2f67](https://github.com/PiwiTests/piwi/commit/0fe2f67f9e685f1455e0ca2050564a05c2977ae9))
-* **app:** let the operator set the instance's limits and make it read-only ([b88f8da](https://github.com/PiwiTests/piwi/commit/b88f8dab417881c2e76b5e882cea001e35bcb359))
-* **app:** let the operator show a notice above every page ([f2e4217](https://github.com/PiwiTests/piwi/commit/f2e4217929a086d9a9233b5e104ed12b18aeaef9))
-* **app:** let the operator show a notice above every page ([42aa2e9](https://github.com/PiwiTests/piwi/commit/42aa2e930dd17a74ba78e3cfba1255843c7e26bb))
-* **app:** open the instance's usage to an operator token from the environment ([a885010](https://github.com/PiwiTests/piwi/commit/a8850109043339d623a5a337cb014401de32aaea))
-* **app:** refuse files at the storage quota and new runs past its ceiling ([e181ccf](https://github.com/PiwiTests/piwi/commit/e181ccf5b09291302ef7387d624c41a6266f80bc))
-* **app:** refuse files at the storage quota and new runs past its ceiling ([cacf611](https://github.com/PiwiTests/piwi/commit/cacf611c69389d7bb4c569f636a6723082e4942b))
-* **app:** store uploaded files from their temp files instead of reading them whole ([76bf84f](https://github.com/PiwiTests/piwi/commit/76bf84f7d8ddaeb1c7533a578910a31c98d4599b))
-* **app:** store uploaded files from their temp files instead of reading them whole ([abef7a8](https://github.com/PiwiTests/piwi/commit/abef7a810483ddf591fb4078aad5ec20560d2509))
-* **app:** warn administrators at 80% and 95% of a storage quota ([c90e2d0](https://github.com/PiwiTests/piwi/commit/c90e2d035503571c0c7924b421f2fdfa615412f4))
-* **app:** warn administrators at 80% and 95% of a storage quota ([98917fd](https://github.com/PiwiTests/piwi/commit/98917fdeb951bbe4f97d5824646e58c013318bc5))
-* **app:** warn administrators when the storage quota refuses files or new runs ([dfe3906](https://github.com/PiwiTests/piwi/commit/dfe3906870d199f198f93e2e76116c7c5c49212d))
-* **auth:** fill the setup token in from a setup link, and ask the first administrator's email ([977d98d](https://github.com/PiwiTests/piwi/commit/977d98d2ee19b529b8150b26bf77f7e3aa42f32d))
-* **auth:** fill the setup token in from a setup link, and ask the first administrator's email ([d22522b](https://github.com/PiwiTests/piwi/commit/d22522bf001e5e9663591d484be697b8612f2058))
-* **auth:** record credential changes in the audit log ([1c15a18](https://github.com/PiwiTests/piwi/commit/1c15a18913599944a9c145eaeda53e84fb1a9b07))
-* **auth:** record settings, credentials and connections in the audit log ([fda8b57](https://github.com/PiwiTests/piwi/commit/fda8b57a224479c398bd2a1977e07939db3d2df1))
-* **auth:** record settings, credentials and connections in the audit log ([a2e872d](https://github.com/PiwiTests/piwi/commit/a2e872d257f845522d8bdae31cfcec7ef78992f7))
-* **auth:** record sign-ins and access changes in an audit log ([f5c935e](https://github.com/PiwiTests/piwi/commit/f5c935e52466ac575a37b7b7088021c8cd08341d))
-* **auth:** record sign-ins and access changes in an audit log ([4a6623e](https://github.com/PiwiTests/piwi/commit/4a6623e8cce7ade4b7e0ffeab64e1857a0cdef7c))
-* **auth:** require two-factor sign-in of administrators or everyone ([f391132](https://github.com/PiwiTests/piwi/commit/f391132c9ac86d53b93077a2d7513c098f8d0dae))
-* **auth:** require two-factor sign-in of administrators or everyone ([f08046e](https://github.com/PiwiTests/piwi/commit/f08046ed54247bab9051e25c0e746a2b347ee0b6))
-* **auth:** two-factor sign-in with authenticator and recovery codes ([9825cfa](https://github.com/PiwiTests/piwi/commit/9825cfa578dfca62b264c8bbe79ebe80d9c2550a))
-* **auth:** two-factor sign-in with authenticator and recovery codes ([1e150d0](https://github.com/PiwiTests/piwi/commit/1e150d0aa543b4c00fb2579049d8ddbe406b1870))
-* **db:** count the results of each run toward the storage quota ([3f8353c](https://github.com/PiwiTests/piwi/commit/3f8353c751e09a7c0cd0fc9bca43056339729174))
-* **demo:** voice the showcase with piper, each line read before the take ([94c905d](https://github.com/PiwiTests/piwi/commit/94c905dbd5a2cb0a2f4acf4bb6b715d55902a22d))
-* **extension:** say in Piwi Picker that an instance is not running ([bad0df2](https://github.com/PiwiTests/piwi/commit/bad0df28f2b053eb9eefb57df422f84f2f7abe49))
-* **ide:** say an instance is not running in the editors and Piwi Runner ([a759abc](https://github.com/PiwiTests/piwi/commit/a759abca1810b8dad81e915da75a6f2a62d547fd))
-* **ide:** say in every tool that an instance is not running ([b134287](https://github.com/PiwiTests/piwi/commit/b1342877dc1a8323cbd51ddb9aa3a74e56c64166))
-* name a wire version between the dashboard and its tools, and warn of a gap ([6a77c6b](https://github.com/PiwiTests/piwi/commit/6a77c6b34ca18f43cae44a387e9b62f4d4e74952))
-* name a wire version between the dashboard and its tools, and warn of a gap ([dcfd681](https://github.com/PiwiTests/piwi/commit/dcfd6812f07cfbfb1eba928921901909d620cc71))
-* **reporter:** follow the dashboard's storage quota, said once a run ([0649a71](https://github.com/PiwiTests/piwi/commit/0649a713712dc7bc184cf42c2246b4217959585e))
-* **reporter:** stop sending and save the run when the dashboard is read-only ([04ef3f0](https://github.com/PiwiTests/piwi/commit/04ef3f07d0ecc7246642788d73aeb503cad13302))
-* **ui:** show the instance's limits, who set them, and a read-only banner ([92755ae](https://github.com/PiwiTests/piwi/commit/92755aea33a30dc4e8ed3d412af8b673da9a6a06))
+#### Two-factor sign-in and the audit log
+- **auth:** two-factor sign-in with authenticator and recovery codes ([9825cfa](https://github.com/PiwiTests/piwi/commit/9825cfa578dfca62b264c8bbe79ebe80d9c2550a), [1e150d0](https://github.com/PiwiTests/piwi/commit/1e150d0aa543b4c00fb2579049d8ddbe406b1870))
+- **auth:** require two-factor sign-in of administrators or everyone ([f391132](https://github.com/PiwiTests/piwi/commit/f391132c9ac86d53b93077a2d7513c098f8d0dae), [f08046e](https://github.com/PiwiTests/piwi/commit/f08046ed54247bab9051e25c0e746a2b347ee0b6))
+- **auth:** record sign-ins and access changes in an audit log ([f5c935e](https://github.com/PiwiTests/piwi/commit/f5c935e52466ac575a37b7b7088021c8cd08341d), [4a6623e](https://github.com/PiwiTests/piwi/commit/4a6623e8cce7ade4b7e0ffeab64e1857a0cdef7c))
+- **auth:** record settings, credentials and connections in the audit log ([fda8b57](https://github.com/PiwiTests/piwi/commit/fda8b57a224479c398bd2a1977e07939db3d2df1), [a2e872d](https://github.com/PiwiTests/piwi/commit/a2e872d257f845522d8bdae31cfcec7ef78992f7))
+- **auth:** record credential changes in the audit log ([1c15a18](https://github.com/PiwiTests/piwi/commit/1c15a18913599944a9c145eaeda53e84fb1a9b07))
+- **auth:** fill the setup token in from a setup link, and ask the first administrator's email ([977d98d](https://github.com/PiwiTests/piwi/commit/977d98d2ee19b529b8150b26bf77f7e3aa42f32d), [d22522b](https://github.com/PiwiTests/piwi/commit/d22522bf001e5e9663591d484be697b8612f2058))
 
+#### Operator controls
+- **app:** open the instance's usage to an operator token from the environment ([a885010](https://github.com/PiwiTests/piwi/commit/a8850109043339d623a5a337cb014401de32aaea))
+- **app:** let the operator set the instance's limits and make it read-only ([0fe2f67](https://github.com/PiwiTests/piwi/commit/0fe2f67f9e685f1455e0ca2050564a05c2977ae9), [b88f8da](https://github.com/PiwiTests/piwi/commit/b88f8dab417881c2e76b5e882cea001e35bcb359))
+- **app:** let the operator show a notice above every page ([f2e4217](https://github.com/PiwiTests/piwi/commit/f2e4217929a086d9a9233b5e104ed12b18aeaef9), [42aa2e9](https://github.com/PiwiTests/piwi/commit/42aa2e930dd17a74ba78e3cfba1255843c7e26bb))
+- **app:** let the operator invite an administrator ([a9c97d8](https://github.com/PiwiTests/piwi/commit/a9c97d89f9b175fdf959c4d75d586b8b8310f4f2), [fd639ab](https://github.com/PiwiTests/piwi/commit/fd639abdd09bda7177fadd441f97e6dcd4331c55))
+- **ui:** show the instance's limits, who set them, and a read-only banner ([92755ae](https://github.com/PiwiTests/piwi/commit/92755aea33a30dc4e8ed3d412af8b673da9a6a06))
+- **reporter:** stop sending and save the run when the dashboard is read-only ([04ef3f0](https://github.com/PiwiTests/piwi/commit/04ef3f07d0ecc7246642788d73aeb503cad13302))
+
+#### Storage quota
+- **db:** count the results of each run toward the storage quota ([3f8353c](https://github.com/PiwiTests/piwi/commit/3f8353c751e09a7c0cd0fc9bca43056339729174))
+- **app:** refuse files at the storage quota and new runs past its ceiling ([e181ccf](https://github.com/PiwiTests/piwi/commit/e181ccf5b09291302ef7387d624c41a6266f80bc), [cacf611](https://github.com/PiwiTests/piwi/commit/cacf611c69389d7bb4c569f636a6723082e4942b))
+- **app:** warn administrators at 80% and 95% of a storage quota ([c90e2d0](https://github.com/PiwiTests/piwi/commit/c90e2d035503571c0c7924b421f2fdfa615412f4), [98917fd](https://github.com/PiwiTests/piwi/commit/98917fdeb951bbe4f97d5824646e58c013318bc5))
+- **app:** warn administrators when the storage quota refuses files or new runs ([dfe3906](https://github.com/PiwiTests/piwi/commit/dfe3906870d199f198f93e2e76116c7c5c49212d))
+- **app:** store uploaded files from their temp files instead of reading them whole ([76bf84f](https://github.com/PiwiTests/piwi/commit/76bf84f7d8ddaeb1c7533a578910a31c98d4599b), [abef7a8](https://github.com/PiwiTests/piwi/commit/abef7a810483ddf591fb4078aad5ec20560d2509))
+- **reporter:** follow the dashboard's storage quota, said once a run ([0649a71](https://github.com/PiwiTests/piwi/commit/0649a713712dc7bc184cf42c2246b4217959585e))
+
+#### Wire versions and instance status
+- name a wire version between the dashboard and its tools, and warn of a gap ([6a77c6b](https://github.com/PiwiTests/piwi/commit/6a77c6b34ca18f43cae44a387e9b62f4d4e74952), [dcfd681](https://github.com/PiwiTests/piwi/commit/dcfd6812f07cfbfb1eba928921901909d620cc71))
+- **extension:** say in Piwi Picker that an instance is not running ([bad0df2](https://github.com/PiwiTests/piwi/commit/bad0df28f2b053eb9eefb57df422f84f2f7abe49))
+- **ide:** say an instance is not running in the editors and Piwi Runner ([a759abc](https://github.com/PiwiTests/piwi/commit/a759abca1810b8dad81e915da75a6f2a62d547fd))
+- **ide:** say in every tool that an instance is not running ([b134287](https://github.com/PiwiTests/piwi/commit/b1342877dc1a8323cbd51ddb9aa3a74e56c64166))
+
+#### `@piwitests/turbo`
+- add `@piwitests/turbo`, faster Playwright runs without a fork ([78a77fb](https://github.com/PiwiTests/piwi/commit/78a77fbba00bd11428395c4e40419fddce2c9ac0))
+
+#### Showcase
+- **demo:** voice the showcase with piper, each line read before the take ([94c905d](https://github.com/PiwiTests/piwi/commit/94c905dbd5a2cb0a2f4acf4bb6b715d55902a22d))
 
 ### Bug Fixes
 
-* **app:** abort a failed multipart upload, and bound what a crafted trace makes the server read ([cd7a59c](https://github.com/PiwiTests/piwi/commit/cd7a59ceae37dccba8a3bd8f7b898b5b7729a61d))
-* **app:** call the product Piwi in the dashboard, its emails and its API ([916322d](https://github.com/PiwiTests/piwi/commit/916322de1898c67cb7c1c0c947864f7e0f4be1d8))
-* **app:** call the product Piwi, not Piwi Dashboard ([b63179d](https://github.com/PiwiTests/piwi/commit/b63179df6ab7c91451131dcbb93d305630f6138e))
-* **app:** cap the operator routes' bodies, and drop an unused type ([f2f90c4](https://github.com/PiwiTests/piwi/commit/f2f90c4c57a552f5fe0e3056282367f908d07645))
-* **app:** check every redirect hop of a connection's request ([887b4a6](https://github.com/PiwiTests/piwi/commit/887b4a6fb0d43be0c4cbfdd7b4681b8037b2a2e2))
-* **app:** count a Jira create refused for a private address as never sent ([289bafa](https://github.com/PiwiTests/piwi/commit/289bafaeb9770d3e536240789d5040f1145efe65))
-* **app:** count, refuse and warn by the storage quota as its rules say ([891d032](https://github.com/PiwiTests/piwi/commit/891d032fa4ece8673a7d8fd471e3f9a9c783396d))
-* **app:** explain a CI server request refused for a private address ([eb1626a](https://github.com/PiwiTests/piwi/commit/eb1626a52f58f674e79ac7cb318a7ee8e8da4db2))
-* **app:** keep a lowered retention's wait and apply limit changes one at a time ([9499175](https://github.com/PiwiTests/piwi/commit/9499175fbf37203cf63fb77357f5424e98fd0ad8))
-* **app:** keep a private address refusal's own words in Check and the listings ([06a8954](https://github.com/PiwiTests/piwi/commit/06a89549ef269ccbb15c491c01de753d7abba133))
-* **app:** keep a reporter's counts of files not kept apart from the server's ([e7c4022](https://github.com/PiwiTests/piwi/commit/e7c402225fa187b339dcc375cecdeda4ec7b8b77))
-* **app:** keep every page within the window under a notice, and test it on its own server ([f54d9df](https://github.com/PiwiTests/piwi/commit/f54d9dffd94315e9133a093b6b222e802426e0dd))
-* **app:** keep Jira sites and AI base URLs set in Settings off private addresses ([f224f77](https://github.com/PiwiTests/piwi/commit/f224f779485384726aed0f2eb79a53a398eb79e5))
-* **app:** keep Jira sites and AI base URLs set in Settings off private addresses ([46a0d5c](https://github.com/PiwiTests/piwi/commit/46a0d5c2cefbf5ff5f8ecb665573735f7533ac29))
-* **app:** keep the storage total right through a rerun, a recount and a missed email ([1dba010](https://github.com/PiwiTests/piwi/commit/1dba010eab578e4afa14d90178318e271496b67f))
-* **app:** let a replayed recovery copy replace an interrupted or never-begun run ([fb5c604](https://github.com/PiwiTests/piwi/commit/fb5c6047263a68c95a25742e8583d91fa7c2a9e8))
-* **app:** match the storage total's columns across dialects, and read the dialect when used ([12431c7](https://github.com/PiwiTests/piwi/commit/12431c7b34dff555f71c9effec47442567f4ad6b))
-* **app:** name the host and PIWI_CI_SERVER_HOSTS when a CI server request is refused ([d6d1c47](https://github.com/PiwiTests/piwi/commit/d6d1c478e442dbae45a84bab95fc8865db80b838))
-* **app:** name the port of a host refused for a private address ([cbce6da](https://github.com/PiwiTests/piwi/commit/cbce6da740d0a0a8e375b1d66f00a0f57d9ae3ec))
-* **app:** read the operator limits at startup without joining a request's read ([1eb6c87](https://github.com/PiwiTests/piwi/commit/1eb6c871f52fbc857eed69e16e2ff0fda3678cde))
-* **app:** read ZIP64 archives, so an import sees every entry past 65,535 ([a21b6c4](https://github.com/PiwiTests/piwi/commit/a21b6c4481d675702b4a14027bb61e3f0f96ccda))
-* **app:** read ZIP64 archives, so an import sees every entry past 65,535 ([063530d](https://github.com/PiwiTests/piwi/commit/063530d6b9b7508581b5e5bc886c867ecb695891)), closes [#1690](https://github.com/PiwiTests/piwi/issues/1690)
-* **app:** rebase the dev seed's timestamps on a fresh database again ([f4648e9](https://github.com/PiwiTests/piwi/commit/f4648e9a584716c320f47c70d4ffc58660612b42))
-* **app:** refuse a notice that hides its text or its link, and keep a notice set again ([54551fd](https://github.com/PiwiTests/piwi/commit/54551fdb066e7ee865870cbbc87a1a7c1996664a))
-* **app:** refuse every format character in an operator's notice ([f208bd6](https://github.com/PiwiTests/piwi/commit/f208bd6ddc7dc69ecfa77e5d6c75cd7568e2fcd6))
-* **app:** resend an untaken invitation, keep no half-made account, and keep the banner current ([c19a4cc](https://github.com/PiwiTests/piwi/commit/c19a4ccf71970183d7b317262913094656e7d656))
-* **app:** settle a finalizing run from its metadata as stored ([4294fc6](https://github.com/PiwiTests/piwi/commit/4294fc6cf6ef8347f97cf63623ec14dd070049cb))
-* **app:** settle a finalizing run from its metadata as stored ([a8b6593](https://github.com/PiwiTests/piwi/commit/a8b6593f290b5ef4f772f1e0320307502585eb09)), closes [#1676](https://github.com/PiwiTests/piwi/issues/1676)
-* **app:** stamp PIWI_OPERATOR_TOKEN with the release it ships in ([9de268d](https://github.com/PiwiTests/piwi/commit/9de268d802cf414d1442cf80739c8a11914ef1e7))
-* **app:** use the alert's own close button, and wait for hydration in the notice spec ([474b564](https://github.com/PiwiTests/piwi/commit/474b5644b55e25814842aba3b0408edfc56a136e))
-* **app:** void the operator's link once demoted, and keep an account a second invitation took over ([3c86d99](https://github.com/PiwiTests/piwi/commit/3c86d9966a27bea51135b0575952e21769e1d012))
-* **app:** write nothing while read-only, and let the reads sent as POST through ([cb30ec8](https://github.com/PiwiTests/piwi/commit/cb30ec8ff5144b47942324453986d9099a39bf8b))
-* **auth:** cap the two-factor code step's body, and list the user id's default as a dialect gap ([016b473](https://github.com/PiwiTests/piwi/commit/016b473a73326db0d64987624aa4c8d3ca426079))
-* **auth:** keep the setup token out of history, and check the setup email as the server does ([10143f5](https://github.com/PiwiTests/piwi/commit/10143f52201f0b2586b644d8ff890c7a808a2faf))
-* **auth:** keep the version out of share links and the first render ([b7622fe](https://github.com/PiwiTests/piwi/commit/b7622fea66b874da6fd6d16bb756279d8f720596))
-* **auth:** name the project access history, and mock the audit actor in route tests ([eb3d2c4](https://github.com/PiwiTests/piwi/commit/eb3d2c42c9b8e2e90c8601ca84db7709145707d1))
-* **auth:** name the session cookie __Host-piwi_session ([be2bdcf](https://github.com/PiwiTests/piwi/commit/be2bdcf98caac7d7685f121cb2bee11a3446ba0b))
-* **auth:** name the session cookie __Host-piwi_session ([0e1e41a](https://github.com/PiwiTests/piwi/commit/0e1e41a1211572d0566bec3d532f5c2fbe6c5bfd))
-* **auth:** read no client address from an event without a Node request ([ec7cf76](https://github.com/PiwiTests/piwi/commit/ec7cf7650f6e5157f8d34de563fa4d1bcf615a8c))
-* **auth:** read the demo connection and record the AI settings change as a list ([643e05d](https://github.com/PiwiTests/piwi/commit/643e05da52f3f08966d9dce51b272d9489a5629d))
-* **auth:** record credentials saved by other forms, and only what changed ([1ec7e6e](https://github.com/PiwiTests/piwi/commit/1ec7e6e246a33dc54075a823faffbed8d46d3f42))
-* **auth:** seal the sign-in's cookies with keys of their own, and harden two-factor after review ([502da92](https://github.com/PiwiTests/piwi/commit/502da92ed29d6b3a522fe84b14f39c7d627114d3))
-* **auth:** sign out sessions opened without a code once two-factor is on, and harden the requirement ([6fc1c83](https://github.com/PiwiTests/piwi/commit/6fc1c83ae12196a097d8841fe216b0365acc394d))
-* **auth:** tell an instance's version only to signed-in callers ([3e0882a](https://github.com/PiwiTests/piwi/commit/3e0882a88c4309cf304c9135e470a00e99b885a2))
-* **auth:** tell an instance's version only to signed-in callers ([ec1c5d7](https://github.com/PiwiTests/piwi/commit/ec1c5d77a6a56751735a894183e2216e31e9cdcf))
-* **ci:** give the showcase's slowed fix run a test timeout that fits ([86cc30b](https://github.com/PiwiTests/piwi/commit/86cc30b96cf19a5bf2ab7c7f09fd4b87e051054f))
-* **db:** follow a run's results row by row in PostgreSQL's storage total ([06fd112](https://github.com/PiwiTests/piwi/commit/06fd112d7cdcae4e4759ebf89f155d8daa24a82a))
-* **demo:** keep the database module out of the demo's service worker ([8bd50a3](https://github.com/PiwiTests/piwi/commit/8bd50a30a9b6ddeedbdac38f13ef299de75782f7))
-* **demo:** read ZIP64 archives in the demo, as the server does ([c25c5d7](https://github.com/PiwiTests/piwi/commit/c25c5d7e75f5ca6a818172b5215053f103c3b577)), closes [#1700](https://github.com/PiwiTests/piwi/issues/1700)
-* **desktop:** show the editor's run note as a line of the run header and the tray ([99619c9](https://github.com/PiwiTests/piwi/commit/99619c9b186f6d9936bc89ac2fcc1688f8a90343))
-* end an action on a hook that does not fit, and keep a failed command's message ([d758875](https://github.com/PiwiTests/piwi/commit/d75887555d5c062bdc0bfa431b0498d2ee6f2142))
-* **extension:** correct the read-only message's translator note and its pt_BR words ([27988a3](https://github.com/PiwiTests/piwi/commit/27988a393b9b5ffdf935579ba8019d9d370631da))
-* **extension:** count a CI request that reached nothing as unreachable ([e204507](https://github.com/PiwiTests/piwi/commit/e204507c024a7a403ea02600dd21794779ef77b2))
-* **extension:** count a refused key on the Runs window's CI requests as unauthorized ([a448d77](https://github.com/PiwiTests/piwi/commit/a448d77013ca7bf1e3c41c21be8f6b125bad35a4))
-* **extension:** count a refused key on the Runs window's CI requests as unauthorized ([67a213c](https://github.com/PiwiTests/piwi/commit/67a213ceb40d7320b34476dea963766464acdb9e)), closes [#1698](https://github.com/PiwiTests/piwi/issues/1698)
-* **extension:** end Connect's wait on a read-only instance, and word CI refusals in the window ([e633ced](https://github.com/PiwiTests/piwi/commit/e633ced101471efe9b73fb330049513420c04ac7))
-* **extension:** name a read-only or full instance in Piwi Picker's words ([1cf04f3](https://github.com/PiwiTests/piwi/commit/1cf04f3125e1dc19c0b397b6f0297aff25a354b4))
-* **extension:** name a read-only or full instance in Piwi Picker's words ([5e7be0c](https://github.com/PiwiTests/piwi/commit/5e7be0ca36a159f4187a7a0f3611a9dd007ad5a2))
-* **extension:** name the picking overlay Piwi Picker in every language ([e02d707](https://github.com/PiwiTests/piwi/commit/e02d70711dd6e70650b36ad20c243a3508784d45))
-* **extension:** tell a not-running instance apart in Piwi Picker's connection health ([e467cca](https://github.com/PiwiTests/piwi/commit/e467cca944de5d699e2f11f265c095b40d8e82af))
-* **ide:** keep the status in a refusal's line, and point a read-only sign-in to a key ([dc30da7](https://github.com/PiwiTests/piwi/commit/dc30da7c4d8af6f4f503182c3db7062055b1e9bf))
-* **ide:** name a read-only instance in plain words in the editors and the piwi commands ([7bb7a8b](https://github.com/PiwiTests/piwi/commit/7bb7a8bd5c4be11910adeb4a152e9f25eac196ff))
-* **ide:** name a read-only instance in plain words in the editors and the piwi commands ([fdcc7e2](https://github.com/PiwiTests/piwi/commit/fdcc7e2a42dcf33d41af58a55a62e1c11b9159b4))
-* **ide:** post a Flake Lab share once, and say why an unrecorded one failed ([f0f5801](https://github.com/PiwiTests/piwi/commit/f0f58015d1237ae5f1f605608a2cd82bc1cca910))
-* **ide:** read a spec's results again once the latest run read changes ([1033a04](https://github.com/PiwiTests/piwi/commit/1033a04b63edbb7f1ef00bda7a931f1bdb4bc504))
-* **ide:** say an instance is not running in every editor error, not only the status ([162fe4c](https://github.com/PiwiTests/piwi/commit/162fe4ca3afc44013271361c8e05c9b9c6212a53))
-* **ide:** share a Flake Lab run planned while the instance was read-only ([056ab59](https://github.com/PiwiTests/piwi/commit/056ab59e596f7cb72e9a23237bc72b8128e08d9e))
-* **ide:** share a Flake Lab run planned while the instance was read-only ([a607e5e](https://github.com/PiwiTests/piwi/commit/a607e5edbb63b00e8842bd06a7b057894051ddb7)), closes [#1693](https://github.com/PiwiTests/piwi/issues/1693)
-* keepStaticCache reads the requests still pending from Chromium's events ([9821cbf](https://github.com/PiwiTests/piwi/commit/9821cbf6ac731e2abecd1cc7faf0a9a4a52aedf7))
-* replay the global setup's run, and name each tool in a wire gap's warning ([7383fb2](https://github.com/PiwiTests/piwi/commit/7383fb25ec078d8917763036de3c4cfe0f32210f))
-* report a failFast frame that does not fit, and test the lookup handle's refusal ([96b2a24](https://github.com/PiwiTests/piwi/commit/96b2a24f6d57dbcd110c7504579c43610083f5d2))
-* **reporter:** call the server Piwi in the reporter's help, README and skills ([959c648](https://github.com/PiwiTests/piwi/commit/959c6489dd8b4ccede76123580eef775724c6c97))
-* **reporter:** hear a context's viewport changes from its start, and bound an image's wait ([9d484c8](https://github.com/PiwiTests/piwi/commit/9d484c806ad64818987150ac888c3e8e979048c1))
-* **reporter:** hold a viewport change in Playwright's server while a view takes an image ([efc6ea3](https://github.com/PiwiTests/piwi/commit/efc6ea3a354e80f5303c0cdc492386a6cf8cc58a))
-* **reporter:** keep a recovery copy per run and say what a read-only dashboard holds ([9336a7d](https://github.com/PiwiTests/piwi/commit/9336a7d94fff1a334faffa170b1904fe646e7fb3)), closes [#1678](https://github.com/PiwiTests/piwi/issues/1678)
-* **reporter:** keep a stop's highlight under the panels of a pick ([7e448d6](https://github.com/PiwiTests/piwi/commit/7e448d65223f0dfa1c977c47a62f3c545f8b4556))
-* **reporter:** keep a streamed run's recovery copy when the storage quota refuses its fallback ([3e0ea82](https://github.com/PiwiTests/piwi/commit/3e0ea8296cf1942bea56d2355e7ac32615defb36))
-* **reporter:** keep the picker's panels clear of the page's own styles ([7eb48a3](https://github.com/PiwiTests/piwi/commit/7eb48a3247a0e79ec8e623dbb34285aade730325))
-* **reporter:** keep the picker's syntax tokens from page styles, and say Piwi Picker in its banner ([f1f2c17](https://github.com/PiwiTests/piwi/commit/f1f2c17589d0434d361caca797e1122d4d2a7762))
-* **reporter:** keep the viewport a test sets while the live view takes images ([b6daae7](https://github.com/PiwiTests/piwi/commit/b6daae7fb337607414362ee7a7d892705e9f15bc))
-* **reporter:** name the picking overlay Piwi Picker ([5d6d98d](https://github.com/PiwiTests/piwi/commit/5d6d98d82f8023d7c4183ceaeb4f364992e88167))
-* **reporter:** print what a failed answer says in the piwi commands ([b6c2950](https://github.com/PiwiTests/piwi/commit/b6c2950f8a5ce48ed1ace1590572d8e33e41d6c8))
-* **reporter:** replay an older reporter's recovery file before every run's copy ([df798b9](https://github.com/PiwiTests/piwi/commit/df798b96573d7c1ea345fdf6b119c84565332642))
-* **reporter:** run a test's setViewportSize between the live view's images ([6076a3c](https://github.com/PiwiTests/piwi/commit/6076a3cf836c09abe8ee742c6a3417603c9cf6ae)), closes [#1257](https://github.com/PiwiTests/piwi/issues/1257)
-* take skipStabilityWait out of max, and list Playwright 1.65.1 as tested ([e32548e](https://github.com/PiwiTests/piwi/commit/e32548e9d702f6bb7ea54bc2f8e75b7a14c36f55))
-* **ui:** keep the space between the storage banner's refusal and its link ([37ab73c](https://github.com/PiwiTests/piwi/commit/37ab73ca91f92b8710d5d5d9a5e6769ef5950ce4))
-* **ui:** render the editor's run note after mount, in a stable slot of the run header ([726b96d](https://github.com/PiwiTests/piwi/commit/726b96d46ab4d16b681a6d4561534308e0cbe889))
-* **ui:** say who lowered the retention and when, and keep the read-only banner current ([1ac5277](https://github.com/PiwiTests/piwi/commit/1ac527744af54530a8502e3eb8a4b2af42d33656))
-* **ui:** show the editor's run note as a line of the run header and the tray ([4dd3eb1](https://github.com/PiwiTests/piwi/commit/4dd3eb14a73267fc490ace9048da8ae726d4643e))
+#### Operator controls and notices
+- **app:** cap the operator routes' bodies, and drop an unused type ([f2f90c4](https://github.com/PiwiTests/piwi/commit/f2f90c4c57a552f5fe0e3056282367f908d07645))
+- **app:** read the operator limits at startup without joining a request's read ([1eb6c87](https://github.com/PiwiTests/piwi/commit/1eb6c871f52fbc857eed69e16e2ff0fda3678cde))
+- **app:** keep a lowered retention's wait, and apply limit changes one at a time ([9499175](https://github.com/PiwiTests/piwi/commit/9499175fbf37203cf63fb77357f5424e98fd0ad8))
+- **ui:** say who lowered the retention and when, and keep the read-only banner current ([1ac5277](https://github.com/PiwiTests/piwi/commit/1ac527744af54530a8502e3eb8a4b2af42d33656))
+- **app:** write nothing while read-only, and let the reads sent as POST through ([cb30ec8](https://github.com/PiwiTests/piwi/commit/cb30ec8ff5144b47942324453986d9099a39bf8b))
+- **app:** refuse a notice that hides its text or its link, and keep a notice set again ([54551fd](https://github.com/PiwiTests/piwi/commit/54551fdb066e7ee865870cbbc87a1a7c1996664a))
+- **app:** refuse every format character in an operator's notice ([f208bd6](https://github.com/PiwiTests/piwi/commit/f208bd6ddc7dc69ecfa77e5d6c75cd7568e2fcd6))
+- **app:** keep every page within the window under a notice, and test it on its own server ([f54d9df](https://github.com/PiwiTests/piwi/commit/f54d9dffd94315e9133a093b6b222e802426e0dd))
+- **app:** use the alert's own close button, and wait for hydration in the notice spec ([474b564](https://github.com/PiwiTests/piwi/commit/474b5644b55e25814842aba3b0408edfc56a136e))
+- **app:** resend an untaken invitation, keep no half-made account, and keep the banner current ([c19a4cc](https://github.com/PiwiTests/piwi/commit/c19a4ccf71970183d7b317262913094656e7d656))
+- **app:** void the operator's link once demoted, and keep an account a second invitation took over ([3c86d99](https://github.com/PiwiTests/piwi/commit/3c86d9966a27bea51135b0575952e21769e1d012))
+- **app:** stamp `PIWI_OPERATOR_TOKEN` with the release it ships in ([9de268d](https://github.com/PiwiTests/piwi/commit/9de268d802cf414d1442cf80739c8a11914ef1e7))
 
+#### Storage quota
+- **app:** count, refuse and warn by the storage quota as its rules say ([891d032](https://github.com/PiwiTests/piwi/commit/891d032fa4ece8673a7d8fd471e3f9a9c783396d))
+- **app:** keep the storage total right through a rerun, a recount and a missed email ([1dba010](https://github.com/PiwiTests/piwi/commit/1dba010eab578e4afa14d90178318e271496b67f))
+- **app:** match the storage total's columns across dialects, and read the dialect when used ([12431c7](https://github.com/PiwiTests/piwi/commit/12431c7b34dff555f71c9effec47442567f4ad6b))
+- **db:** follow a run's results row by row in PostgreSQL's storage total ([06fd112](https://github.com/PiwiTests/piwi/commit/06fd112d7cdcae4e4759ebf89f155d8daa24a82a))
+- **app:** keep a reporter's counts of files not kept apart from the server's ([e7c4022](https://github.com/PiwiTests/piwi/commit/e7c402225fa187b339dcc375cecdeda4ec7b8b77))
+- **reporter:** keep a streamed run's recovery copy when the storage quota refuses its fallback ([3e0ea82](https://github.com/PiwiTests/piwi/commit/3e0ea8296cf1942bea56d2355e7ac32615defb36))
+- **ui:** keep the space between the storage banner's refusal and its link ([37ab73c](https://github.com/PiwiTests/piwi/commit/37ab73ca91f92b8710d5d5d9a5e6769ef5950ce4))
+
+#### Private addresses
+- **app:** keep Jira sites and AI base URLs set in Settings off private addresses ([f224f77](https://github.com/PiwiTests/piwi/commit/f224f779485384726aed0f2eb79a53a398eb79e5), [46a0d5c](https://github.com/PiwiTests/piwi/commit/46a0d5c2cefbf5ff5f8ecb665573735f7533ac29))
+- **app:** check every redirect hop of a connection's request ([887b4a6](https://github.com/PiwiTests/piwi/commit/887b4a6fb0d43be0c4cbfdd7b4681b8037b2a2e2))
+- **app:** name the port of a host refused for a private address ([cbce6da](https://github.com/PiwiTests/piwi/commit/cbce6da740d0a0a8e375b1d66f00a0f57d9ae3ec))
+- **app:** keep a private address refusal's own words in Check and the listings ([06a8954](https://github.com/PiwiTests/piwi/commit/06a89549ef269ccbb15c491c01de753d7abba133))
+- **app:** count a Jira create refused for a private address as never sent ([289bafa](https://github.com/PiwiTests/piwi/commit/289bafaeb9770d3e536240789d5040f1145efe65))
+- **app:** explain a CI server request refused for a private address ([eb1626a](https://github.com/PiwiTests/piwi/commit/eb1626a52f58f674e79ac7cb318a7ee8e8da4db2))
+- **app:** name the host and `PIWI_CI_SERVER_HOSTS` when a CI server request is refused ([d6d1c47](https://github.com/PiwiTests/piwi/commit/d6d1c478e442dbae45a84bab95fc8865db80b838))
+
+#### Sign-in, two-factor and the audit log
+- **auth:** name the session cookie `__Host-piwi_session` ([be2bdcf](https://github.com/PiwiTests/piwi/commit/be2bdcf98caac7d7685f121cb2bee11a3446ba0b), [0e1e41a](https://github.com/PiwiTests/piwi/commit/0e1e41a1211572d0566bec3d532f5c2fbe6c5bfd))
+- **auth:** tell an instance's version only to signed-in callers ([3e0882a](https://github.com/PiwiTests/piwi/commit/3e0882a88c4309cf304c9135e470a00e99b885a2), [ec1c5d7](https://github.com/PiwiTests/piwi/commit/ec1c5d77a6a56751735a894183e2216e31e9cdcf))
+- **auth:** keep the version out of share links and the first render ([b7622fe](https://github.com/PiwiTests/piwi/commit/b7622fea66b874da6fd6d16bb756279d8f720596))
+- **auth:** seal the sign-in's cookies with keys of their own, and harden two-factor after review ([502da92](https://github.com/PiwiTests/piwi/commit/502da92ed29d6b3a522fe84b14f39c7d627114d3))
+- **auth:** sign out sessions opened without a code once two-factor is on, and harden the requirement ([6fc1c83](https://github.com/PiwiTests/piwi/commit/6fc1c83ae12196a097d8841fe216b0365acc394d))
+- **auth:** cap the two-factor code step's body, and list the user id's default as a dialect gap ([016b473](https://github.com/PiwiTests/piwi/commit/016b473a73326db0d64987624aa4c8d3ca426079))
+- **auth:** keep the setup token out of history, and check the setup email as the server does ([10143f5](https://github.com/PiwiTests/piwi/commit/10143f52201f0b2586b644d8ff890c7a808a2faf))
+- **auth:** record credentials saved by other forms, and only what changed ([1ec7e6e](https://github.com/PiwiTests/piwi/commit/1ec7e6e246a33dc54075a823faffbed8d46d3f42))
+- **auth:** read the demo connection, and record the AI settings change as a list ([643e05d](https://github.com/PiwiTests/piwi/commit/643e05da52f3f08966d9dce51b272d9489a5629d))
+- **auth:** name the project access history, and mock the audit actor in route tests ([eb3d2c4](https://github.com/PiwiTests/piwi/commit/eb3d2c42c9b8e2e90c8601ca84db7709145707d1))
+- **auth:** read no client address from an event without a Node request ([ec7cf76](https://github.com/PiwiTests/piwi/commit/ec7cf7650f6e5157f8d34de563fa4d1bcf615a8c))
+
+#### Imports, runs and recovery copies
+- **app:** read ZIP64 archives, so an import sees every entry past 65,535 (closes [#1690](https://github.com/PiwiTests/piwi/issues/1690)) ([a21b6c4](https://github.com/PiwiTests/piwi/commit/a21b6c4481d675702b4a14027bb61e3f0f96ccda), [063530d](https://github.com/PiwiTests/piwi/commit/063530d6b9b7508581b5e5bc886c867ecb695891))
+- **demo:** read ZIP64 archives in the demo, as the server does (closes [#1700](https://github.com/PiwiTests/piwi/issues/1700)) ([c25c5d7](https://github.com/PiwiTests/piwi/commit/c25c5d7e75f5ca6a818172b5215053f103c3b577))
+- **app:** abort a failed multipart upload, and bound what a crafted trace makes the server read ([cd7a59c](https://github.com/PiwiTests/piwi/commit/cd7a59ceae37dccba8a3bd8f7b898b5b7729a61d))
+- **app:** settle a finalizing run from its metadata as stored (closes [#1676](https://github.com/PiwiTests/piwi/issues/1676)) ([4294fc6](https://github.com/PiwiTests/piwi/commit/4294fc6cf6ef8347f97cf63623ec14dd070049cb), [a8b6593](https://github.com/PiwiTests/piwi/commit/a8b6593f290b5ef4f772f1e0320307502585eb09))
+- **app:** let a replayed recovery copy replace an interrupted or never-begun run ([fb5c604](https://github.com/PiwiTests/piwi/commit/fb5c6047263a68c95a25742e8583d91fa7c2a9e8))
+- **reporter:** keep a recovery copy per run, and say what a read-only dashboard holds (closes [#1678](https://github.com/PiwiTests/piwi/issues/1678)) ([9336a7d](https://github.com/PiwiTests/piwi/commit/9336a7d94fff1a334faffa170b1904fe646e7fb3))
+- **reporter:** replay an older reporter's recovery file before every run's copy ([df798b9](https://github.com/PiwiTests/piwi/commit/df798b96573d7c1ea345fdf6b119c84565332642))
+- replay the global setup's run, and name each tool in a wire gap's warning ([7383fb2](https://github.com/PiwiTests/piwi/commit/7383fb25ec078d8917763036de3c4cfe0f32210f))
+- **app:** rebase the dev seed's timestamps on a fresh database again ([f4648e9](https://github.com/PiwiTests/piwi/commit/f4648e9a584716c320f47c70d4ffc58660612b42))
+
+#### Instance status in the tools
+- **extension:** tell a not-running instance apart in Piwi Picker's connection health ([e467cca](https://github.com/PiwiTests/piwi/commit/e467cca944de5d699e2f11f265c095b40d8e82af))
+- **extension:** name a read-only or full instance in Piwi Picker's words ([1cf04f3](https://github.com/PiwiTests/piwi/commit/1cf04f3125e1dc19c0b397b6f0297aff25a354b4), [5e7be0c](https://github.com/PiwiTests/piwi/commit/5e7be0ca36a159f4187a7a0f3611a9dd007ad5a2))
+- **extension:** end Connect's wait on a read-only instance, and word CI refusals in the window ([e633ced](https://github.com/PiwiTests/piwi/commit/e633ced101471efe9b73fb330049513420c04ac7))
+- **extension:** count a refused key on the Runs window's CI requests as unauthorized (closes [#1698](https://github.com/PiwiTests/piwi/issues/1698)) ([a448d77](https://github.com/PiwiTests/piwi/commit/a448d77013ca7bf1e3c41c21be8f6b125bad35a4), [67a213c](https://github.com/PiwiTests/piwi/commit/67a213ceb40d7320b34476dea963766464acdb9e))
+- **extension:** count a CI request that reached nothing as unreachable ([e204507](https://github.com/PiwiTests/piwi/commit/e204507c024a7a403ea02600dd21794779ef77b2))
+- **extension:** correct the read-only message's translator note and its pt_BR words ([27988a3](https://github.com/PiwiTests/piwi/commit/27988a393b9b5ffdf935579ba8019d9d370631da))
+- **ide:** say an instance is not running in every editor error, not only the status ([162fe4c](https://github.com/PiwiTests/piwi/commit/162fe4ca3afc44013271361c8e05c9b9c6212a53))
+- **ide:** name a read-only instance in plain words in the editors and the `piwi` commands ([7bb7a8b](https://github.com/PiwiTests/piwi/commit/7bb7a8bd5c4be11910adeb4a152e9f25eac196ff), [fdcc7e2](https://github.com/PiwiTests/piwi/commit/fdcc7e2a42dcf33d41af58a55a62e1c11b9159b4))
+- **ide:** keep the status in a refusal's line, and point a read-only sign-in to a key ([dc30da7](https://github.com/PiwiTests/piwi/commit/dc30da7c4d8af6f4f503182c3db7062055b1e9bf))
+- **reporter:** print what a failed answer says in the `piwi` commands ([b6c2950](https://github.com/PiwiTests/piwi/commit/b6c2950f8a5ce48ed1ace1590572d8e33e41d6c8))
+
+#### Editors and Flake Lab
+- **ide:** share a Flake Lab run planned while the instance was read-only (closes [#1693](https://github.com/PiwiTests/piwi/issues/1693)) ([056ab59](https://github.com/PiwiTests/piwi/commit/056ab59e596f7cb72e9a23237bc72b8128e08d9e), [a607e5e](https://github.com/PiwiTests/piwi/commit/a607e5edbb63b00e8842bd06a7b057894051ddb7))
+- **ide:** post a Flake Lab share once, and say why an unrecorded one failed ([f0f5801](https://github.com/PiwiTests/piwi/commit/f0f58015d1237ae5f1f605608a2cd82bc1cca910))
+- **ide:** read a spec's results again once the latest run read changes ([1033a04](https://github.com/PiwiTests/piwi/commit/1033a04b63edbb7f1ef00bda7a931f1bdb4bc504))
+
+#### Called Piwi
+- **app:** call the product Piwi, not Piwi Dashboard, in the dashboard, its emails and its API ([916322d](https://github.com/PiwiTests/piwi/commit/916322de1898c67cb7c1c0c947864f7e0f4be1d8), [b63179d](https://github.com/PiwiTests/piwi/commit/b63179df6ab7c91451131dcbb93d305630f6138e))
+- **reporter:** call the server Piwi in the reporter's help, README and skills ([959c648](https://github.com/PiwiTests/piwi/commit/959c6489dd8b4ccede76123580eef775724c6c97))
+- **reporter:** name the picking overlay Piwi Picker ([5d6d98d](https://github.com/PiwiTests/piwi/commit/5d6d98d82f8023d7c4183ceaeb4f364992e88167))
+- **extension:** name the picking overlay Piwi Picker in every language ([e02d707](https://github.com/PiwiTests/piwi/commit/e02d70711dd6e70650b36ad20c243a3508784d45))
+
+#### Live view and the picker overlay
+- **reporter:** keep the viewport a test sets while the live view takes images ([b6daae7](https://github.com/PiwiTests/piwi/commit/b6daae7fb337607414362ee7a7d892705e9f15bc))
+- **reporter:** run a test's `setViewportSize` between the live view's images (closes [#1257](https://github.com/PiwiTests/piwi/issues/1257)) ([6076a3c](https://github.com/PiwiTests/piwi/commit/6076a3cf836c09abe8ee742c6a3417603c9cf6ae))
+- **reporter:** hold a viewport change in Playwright's server while a view takes an image ([efc6ea3](https://github.com/PiwiTests/piwi/commit/efc6ea3a354e80f5303c0cdc492386a6cf8cc58a))
+- **reporter:** hear a context's viewport changes from its start, and bound an image's wait ([9d484c8](https://github.com/PiwiTests/piwi/commit/9d484c806ad64818987150ac888c3e8e979048c1))
+- **reporter:** keep the picker's panels clear of the page's own styles ([7eb48a3](https://github.com/PiwiTests/piwi/commit/7eb48a3247a0e79ec8e623dbb34285aade730325))
+- **reporter:** keep the picker's syntax tokens from page styles, and say Piwi Picker in its banner ([f1f2c17](https://github.com/PiwiTests/piwi/commit/f1f2c17589d0434d361caca797e1122d4d2a7762))
+- **reporter:** keep a stop's highlight under the panels of a pick ([7e448d6](https://github.com/PiwiTests/piwi/commit/7e448d65223f0dfa1c977c47a62f3c545f8b4556))
+
+#### Run header
+- **desktop, ui:** show the editor's run note as a line of the run header and the tray ([99619c9](https://github.com/PiwiTests/piwi/commit/99619c9b186f6d9936bc89ac2fcc1688f8a90343), [4dd3eb1](https://github.com/PiwiTests/piwi/commit/4dd3eb14a73267fc490ace9048da8ae726d4643e))
+- **ui:** render the editor's run note after mount, in a stable slot of the run header ([726b96d](https://github.com/PiwiTests/piwi/commit/726b96d46ab4d16b681a6d4561534308e0cbe889))
+
+#### `@piwitests/turbo`
+- end an action on a hook that does not fit, and keep a failed command's message ([d758875](https://github.com/PiwiTests/piwi/commit/d75887555d5c062bdc0bfa431b0498d2ee6f2142))
+- report a `failFast` frame that does not fit, and test the lookup handle's refusal ([96b2a24](https://github.com/PiwiTests/piwi/commit/96b2a24f6d57dbcd110c7504579c43610083f5d2))
+- `keepStaticCache` reads the requests still pending from Chromium's events ([9821cbf](https://github.com/PiwiTests/piwi/commit/9821cbf6ac731e2abecd1cc7faf0a9a4a52aedf7))
+- take `skipStabilityWait` out of `max`, and list Playwright 1.65.1 as tested ([e32548e](https://github.com/PiwiTests/piwi/commit/e32548e9d702f6bb7ea54bc2f8e75b7a14c36f55))
+
+#### CI and demo
+- **ci:** give the showcase's slowed fix run a test timeout that fits ([86cc30b](https://github.com/PiwiTests/piwi/commit/86cc30b96cf19a5bf2ab7c7f09fd4b87e051054f))
+- **demo:** keep the database module out of the demo's service worker ([8bd50a3](https://github.com/PiwiTests/piwi/commit/8bd50a30a9b6ddeedbdac38f13ef299de75782f7))
 
 ### Performance Improvements
 
-* **app:** name the version in the server render for a visitor it may tell ([78989d5](https://github.com/PiwiTests/piwi/commit/78989d5b613a0e2caadd7153df90afc4ca4fdd49))
-* **app:** read an imported archive by position, never whole ([26ce3a7](https://github.com/PiwiTests/piwi/commit/26ce3a779163675723cc62a6942702a6d52099bc))
-* **app:** read an imported archive by position, never whole ([c6a1649](https://github.com/PiwiTests/piwi/commit/c6a1649d25d438846080d74c2dae65e0bc80ff08)), closes [#1680](https://github.com/PiwiTests/piwi/issues/1680)
-* fastActions takes two round trips out of an action's element lookup ([dd3bdee](https://github.com/PiwiTests/piwi/commit/dd3bdee246f7658e97f6036fb7ee5da5384cbbea))
-* fastStackTraces prepares no stack for a call's timeout or a command's failure ([1a03fcc](https://github.com/PiwiTests/piwi/commit/1a03fcc7b075905ba461b875b3e04b948c0cd961))
+- **app:** read an imported archive by position, never whole (closes [#1680](https://github.com/PiwiTests/piwi/issues/1680)) ([26ce3a7](https://github.com/PiwiTests/piwi/commit/26ce3a779163675723cc62a6942702a6d52099bc), [c6a1649](https://github.com/PiwiTests/piwi/commit/c6a1649d25d438846080d74c2dae65e0bc80ff08))
+- **app:** name the version in the server render for a visitor it may tell ([78989d5](https://github.com/PiwiTests/piwi/commit/78989d5b613a0e2caadd7153df90afc4ca4fdd49))
+- `@piwitests/turbo`: `fastActions` takes two round trips out of an action's element lookup ([dd3bdee](https://github.com/PiwiTests/piwi/commit/dd3bdee246f7658e97f6036fb7ee5da5384cbbea))
+- `@piwitests/turbo`: `fastStackTraces` prepares no stack for a call's timeout or a command's failure ([1a03fcc](https://github.com/PiwiTests/piwi/commit/1a03fcc7b075905ba461b875b3e04b948c0cd961))
+
+<!-- notes:polished -->
 
 ## [0.78.0](https://github.com/PiwiTests/piwi/compare/v0.77.0...v0.78.0) (2026-11-26)
 
+This release supports Playwright 1.65, balances Playwright's own shards, links a project's folder to its team project on a Team instance settings page, and sends case screenshots to agents as MCP image blocks.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.77.0…v0.78.0](https://github.com/PiwiTests/piwi/compare/v0.77.0...v0.78.0)
 
-* **app:** get_case_screenshots with content: true returns no data or truncated field in its items: the images follow the JSON as MCP image content blocks.
+### ✨ Highlights
+
+- **🧩 Playwright 1.65** — The reporter supports Playwright 1.65, the dashboard reads its `expect` call-log line, and its follow-ups land in the reporter, the dashboard, the editors and the desktop app.
+- **⚖️ Balanced Playwright shards** — The reporter balances Playwright's shards and skips reused tests in its `preprocess` step, and a run's balanced split is kept for a day.
+- **🔗 A team project per folder** — A Team instance settings page links a project's folder to its team project in the desktop app, and a failure says when its folder is linked to none.
+- **🖼️ Case screenshots as MCP images** — `get_case_screenshots` with `content: true` sends whole, resized images as MCP image content blocks, their format read from their bytes.
+- **🎯 Failures in frames told apart** — Failures inside any frame, named, unnamed or reached through a chain, are told apart by the locator in it.
+- **🧪 Command lines read as Playwright does** — The editors list and run the tests of projects with `default: false`, and the editors and the desktop app read `--debug`, `--project` and `-G /pattern/i` as Playwright does.
+
+### ⚠ Breaking changes
+
+- **app:** `get_case_screenshots` with `content: true` returns no `data` or `truncated` field in its items: the images follow the JSON as MCP image content blocks.
 
 ### Features
 
-* **app:** link a project's folder to its team project on a Team instance settings page ([5071f08](https://github.com/PiwiTests/piwi/commit/5071f088117334a06875842abe7f847330a4f154))
-* **db:** add the shard_splits table that keeps a run's balanced shard split for a day ([a82cbed](https://github.com/PiwiTests/piwi/commit/a82cbed74972dd02ccd9c02da234dce91af9879f))
-* **desktop:** link a project's folder to its team project on a Team instance settings page ([0de0fb6](https://github.com/PiwiTests/piwi/commit/0de0fb61b2b7b3d022b39d92c2e831142a34c9d9))
-* **desktop:** say on a failure when its folder is linked to no team project ([d2b11cb](https://github.com/PiwiTests/piwi/commit/d2b11cbe632db017ff17384e30289f227af2c223))
-* **reporter:** balance Playwright's shards and skip reused tests through preprocess ([ccea6a9](https://github.com/PiwiTests/piwi/commit/ccea6a94d61ab77c7297a250173ccb10076615bb))
-* **reporter:** support Playwright 1.65 ([29dbc76](https://github.com/PiwiTests/piwi/commit/29dbc763bc9eb1e1ae3aebaa51925fa35997ebb9))
+#### Shards and Playwright 1.65
+- **reporter:** balance Playwright's shards and skip reused tests through `preprocess` ([ccea6a9](https://github.com/PiwiTests/piwi/commit/ccea6a94d61ab77c7297a250173ccb10076615bb))
+- **db:** add the `shard_splits` table, which keeps a run's balanced shard split for a day ([a82cbed](https://github.com/PiwiTests/piwi/commit/a82cbed74972dd02ccd9c02da234dce91af9879f))
+- **reporter:** support Playwright 1.65 ([29dbc76](https://github.com/PiwiTests/piwi/commit/29dbc763bc9eb1e1ae3aebaa51925fa35997ebb9))
 
+#### Team instance
+- **app, desktop:** link a project's folder to its team project on a Team instance settings page ([5071f08](https://github.com/PiwiTests/piwi/commit/5071f088117334a06875842abe7f847330a4f154), [0de0fb6](https://github.com/PiwiTests/piwi/commit/0de0fb61b2b7b3d022b39d92c2e831142a34c9d9))
+- **desktop:** say on a failure when its folder is linked to no team project ([d2b11cb](https://github.com/PiwiTests/piwi/commit/d2b11cbe632db017ff17384e30289f227af2c223))
 
 ### Bug Fixes
 
-* **app:** keep one team project per folder and show every link state on Team instance ([396cda1](https://github.com/PiwiTests/piwi/commit/396cda1e01d9720dc68c97ceefcce9b4561e8748))
-* **app:** read screenshot formats from their bytes before sending them to MCP ([24a9efc](https://github.com/PiwiTests/piwi/commit/24a9efc84b9e68e48c80c3d25b24ae8dfb1ee8d4)), closes [#1648](https://github.com/PiwiTests/piwi/issues/1648)
-* **app:** read the matcher and timeout of playwright 1.65's expect call-log line ([9ac174c](https://github.com/PiwiTests/piwi/commit/9ac174cfbedf7315877aff9782c661330c757f33))
-* **app:** send case screenshots as whole, resized image blocks over MCP ([9a4f55d](https://github.com/PiwiTests/piwi/commit/9a4f55d929fb3c046daf2941c8f1416478664525))
-* **app:** send case screenshots as whole, resized image blocks over MCP ([05ee80b](https://github.com/PiwiTests/piwi/commit/05ee80b3c31ac51600f684d958770f3078b3c142))
-* **app:** tell failures apart in frames reached through a chain and keep split tests routed ([d9502bc](https://github.com/PiwiTests/piwi/commit/d9502bc21161bdeb20c7d97c35f635fc3f870916)), closes [#1644](https://github.com/PiwiTests/piwi/issues/1644)
-* **app:** tell failures apart inside any frame, named or not, by the locator in it ([05e07dd](https://github.com/PiwiTests/piwi/commit/05e07dde0f715825c5e2966b74a79eaa5e9a39a6)), closes [#1644](https://github.com/PiwiTests/piwi/issues/1644)
-* close the playwright 1.65 follow-ups in the reporter, dashboard, editors and desktop app ([d530e1f](https://github.com/PiwiTests/piwi/commit/d530e1f99ef75b5bc416c36e636ea61028181c6e))
-* **desktop:** read --debug [mode], --project &lt;name...&gt; and /pattern/i -G as playwright does ([1914048](https://github.com/PiwiTests/piwi/commit/191404823382a07a298e8e054cbb49118cd4faa3))
-* **ide:** list and run the tests of playwright projects with default: false ([eac91b5](https://github.com/PiwiTests/piwi/commit/eac91b593eb79afa005e4bc1594897e22b6c95db)), closes [#1643](https://github.com/PiwiTests/piwi/issues/1643)
-* **ide:** read --debug, --project and an own -G /pattern/i as playwright does ([d7d82f7](https://github.com/PiwiTests/piwi/commit/d7d82f796670df387299ab2c259df1753a514721)), closes [#1647](https://github.com/PiwiTests/piwi/issues/1647)
-* **ide:** run tests of shared-name, unnamed and setup default: false projects as playwright does ([cef5d60](https://github.com/PiwiTests/piwi/commit/cef5d60ba169dae84040ca004baa8d7cbe401aee)), closes [#1643](https://github.com/PiwiTests/piwi/issues/1643)
-* **reporter:** pass --pass-with-no-tests to a plan run only when its own args filter no tests ([5d95bef](https://github.com/PiwiTests/piwi/commit/5d95befb60fbcbd111a0f420f4c9f5c39e218297))
-* **reporter:** pass --pass-with-no-tests to every run of a plan, sharded or not ([916a832](https://github.com/PiwiTests/piwi/commit/916a8321cafe08c9b00507e16f9121985a10d94f)), closes [#1645](https://github.com/PiwiTests/piwi/issues/1645)
-* **reporter:** pick on the failure of a locator named with describe() ([dee4f47](https://github.com/PiwiTests/piwi/commit/dee4f472e37bcbe47d39b3caa8e75dc22fe9d58b))
-* **reporter:** put the ledger's browser-type wrappers back and count only the worker's pages ([c461304](https://github.com/PiwiTests/piwi/commit/c461304416a090c1471bf451f11aaf0c2f24e0e0))
-* **reporter:** read bun's event loop and garbage collections as not measured ([7c1ce73](https://github.com/PiwiTests/piwi/commit/7c1ce736ea55522665015e993a7485abf3a11d21))
-* **reporter:** read config.argv in the base url check and count a run's teardown projects ([9b45281](https://github.com/PiwiTests/piwi/commit/9b45281a05e1e6b75d283d411e2e345ac6eb435e))
-* **reporter:** tell a newpage page from a tab by its main frame's first url, from playwright 1.59 ([9cabe36](https://github.com/PiwiTests/piwi/commit/9cabe36a3ed59ed67d6ce59a2400cf7dc1d7f0f2))
-* **reporter:** tell another client's pages apart by their opener and blank url in the ledger ([57976f1](https://github.com/PiwiTests/piwi/commit/57976f1b2c05a4f406b4aff9be30ca7209cac101))
-* **ui:** show an inline script's console place 1-based and store none for an empty url ([3b1d607](https://github.com/PiwiTests/piwi/commit/3b1d6073933ed45ae66d4dedd5bc6fc0ab80457b))
-* **ui:** show console and page-error locations 1-based as an editor counts them ([ee1a94a](https://github.com/PiwiTests/piwi/commit/ee1a94a4cb5ff901a3f81890a9575032f19c8341))
+#### Playwright 1.65 and command lines
+- close the Playwright 1.65 follow-ups in the reporter, dashboard, editors and desktop app ([d530e1f](https://github.com/PiwiTests/piwi/commit/d530e1f99ef75b5bc416c36e636ea61028181c6e))
+- **app:** read the matcher and timeout of Playwright 1.65's `expect` call-log line ([9ac174c](https://github.com/PiwiTests/piwi/commit/9ac174cfbedf7315877aff9782c661330c757f33))
+- **reporter:** tell a `newPage()` page from a tab by its main frame's first URL, from Playwright 1.59 ([9cabe36](https://github.com/PiwiTests/piwi/commit/9cabe36a3ed59ed67d6ce59a2400cf7dc1d7f0f2))
+- **ide:** list and run the tests of Playwright projects with `default: false`, and run those of shared-name, unnamed and setup `default: false` projects as Playwright does (closes [#1643](https://github.com/PiwiTests/piwi/issues/1643)) ([eac91b5](https://github.com/PiwiTests/piwi/commit/eac91b593eb79afa005e4bc1594897e22b6c95db), [cef5d60](https://github.com/PiwiTests/piwi/commit/cef5d60ba169dae84040ca004baa8d7cbe401aee))
+- **ide:** read `--debug`, `--project` and a run's own `-G /pattern/i` as Playwright does (closes [#1647](https://github.com/PiwiTests/piwi/issues/1647)) ([d7d82f7](https://github.com/PiwiTests/piwi/commit/d7d82f796670df387299ab2c259df1753a514721))
+- **desktop:** read `--debug [mode]`, `--project <name...>` and `-G /pattern/i` as Playwright does ([1914048](https://github.com/PiwiTests/piwi/commit/191404823382a07a298e8e054cbb49118cd4faa3))
+
+#### Screenshots over MCP
+- **app:** send case screenshots as whole, resized image blocks over MCP ([9a4f55d](https://github.com/PiwiTests/piwi/commit/9a4f55d929fb3c046daf2941c8f1416478664525), [05ee80b](https://github.com/PiwiTests/piwi/commit/05ee80b3c31ac51600f684d958770f3078b3c142))
+- **app:** read screenshot formats from their bytes before sending them to MCP (closes [#1648](https://github.com/PiwiTests/piwi/issues/1648)) ([24a9efc](https://github.com/PiwiTests/piwi/commit/24a9efc84b9e68e48c80c3d25b24ae8dfb1ee8d4))
+
+#### Failure grouping and team projects
+- **app:** tell failures apart inside any frame, named, unnamed or reached through a chain, by the locator in it, and keep split tests routed (closes [#1644](https://github.com/PiwiTests/piwi/issues/1644)) ([d9502bc](https://github.com/PiwiTests/piwi/commit/d9502bc21161bdeb20c7d97c35f635fc3f870916), [05e07dd](https://github.com/PiwiTests/piwi/commit/05e07dde0f715825c5e2966b74a79eaa5e9a39a6))
+- **app:** keep one team project per folder and show every link state on the Team instance page ([396cda1](https://github.com/PiwiTests/piwi/commit/396cda1e01d9720dc68c97ceefcce9b4561e8748))
+
+#### Reporter
+- **reporter:** pass `--pass-with-no-tests` to each run of a plan, sharded or not, only when the run's own args filter no tests (closes [#1645](https://github.com/PiwiTests/piwi/issues/1645)) ([916a832](https://github.com/PiwiTests/piwi/commit/916a8321cafe08c9b00507e16f9121985a10d94f), [5d95bef](https://github.com/PiwiTests/piwi/commit/5d95befb60fbcbd111a0f420f4c9f5c39e218297))
+- **reporter:** read `config.argv` in the base URL check and count a run's teardown projects ([9b45281](https://github.com/PiwiTests/piwi/commit/9b45281a05e1e6b75d283d411e2e345ac6eb435e))
+- **reporter:** pick on the failure of a locator named with `describe()` ([dee4f47](https://github.com/PiwiTests/piwi/commit/dee4f472e37bcbe47d39b3caa8e75dc22fe9d58b))
+- **reporter:** put the ledger's browser-type wrappers back and count only the worker's pages ([c461304](https://github.com/PiwiTests/piwi/commit/c461304416a090c1471bf451f11aaf0c2f24e0e0))
+- **reporter:** tell another client's pages apart by their opener and blank URL in the ledger ([57976f1](https://github.com/PiwiTests/piwi/commit/57976f1b2c05a4f406b4aff9be30ca7209cac101))
+- **reporter:** read Bun's event loop and garbage collections as not measured ([7c1ce73](https://github.com/PiwiTests/piwi/commit/7c1ce736ea55522665015e993a7485abf3a11d21))
+
+#### Dashboard
+- **ui:** show console and page-error locations 1-based, as an editor counts them ([ee1a94a](https://github.com/PiwiTests/piwi/commit/ee1a94a4cb5ff901a3f81890a9575032f19c8341))
+- **ui:** show an inline script's console location 1-based and store none for an empty URL ([3b1d607](https://github.com/PiwiTests/piwi/commit/3b1d6073933ed45ae66d4dedd5bc6fc0ab80457b))
+
+<!-- notes:polished -->
 
 ## [0.77.0](https://github.com/PiwiTests/piwi/compare/v0.76.0...v0.77.0) (2026-11-25)
 
+This release lets the desktop app compare a failing test with the team instance's CI, runs CI server actions in the name of whoever starts them with a per-user credential, lets each user authorize their GitLab and Bitbucket credentials through OAuth, and puts the history first and the evidence last on the failure pages.
+
+**Full diff:** [v0.76.0…v0.77.0](https://github.com/PiwiTests/piwi/compare/v0.76.0...v0.77.0)
+
+### ✨ Highlights
+
+- **🔍 Compare with the team's CI** — In the desktop app, a failing test or execution shows how the same test does in the team instance's CI, read by the local run's resolved environment and recent sightings; the desktop app can connect to a team instance for this comparison alone.
+- **🔑 Per-user credentials** — Each user authorizes their own GitLab and Bitbucket credentials through OAuth, and a CI server action runs in the name of whoever starts it.
+- **🧭 History first, evidence last** — The failure pages put the history first and the evidence last, and each square of the History line opens its execution.
+- **🪗 Passed steps folded** — The timeline folds the steps that passed before the failure, inside a `test.step` too, and keeps what stands out.
 
 ### Features
 
-* **app:** authorize per-user GitLab and Bitbucket credentials through OAuth ([c531cae](https://github.com/PiwiTests/piwi/commit/c531cae2287124470b7d93f99636a39c432adfbf))
-* **app:** authorize per-user GitLab and Bitbucket credentials through OAuth ([e1f73f6](https://github.com/PiwiTests/piwi/commit/e1f73f69c8864f929eccccbfef2cdc072b45f41f))
-* **app:** authorize per-user GitLab and Bitbucket credentials through OAuth ([#1635](https://github.com/PiwiTests/piwi/issues/1635)) ([c531cae](https://github.com/PiwiTests/piwi/commit/c531cae2287124470b7d93f99636a39c432adfbf))
-* **app:** compare a local execution with the team instance's CI in the desktop app ([6ca35c4](https://github.com/PiwiTests/piwi/commit/6ca35c4701c20336a3646878a48abca661e3a9fa))
-* **app:** compare a local failure with the team instance's CI in the desktop app ([ac0e95e](https://github.com/PiwiTests/piwi/commit/ac0e95eb5414b5f50fba409ff2ba3bc9263ef863))
-* **app:** connect the desktop app to a team instance for the comparison alone ([5b1be95](https://github.com/PiwiTests/piwi/commit/5b1be95fa8a2f6af27baa4329572c0f8039b920d))
-* **app:** let a connected desktop app compare a test with the team's CI ([e636c59](https://github.com/PiwiTests/piwi/commit/e636c5906c047048ddf47457e3ee1ef799b7fd2a))
-* **app:** read the team's CI by the local run's resolved environment and recent sightings ([f1a2590](https://github.com/PiwiTests/piwi/commit/f1a25906f3db38cb3e1b6cc4536c1ab6361f80f6))
-* **app:** run a CI server action in the name of whoever starts it ([9bd6a28](https://github.com/PiwiTests/piwi/commit/9bd6a28279c82209b93fe1e33198ac6ce4a2dbc3))
-* **app:** run a CI server action in the name of whoever starts it with a per-user credential ([1fcdcd1](https://github.com/PiwiTests/piwi/commit/1fcdcd1d4789b030ac96439fae37b11a5fcd838e))
-* **app:** show how a failing test does in the team instance's CI in the desktop app ([3286b73](https://github.com/PiwiTests/piwi/commit/3286b737db4c0d1ae8d415b932ee8f4d7b733176))
-* **ui:** fold the steps that passed before the failure on the timeline ([f72df9a](https://github.com/PiwiTests/piwi/commit/f72df9a0e2b71b27d4c5943d94468a2330ecd757))
-* **ui:** history first, evidence last and passed steps folded on the failure pages ([1f0e70c](https://github.com/PiwiTests/piwi/commit/1f0e70c1baeee0b68e367fc48a7018aeaeaef84a))
-* **ui:** open each execution from the squares of the History line ([e80fe35](https://github.com/PiwiTests/piwi/commit/e80fe3588d4240652c2e59a6ef534dea141f02e9))
-* **ui:** open each execution from the squares of the History line ([f41681f](https://github.com/PiwiTests/piwi/commit/f41681fa8d44bd69ce89bca682df4de4be8abec6))
-* **ui:** put the history first and the evidence last on the failure pages ([83066fb](https://github.com/PiwiTests/piwi/commit/83066fbd8aa0b60435be3409982e0291f705d8c0))
+#### Compare with the team's CI
+- **app:** show how a failing test does in the team instance's CI in the desktop app ([3286b73](https://github.com/PiwiTests/piwi/commit/3286b737db4c0d1ae8d415b932ee8f4d7b733176))
+- **app:** compare a local failure with the team instance's CI in the desktop app ([ac0e95e](https://github.com/PiwiTests/piwi/commit/ac0e95eb5414b5f50fba409ff2ba3bc9263ef863))
+- **app:** compare a local execution with the team instance's CI in the desktop app ([6ca35c4](https://github.com/PiwiTests/piwi/commit/6ca35c4701c20336a3646878a48abca661e3a9fa))
+- **app:** let a connected desktop app compare a test with the team's CI ([e636c59](https://github.com/PiwiTests/piwi/commit/e636c5906c047048ddf47457e3ee1ef799b7fd2a))
+- **app:** connect the desktop app to a team instance for the comparison alone ([5b1be95](https://github.com/PiwiTests/piwi/commit/5b1be95fa8a2f6af27baa4329572c0f8039b920d))
+- **app:** read the team's CI by the local run's resolved environment and recent sightings ([f1a2590](https://github.com/PiwiTests/piwi/commit/f1a25906f3db38cb3e1b6cc4536c1ab6361f80f6))
 
+#### Per-user credentials
+- **app:** authorize per-user GitLab and Bitbucket credentials through OAuth ([#1635](https://github.com/PiwiTests/piwi/issues/1635)) ([c531cae](https://github.com/PiwiTests/piwi/commit/c531cae2287124470b7d93f99636a39c432adfbf), [e1f73f6](https://github.com/PiwiTests/piwi/commit/e1f73f69c8864f929eccccbfef2cdc072b45f41f))
+- **app:** run a CI server action in the name of whoever starts it, with a per-user credential ([9bd6a28](https://github.com/PiwiTests/piwi/commit/9bd6a28279c82209b93fe1e33198ac6ce4a2dbc3), [1fcdcd1](https://github.com/PiwiTests/piwi/commit/1fcdcd1d4789b030ac96439fae37b11a5fcd838e))
+
+#### Failure pages
+- **ui:** put the history first and the evidence last on the failure pages, and fold the steps that passed before the failure on the timeline ([1f0e70c](https://github.com/PiwiTests/piwi/commit/1f0e70c1baeee0b68e367fc48a7018aeaeaef84a), [83066fb](https://github.com/PiwiTests/piwi/commit/83066fbd8aa0b60435be3409982e0291f705d8c0), [f72df9a](https://github.com/PiwiTests/piwi/commit/f72df9a0e2b71b27d4c5943d94468a2330ecd757))
+- **ui:** open each execution from the squares of the History line ([e80fe35](https://github.com/PiwiTests/piwi/commit/e80fe3588d4240652c2e59a6ef534dea141f02e9), [f41681f](https://github.com/PiwiTests/piwi/commit/f41681fa8d44bd69ce89bca682df4de4be8abec6))
 
 ### Bug Fixes
 
-* **app:** harden per-user credentials after their code review ([4ef50f1](https://github.com/PiwiTests/piwi/commit/4ef50f10fa5c4f45b9ad0560972d41c57f834f13))
-* **app:** settle oauth token refresh, revocation and popup refusals ([6f6160c](https://github.com/PiwiTests/piwi/commit/6f6160cb8c323a15e02d1f0eb9b6650e6a6763ef))
-* **app:** tighten the per-user oauth credential rules and wording ([37c0973](https://github.com/PiwiTests/piwi/commit/37c0973f54b844eac9fd0af91a88309a7c5e9343))
-* **db:** index the foreign keys of pending credential authorizations ([ae6e4f0](https://github.com/PiwiTests/piwi/commit/ae6e4f00ce2550638317ebf7479b422a41265eca))
-* **ui:** count a single-stop row once and leave modified arrow keys to the browser ([d36e185](https://github.com/PiwiTests/piwi/commit/d36e18524cbd66fbb2526d8f2477ddcd5c7e15c9))
-* **ui:** fold the passed steps inside a test.step and keep what stands out ([44e9533](https://github.com/PiwiTests/piwi/commit/44e9533c834972ea056a2268453e4c893651e0b4))
-* **ui:** keep the side panel open and the history strip inside a phone screen ([c0c8fdb](https://github.com/PiwiTests/piwi/commit/c0c8fdb0ec96e13f8550d8ed55ce93af62eb1f95))
-* **ui:** let the side panels take the width they ask for ([e7b4f03](https://github.com/PiwiTests/piwi/commit/e7b4f035917246c3cfb2443e622ebc9910f0dbfa))
-* **ui:** let the side panels take the width they ask for ([13a3d39](https://github.com/PiwiTests/piwi/commit/13a3d3957b080980791c71dd06b83f2035f001af)), closes [#1628](https://github.com/PiwiTests/piwi/issues/1628)
-* **ui:** move the credential form's field explanations behind help icons ([2aba9e4](https://github.com/PiwiTests/piwi/commit/2aba9e4a99207f399003564165492be06dd39202))
-* **ui:** name the bitbucket permissions an oauth consumer needs ([672e5d8](https://github.com/PiwiTests/piwi/commit/672e5d8fef0829159f3c0256be31bbb095331617))
+#### Per-user credentials
+- **app:** harden per-user credentials after their code review ([4ef50f1](https://github.com/PiwiTests/piwi/commit/4ef50f10fa5c4f45b9ad0560972d41c57f834f13))
+- **app:** settle OAuth token refresh, revocation and popup refusals ([6f6160c](https://github.com/PiwiTests/piwi/commit/6f6160cb8c323a15e02d1f0eb9b6650e6a6763ef))
+- **app:** tighten the per-user OAuth credential rules and wording ([37c0973](https://github.com/PiwiTests/piwi/commit/37c0973f54b844eac9fd0af91a88309a7c5e9343))
+- **db:** index the foreign keys of pending credential authorizations ([ae6e4f0](https://github.com/PiwiTests/piwi/commit/ae6e4f00ce2550638317ebf7479b422a41265eca))
+- **ui:** move the credential form's field explanations behind help icons ([2aba9e4](https://github.com/PiwiTests/piwi/commit/2aba9e4a99207f399003564165492be06dd39202))
+- **ui:** name the Bitbucket permissions an OAuth consumer needs ([672e5d8](https://github.com/PiwiTests/piwi/commit/672e5d8fef0829159f3c0256be31bbb095331617))
+
+#### Failure pages and side panels
+- **ui:** fold the passed steps inside a `test.step` and keep what stands out ([44e9533](https://github.com/PiwiTests/piwi/commit/44e9533c834972ea056a2268453e4c893651e0b4))
+- **ui:** count a single-stop row once and leave modified arrow keys to the browser ([d36e185](https://github.com/PiwiTests/piwi/commit/d36e18524cbd66fbb2526d8f2477ddcd5c7e15c9))
+- **ui:** let the side panels take the width they ask for (closes [#1628](https://github.com/PiwiTests/piwi/issues/1628)) ([e7b4f03](https://github.com/PiwiTests/piwi/commit/e7b4f035917246c3cfb2443e622ebc9910f0dbfa), [13a3d39](https://github.com/PiwiTests/piwi/commit/13a3d3957b080980791c71dd06b83f2035f001af))
+- **ui:** keep the side panel open and the history strip inside a phone screen ([c0c8fdb](https://github.com/PiwiTests/piwi/commit/c0c8fdb0ec96e13f8550d8ed55ce93af62eb1f95))
+
+<!-- notes:polished -->
 
 ## [0.76.0](https://github.com/PiwiTests/piwi/compare/v0.75.0...v0.76.0) (2026-11-24)
 
+This release puts one run button on every page that runs tests: its dialog sends the page's tests to your apps, to this computer in the desktop app, or to a CI action, and every CI dispatch goes through one route that keeps it and matches it to the run it starts.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.75.0…v0.76.0](https://github.com/PiwiTests/piwi/compare/v0.75.0...v0.76.0)
 
-* **app:** `GET` and `POST /api/failure-clusters/:id/rerun`, `GET` and `POST /api/test-run-cases/:id/rerun`, and `POST /api/test-cases/:id/flake-lab-ci` are removed. Dispatch with `POST /api/projects/:id/ci-dispatches` and a `source` (`{ clusterId }`, `{ executionId, scope }`, `{ testCaseId, flakeLab }`, ...), which answers 201 with the dispatch rather than `{ ok, dispatch }`, and an unknown action with 404; read what a place is offered with `GET /api/projects/:id/ci-actions/offered`, which needs `run:control`, and a dispatch with `GET /api/ci-dispatches/:id` or `GET /api/projects/:id/ci-dispatches`. `GET /api/projects/:id/ci-actions/:actionId/branches` lists the branches an action may run on.
-* **app:** the `dispatch` of the re-run and Flake Lab routes and the `lastDispatch` of the availability routes are the stored dispatch: `pipelineId`, `buildNumber` and `files` are gone, `url` may be null while it is sent, and `state`, `kind`, `origin`, `actionName`, `runId` and `run` are added.
+### ✨ Highlights
+
+- **▶️ One run button** — Every page that runs tests has a run button whose dialog sends its tests to your apps or a CI action; in the desktop window it runs them on this computer.
+- **🏷️ Tagged tests on CI** — The project page's run dialog runs the project's tests carrying chosen tags on CI.
+- **🧱 One CI dispatch route** — `POST /api/projects/:id/ci-dispatches` dispatches CI for every place, keeps each dispatch, and matches its run as it starts; the earlier re-run and Flake Lab CI routes are removed (see Breaking changes).
+- **📋 Waiting rows and one follow-up view** — A project lists its dispatches waiting for CI and the viewer's own requests above its runs, and a run request and a CI dispatch follow up in the same view.
+- **🧩 Jobs and inputs from the CI target** — The CI action editor lists a target's dispatchable jobs and their declared fields to pick from, and checks a Bitbucket action's custom pipeline and its variables.
+- **🤖 CI re-runs for agents** — An agent can pick the branch and inputs of a CI re-run and follow its dispatch.
+- **🔄 A busy check before a restart** — An administrator sees whether the instance is busy before restarting it.
+- **🧪 Flake Lab in a monorepo** — The desktop app reproduces, bisects and runs Flake Lab in a monorepo's linked subfolder.
+
+### ⚠ Breaking changes
+
+- **app:** `GET` and `POST /api/failure-clusters/:id/rerun`, `GET` and `POST /api/test-run-cases/:id/rerun`, and `POST /api/test-cases/:id/flake-lab-ci` are removed. Dispatch with `POST /api/projects/:id/ci-dispatches` and a `source` (`{ clusterId }`, `{ executionId, scope }`, `{ testCaseId, flakeLab }`, ...), which answers 201 with the dispatch rather than `{ ok, dispatch }`, and an unknown action with 404; read what a place is offered with `GET /api/projects/:id/ci-actions/offered`, which needs `run:control`, and a dispatch with `GET /api/ci-dispatches/:id` or `GET /api/projects/:id/ci-dispatches`. `GET /api/projects/:id/ci-actions/:actionId/branches` lists the branches an action may run on.
+- **app:** the `dispatch` of the re-run and Flake Lab routes and the `lastDispatch` of the availability routes are the stored dispatch: `pipelineId`, `buildNumber` and `files` are gone, `url` may be null while it is sent, and `state`, `kind`, `origin`, `actionName`, `runId` and `run` are added.
 
 ### Features
 
-* **app:** add the run button and dialog that send to your apps or a CI action ([5d1ec04](https://github.com/PiwiTests/piwi/commit/5d1ec0413d7cc2c1a0829210cb71b25cea280e94))
-* **app:** check a Bitbucket action's custom pipeline and its variables ([393870c](https://github.com/PiwiTests/piwi/commit/393870cc36fa9a79975a3aee30b2b7421f38c822))
-* **app:** dispatch CI for every place through one route, and read what was dispatched ([4198e30](https://github.com/PiwiTests/piwi/commit/4198e30674c6ac9c698755bbccb1bbf54606a884))
-* **app:** keep every CI dispatch and match its run as it starts ([c4de2c8](https://github.com/PiwiTests/piwi/commit/c4de2c82583fcc7472055b9fc98950cb57998082))
-* **app:** let an agent pick the branch and inputs of a CI re-run, and follow the dispatch ([f4eb95d](https://github.com/PiwiTests/piwi/commit/f4eb95d1442a5ab4117f3e6dc6e4d1ec5399c142))
-* **app:** list a CI target's dispatchable jobs and their declared fields ([5d8f6c3](https://github.com/PiwiTests/piwi/commit/5d8f6c376c4c7dac4149d412d57bbadd2e08b60d))
-* **app:** list a CI target's jobs and fields in the CI action editor ([87d36a8](https://github.com/PiwiTests/piwi/commit/87d36a806c1b0bfb112382db05e677f3d820dd2e))
-* **app:** list a project's dispatches waiting for CI and the viewer's own requests above its runs ([353d47c](https://github.com/PiwiTests/piwi/commit/353d47cacbc742b2b83773a879294f6695738ca4))
-* **app:** put the run button on every page that runs tests ([4598f66](https://github.com/PiwiTests/piwi/commit/4598f662dee51b34724f0006e5e1e0e3099da37b))
-* **app:** read where a CI dispatch comes from, its branch and its inputs ([2da588c](https://github.com/PiwiTests/piwi/commit/2da588c3375a85b5d72074364707482dc09ec8ce))
-* **app:** run a project's tagged tests on CI from its run dialog ([3ad8d2e](https://github.com/PiwiTests/piwi/commit/3ad8d2e25daf4e95963911f8277fb202d752dd2c))
-* **app:** run a project's tagged tests on CI from its run dialog ([e90af0d](https://github.com/PiwiTests/piwi/commit/e90af0dab8bdb60a7511b382938b35a6088c13ae))
-* **app:** run the page's tests on this computer from the run button in the desktop window ([82f94d3](https://github.com/PiwiTests/piwi/commit/82f94d3603caf6025dc17b2ed1bb14e63949049f))
-* **app:** show a run request and a CI dispatch through one follow-up view ([5fd98b1](https://github.com/PiwiTests/piwi/commit/5fd98b110ffaf7de77ce4bd2ed74707f4ef4a195))
-* **app:** tell an administrator whether the instance is busy before a restart ([ff85b20](https://github.com/PiwiTests/piwi/commit/ff85b205ad4f370a33b9f1966fb252ba458fae00)), closes [#1549](https://github.com/PiwiTests/piwi/issues/1549)
-* **app:** tell an administrator whether the instance is busy before a restart ([b6230cc](https://github.com/PiwiTests/piwi/commit/b6230cc0442e695ab3bb9b3ebf1c551daecd88da)), closes [#1549](https://github.com/PiwiTests/piwi/issues/1549)
-* **demo:** give every demo project a CI action to re-run failures ([0647473](https://github.com/PiwiTests/piwi/commit/0647473678be0e3bc554d56159dd92f787b26489))
-* **demo:** give every demo project a CI action to re-run failures ([42c99b6](https://github.com/PiwiTests/piwi/commit/42c99b63a60de5806429b4dd26c7c17d326f345d))
-* **desktop:** reproduce, bisect and run Flake Lab in a monorepo's linked subfolder ([1da8737](https://github.com/PiwiTests/piwi/commit/1da87378dc0378f423cf2bf8de3435a32c48fae6)), closes [#1516](https://github.com/PiwiTests/piwi/issues/1516)
-* **ui:** pick a CI action's job and inputs from what its target declares ([96e8afa](https://github.com/PiwiTests/piwi/commit/96e8afac8bc2eeef007480f8cd4117370764ed35))
+#### The run button
 
+- **app:** add the run button and dialog that send to your apps or a CI action ([5d1ec04](https://github.com/PiwiTests/piwi/commit/5d1ec0413d7cc2c1a0829210cb71b25cea280e94))
+- **app:** put the run button on every page that runs tests ([4598f66](https://github.com/PiwiTests/piwi/commit/4598f662dee51b34724f0006e5e1e0e3099da37b))
+- **app:** run the page's tests on this computer from the run button in the desktop window ([82f94d3](https://github.com/PiwiTests/piwi/commit/82f94d3603caf6025dc17b2ed1bb14e63949049f))
+- **app:** run a project's tagged tests on CI from its run dialog ([3ad8d2e](https://github.com/PiwiTests/piwi/commit/3ad8d2e25daf4e95963911f8277fb202d752dd2c), [e90af0d](https://github.com/PiwiTests/piwi/commit/e90af0dab8bdb60a7511b382938b35a6088c13ae))
+- **app:** show a run request and a CI dispatch through one follow-up view ([5fd98b1](https://github.com/PiwiTests/piwi/commit/5fd98b110ffaf7de77ce4bd2ed74707f4ef4a195))
+- **app:** list a project's dispatches waiting for CI and the viewer's own requests above its runs ([353d47c](https://github.com/PiwiTests/piwi/commit/353d47cacbc742b2b83773a879294f6695738ca4))
+
+#### CI dispatches
+
+- **app:** dispatch CI for every place through one route, and read what was dispatched ([4198e30](https://github.com/PiwiTests/piwi/commit/4198e30674c6ac9c698755bbccb1bbf54606a884))
+- **app:** keep every CI dispatch and match its run as it starts ([c4de2c8](https://github.com/PiwiTests/piwi/commit/c4de2c82583fcc7472055b9fc98950cb57998082))
+- **app:** read where a CI dispatch comes from, its branch and its inputs ([2da588c](https://github.com/PiwiTests/piwi/commit/2da588c3375a85b5d72074364707482dc09ec8ce))
+- **app:** let an agent pick the branch and inputs of a CI re-run, and follow the dispatch ([f4eb95d](https://github.com/PiwiTests/piwi/commit/f4eb95d1442a5ab4117f3e6dc6e4d1ec5399c142))
+- **demo:** give every demo project a CI action to re-run failures ([0647473](https://github.com/PiwiTests/piwi/commit/0647473678be0e3bc554d56159dd92f787b26489), [42c99b6](https://github.com/PiwiTests/piwi/commit/42c99b63a60de5806429b4dd26c7c17d326f345d))
+
+#### CI action editor
+
+- **app:** list a CI target's dispatchable jobs and their declared fields ([5d8f6c3](https://github.com/PiwiTests/piwi/commit/5d8f6c376c4c7dac4149d412d57bbadd2e08b60d))
+- **app:** list a CI target's jobs and fields in the CI action editor ([87d36a8](https://github.com/PiwiTests/piwi/commit/87d36a806c1b0bfb112382db05e677f3d820dd2e))
+- **ui:** pick a CI action's job and inputs from what its target declares ([96e8afa](https://github.com/PiwiTests/piwi/commit/96e8afac8bc2eeef007480f8cd4117370764ed35))
+- **app:** check a Bitbucket action's custom pipeline and its variables ([393870c](https://github.com/PiwiTests/piwi/commit/393870cc36fa9a79975a3aee30b2b7421f38c822))
+
+#### Instance and desktop
+
+- **app:** tell an administrator whether the instance is busy before a restart (closes [#1549](https://github.com/PiwiTests/piwi/issues/1549)) ([ff85b20](https://github.com/PiwiTests/piwi/commit/ff85b205ad4f370a33b9f1966fb252ba458fae00), [b6230cc](https://github.com/PiwiTests/piwi/commit/b6230cc0442e695ab3bb9b3ebf1c551daecd88da))
+- **desktop:** reproduce, bisect and run Flake Lab in a monorepo's linked subfolder (closes [#1516](https://github.com/PiwiTests/piwi/issues/1516)) ([1da8737](https://github.com/PiwiTests/piwi/commit/1da87378dc0378f423cf2bf8de3435a32c48fae6))
 
 ### Bug Fixes
 
-* **app:** hand the page a repeated send's earlier dispatch, so its waiting row shows ([73684ec](https://github.com/PiwiTests/piwi/commit/73684eca61e9757cbd09e139b732cc490fa09b99))
-* **app:** keep a matched re-run's origin, and match only the run a dispatch started ([c3396fe](https://github.com/PiwiTests/piwi/commit/c3396fe96a3cab37e2e150a2e286e357ec05ede8))
-* **app:** keep following a stopped request, and render the run button with the page ([ce93c3a](https://github.com/PiwiTests/piwi/commit/ce93c3a6f4412c0780835f47a549473ad8fd649a))
-* **app:** make the desktop run button run what it says, and keep its dialog's choices ([36e0481](https://github.com/PiwiTests/piwi/commit/36e04813d61e36af43c561b7f1ec436d7574689a))
-* **app:** match a Flake Lab run to its dispatch by its experiment's test ([897aa71](https://github.com/PiwiTests/piwi/commit/897aa7192e1ed6055dfa2186131d222b20b5a316))
-* **app:** name a Flake Lab dispatch in its waiting row and follow-up ([7de74d1](https://github.com/PiwiTests/piwi/commit/7de74d1386fa3671a0b3e09cdcd2a6f4309511f3))
-* **app:** name the opening What's offer read apart from the menu's first What ([b161548](https://github.com/PiwiTests/piwi/commit/b161548f3a102e6e6c5996534194cac9949022a9))
-* **app:** offer no CI dispatch the provider would refuse, and show its refusal to who may dispatch ([183f7a4](https://github.com/PiwiTests/piwi/commit/183f7a4923ba03e62d33616307179c6a7f1eac8f))
-* **app:** read the project menu's items in the desktop skills card ([acc8c76](https://github.com/PiwiTests/piwi/commit/acc8c76964be61e3e6b2c6031d073d7095d18b0f)), closes [#1519](https://github.com/PiwiTests/piwi/issues/1519)
-* **app:** read This computer back as the last Where the run dialog was sent to ([8dfc128](https://github.com/PiwiTests/piwi/commit/8dfc128f4bbae9e5c4586df8f14f37eddb236105))
-* **app:** read waiting rows with the page and on the project's run events, and keep a running one ([25613be](https://github.com/PiwiTests/piwi/commit/25613be41d1ccf447815cf636502c0cc0b36da49))
-* **app:** render the run button on the server from the CI offer the page read ([d183e80](https://github.com/PiwiTests/piwi/commit/d183e807e34619b265cf5195dc5d5d1efaa4f3cd))
-* **app:** run Flake Lab on a team run's branch, and record no branch for a fixed job ([5abb36a](https://github.com/PiwiTests/piwi/commit/5abb36a7a72d3ea77d7473109eb54074dad6be03))
-* **app:** show Verify to whoever a re-run reached, and give a viewer the maintainer's last re-run ([499f0bf](https://github.com/PiwiTests/piwi/commit/499f0bff690b4d6fb74d18645547151b9ff15c4b))
-* **demo:** report each project's runs from the Jenkins job it re-runs failures in ([1c58298](https://github.com/PiwiTests/piwi/commit/1c5829850295cdb0530fade885829f58e1d93034))
-* **demo:** seed a re-run its run really answers, through the action the server picks ([cf6a586](https://github.com/PiwiTests/piwi/commit/cf6a58621ca8a154ee2a3a8c589f164899ea044a))
-* **desktop:** end a run the team instance stops as stopped, with Force stop while it winds down ([834b071](https://github.com/PiwiTests/piwi/commit/834b0710f2e6612677c8c50f19b167e219677a3f)), closes [#1570](https://github.com/PiwiTests/piwi/issues/1570)
-* **desktop:** match every character Node encodes in a spec's file: URL filter on Windows ([a809d3c](https://github.com/PiwiTests/piwi/commit/a809d3c89b9cdae816df6f08b8ec19a3781952ea)), closes [#1513](https://github.com/PiwiTests/piwi/issues/1513)
-* **extension:** say pairing with emparejar in Spanish, as the glossary asks ([56ae9a7](https://github.com/PiwiTests/piwi/commit/56ae9a7314ec6c66c7ae5cd3bd08d4bfc9d9a4cb)), closes [#1573](https://github.com/PiwiTests/piwi/issues/1573)
-* **extension:** say pairing with emparejar in Spanish, as the glossary asks ([0a51316](https://github.com/PiwiTests/piwi/commit/0a51316d85eb5463a1b48fead438951b260f063f)), closes [#1573](https://github.com/PiwiTests/piwi/issues/1573)
-* **ide:** read a spec's catalog again once a newer run is read ([d19a70c](https://github.com/PiwiTests/piwi/commit/d19a70c5f8df0eecea13eccefd44c5552acca543)), closes [#1590](https://github.com/PiwiTests/piwi/issues/1590)
-* **ide:** take a @playwright/test linked into the project's node_modules as installed ([d83651f](https://github.com/PiwiTests/piwi/commit/d83651f013a873bdc4c6f5201ec7a3c7ca59e772)), closes [#1565](https://github.com/PiwiTests/piwi/issues/1565)
-* **reporter:** stop code reach as the page fixture ends so reuseContext works ([da5732f](https://github.com/PiwiTests/piwi/commit/da5732fb9a0973999331edbb7aa3727f1341f2a8)), closes [#1611](https://github.com/PiwiTests/piwi/issues/1611)
-* **reporter:** treat React 19.2, Vue 3.5 and Angular Material ids as generated ([c35e0af](https://github.com/PiwiTests/piwi/commit/c35e0af152090b6c55aad79efdda90faf6b220b8)), closes [#1612](https://github.com/PiwiTests/piwi/issues/1612)
-* **ui:** keep a CI action's server request in step with its target type ([20c4bfa](https://github.com/PiwiTests/piwi/commit/20c4bfa6164ca92f320818053e46905918c6cb77))
-* **ui:** leave the inputs a credential does not allow out of a request preview ([0df0b73](https://github.com/PiwiTests/piwi/commit/0df0b73f153c5dad57e2aebbf95ef4d1d431d60f))
-* **ui:** let the go-to chords g a and g s leave the failure inbox row alone ([3afa665](https://github.com/PiwiTests/piwi/commit/3afa66528703ab3621b5ab68ead12a717f1ae6f5)), closes [#1569](https://github.com/PiwiTests/piwi/issues/1569)
-* **ui:** name the CI action editor's listing line a message, not a status ([5fe226e](https://github.com/PiwiTests/piwi/commit/5fe226e5770ab5eb5fc57f36d92295b18becbcc1))
-* **ui:** render the about page's build time only in the browser ([cce96ef](https://github.com/PiwiTests/piwi/commit/cce96efafed84c839ab7f883984efc685a4f093c)), closes [#1521](https://github.com/PiwiTests/piwi/issues/1521)
-* **ui:** render the about page's build time only in the browser ([98f738b](https://github.com/PiwiTests/piwi/commit/98f738b5c82e86c93a081b3fcbc562a720cbc22a)), closes [#1521](https://github.com/PiwiTests/piwi/issues/1521)
+#### The run button and CI dispatches
 
+- **app:** make the desktop run button run what it says, and keep its dialog's choices ([36e0481](https://github.com/PiwiTests/piwi/commit/36e04813d61e36af43c561b7f1ec436d7574689a))
+- **app:** render the run button on the server from the CI offer the page read ([d183e80](https://github.com/PiwiTests/piwi/commit/d183e807e34619b265cf5195dc5d5d1efaa4f3cd))
+- **app:** keep following a stopped request, and render the run button with the page ([ce93c3a](https://github.com/PiwiTests/piwi/commit/ce93c3a6f4412c0780835f47a549473ad8fd649a))
+- **app:** read This computer back as the last Where the run dialog was sent to ([8dfc128](https://github.com/PiwiTests/piwi/commit/8dfc128f4bbae9e5c4586df8f14f37eddb236105))
+- **app:** name the opening What's offer read apart from the menu's first What ([b161548](https://github.com/PiwiTests/piwi/commit/b161548f3a102e6e6c5996534194cac9949022a9))
+- **app:** offer no CI dispatch the provider would refuse, and show its refusal to who may dispatch ([183f7a4](https://github.com/PiwiTests/piwi/commit/183f7a4923ba03e62d33616307179c6a7f1eac8f))
+- **app:** hand the page a repeated send's earlier dispatch, so its waiting row shows ([73684ec](https://github.com/PiwiTests/piwi/commit/73684eca61e9757cbd09e139b732cc490fa09b99))
+- **app:** read waiting rows with the page and on the project's run events, and keep a running one ([25613be](https://github.com/PiwiTests/piwi/commit/25613be41d1ccf447815cf636502c0cc0b36da49))
+- **app:** keep a matched re-run's origin, and match only the run a dispatch started ([c3396fe](https://github.com/PiwiTests/piwi/commit/c3396fe96a3cab37e2e150a2e286e357ec05ede8))
+- **app:** show Verify to whoever a re-run reached, and give a viewer the maintainer's last re-run ([499f0bf](https://github.com/PiwiTests/piwi/commit/499f0bff690b4d6fb74d18645547151b9ff15c4b))
+- **app:** match a Flake Lab run to its dispatch by its experiment's test ([897aa71](https://github.com/PiwiTests/piwi/commit/897aa7192e1ed6055dfa2186131d222b20b5a316))
+- **app:** name a Flake Lab dispatch in its waiting row and follow-up ([7de74d1](https://github.com/PiwiTests/piwi/commit/7de74d1386fa3671a0b3e09cdcd2a6f4309511f3))
+- **app:** run Flake Lab on a team run's branch, and record no branch for a fixed job ([5abb36a](https://github.com/PiwiTests/piwi/commit/5abb36a7a72d3ea77d7473109eb54074dad6be03))
+- **ui:** keep a CI action's server request in step with its target type ([20c4bfa](https://github.com/PiwiTests/piwi/commit/20c4bfa6164ca92f320818053e46905918c6cb77))
+- **ui:** leave the inputs a credential does not allow out of a request preview ([0df0b73](https://github.com/PiwiTests/piwi/commit/0df0b73f153c5dad57e2aebbf95ef4d1d431d60f))
+- **ui:** name the CI action editor's listing line a message, not a status ([5fe226e](https://github.com/PiwiTests/piwi/commit/5fe226e5770ab5eb5fc57f36d92295b18becbcc1))
+- **demo:** seed a re-run its run really answers, through the action the server picks ([cf6a586](https://github.com/PiwiTests/piwi/commit/cf6a58621ca8a154ee2a3a8c589f164899ea044a))
+- **demo:** report each project's runs from the Jenkins job it re-runs failures in ([1c58298](https://github.com/PiwiTests/piwi/commit/1c5829850295cdb0530fade885829f58e1d93034))
+
+#### Dashboard
+
+- **app:** read the project menu's items in the desktop skills card (closes [#1519](https://github.com/PiwiTests/piwi/issues/1519)) ([acc8c76](https://github.com/PiwiTests/piwi/commit/acc8c76964be61e3e6b2c6031d073d7095d18b0f))
+- **ui:** let the go-to chords `g a` and `g s` leave the failure inbox row alone (closes [#1569](https://github.com/PiwiTests/piwi/issues/1569)) ([3afa665](https://github.com/PiwiTests/piwi/commit/3afa66528703ab3621b5ab68ead12a717f1ae6f5))
+- **ui:** render the about page's build time only in the browser (closes [#1521](https://github.com/PiwiTests/piwi/issues/1521)) ([cce96ef](https://github.com/PiwiTests/piwi/commit/cce96efafed84c839ab7f883984efc685a4f093c), [98f738b](https://github.com/PiwiTests/piwi/commit/98f738b5c82e86c93a081b3fcbc562a720cbc22a))
+
+#### Desktop, editors and reporter
+
+- **desktop:** end a run the team instance stops as stopped, with Force stop while it winds down (closes [#1570](https://github.com/PiwiTests/piwi/issues/1570)) ([834b071](https://github.com/PiwiTests/piwi/commit/834b0710f2e6612677c8c50f19b167e219677a3f))
+- **desktop:** match every character Node encodes in a spec's `file:` URL filter on Windows (closes [#1513](https://github.com/PiwiTests/piwi/issues/1513)) ([a809d3c](https://github.com/PiwiTests/piwi/commit/a809d3c89b9cdae816df6f08b8ec19a3781952ea))
+- **ide:** read a spec's catalog again once a newer run is read (closes [#1590](https://github.com/PiwiTests/piwi/issues/1590)) ([d19a70c](https://github.com/PiwiTests/piwi/commit/d19a70c5f8df0eecea13eccefd44c5552acca543))
+- **ide:** take a `@playwright/test` linked into the project's `node_modules` as installed (closes [#1565](https://github.com/PiwiTests/piwi/issues/1565)) ([d83651f](https://github.com/PiwiTests/piwi/commit/d83651f013a873bdc4c6f5201ec7a3c7ca59e772))
+- **reporter:** stop code reach as the page fixture ends so `reuseContext` works (closes [#1611](https://github.com/PiwiTests/piwi/issues/1611)) ([da5732f](https://github.com/PiwiTests/piwi/commit/da5732fb9a0973999331edbb7aa3727f1341f2a8))
+- **reporter:** treat React 19.2, Vue 3.5 and Angular Material ids as generated (closes [#1612](https://github.com/PiwiTests/piwi/issues/1612)) ([c35e0af](https://github.com/PiwiTests/piwi/commit/c35e0af152090b6c55aad79efdda90faf6b220b8))
+- **extension:** say pairing with *emparejar* in Spanish, as the glossary asks (closes [#1573](https://github.com/PiwiTests/piwi/issues/1573)) ([56ae9a7](https://github.com/PiwiTests/piwi/commit/56ae9a7314ec6c66c7ae5cd3bd08d4bfc9d9a4cb), [0a51316](https://github.com/PiwiTests/piwi/commit/0a51316d85eb5463a1b48fead438951b260f063f))
 
 ### Performance Improvements
 
-* **app:** read no other CI offer while a project's CI actions are off ([af75033](https://github.com/PiwiTests/piwi/commit/af75033eb5f44e806da0b291121e9291c12d224c))
-* **app:** read only the first What's CI offer with the page ([cd760ed](https://github.com/PiwiTests/piwi/commit/cd760ed800087e1144d7cea97311556548e1e355))
-* **app:** read the other Whats' CI offers only when the button needs them ([ad66103](https://github.com/PiwiTests/piwi/commit/ad66103466dbcd512ded16b2420c0cb1bba082d2))
+- **app:** read only the first What's CI offer with the page ([cd760ed](https://github.com/PiwiTests/piwi/commit/cd760ed800087e1144d7cea97311556548e1e355))
+- **app:** read the other Whats' CI offers only when the button needs them ([ad66103](https://github.com/PiwiTests/piwi/commit/ad66103466dbcd512ded16b2420c0cb1bba082d2))
+- **app:** read no other CI offer while a project's CI actions are off ([af75033](https://github.com/PiwiTests/piwi/commit/af75033eb5f44e806da0b291121e9291c12d224c))
+
+<!-- notes:polished -->
 
 ## [0.75.0](https://github.com/PiwiTests/piwi/compare/v0.74.0...v0.75.0) (2026-11-21)
 
+This release lets someone who may control a project's runs step into a CI test while it runs: hold a failing CI test at its failure, or pause one at its next call and resume or end it, from the run page, both editors and the Runs window; the dashboard, the desktop app's stdio bridge and the editors also serve MCP 2026-07-28 clients.
+
+**Full diff:** [v0.74.0…v0.75.0](https://github.com/PiwiTests/piwi/compare/v0.74.0...v0.75.0)
+
+### ✨ Highlights
+
+- **⏸️ Hold a failing CI test** — A CI test that fails while a controller watches its worker can wait at its failure until **Let it go**: on the run page, in the editors' worker views and in the Runs window.
+- **⏯️ Pause a CI test** — A controller watching a CI worker can pause its test at its next call, then resume it or end it, from the run page's lane panel, the editors and the Runs window; each Pause is named by who asked for it.
+- **🤖 MCP 2026-07-28** — The dashboard, the desktop app's stdio bridge and the editors serve MCP 2026-07-28 clients (the editors 2025-11-25 too), `piwi mcp` answers `initialize` with 2025-11-25, and the dashboard accepts OAuth client ID metadata documents from MCP clients, opt-in and with a bounded fetch.
+- **🖥️ Local runs beside the page** — The local runs tray docks under the page with its runs listed beside the run shown, Piwi Runner's runs show in the dashboard's runs panel, a whole local run pops out into its own window, and an ended run lists what it failed on.
+- **🔒 Known values hidden in every title** — The reporter hides the attempt's known values once in every title, locator and error a worker sends, including a value's start cut off at the end of a shortened text.
+- **🧑‍💻 Editors** — A run's controls sit in a run control submenu of Tools → Piwi, the status tooltips say where another person's run in progress comes from, and the failures view says each state alike in VS Code and JetBrains IDEs.
 
 ### Features
 
-* **app:** dock the local runs tray under the page, its runs listed beside the run shown ([65d24a8](https://github.com/PiwiTests/piwi/commit/65d24a8071271b337d4f49bdf48a7fa99efe3f97))
-* **app:** dock the local runs tray under the page, its runs listed beside the run shown ([f65f534](https://github.com/PiwiTests/piwi/commit/f65f53492de7e2387af1fef194168fa96bafd396))
-* **app:** hold a failing CI test for its controllers, and its plan ([44abbec](https://github.com/PiwiTests/piwi/commit/44abbecd8c16144ce3e0147e79ec037dc1a64afe))
-* **app:** hold a failing CI test for its controllers, and let it go ([6866d65](https://github.com/PiwiTests/piwi/commit/6866d6573ef5250a1d804b730a5b0f26aa6a49bb))
-* **app:** hold a failing CI test for its controllers, with Let it go on the run page ([1b733e3](https://github.com/PiwiTests/piwi/commit/1b733e333c2464c4d53d233091cedfe0cdda271c))
-* **app:** let a controller pause, resume and end a CI test from its watch ([a3c11be](https://github.com/PiwiTests/piwi/commit/a3c11be402d4c8bc13ee687b0e15f59254863664))
-* **app:** let a controller pause, resume and end a watched CI test from the run page ([98ea708](https://github.com/PiwiTests/piwi/commit/98ea708daebe4113d66803dfb651309ac70b179e))
-* **app:** list what an ended local run failed on, in the desktop app and piwi runner ([0b0b42c](https://github.com/PiwiTests/piwi/commit/0b0b42c3242273c19c3a272c6cd82c1c8ad87da1))
-* **app:** serve MCP 2026-07-28 clients and answer MCP notifications with 202 ([fc549d5](https://github.com/PiwiTests/piwi/commit/fc549d5178bd335f09987008e3ce5a1e4ece44d7)), closes [#1579](https://github.com/PiwiTests/piwi/issues/1579) [#1580](https://github.com/PiwiTests/piwi/issues/1580) [#1581](https://github.com/PiwiTests/piwi/issues/1581)
-* **app:** serve MCP 2026-07-28 clients, and accept OAuth client ID metadata documents ([d575f81](https://github.com/PiwiTests/piwi/commit/d575f8196872575a0f7cf4b31c67d83e14bd2869))
-* **app:** tell a controller's watch of a live run that it counts as one ([59433d1](https://github.com/PiwiTests/piwi/commit/59433d16971ab9a83dba3e02123a3a4c856d38f7))
-* **app:** tell the run page whether a CI worker takes a Pause now ([61218ca](https://github.com/PiwiTests/piwi/commit/61218ca9f2fabd5731b53ac29e582b489e382f1f))
-* **auth:** accept OAuth client ID metadata documents for MCP clients ([ab2b5ff](https://github.com/PiwiTests/piwi/commit/ab2b5ff5c4c0d39e7c6c28b4cb80444a17a4dedb)), closes [#1582](https://github.com/PiwiTests/piwi/issues/1582)
-* **demo:** play a CI test a controller pauses, resumes or ends in the simulator ([ce87f2d](https://github.com/PiwiTests/piwi/commit/ce87f2d988f70c59a6110b96a10bb7ee7b8c46e6))
-* **demo:** play a held CI failure in the simulator ([464397d](https://github.com/PiwiTests/piwi/commit/464397d760e4a61be144efbfe8b97ee5d51a67ce))
-* **desktop:** carry MCP 2026-07-28 requests through the stdio bridge ([58492a4](https://github.com/PiwiTests/piwi/commit/58492a4bc76eb20549309d7f99065e31a236d78e)), closes [#1583](https://github.com/PiwiTests/piwi/issues/1583)
-* **desktop:** pop a whole local run out into its own window ([fa0100f](https://github.com/PiwiTests/piwi/commit/fa0100f696d1fc1af37f10fc7958d490af31b231))
-* **desktop:** pop a whole local run out into its own window ([f995bd3](https://github.com/PiwiTests/piwi/commit/f995bd3f116d17380646be81ad4a02a061ceeae9))
-* **desktop:** show piwi runner's runs in the dashboard's runs panel, the list beside the run shown ([38e72a5](https://github.com/PiwiTests/piwi/commit/38e72a58803d8fc842d5d5a6d358b793942401e1))
-* **desktop:** show piwi runner's runs in the dashboard's runs panel, the list beside the run shown ([367fcb3](https://github.com/PiwiTests/piwi/commit/367fcb390c1e777a0bd33820df504f7815e09c65))
-* **extension:** pause, resume and end a CI test from the Runs window ([77bc890](https://github.com/PiwiTests/piwi/commit/77bc890519996433635941d97e155055f0646305))
-* **extension:** read and word a CI lane's waiting or dropped Pause in the run model ([1c43f41](https://github.com/PiwiTests/piwi/commit/1c43f410f93be05ac82266538b7f14d8718ddf41))
-* **extension:** read and word a CI test held for its controllers in the run model ([9b1965b](https://github.com/PiwiTests/piwi/commit/9b1965b83e7b3dea4a86d5148104a3c91df4ffe4))
-* **extension:** read and word a CI test paused for its controllers in the run model ([d167bf9](https://github.com/PiwiTests/piwi/commit/d167bf9c213f2a447fff59f8986171c0121b973c))
-* **extension:** show a held CI failure in the Runs window, with Let it go ([ff30996](https://github.com/PiwiTests/piwi/commit/ff30996a6fda8ab53c206affed5eccad03d2c9a9))
-* **ide:** hold each failures view state to one golden file, alike in both editors ([a366664](https://github.com/PiwiTests/piwi/commit/a366664c93a4769d75e1e59113886f821a34b5a0))
-* **ide:** pause, resume and end a CI test from the editors and the Runs window ([19f4273](https://github.com/PiwiTests/piwi/commit/19f42732034c2b3c69f7b65ee5461faf5b3f66ec))
-* **ide:** pause, resume and end a CI test from the worker panel and the Worker tab ([2a767de](https://github.com/PiwiTests/piwi/commit/2a767de63d76aff261e45e38ff1c0fdb94051c99))
-* **ide:** put a run's controls in a run control submenu of Tools → Piwi ([470eb2b](https://github.com/PiwiTests/piwi/commit/470eb2b86fbd19d659bcbbafe2f2b1fd66698a84))
-* **ide:** put a run's controls in a run control submenu of Tools → Piwi ([869c08a](https://github.com/PiwiTests/piwi/commit/869c08a7e6a6ee725ea4e462767b3dd96e2606ae))
-* **ide:** say a run with no failure alike in both editors, and hold the view's states to one golden ([17eac17](https://github.com/PiwiTests/piwi/commit/17eac17ed421ba33aa57a6d112fda297c8c9b931))
-* **ide:** say where another person's run in progress comes from in the status tooltips ([c665b94](https://github.com/PiwiTests/piwi/commit/c665b949805463977457e4aa87915c92baef6ee6))
-* **ide:** say where another person's run in progress comes from in the status tooltips ([eb8865c](https://github.com/PiwiTests/piwi/commit/eb8865cc22d185bb0fef3850ea92124e588e460f))
-* **ide:** serve MCP 2026-07-28 and 2025-11-25 clients beside the legacy ones ([67b77c1](https://github.com/PiwiTests/piwi/commit/67b77c18814cea9d16e91a980c803ae75a51fe49))
-* **ide:** show a held CI failure in the editors and the Runs window, with Let it go ([04a1412](https://github.com/PiwiTests/piwi/commit/04a141292a7e7180d56bef2cacf030a448641cc7))
-* **ide:** show a held CI failure in the worker panel and the Worker tab, with Let it go ([96cb701](https://github.com/PiwiTests/piwi/commit/96cb70197c8fbda22e49789925b5deb6c2387074))
-* **reporter:** hold a failing CI test while a controller watches its worker ([9b9a854](https://github.com/PiwiTests/piwi/commit/9b9a854a418725d70e9e5a2e1754f74e3fc616bb))
-* **reporter:** let piwi mcp answer initialize with MCP 2025-11-25 ([b4ae290](https://github.com/PiwiTests/piwi/commit/b4ae290794dee2e413ef37bc45b4744a0a103d59)), closes [#1581](https://github.com/PiwiTests/piwi/issues/1581)
-* **reporter:** pause a CI test at its next call for the controllers watching it ([415d13f](https://github.com/PiwiTests/piwi/commit/415d13f89ac2af0c93b137e04c03d11f866f4f68))
-* **ui:** pause, resume and end a CI test from the run page's lane panel ([2736ec9](https://github.com/PiwiTests/piwi/commit/2736ec99da3988ce3283c287b1f1a341a0fb4d6b))
-* **ui:** show a held CI failure on the run page, with Let it go ([3ab64ce](https://github.com/PiwiTests/piwi/commit/3ab64ceccbac5a077cab8bf41cf8a0b0908e24f5))
+#### Hold a failing CI test
 
+- **app:** hold a failing CI test for its controllers until Let it go on the run page, with its design record ([44abbec](https://github.com/PiwiTests/piwi/commit/44abbecd8c16144ce3e0147e79ec037dc1a64afe), [6866d65](https://github.com/PiwiTests/piwi/commit/6866d6573ef5250a1d804b730a5b0f26aa6a49bb), [1b733e3](https://github.com/PiwiTests/piwi/commit/1b733e333c2464c4d53d233091cedfe0cdda271c))
+- **reporter:** hold a failing CI test while a controller watches its worker ([9b9a854](https://github.com/PiwiTests/piwi/commit/9b9a854a418725d70e9e5a2e1754f74e3fc616bb))
+- **app:** tell a controller's watch of a live run that it counts as one ([59433d1](https://github.com/PiwiTests/piwi/commit/59433d16971ab9a83dba3e02123a3a4c856d38f7))
+- **ui:** show a held CI failure on the run page, with Let it go ([3ab64ce](https://github.com/PiwiTests/piwi/commit/3ab64ceccbac5a077cab8bf41cf8a0b0908e24f5))
+- **ide:** show a held CI failure in the worker panel and the Worker tab of the editors, and in the Runs window, with Let it go ([04a1412](https://github.com/PiwiTests/piwi/commit/04a141292a7e7180d56bef2cacf030a448641cc7), [96cb701](https://github.com/PiwiTests/piwi/commit/96cb70197c8fbda22e49789925b5deb6c2387074))
+- **extension:** show a held CI failure in the Runs window, with Let it go ([ff30996](https://github.com/PiwiTests/piwi/commit/ff30996a6fda8ab53c206affed5eccad03d2c9a9))
+- **extension:** read and word a CI test held for its controllers in the run model ([9b1965b](https://github.com/PiwiTests/piwi/commit/9b1965b83e7b3dea4a86d5148104a3c91df4ffe4))
+- **demo:** play a held CI failure in the simulator ([464397d](https://github.com/PiwiTests/piwi/commit/464397d760e4a61be144efbfe8b97ee5d51a67ce))
+
+#### Pause a CI test
+
+- **reporter:** pause a CI test at its next call for the controllers watching it ([415d13f](https://github.com/PiwiTests/piwi/commit/415d13f89ac2af0c93b137e04c03d11f866f4f68))
+- **app:** let a controller pause, resume and end a watched CI test from its watch and the run page ([a3c11be](https://github.com/PiwiTests/piwi/commit/a3c11be402d4c8bc13ee687b0e15f59254863664), [98ea708](https://github.com/PiwiTests/piwi/commit/98ea708daebe4113d66803dfb651309ac70b179e))
+- **app:** tell the run page whether a CI worker takes a Pause now ([61218ca](https://github.com/PiwiTests/piwi/commit/61218ca9f2fabd5731b53ac29e582b489e382f1f))
+- **ui:** pause, resume and end a CI test from the run page's lane panel ([2736ec9](https://github.com/PiwiTests/piwi/commit/2736ec99da3988ce3283c287b1f1a341a0fb4d6b))
+- **ide:** pause, resume and end a CI test from the worker panel and the Worker tab of the editors, and from the Runs window ([19f4273](https://github.com/PiwiTests/piwi/commit/19f42732034c2b3c69f7b65ee5461faf5b3f66ec), [2a767de](https://github.com/PiwiTests/piwi/commit/2a767de63d76aff261e45e38ff1c0fdb94051c99))
+- **extension:** pause, resume and end a CI test from the Runs window ([77bc890](https://github.com/PiwiTests/piwi/commit/77bc890519996433635941d97e155055f0646305))
+- **extension:** read and word a CI test paused for its controllers in the run model ([d167bf9](https://github.com/PiwiTests/piwi/commit/d167bf9c213f2a447fff59f8986171c0121b973c))
+- **extension:** read and word a CI lane's waiting or dropped Pause in the run model ([1c43f41](https://github.com/PiwiTests/piwi/commit/1c43f410f93be05ac82266538b7f14d8718ddf41))
+- **demo:** play a CI test a controller pauses, resumes or ends in the simulator ([ce87f2d](https://github.com/PiwiTests/piwi/commit/ce87f2d988f70c59a6110b96a10bb7ee7b8c46e6))
+
+#### MCP 2026-07-28
+
+- **app, auth:** serve MCP 2026-07-28 clients, answer MCP notifications with `202`, and accept OAuth client ID metadata documents for MCP clients (closes [#1579](https://github.com/PiwiTests/piwi/issues/1579) [#1580](https://github.com/PiwiTests/piwi/issues/1580) [#1581](https://github.com/PiwiTests/piwi/issues/1581) [#1582](https://github.com/PiwiTests/piwi/issues/1582)) ([fc549d5](https://github.com/PiwiTests/piwi/commit/fc549d5178bd335f09987008e3ce5a1e4ece44d7), [ab2b5ff](https://github.com/PiwiTests/piwi/commit/ab2b5ff5c4c0d39e7c6c28b4cb80444a17a4dedb), [d575f81](https://github.com/PiwiTests/piwi/commit/d575f8196872575a0f7cf4b31c67d83e14bd2869))
+- **desktop:** carry MCP 2026-07-28 requests through the stdio bridge (closes [#1583](https://github.com/PiwiTests/piwi/issues/1583)) ([58492a4](https://github.com/PiwiTests/piwi/commit/58492a4bc76eb20549309d7f99065e31a236d78e))
+- **ide:** serve MCP 2026-07-28 and 2025-11-25 clients beside the legacy ones ([67b77c1](https://github.com/PiwiTests/piwi/commit/67b77c18814cea9d16e91a980c803ae75a51fe49))
+- **reporter:** let `piwi mcp` answer `initialize` with MCP 2025-11-25 (closes [#1581](https://github.com/PiwiTests/piwi/issues/1581)) ([b4ae290](https://github.com/PiwiTests/piwi/commit/b4ae290794dee2e413ef37bc45b4744a0a103d59))
+
+#### Local runs
+
+- **app:** dock the local runs tray under the page, its runs listed beside the run shown ([65d24a8](https://github.com/PiwiTests/piwi/commit/65d24a8071271b337d4f49bdf48a7fa99efe3f97), [f65f534](https://github.com/PiwiTests/piwi/commit/f65f53492de7e2387af1fef194168fa96bafd396))
+- **desktop:** show Piwi Runner's runs in the dashboard's runs panel, the list beside the run shown ([38e72a5](https://github.com/PiwiTests/piwi/commit/38e72a58803d8fc842d5d5a6d358b793942401e1), [367fcb3](https://github.com/PiwiTests/piwi/commit/367fcb390c1e777a0bd33820df504f7815e09c65))
+- **desktop:** pop a whole local run out into its own window ([fa0100f](https://github.com/PiwiTests/piwi/commit/fa0100f696d1fc1af37f10fc7958d490af31b231), [f995bd3](https://github.com/PiwiTests/piwi/commit/f995bd3f116d17380646be81ad4a02a061ceeae9))
+- **app:** list what an ended local run failed on, in the desktop app and Piwi Runner ([0b0b42c](https://github.com/PiwiTests/piwi/commit/0b0b42c3242273c19c3a272c6cd82c1c8ad87da1))
+
+#### Editors
+
+- **ide:** put a run's controls in a run control submenu of Tools → Piwi ([470eb2b](https://github.com/PiwiTests/piwi/commit/470eb2b86fbd19d659bcbbafe2f2b1fd66698a84), [869c08a](https://github.com/PiwiTests/piwi/commit/869c08a7e6a6ee725ea4e462767b3dd96e2606ae))
+- **ide:** say where another person's run in progress comes from in the status tooltips ([c665b94](https://github.com/PiwiTests/piwi/commit/c665b949805463977457e4aa87915c92baef6ee6), [eb8865c](https://github.com/PiwiTests/piwi/commit/eb8865cc22d185bb0fef3850ea92124e588e460f))
+- **ide:** say a run with no failure alike in both editors, and hold each failures view state to one golden file ([a366664](https://github.com/PiwiTests/piwi/commit/a366664c93a4769d75e1e59113886f821a34b5a0), [17eac17](https://github.com/PiwiTests/piwi/commit/17eac17ed421ba33aa57a6d112fda297c8c9b931))
 
 ### Bug Fixes
 
-* **app:** fix what the review of the docked local runs tray found ([cc9b477](https://github.com/PiwiTests/piwi/commit/cc9b477e85340ab51c64b2d579fd325c1eff2c62))
-* **app:** keep one Pause of a CI worker at a time, named by who asked it ([d9cb8cf](https://github.com/PiwiTests/piwi/commit/d9cb8cf102bb824a4613edd53c3965dba4c1dd6c))
-* **app:** keep the /mcp page redirect for a browser's GET ([e888c77](https://github.com/PiwiTests/piwi/commit/e888c77d26f0f04f5f01a01a7b0adeb63171853c))
-* **app:** keep the assistant's listen stream open, and answer the GET after MCP notifications ([9dda4ea](https://github.com/PiwiTests/piwi/commit/9dda4eafa6c9ba7c694664f870abe13715257e08))
-* **app:** let a hold go as its run's live view ends, and read the watcher's role at each change ([d3d1575](https://github.com/PiwiTests/piwi/commit/d3d1575fbb1502b4bc1de49e30988327c799d56f))
-* **app:** stamp each change of a CI worker's pause state with a sequence ([e180b51](https://github.com/PiwiTests/piwi/commit/e180b51cdcf72f65b2bd7a51b68f5570b110f597))
-* **auth:** make client ID metadata documents opt-in and bound their fetch ([347c2fb](https://github.com/PiwiTests/piwi/commit/347c2fb50a3714711cf821eb664be76f2d6572b8)), closes [#1582](https://github.com/PiwiTests/piwi/issues/1582)
-* **demo:** fail a simulated CI test ended from Piwi, and take Pauses as the instance does ([598d408](https://github.com/PiwiTests/piwi/commit/598d40801136715b73734d254df368c5f71f2e3c))
-* **demo:** hold a simulated CI failure only as the instance would ([97643e8](https://github.com/PiwiTests/piwi/commit/97643e810bd61ff23f6426d3b39491e33bf6f937))
-* **desktop:** fix what the review of the run window found ([1750410](https://github.com/PiwiTests/piwi/commit/1750410913cda4add79e596951a3e790095711cf))
-* **desktop:** fix what the review of the shared runs panel found ([3b4cbba](https://github.com/PiwiTests/piwi/commit/3b4cbba21488a0ab4ae983f46e2ad50274bbb083))
-* **docs:** answer moved docs URLs with redirect pages instead of a 404 ([daf2966](https://github.com/PiwiTests/piwi/commit/daf2966679524342d553c1de973d393d630750c6))
-* **docs:** redirect moved directory URLs and keep the 404 page on fixed paths ([41abf87](https://github.com/PiwiTests/piwi/commit/41abf873122a6e082f877f365b9260bf74228183))
-* **extension:** ask Let it go once per CI hold, and name it as the one thing that steers a CI run ([fbe809e](https://github.com/PiwiTests/piwi/commit/fbe809e7ed955c853bee27fab97a75b7d1c65991))
-* **extension:** forget a CI hold whose worker left while the run's stream was closed ([4294be1](https://github.com/PiwiTests/piwi/commit/4294be1e358f408fba0edb892e3f274e58267134))
-* **extension:** keep a CI lane's controls and their answer in step with its state ([b246c44](https://github.com/PiwiTests/piwi/commit/b246c4464f2a42bd09da2bc4a081821570d70302))
-* **ide:** answer MCP subscriptions/listen, and refuse an empty batch ([205e32f](https://github.com/PiwiTests/piwi/commit/205e32f4dc538571e398a8f51eb9a97a2e1c305b)), closes [#1581](https://github.com/PiwiTests/piwi/issues/1581)
-* **ide:** forget a CI hold as the run's stream opens again ([94a5745](https://github.com/PiwiTests/piwi/commit/94a5745cd93caee4f921a6da5a1b7b2e79e85063))
-* **ide:** let the latest change tell the JetBrains listeners, so a lost call blocks no redraw ([9deb255](https://github.com/PiwiTests/piwi/commit/9deb255591e1cdd97d0879d048d8231c968ff630))
-* **ide:** name a bug report's run as its test, and keep the proposal's headings whole ([7dabf9b](https://github.com/PiwiTests/piwi/commit/7dabf9b30141c4db056e0efd2ba0cd4eabb3f1ac))
-* **ide:** name a CI lane's state by its test and pause sequence, and drop a stale answer ([caf5846](https://github.com/PiwiTests/piwi/commit/caf584651fca7bd8f7eca819693a1acf48d9d6e3))
-* **ide:** put no project after a read and a run to come, and keep the shell's key out of nightly ([43f7022](https://github.com/PiwiTests/piwi/commit/43f7022452184341a4ef61e50dd4e719680a7a96))
-* **ide:** queue the JetBrains listeners once per burst again, and again for a call left waiting ([b806148](https://github.com/PiwiTests/piwi/commit/b806148479efc3e568eeaf89bf5bd09481f9aa52))
-* **ide:** say an instance that refused the key or found no project in the failures view ([1520146](https://github.com/PiwiTests/piwi/commit/152014605db9bab2f98d8b3b3a52e56dc2021d85))
-* **ide:** say an instance that refused the key or found no project in the failures view ([cffc787](https://github.com/PiwiTests/piwi/commit/cffc787385f9032ff65677a6cdc2d10506599df2)), closes [#1602](https://github.com/PiwiTests/piwi/issues/1602)
-* **ide:** send Let it go's words with a held CI failure, open its place, and ask it once per hold ([df69c42](https://github.com/PiwiTests/piwi/commit/df69c422211c644e12daa657e1df373d91df3b8f))
-* **ide:** show each failures view state's links under its sentence in VS Code ([dbb600e](https://github.com/PiwiTests/piwi/commit/dbb600ef264d071936330d96c01e5ce3357bc67e))
-* **ide:** show the run control submenu whenever one of its entries applies ([258deef](https://github.com/PiwiTests/piwi/commit/258deef1e3f16d4c1a96e7c734a2a9679d2698b4))
-* **reporter:** end a CI hold as the run's live view goes, and hold one without the page fixture ([0454dec](https://github.com/PiwiTests/piwi/commit/0454dec150a9822c0d648f24e9e50107852e5dec))
-* **reporter:** fail a CI test ended from Piwi at its stop, and say why a Pause is dropped ([2312f32](https://github.com/PiwiTests/piwi/commit/2312f32b54a1c34f701ef97c673a3ee6ca7d46d9))
-* **reporter:** hide a known value's start at a shortened text's cut mark ([8ae35e5](https://github.com/PiwiTests/piwi/commit/8ae35e503c57d7115d50a766d9cda6be82d33b42))
-* **reporter:** hide known values found together and starts before any cut mark ([a8b8411](https://github.com/PiwiTests/piwi/commit/a8b841113da1d395ed0c30d097f5b9124d3f0276))
-* **reporter:** hide the attempt's known values in every call title a worker sends ([fda3b37](https://github.com/PiwiTests/piwi/commit/fda3b3758271b96f878c39c46c40c74315f029f9))
-* **reporter:** hide the attempt's known values once in every title, locator and error a worker sends ([1580bd1](https://github.com/PiwiTests/piwi/commit/1580bd1dc1b4d858334583715b1b6a4e5a4aa5b9))
-* **reporter:** hide the attempt's known values once, as each title, locator and error is sent ([589858d](https://github.com/PiwiTests/piwi/commit/589858d6d4457d24fdba524241a73e98816b5812))
-* **reporter:** hide the start of a known secret at the end of a cut text ([8de80f2](https://github.com/PiwiTests/piwi/commit/8de80f24d3ebfdc973c91e6ca817ff789b0c173d))
-* **reporter:** keep an agent's call event from failing the user's call ([b8fe40c](https://github.com/PiwiTests/piwi/commit/b8fe40cda69c9518347230bf28b8425b9e52a843))
-* **reporter:** name a running line's call by the runner's step title ([9b435ec](https://github.com/PiwiTests/piwi/commit/9b435ec461588c872d8943c3b08002c9e7dbf2bc))
-* **reporter:** name a running line's call by the runner's step title ([1814e8c](https://github.com/PiwiTests/piwi/commit/1814e8c007f9abac236ab1ba1e3a7b100db1c0a5)), closes [#1564](https://github.com/PiwiTests/piwi/issues/1564)
-* **reporter:** scale a view's own images in the mask, not through DevTools ([25ba343](https://github.com/PiwiTests/piwi/commit/25ba34359f04b66229ca06218c08ec9116a64712))
-* **reporter:** show a still page in the live view when no frame of it went ([d4c9db2](https://github.com/PiwiTests/piwi/commit/d4c9db257acd9b5a7c5b06501b114a455eef3329))
-* **reporter:** tell an image's length at the size it goes at ([ec063e8](https://github.com/PiwiTests/piwi/commit/ec063e8752dd98ebe4f996402e1e594d05f4b118))
-* **ui:** decide a test's stop once for its row and its lane panel ([a73f6b7](https://github.com/PiwiTests/piwi/commit/a73f6b79f53675e6483936d4cd33bab271d3dad4))
-* **ui:** keep Follow what needs attention on a held lane, and show its newest worker's hold ([7410a25](https://github.com/PiwiTests/piwi/commit/7410a256842c6a596d00aa8b37e5d47669ca988b))
-* **ui:** say a CI lane's waiting or dropped Pause, and that End the test fails the test ([3ddbfda](https://github.com/PiwiTests/piwi/commit/3ddbfdafb9a69974a72f8a6829acafc5b8cbfd7b))
-* **ui:** say a held CI failure once in the lane panel ([44a2077](https://github.com/PiwiTests/piwi/commit/44a20771dd002143ec29d6763d01a19881a846f7))
-* **ui:** say a paused test's stop in its lane panel, as its row does ([f662eb1](https://github.com/PiwiTests/piwi/commit/f662eb1410824e20cc279b4bdb99ac6a622447f6))
-* **ui:** say the lane's stop in the lane panel instead of its call's running time ([312032c](https://github.com/PiwiTests/piwi/commit/312032c4e439ee68f5310def44a128b311755ead)), closes [#1567](https://github.com/PiwiTests/piwi/issues/1567)
-* **ui:** wrap the narrow runs select's label instead of cutting it ([1c33b24](https://github.com/PiwiTests/piwi/commit/1c33b24ac0f397b037e8d0784081aae00be480d8))
+#### CI holds and pauses
 
+- **app:** keep one Pause of a CI worker at a time, named by who asked it ([d9cb8cf](https://github.com/PiwiTests/piwi/commit/d9cb8cf102bb824a4613edd53c3965dba4c1dd6c))
+- **app:** stamp each change of a CI worker's pause state with a sequence ([e180b51](https://github.com/PiwiTests/piwi/commit/e180b51cdcf72f65b2bd7a51b68f5570b110f597))
+- **app:** let a hold go as its run's live view ends, and read the watcher's role at each change ([d3d1575](https://github.com/PiwiTests/piwi/commit/d3d1575fbb1502b4bc1de49e30988327c799d56f))
+- **reporter:** end a CI hold as the run's live view goes, and hold one without the page fixture ([0454dec](https://github.com/PiwiTests/piwi/commit/0454dec150a9822c0d648f24e9e50107852e5dec))
+- **reporter:** fail a CI test ended from Piwi at its stop, and say why a Pause is dropped ([2312f32](https://github.com/PiwiTests/piwi/commit/2312f32b54a1c34f701ef97c673a3ee6ca7d46d9))
+- **ui:** say a CI lane's waiting or dropped Pause, and that End the test fails the test ([3ddbfda](https://github.com/PiwiTests/piwi/commit/3ddbfdafb9a69974a72f8a6829acafc5b8cbfd7b))
+- **ui:** say a held CI failure once in the lane panel ([44a2077](https://github.com/PiwiTests/piwi/commit/44a20771dd002143ec29d6763d01a19881a846f7))
+- **ui:** keep Follow what needs attention on a held lane, and show its newest worker's hold ([7410a25](https://github.com/PiwiTests/piwi/commit/7410a256842c6a596d00aa8b37e5d47669ca988b))
+- **ui:** decide a test's stop once for its row and its lane panel ([a73f6b7](https://github.com/PiwiTests/piwi/commit/a73f6b79f53675e6483936d4cd33bab271d3dad4))
+- **ui:** say a paused test's stop in its lane panel, as its row does ([f662eb1](https://github.com/PiwiTests/piwi/commit/f662eb1410824e20cc279b4bdb99ac6a622447f6))
+- **ui:** say the lane's stop in the lane panel instead of its call's running time (closes [#1567](https://github.com/PiwiTests/piwi/issues/1567)) ([312032c](https://github.com/PiwiTests/piwi/commit/312032c4e439ee68f5310def44a128b311755ead))
+- **extension:** ask Let it go once per CI hold, and name it as the one thing that steers a CI run ([fbe809e](https://github.com/PiwiTests/piwi/commit/fbe809e7ed955c853bee27fab97a75b7d1c65991))
+- **extension:** forget a CI hold whose worker left while the run's stream was closed ([4294be1](https://github.com/PiwiTests/piwi/commit/4294be1e358f408fba0edb892e3f274e58267134))
+- **extension:** keep a CI lane's controls and their answer in step with its state ([b246c44](https://github.com/PiwiTests/piwi/commit/b246c4464f2a42bd09da2bc4a081821570d70302))
+- **ide:** send Let it go's words with a held CI failure, open its place, and ask it once per hold ([df69c42](https://github.com/PiwiTests/piwi/commit/df69c422211c644e12daa657e1df373d91df3b8f))
+- **ide:** forget a CI hold as the run's stream opens again ([94a5745](https://github.com/PiwiTests/piwi/commit/94a5745cd93caee4f921a6da5a1b7b2e79e85063))
+- **ide:** name a CI lane's state by its test and pause sequence, and drop a stale answer ([caf5846](https://github.com/PiwiTests/piwi/commit/caf584651fca7bd8f7eca819693a1acf48d9d6e3))
+- **demo:** hold a simulated CI failure only as the instance would ([97643e8](https://github.com/PiwiTests/piwi/commit/97643e810bd61ff23f6426d3b39491e33bf6f937))
+- **demo:** fail a simulated CI test ended from Piwi, and take Pauses as the instance does ([598d408](https://github.com/PiwiTests/piwi/commit/598d40801136715b73734d254df368c5f71f2e3c))
+
+#### MCP
+
+- **auth:** make client ID metadata documents opt-in and bound their fetch (closes [#1582](https://github.com/PiwiTests/piwi/issues/1582)) ([347c2fb](https://github.com/PiwiTests/piwi/commit/347c2fb50a3714711cf821eb664be76f2d6572b8))
+- **app:** keep the assistant's listen stream open, and answer the GET after MCP notifications ([9dda4ea](https://github.com/PiwiTests/piwi/commit/9dda4eafa6c9ba7c694664f870abe13715257e08))
+- **app:** keep the `/mcp` page redirect for a browser's GET ([e888c77](https://github.com/PiwiTests/piwi/commit/e888c77d26f0f04f5f01a01a7b0adeb63171853c))
+- **ide:** answer MCP `subscriptions/listen`, and refuse an empty batch (closes [#1581](https://github.com/PiwiTests/piwi/issues/1581)) ([205e32f](https://github.com/PiwiTests/piwi/commit/205e32f4dc538571e398a8f51eb9a97a2e1c305b))
+
+#### Live view and secrets
+
+- **reporter:** hide the attempt's known values once in every title, locator and error a worker sends, as each is sent ([1580bd1](https://github.com/PiwiTests/piwi/commit/1580bd1dc1b4d858334583715b1b6a4e5a4aa5b9), [589858d](https://github.com/PiwiTests/piwi/commit/589858d6d4457d24fdba524241a73e98816b5812))
+- **reporter:** hide the attempt's known values in every call title a worker sends ([fda3b37](https://github.com/PiwiTests/piwi/commit/fda3b3758271b96f878c39c46c40c74315f029f9))
+- **reporter:** hide the start of a known value at a shortened text's cut mark ([8ae35e5](https://github.com/PiwiTests/piwi/commit/8ae35e503c57d7115d50a766d9cda6be82d33b42), [8de80f2](https://github.com/PiwiTests/piwi/commit/8de80f24d3ebfdc973c91e6ca817ff789b0c173d))
+- **reporter:** hide known values found together, and starts before any cut mark ([a8b8411](https://github.com/PiwiTests/piwi/commit/a8b841113da1d395ed0c30d097f5b9124d3f0276))
+- **reporter:** name a running line's call by the runner's step title (closes [#1564](https://github.com/PiwiTests/piwi/issues/1564)) ([9b435ec](https://github.com/PiwiTests/piwi/commit/9b435ec461588c872d8943c3b08002c9e7dbf2bc), [1814e8c](https://github.com/PiwiTests/piwi/commit/1814e8c007f9abac236ab1ba1e3a7b100db1c0a5))
+- **reporter:** show a still page in the live view when no frame of it went ([d4c9db2](https://github.com/PiwiTests/piwi/commit/d4c9db257acd9b5a7c5b06501b114a455eef3329))
+- **reporter:** scale a view's own images in the mask, not through DevTools ([25ba343](https://github.com/PiwiTests/piwi/commit/25ba34359f04b66229ca06218c08ec9116a64712))
+- **reporter:** tell an image's length at the size it goes at ([ec063e8](https://github.com/PiwiTests/piwi/commit/ec063e8752dd98ebe4f996402e1e594d05f4b118))
+- **reporter:** keep an agent's call event from failing the user's call ([b8fe40c](https://github.com/PiwiTests/piwi/commit/b8fe40cda69c9518347230bf28b8425b9e52a843))
+
+#### Local runs
+
+- **app:** fix what the review of the docked local runs tray found ([cc9b477](https://github.com/PiwiTests/piwi/commit/cc9b477e85340ab51c64b2d579fd325c1eff2c62))
+- **desktop:** fix what the review of the shared runs panel found ([3b4cbba](https://github.com/PiwiTests/piwi/commit/3b4cbba21488a0ab4ae983f46e2ad50274bbb083))
+- **desktop:** fix what the review of the run window found ([1750410](https://github.com/PiwiTests/piwi/commit/1750410913cda4add79e596951a3e790095711cf))
+- **ui:** wrap the narrow runs select's label instead of cutting it ([1c33b24](https://github.com/PiwiTests/piwi/commit/1c33b24ac0f397b037e8d0784081aae00be480d8))
+
+#### Editors
+
+- **ide:** say an instance that refused the key or found no project in the failures view (closes [#1602](https://github.com/PiwiTests/piwi/issues/1602)) ([1520146](https://github.com/PiwiTests/piwi/commit/152014605db9bab2f98d8b3b3a52e56dc2021d85), [cffc787](https://github.com/PiwiTests/piwi/commit/cffc787385f9032ff65677a6cdc2d10506599df2))
+- **ide:** show each failures view state's links under its sentence in VS Code ([dbb600e](https://github.com/PiwiTests/piwi/commit/dbb600ef264d071936330d96c01e5ce3357bc67e))
+- **ide:** show the run control submenu whenever one of its entries applies ([258deef](https://github.com/PiwiTests/piwi/commit/258deef1e3f16d4c1a96e7c734a2a9679d2698b4))
+- **ide:** let the latest change tell the JetBrains listeners, so a lost call blocks no redraw ([9deb255](https://github.com/PiwiTests/piwi/commit/9deb255591e1cdd97d0879d048d8231c968ff630))
+- **ide:** queue the JetBrains listeners once per burst again, and again for a call left waiting ([b806148](https://github.com/PiwiTests/piwi/commit/b806148479efc3e568eeaf89bf5bd09481f9aa52))
+- **ide:** name a bug report's run as its test, and keep the proposal's headings whole ([7dabf9b](https://github.com/PiwiTests/piwi/commit/7dabf9b30141c4db056e0efd2ba0cd4eabb3f1ac))
+- **ide:** put no project after a read and a run to come, and keep the shell's key out of nightly ([43f7022](https://github.com/PiwiTests/piwi/commit/43f7022452184341a4ef61e50dd4e719680a7a96))
+
+#### Docs
+
+- **docs:** answer moved docs URLs with redirect pages instead of a 404 ([daf2966](https://github.com/PiwiTests/piwi/commit/daf2966679524342d553c1de973d393d630750c6))
+- **docs:** redirect moved directory URLs and keep the 404 page on fixed paths ([41abf87](https://github.com/PiwiTests/piwi/commit/41abf873122a6e082f877f365b9260bf74228183))
 
 ### Performance Improvements
 
-* **reporter:** read the attempt's known values once for a snapshot's strings ([9b5243c](https://github.com/PiwiTests/piwi/commit/9b5243c4435c9b0e129fe7fd6c3caa0bb3ba5c4c))
+- **reporter:** read the attempt's known values once for a snapshot's strings ([9b5243c](https://github.com/PiwiTests/piwi/commit/9b5243c4435c9b0e129fe7fd6c3caa0bb3ba5c4c))
+
+<!-- notes:polished -->
 
 ## [0.74.0](https://github.com/PiwiTests/piwi/compare/v0.73.0...v0.74.0) (2026-11-19)
 
+This release shows the page on the failure timeline as the trace recorded it, pairs Piwi Picker with an editor by typing a code, and rebuilds Piwi Runner's window around its runs.
+
+**Full diff:** [v0.73.0…v0.74.0](https://github.com/PiwiTests/piwi/compare/v0.73.0...v0.74.0)
+
+### ✨ Highlights
+
+- **🖼️ The page on the failure timeline** — The failure timeline shows the page beside its steps, taken from the trace's screencast, with its frames placed on the timeline's clock.
+- **🔗 Pair Piwi Picker with an editor by code** — Piwi Picker shows a code to type in VS Code or a JetBrains IDE, the editor proves it back, and both editors get a pairing panel: nothing to paste.
+- **🏃 Piwi Runner's window** — Piwi Runner's window gets a header, tabs and richer run cards, its runs split into running and finished and its settings into sections, and local runs are easier to reach and stop from the desktop app and Piwi Runner.
+- **📡 A live view that says why it shows nothing** — The live view says when a proxy holds its stream back, or when the stream brings nothing for 35 seconds, and every streamed response carries the same unbuffered headers.
 
 ### Features
 
-* **app:** list a trace's screencast frames on the timeline's clock ([ff13a44](https://github.com/PiwiTests/piwi/commit/ff13a44dd0ef68951d2d77d316f32bc73fd9c2d0))
-* **app:** make local runs easier to reach and stop, in the desktop app and piwi runner ([7c592d9](https://github.com/PiwiTests/piwi/commit/7c592d9d23712e7c5d0259430656e6939681b8b1))
-* **app:** make local runs easier to reach and stop, in the desktop app and piwi runner ([0dd7c2b](https://github.com/PiwiTests/piwi/commit/0dd7c2b8cab63eba9477ca01e9fc644bc21bd79c))
-* **desktop:** give piwi runner's window a header, tabs and richer run cards ([70ed8e2](https://github.com/PiwiTests/piwi/commit/70ed8e2ecb02fc44b776080534abb8c7a6f96239))
-* **desktop:** redesign Piwi Runner's window around its runs, with its settings in sections ([e0a2afc](https://github.com/PiwiTests/piwi/commit/e0a2afcd58853b50de8c4a255808cbbc2d0f8d12))
-* **desktop:** split piwi runner's settings into sections and its runs into running and finished ([e65266d](https://github.com/PiwiTests/piwi/commit/e65266da96e9b23f1cc92e641bb8f459e44f9090))
-* **extension:** pair with an editor from the settings by code, without pasting ([b71750d](https://github.com/PiwiTests/piwi/commit/b71750d3312f2750d61597f163b24426951fb392))
-* **extension:** show a code of Piwi Picker's own to type in the editor, and check its proof ([e8b332c](https://github.com/PiwiTests/piwi/commit/e8b332ce92a58177055950992682fd91f5146813))
-* **ide:** let Piwi Picker pair by code, with a pairing panel in both editors ([7183581](https://github.com/PiwiTests/piwi/commit/7183581e936f7634b443e648fa57a2455e142d7a))
-* **ide:** pair Piwi Picker with an editor by code, with a pairing panel in both editors ([85edd9f](https://github.com/PiwiTests/piwi/commit/85edd9fcc0020735adc2f22ce2d13a45a31946e0))
-* **ide:** type Piwi Picker's code in the editor to pair, proved back to Piwi Picker ([aeea29c](https://github.com/PiwiTests/piwi/commit/aeea29cb1e3ff99d391d4214ffb0c3175451ebcb))
-* **ui:** say when a proxy holds the live view back, and set stream headers in one place ([994af61](https://github.com/PiwiTests/piwi/commit/994af616e221f066e6782af874b3be02da36484a))
-* **ui:** say when the live view's stream brings nothing for 35 seconds ([ff7c67a](https://github.com/PiwiTests/piwi/commit/ff7c67adf843c44da3391e74f33a856b71a377d2))
-* **ui:** show a row's page beside the failure timeline's steps ([b018832](https://github.com/PiwiTests/piwi/commit/b0188328592e2d7a69fcf513a483bb2b837a98be))
-* **ui:** show the page as the trace recorded it on the failure timeline ([58ba238](https://github.com/PiwiTests/piwi/commit/58ba238ac24a9388b097e30af2e7831fa1473e97))
-* **ui:** show the page on the failure timeline, from the trace's screencast ([2568a03](https://github.com/PiwiTests/piwi/commit/2568a03bcc5c29d3d7156c3d2def3503289bc390))
-* **ui:** switch how the timeline's list shows the page, and fix the review's findings ([e291905](https://github.com/PiwiTests/piwi/commit/e2919053efdd9af635f300f92f6324de7d01f48f))
+#### The page on the failure timeline
 
+- **ui:** show the page on the failure timeline as the trace's screencast recorded it ([2568a03](https://github.com/PiwiTests/piwi/commit/2568a03bcc5c29d3d7156c3d2def3503289bc390), [58ba238](https://github.com/PiwiTests/piwi/commit/58ba238ac24a9388b097e30af2e7831fa1473e97))
+- **ui:** show a row's page beside the failure timeline's steps ([b018832](https://github.com/PiwiTests/piwi/commit/b0188328592e2d7a69fcf513a483bb2b837a98be))
+- **ui:** switch how the timeline's list shows the page, and fix the review's findings ([e291905](https://github.com/PiwiTests/piwi/commit/e2919053efdd9af635f300f92f6324de7d01f48f))
+- **app:** list a trace's screencast frames on the timeline's clock ([ff13a44](https://github.com/PiwiTests/piwi/commit/ff13a44dd0ef68951d2d77d316f32bc73fd9c2d0))
+
+#### Pairing Piwi Picker with an editor
+
+- **ide:** pair Piwi Picker with an editor by code, with a pairing panel in both editors ([7183581](https://github.com/PiwiTests/piwi/commit/7183581e936f7634b443e648fa57a2455e142d7a), [85edd9f](https://github.com/PiwiTests/piwi/commit/85edd9fcc0020735adc2f22ce2d13a45a31946e0))
+- **ide:** type Piwi Picker's code in the editor to pair, proved back to Piwi Picker ([aeea29c](https://github.com/PiwiTests/piwi/commit/aeea29cb1e3ff99d391d4214ffb0c3175451ebcb))
+- **extension:** show a code of Piwi Picker's own to type in the editor, and check its proof ([e8b332c](https://github.com/PiwiTests/piwi/commit/e8b332ce92a58177055950992682fd91f5146813))
+- **extension:** pair with an editor from the settings by code, without pasting ([b71750d](https://github.com/PiwiTests/piwi/commit/b71750d3312f2750d61597f163b24426951fb392))
+
+#### Local runs and Piwi Runner
+
+- **app:** make local runs easier to reach and stop, in the desktop app and Piwi Runner ([7c592d9](https://github.com/PiwiTests/piwi/commit/7c592d9d23712e7c5d0259430656e6939681b8b1), [0dd7c2b](https://github.com/PiwiTests/piwi/commit/0dd7c2b8cab63eba9477ca01e9fc644bc21bd79c))
+- **desktop:** give Piwi Runner's window a header, tabs and richer run cards ([70ed8e2](https://github.com/PiwiTests/piwi/commit/70ed8e2ecb02fc44b776080534abb8c7a6f96239))
+- **desktop:** redesign Piwi Runner's window around its runs, split into running and finished, with its settings in sections ([e0a2afc](https://github.com/PiwiTests/piwi/commit/e0a2afcd58853b50de8c4a255808cbbc2d0f8d12), [e65266d](https://github.com/PiwiTests/piwi/commit/e65266da96e9b23f1cc92e641bb8f459e44f9090))
+
+#### Live view
+
+- **ui:** say when a proxy holds the live view back, and set stream headers in one place ([994af61](https://github.com/PiwiTests/piwi/commit/994af616e221f066e6782af874b3be02da36484a))
+- **ui:** say when the live view's stream brings nothing for 35 seconds ([ff7c67a](https://github.com/PiwiTests/piwi/commit/ff7c67adf843c44da3391e74f33a856b71a377d2))
 
 ### Bug Fixes
 
-* **app:** fix what the review of the local runs tray found ([12df680](https://github.com/PiwiTests/piwi/commit/12df680750a8df9534853962ef422f04e7ab31dc))
-* **app:** give every streamed response the same unbuffered headers ([b7ff581](https://github.com/PiwiTests/piwi/commit/b7ff581b1ac2a0b4ba5464456845a64df2bb3540))
-* **desktop:** fix what the review of piwi runner's window found ([58df27b](https://github.com/PiwiTests/piwi/commit/58df27be69c45fc33619fce9fb90704e42b5b80d))
-* **extension:** hold pairing grants while a request waits, and tidy the Editor card ([63f382c](https://github.com/PiwiTests/piwi/commit/63f382cb67082531e3596d55ca5db259a01b0d48))
-* **extension:** reword the Editor card's drafts in German, Spanish, French and Portuguese ([e720655](https://github.com/PiwiTests/piwi/commit/e720655b37abfc3bc8b48e99e88aa9425362f421))
-* **ide:** keep a revoked connection's reason, and an instance's folders to that instance ([3020b2c](https://github.com/PiwiTests/piwi/commit/3020b2c1140bd8160b6c09195e1fe47ab9b71bca))
-* **ide:** keep a revoked connection's reason, and an instance's folders to that instance ([aa2ffc1](https://github.com/PiwiTests/piwi/commit/aa2ffc1fb64d37a31808496f3930dc2ae88b4af4))
-* **ide:** keep a Send to editor token per JetBrains product ([fbded7c](https://github.com/PiwiTests/piwi/commit/fbded7cea458e28f5ff18254977a7b3d8052474d))
-* **ide:** keep Piwi Picker's pairing to its own window, port and requests ([b8fcf74](https://github.com/PiwiTests/piwi/commit/b8fcf7419dbd2a7748d3c8c5d7e6232fc889d847))
-* **ide:** plan held requests once the shell hands folders, and keep them to their instance ([960dfbc](https://github.com/PiwiTests/piwi/commit/960dfbc0de504294e62f2c812bc0349974bb5d6c))
-* **ui:** act on the page panel's controls, and keep inline frames on a short lease ([e6cc3c3](https://github.com/PiwiTests/piwi/commit/e6cc3c37d507c77800030552e60bb381a2514401))
-* **ui:** fix what the review of the run stop and output pane found ([f8fb380](https://github.com/PiwiTests/piwi/commit/f8fb380afc23654e64893aac09cb35382d420ff7))
+- **app:** give every streamed response the same unbuffered headers ([b7ff581](https://github.com/PiwiTests/piwi/commit/b7ff581b1ac2a0b4ba5464456845a64df2bb3540))
+- **ui:** act on the page panel's controls, and keep inline frames on a short lease ([e6cc3c3](https://github.com/PiwiTests/piwi/commit/e6cc3c37d507c77800030552e60bb381a2514401))
+- **ui:** fix what the review of the run stop and output pane found ([f8fb380](https://github.com/PiwiTests/piwi/commit/f8fb380afc23654e64893aac09cb35382d420ff7))
+- **app:** fix what the review of the local runs tray found ([12df680](https://github.com/PiwiTests/piwi/commit/12df680750a8df9534853962ef422f04e7ab31dc))
+- **desktop:** fix what the review of Piwi Runner's window found ([58df27b](https://github.com/PiwiTests/piwi/commit/58df27be69c45fc33619fce9fb90704e42b5b80d))
+- **extension:** hold pairing grants while a request waits, and tidy the Editor card ([63f382c](https://github.com/PiwiTests/piwi/commit/63f382cb67082531e3596d55ca5db259a01b0d48))
+- **extension:** reword the Editor card's drafts in German, Spanish, French and Portuguese ([e720655](https://github.com/PiwiTests/piwi/commit/e720655b37abfc3bc8b48e99e88aa9425362f421))
+- **ide:** keep Piwi Picker's pairing to its own window, port and requests ([b8fcf74](https://github.com/PiwiTests/piwi/commit/b8fcf7419dbd2a7748d3c8c5d7e6232fc889d847))
+- **ide:** keep a Send to editor token per JetBrains product ([fbded7c](https://github.com/PiwiTests/piwi/commit/fbded7cea458e28f5ff18254977a7b3d8052474d))
+- **ide:** keep a revoked connection's reason, and an instance's folders to that instance ([3020b2c](https://github.com/PiwiTests/piwi/commit/3020b2c1140bd8160b6c09195e1fe47ab9b71bca), [aa2ffc1](https://github.com/PiwiTests/piwi/commit/aa2ffc1fb64d37a31808496f3930dc2ae88b4af4))
+- **ide:** plan held requests once the shell hands folders, and keep them to their instance ([960dfbc](https://github.com/PiwiTests/piwi/commit/960dfbc0de504294e62f2c812bc0349974bb5d6c))
+
+<!-- notes:polished -->
 
 ## [0.73.0](https://github.com/PiwiTests/piwi/compare/v0.72.0...v0.73.0) (2026-11-18)
 
+This release makes environments part of every project: each run's label resolves to one of the project's environments, every run Piwi starts can be for a chosen one, from the dashboard, the desktop app or an editor, and a run of a deployed environment knows the application commit it tested.
+
+**Full diff:** [v0.72.0…v0.73.0](https://github.com/PiwiTests/piwi/compare/v0.72.0...v0.73.0)
+
+### ✨ Highlights
+
+- **🌍 Environments** — A project stores its environments and resolves each run's label to one, naming environments from markers, URL patterns and the project's default, with an Environments settings page to keep them.
+- **🎯 Run for a chosen environment** — Every run Piwi starts can be for an environment: commands and requests in the dashboard, the desktop app's runs, the editors' runs, and a stored run plan, which runs in the environment it was made for.
+- **🛡️ Protected environments** — A protected environment's variables stay with managers, the desktop app and the editors confirm a run against one, and Flake Lab commands stay off it.
+- **🚀 Deployed environments** — A project gets a default environment and deployed environments: Piwi resolves a run's deployed commit, and the ASP.NET Core and Nitro instrumentation report the application's commit for the reporter to keep.
+- **🔎 Filter by environment** — Filter runs by environment key with shared environment pickers; Analytics, reports and MCP read each project's default environment.
+- **📡 Live view without the `page` fixture** — The live view follows the page of each call in a test that does not use the `page` fixture.
+- **⚡ Selection catalog on PostgreSQL** — PostgreSQL connections open with JIT compilation off, and the selection catalog query lists a project's ineligible runs once.
 
 ### Features
 
-* **app:** add environments, and pick one for every run Piwi starts ([28bbdfa](https://github.com/PiwiTests/piwi/commit/28bbdfa7c325c10baa811feba709034e84783ce1))
-* **app:** add the default environment, deployed environments, and settings that name environments ([4d351b7](https://github.com/PiwiTests/piwi/commit/4d351b7fdb279333664758563d0a3b7ff36e9487))
-* **app:** default environment, deployed environments, and settings that name environments ([223903a](https://github.com/PiwiTests/piwi/commit/223903a4fca6f97d4c62817f33dee6864b4ff686))
-* **app:** filter runs by environment key and add the shared environment pickers ([01eb850](https://github.com/PiwiTests/piwi/commit/01eb8503191c60ae5771e5f0e3385cbd8f15e22f))
-* **app:** resolve a run's deployed commit, and list environments across projects ([b5bdfcd](https://github.com/PiwiTests/piwi/commit/b5bdfcd81669109867b4197cb26cc0a48ea7b87d))
-* **app:** store a project's environments and resolve each run's label to one ([f4644ea](https://github.com/PiwiTests/piwi/commit/f4644eac550a6dd13ecbe131cffccc4bcc4d877a)), closes [#1539](https://github.com/PiwiTests/piwi/issues/1539) [#1540](https://github.com/PiwiTests/piwi/issues/1540)
-* **db:** name environments from markers, URL patterns and the project's default ([e3c44e0](https://github.com/PiwiTests/piwi/commit/e3c44e0c911bdd939cc02129f210d61c89f72070))
-* **desktop:** run the desktop app's tests for a chosen environment ([4931b8a](https://github.com/PiwiTests/piwi/commit/4931b8ad19899924813af2618f00685052813352))
-* **extension:** show the environment's name beside a URL pattern ([df3d411](https://github.com/PiwiTests/piwi/commit/df3d4115105dca33d603a94bc409c4314dcf6277))
-* **ide:** run the editors' and requested runs for a chosen environment ([974d68a](https://github.com/PiwiTests/piwi/commit/974d68a7f253757e63f9b16a8244a075ad2124d3))
-* report the application's commit from the ASP.NET Core and Nitro instrumentation ([a0a81bc](https://github.com/PiwiTests/piwi/commit/a0a81bcdf1e2e47cf8a8cc69243a6bf8fc1818cb))
-* **reporter:** follow the page of each call in the live view of a test without the page fixture ([16a864a](https://github.com/PiwiTests/piwi/commit/16a864af3523d3481fec3df225655d2bbd813d58))
-* **reporter:** follow the page of each call in the live view of a test without the page fixture ([a773a9b](https://github.com/PiwiTests/piwi/commit/a773a9bae02268ab3558ed9f3df2618b133f9502))
-* **reporter:** keep a server's application commit, and name the environment of a run plan ([af16e04](https://github.com/PiwiTests/piwi/commit/af16e0447f2f737af030495198873979d2a8b8b0))
-* **ui:** add the environments settings and an environment picker for commands and requests ([45b1b9b](https://github.com/PiwiTests/piwi/commit/45b1b9bed2b738dc8bfdda0933443365cf227abd))
+#### Environments
 
+- **app:** store a project's environments and resolve each run's label to one (closes [#1539](https://github.com/PiwiTests/piwi/issues/1539), [#1540](https://github.com/PiwiTests/piwi/issues/1540)) ([f4644ea](https://github.com/PiwiTests/piwi/commit/f4644eac550a6dd13ecbe131cffccc4bcc4d877a))
+- **app:** add environments, and pick one for every run Piwi starts ([28bbdfa](https://github.com/PiwiTests/piwi/commit/28bbdfa7c325c10baa811feba709034e84783ce1))
+- **app:** add the default environment, deployed environments, and settings that name environments ([4d351b7](https://github.com/PiwiTests/piwi/commit/4d351b7fdb279333664758563d0a3b7ff36e9487), [223903a](https://github.com/PiwiTests/piwi/commit/223903a4fca6f97d4c62817f33dee6864b4ff686))
+- **db:** name environments from markers, URL patterns and the project's default ([e3c44e0](https://github.com/PiwiTests/piwi/commit/e3c44e0c911bdd939cc02129f210d61c89f72070))
+- **ui:** add the environments settings, and an environment picker for commands and requests ([45b1b9b](https://github.com/PiwiTests/piwi/commit/45b1b9bed2b738dc8bfdda0933443365cf227abd))
+- **app:** filter runs by environment key, and add the shared environment pickers ([01eb850](https://github.com/PiwiTests/piwi/commit/01eb8503191c60ae5771e5f0e3385cbd8f15e22f))
+- **extension:** show the environment's name beside a URL pattern ([df3d411](https://github.com/PiwiTests/piwi/commit/df3d4115105dca33d603a94bc409c4314dcf6277))
+
+#### Runs for a chosen environment
+
+- **desktop:** run the desktop app's tests for a chosen environment ([4931b8a](https://github.com/PiwiTests/piwi/commit/4931b8ad19899924813af2618f00685052813352))
+- **ide:** run the editors' runs and requested runs for a chosen environment ([974d68a](https://github.com/PiwiTests/piwi/commit/974d68a7f253757e63f9b16a8244a075ad2124d3))
+
+#### Deployed commits
+
+- **app:** resolve a run's deployed commit, and list environments across projects ([b5bdfcd](https://github.com/PiwiTests/piwi/commit/b5bdfcd81669109867b4197cb26cc0a48ea7b87d))
+- report the application's commit from the ASP.NET Core and Nitro instrumentation ([a0a81bc](https://github.com/PiwiTests/piwi/commit/a0a81bcdf1e2e47cf8a8cc69243a6bf8fc1818cb))
+- **reporter:** keep a server's application commit, and name the environment of a run plan ([af16e04](https://github.com/PiwiTests/piwi/commit/af16e0447f2f737af030495198873979d2a8b8b0))
+
+#### Live view
+
+- **reporter:** follow the page of each call in the live view of a test that does not use the `page` fixture ([16a864a](https://github.com/PiwiTests/piwi/commit/16a864af3523d3481fec3df225655d2bbd813d58), [a773a9b](https://github.com/PiwiTests/piwi/commit/a773a9bae02268ab3558ed9f3df2618b133f9502))
 
 ### Bug Fixes
 
-* **app:** count a server probe's dependency only for a dependency fault the route calls ([c6c3a49](https://github.com/PiwiTests/piwi/commit/c6c3a4963fcb3d91e1757930ef2ca692d39d383f))
-* **app:** cut the mentions, issue numbers and links of run text in comments and reports ([526dbbb](https://github.com/PiwiTests/piwi/commit/526dbbb0fe7e3b3fcd4e448360c5239ef1a237b2))
-* **app:** keep protected environments' variables to managers and fix saving over discovered ones ([bc02b46](https://github.com/PiwiTests/piwi/commit/bc02b46f3c62c9f035ebc75ed1176136c74cebe5))
-* **app:** keep the text a gap's draft quotes inside its comments and strings ([613322a](https://github.com/PiwiTests/piwi/commit/613322a7e19014823ad770e5b2b4538b842a548f))
-* **app:** match a declared pattern's optional parameters in time its length bounds ([a0ecc77](https://github.com/PiwiTests/piwi/commit/a0ecc7756759519d4c7c0fc06cfabed0b81e443f))
-* **app:** quote a draft's strings with core's quoter, control characters included ([6cc235b](https://github.com/PiwiTests/piwi/commit/6cc235b92428247c8d344bd7c7265f03b7f7744c))
-* **app:** read a deployed commit only from the latest deploy, and keep filters on a run's label ([4d3a794](https://github.com/PiwiTests/piwi/commit/4d3a7945bb1839219ac0f49c042923616e1b6700))
-* **app:** read each project's default environment in Analytics, reports and MCP ([334a539](https://github.com/PiwiTests/piwi/commit/334a5395b0545c32e447bf5f548e1be8f69d792e))
-* **app:** record a probe result only as its level can produce it ([f127b33](https://github.com/PiwiTests/piwi/commit/f127b33c7ea0dbd89a50ad6e8a18436fe16b75ef))
-* **app:** render run text as written, check probe results, and bound route matching ([711f4c7](https://github.com/PiwiTests/piwi/commit/711f4c76dbfd63f7e808effffcdb87ce9caa06de))
-* **app:** render what a run wrote literally in the pull-request comment ([c60fd63](https://github.com/PiwiTests/piwi/commit/c60fd630e127dedf890173357ee789178207981d))
-* **db:** fall back from jit=off only when the server refuses it, and fail once on a network error ([13d3136](https://github.com/PiwiTests/piwi/commit/13d3136d606e767e1b0fbfa2c07e382c8862c0b0))
-* **db:** index the environment foreign keys of runs and run requests ([26f8307](https://github.com/PiwiTests/piwi/commit/26f830744cba1f80c1977baaed7b926accc22756))
-* **db:** run a SQLite statement that starts with WITH and writes nothing beside an open transaction ([88320b0](https://github.com/PiwiTests/piwi/commit/88320b0ba9cc59d10e37dd351116636b87582b44))
-* **desktop:** confirm protected environments in the shell and refuse runs that would select nothing ([acd1cf3](https://github.com/PiwiTests/piwi/commit/acd1cf3d65d8c9c463827e44dbf4260864b4f82e))
-* **ide:** keep the editors' protected runs to their confirmation and their instance ([0de0f79](https://github.com/PiwiTests/piwi/commit/0de0f7954ec90dd0388b943db261515bb3fd5850))
-* **ide:** list the tests of a spec held with other line endings, and read a title on its own line ([db8a0f6](https://github.com/PiwiTests/piwi/commit/db8a0f60d41597bb686104aebd0cbe2d4ad10ec4))
-* **ide:** name a stop's file in the JetBrains notices with pathOfUri ([990248b](https://github.com/PiwiTests/piwi/commit/990248bf552e22ba6c7f030b9f7fbe7e8375582f))
-* **ide:** open a test or a failure whose path holds a space from the JetBrains tool window ([89c5d8f](https://github.com/PiwiTests/piwi/commit/89c5d8fe6a0a4cf6cb37c186fb67039ae9018876))
-* **ide:** open a test or a failure whose path holds a space from the JetBrains tool window ([f810338](https://github.com/PiwiTests/piwi/commit/f8103381369406eca58fe677479972988fe576d3))
-* **ide:** read every file URI of the editor service with pathOfUri in the JetBrains plugin ([fab2267](https://github.com/PiwiTests/piwi/commit/fab2267ff0c23a4273ed9707be68a322f8fab694))
-* **ide:** read multi-line test calls the same way everywhere, and say why the tests tab waits ([8307848](https://github.com/PiwiTests/piwi/commit/83078486da0ee9ec82e9795f83eae45c4cd68bfb))
-* **ide:** read the service's file URIs one way in the JetBrains plugin, older Node.js included ([e8f0986](https://github.com/PiwiTests/piwi/commit/e8f0986c0eeda5276b9349d43d44b38db280f010))
-* **ide:** refresh the test tree, and read it once the editor service starts ([9b2dbe5](https://github.com/PiwiTests/piwi/commit/9b2dbe5f23fa6c47dc352a9b4af81bd0d74afa93))
-* **ide:** refresh the test tree, wait for the editor service and read multi-line test titles ([5cb5dfd](https://github.com/PiwiTests/piwi/commit/5cb5dfdbc1b0de7d38404157326593b3e021a9e1))
-* **reporter:** count each page left open over its own stretch on the timeline ([5b26810](https://github.com/PiwiTests/piwi/commit/5b268108be800a4bde255b5df76eddcb1069adcd))
-* **reporter:** count each page left open over its own stretch on the timeline ([9e00646](https://github.com/PiwiTests/piwi/commit/9e0064619f93f1f2e3a0e458e33aba1423432556))
-* **reporter:** follow waits and drop a left page's frames in the lane view ([4025d67](https://github.com/PiwiTests/piwi/commit/4025d678cb187af66e8f745f474cbce0b8460ebf))
-* **reporter:** run a stored plan in the environment it was made for ([2276a51](https://github.com/PiwiTests/piwi/commit/2276a51bf76289b7188658d53221e9ff9c101d89))
-* **reporter:** sign a server probe for the application's origin alone ([66a5f1e](https://github.com/PiwiTests/piwi/commit/66a5f1ece5ad54d171cd98a42f8b32bbd6a374cd))
-* **reporter:** sign a server probe for the origins the test names, never through a redirect ([8aca441](https://github.com/PiwiTests/piwi/commit/8aca4411d004547501b9c8cb85a618e0ee26f766))
-* take only a full commit from a .NET build version, and keep the Nitro readers' type compatible ([8847483](https://github.com/PiwiTests/piwi/commit/884748343c3ea3e63419e87b80718b4e39b162b9))
-* **ui:** keep Flake Lab commands off protected environments and fix stale picks ([247d4f6](https://github.com/PiwiTests/piwi/commit/247d4f6a1b172a8c168b908ec3fa74195a1f10e2))
-* **ui:** keep the environment settings and the project's filters in step ([732a4cd](https://github.com/PiwiTests/piwi/commit/732a4cd3360ffff53148769834b62a3fbedb8b30))
-* **ui:** line up the key and name inputs of the environment editor ([b5861f6](https://github.com/PiwiTests/piwi/commit/b5861f67a36ff0d9ba2717a80749972d3dee7abc))
+#### Environments
 
+- **app:** keep protected environments' variables to managers, and fix saving over discovered ones ([bc02b46](https://github.com/PiwiTests/piwi/commit/bc02b46f3c62c9f035ebc75ed1176136c74cebe5))
+- **desktop:** confirm protected environments in the shell, and refuse runs that would select nothing ([acd1cf3](https://github.com/PiwiTests/piwi/commit/acd1cf3d65d8c9c463827e44dbf4260864b4f82e))
+- **ide:** keep the editors' protected runs to their confirmation and their instance ([0de0f79](https://github.com/PiwiTests/piwi/commit/0de0f7954ec90dd0388b943db261515bb3fd5850))
+- **ui:** keep Flake Lab commands off protected environments, and fix stale picks ([247d4f6](https://github.com/PiwiTests/piwi/commit/247d4f6a1b172a8c168b908ec3fa74195a1f10e2))
+- **reporter:** run a stored plan in the environment it was made for ([2276a51](https://github.com/PiwiTests/piwi/commit/2276a51bf76289b7188658d53221e9ff9c101d89))
+- **app:** read each project's default environment in Analytics, reports and MCP ([334a539](https://github.com/PiwiTests/piwi/commit/334a5395b0545c32e447bf5f548e1be8f69d792e))
+- **app:** read a deployed commit only from the latest deploy, and keep filters on a run's label ([4d3a794](https://github.com/PiwiTests/piwi/commit/4d3a7945bb1839219ac0f49c042923616e1b6700))
+- take only a full commit from a .NET build version, and keep the Nitro readers' type compatible ([8847483](https://github.com/PiwiTests/piwi/commit/884748343c3ea3e63419e87b80718b4e39b162b9))
+- **ui:** keep the environment settings and the project's filters in step ([732a4cd](https://github.com/PiwiTests/piwi/commit/732a4cd3360ffff53148769834b62a3fbedb8b30))
+- **ui:** line up the key and name inputs of the environment editor ([b5861f6](https://github.com/PiwiTests/piwi/commit/b5861f67a36ff0d9ba2717a80749972d3dee7abc))
+- **db:** index the environment foreign keys of runs and run requests ([26f8307](https://github.com/PiwiTests/piwi/commit/26f830744cba1f80c1977baaed7b926accc22756))
+
+#### Probes and route matching
+
+- **app:** count a server probe's dependency only for a dependency fault the route calls ([c6c3a49](https://github.com/PiwiTests/piwi/commit/c6c3a4963fcb3d91e1757930ef2ca692d39d383f))
+- **app:** record a probe result only as its level can produce it ([f127b33](https://github.com/PiwiTests/piwi/commit/f127b33c7ea0dbd89a50ad6e8a18436fe16b75ef))
+- **reporter:** sign a server probe only for the application's origins, the ones the test names, and never through a redirect ([66a5f1e](https://github.com/PiwiTests/piwi/commit/66a5f1ece5ad54d171cd98a42f8b32bbd6a374cd), [8aca441](https://github.com/PiwiTests/piwi/commit/8aca4411d004547501b9c8cb85a618e0ee26f766))
+- **app:** match a declared pattern's optional parameters in time bounded by the pattern's length ([a0ecc77](https://github.com/PiwiTests/piwi/commit/a0ecc7756759519d4c7c0fc06cfabed0b81e443f))
+
+#### Comments, reports and drafts
+
+- **app:** render what a run wrote literally in the pull-request comment ([c60fd63](https://github.com/PiwiTests/piwi/commit/c60fd630e127dedf890173357ee789178207981d))
+- **app:** keep the mentions, issue numbers and links in run text from linking or notifying in comments and reports ([526dbbb](https://github.com/PiwiTests/piwi/commit/526dbbb0fe7e3b3fcd4e448360c5239ef1a237b2))
+- **app:** render run text as written, check probe results, and bound route matching ([711f4c7](https://github.com/PiwiTests/piwi/commit/711f4c76dbfd63f7e808effffcdb87ce9caa06de))
+- **app:** keep the text a gap's draft quotes inside its comments and strings ([613322a](https://github.com/PiwiTests/piwi/commit/613322a7e19014823ad770e5b2b4538b842a548f))
+- **app:** quote a draft's strings with core's quoter, control characters included ([6cc235b](https://github.com/PiwiTests/piwi/commit/6cc235b92428247c8d344bd7c7265f03b7f7744c))
+
+#### Database
+
+- **db:** fall back from `jit=off` only when the server refuses it, and fail once on a network error ([13d3136](https://github.com/PiwiTests/piwi/commit/13d3136d606e767e1b0fbfa2c07e382c8862c0b0))
+- **db:** run a SQLite statement that starts with `WITH` and writes nothing beside an open transaction ([88320b0](https://github.com/PiwiTests/piwi/commit/88320b0ba9cc59d10e37dd351116636b87582b44))
+
+#### Live view and timeline
+
+- **reporter:** count each page left open over its own stretch on the timeline ([5b26810](https://github.com/PiwiTests/piwi/commit/5b268108be800a4bde255b5df76eddcb1069adcd), [9e00646](https://github.com/PiwiTests/piwi/commit/9e0064619f93f1f2e3a0e458e33aba1423432556))
+- **reporter:** follow waits, and drop the frames of a page the test left, in the lane view ([4025d67](https://github.com/PiwiTests/piwi/commit/4025d678cb187af66e8f745f474cbce0b8460ebf))
+
+#### Editors
+
+- **ide:** refresh the test tree, read it once the editor service starts, and read multi-line test titles ([9b2dbe5](https://github.com/PiwiTests/piwi/commit/9b2dbe5f23fa6c47dc352a9b4af81bd0d74afa93), [5cb5dfd](https://github.com/PiwiTests/piwi/commit/5cb5dfdbc1b0de7d38404157326593b3e021a9e1))
+- **ide:** read multi-line test calls the same way everywhere, and say why the tests tab waits ([8307848](https://github.com/PiwiTests/piwi/commit/83078486da0ee9ec82e9795f83eae45c4cd68bfb))
+- **ide:** list the tests of a spec saved with other line endings, and read a title on its own line ([db8a0f6](https://github.com/PiwiTests/piwi/commit/db8a0f60d41597bb686104aebd0cbe2d4ad10ec4))
+- **ide:** open a test or a failure whose path holds a space from the JetBrains tool window ([89c5d8f](https://github.com/PiwiTests/piwi/commit/89c5d8fe6a0a4cf6cb37c186fb67039ae9018876), [f810338](https://github.com/PiwiTests/piwi/commit/f8103381369406eca58fe677479972988fe576d3))
+- **ide:** read every file URI of the editor service with `pathOfUri` in the JetBrains plugin ([fab2267](https://github.com/PiwiTests/piwi/commit/fab2267ff0c23a4273ed9707be68a322f8fab694))
+- **ide:** read the service's file URIs one way in the JetBrains plugin, older Node.js included ([e8f0986](https://github.com/PiwiTests/piwi/commit/e8f0986c0eeda5276b9349d43d44b38db280f010))
+- **ide:** name a stop's file in the JetBrains notices with `pathOfUri` ([990248b](https://github.com/PiwiTests/piwi/commit/990248bf552e22ba6c7f030b9f7fbe7e8375582f))
 
 ### Performance Improvements
 
-* **app:** keep a declared pattern's match as a chain its earlier segments share ([e68c6d1](https://github.com/PiwiTests/piwi/commit/e68c6d1375df1e061df9127fa1a27771bc76566b))
-* **db:** list a project's ineligible runs once in the selection catalog query ([035889b](https://github.com/PiwiTests/piwi/commit/035889b7d4263c44cfcafe243659d847cf527344)), closes [#1547](https://github.com/PiwiTests/piwi/issues/1547)
-* **db:** open PostgreSQL connections with JIT compilation off ([1357f48](https://github.com/PiwiTests/piwi/commit/1357f48fb3501b05f1d80f2930ca9929db0144a0)), closes [#1547](https://github.com/PiwiTests/piwi/issues/1547)
-* **db:** stop PostgreSQL from JIT-compiling the selection catalog query ([64d6d2b](https://github.com/PiwiTests/piwi/commit/64d6d2bcd267330b414e0932de87989adf096ad4))
-* **ui:** read a run's environment with the run and the project's list only when a picker opens ([185e0d2](https://github.com/PiwiTests/piwi/commit/185e0d2de1d62c21581134d83a3b3bdae572db7f))
-* **ui:** read the project's environments when Run on my machine opens ([5faea45](https://github.com/PiwiTests/piwi/commit/5faea45a35e28ff9ff0c17d12094c4be1aa7c05a))
+- **db:** open PostgreSQL connections with JIT compilation off (closes [#1547](https://github.com/PiwiTests/piwi/issues/1547)) ([1357f48](https://github.com/PiwiTests/piwi/commit/1357f48fb3501b05f1d80f2930ca9929db0144a0))
+- **db:** stop PostgreSQL from JIT-compiling the selection catalog query ([64d6d2b](https://github.com/PiwiTests/piwi/commit/64d6d2bcd267330b414e0932de87989adf096ad4))
+- **db:** list a project's ineligible runs once in the selection catalog query (closes [#1547](https://github.com/PiwiTests/piwi/issues/1547)) ([035889b](https://github.com/PiwiTests/piwi/commit/035889b7d4263c44cfcafe243659d847cf527344))
+- **app:** keep a declared pattern's match as a chain its earlier segments share ([e68c6d1](https://github.com/PiwiTests/piwi/commit/e68c6d1375df1e061df9127fa1a27771bc76566b))
+- **ui:** read a run's environment with the run, and the project's list only when a picker opens ([185e0d2](https://github.com/PiwiTests/piwi/commit/185e0d2de1d62c21581134d83a3b3bdae572db7f))
+- **ui:** read the project's environments when Run on my machine opens ([5faea45](https://github.com/PiwiTests/piwi/commit/5faea45a35e28ff9ff0c17d12094c4be1aa7c05a))
+
+<!-- notes:polished -->
 
 ## [0.72.0](https://github.com/PiwiTests/piwi/compare/v0.71.0...v0.72.0) (2026-11-17)
 
+This release keeps every secret Piwi sends as a credential, checked and logged on each use, lists every test Playwright finds in both editors' test tree, runs each spec by its whole path, on Windows too, and speaks Piwi Runner in five languages.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.71.0…v0.72.0](https://github.com/PiwiTests/piwi/compare/v0.71.0...v0.72.0)
 
-* **ai:** GET /api/settings/ai answers each role's credentialId; PUT takes credentialId beside apiKey, and a typed apiKey is saved as a credential. ResolvedAiRole holds no key until opened.
-* **app:** PATCH /api/projects/:id refuses scmToken (400) and takes scmCredentialId; PUT /api/settings/ai refuses scmToken (400) and takes scmCredentialIds. GET answers scmCredentialId and scmCredentialIds, and CredentialReference gains kind and name in place of actionName.
-* **app:** PATCH /api/projects/:id answers 400 for ciServerToken, and GET /api/projects/:id no longer returns hasCiServerToken or ciServerTokenUrl: a CI server action names a credential (credentialId) created with POST /api/credentials. A project's stored token is moved to a credential at startup.
+### ✨ Highlights
+
+- **🔐 A credential manager** — AI keys, SCM tokens, CI server credentials, Jira and Zephyr Scale tokens and the Slack tokens of instance channels are kept as credentials, checked and logged on every use, and an AI key is opened only for a call to the model; a credential's secret can also come from a `PIWI_CREDENTIAL_*` server variable.
+- **🌳 A test tree in both editors** — VS Code and JetBrains IDEs list every test Playwright finds and run any folder, spec or test by the narrowest filter Playwright takes, with a Tests tab in the JetBrains tool window.
+- **🃏 Test cards alike in both editors** — A test's card is drawn natively in JetBrains, its strip as colored bars in both editors, and a failure is said once in its line's hover.
+- **📍 Every worker's running line** — The editors mark the running line of every worker of your run, not only the watched one, from where the reporter says each call begins.
+- **🎯 Specs run by their whole path** — Desktop, editor and copied runs no longer also run specs whose path ends the same, and runs on Windows with Playwright up to 1.62 match specs by their `file:` URL.
+- **🧰 Run variables and folders** — Set a project's run variables on every run Piwi starts for it; Piwi finds a requested run's folder on this machine and helps choose the right folder when linking a project.
+- **🌐 Piwi Runner in five languages** — Piwi Runner speaks the system's language or the one chosen, its texts taken from catalogs.
+- **📜 A Changelog window** — Open the changelog from the user menu, About and the desktop app's Updates card.
+- **🎬 One recording in Piwi Picker** — Record actions and Report a bug are merged into one recording.
+- **📊 Resource tracks** — The resource tracks are colored and show their values beside the pointer's line.
+
+### ⚠ Breaking changes
+
+- **ai:** `GET /api/settings/ai` answers each role's `credentialId`; `PUT` takes `credentialId` beside `apiKey`, and a typed `apiKey` is saved as a credential. `ResolvedAiRole` holds no key until opened.
+- **app:** `PATCH /api/projects/:id` refuses `scmToken` (400) and takes `scmCredentialId`; `PUT /api/settings/ai` refuses `scmToken` (400) and takes `scmCredentialIds`. `GET` answers `scmCredentialId` and `scmCredentialIds`, and `CredentialReference` gains `kind` and `name` in place of `actionName`.
+- **app:** `PATCH /api/projects/:id` answers 400 for `ciServerToken`, and `GET /api/projects/:id` no longer returns `hasCiServerToken` or `ciServerTokenUrl`: a CI server action names a credential (`credentialId`) created with `POST /api/credentials`. A project's stored token is moved to a credential at startup.
 
 ### Features
 
-* **ai:** keep AI keys in credentials, opened only for a call to the model ([e2a29fb](https://github.com/PiwiTests/piwi/commit/e2a29fb6301bc9e3b277b72b6d082735a74ccc74))
-* **app:** a Changelog window, opened from the user menu, About and the desktop Updates card ([e0fd0ae](https://github.com/PiwiTests/piwi/commit/e0fd0aebecf665e8c679123f919b9c9f1d070553))
-* **app:** a Changelog window, opened from the user menu, About and the desktop Updates card ([96e95c6](https://github.com/PiwiTests/piwi/commit/96e95c67613a3ce7a75e8b089765f45dbe3d13eb))
-* **app:** add a credential manager for every secret Piwi sends, checked and logged on every use ([4af2cea](https://github.com/PiwiTests/piwi/commit/4af2cea6f0adf2397475378b78f36f3d493b3c02))
-* **app:** ask whether to delete a connection's or a channel's credential with it ([dfb4a32](https://github.com/PiwiTests/piwi/commit/dfb4a324c4423ad2dc938dcb40f1e88137ca2c1e))
-* **app:** carry SCM tokens as credentials, logged at each read and write ([8b7cd74](https://github.com/PiwiTests/piwi/commit/8b7cd740bca6d3fff3d161cc420a66cc92f434ce))
-* **app:** help choose the right folder when linking a project ([817f35c](https://github.com/PiwiTests/piwi/commit/817f35c4f302ef7daf0578c2c7177163c5715a19))
-* **app:** help choose the right folder when linking a project in the desktop app ([0311157](https://github.com/PiwiTests/piwi/commit/0311157df87f16aa773a9b57adcf676e81f067c2))
-* **app:** keep Jira and Zephyr Scale tokens as credentials ([1a76b92](https://github.com/PiwiTests/piwi/commit/1a76b926a1837b8a9d961cadbbc45a6568d77831))
-* **app:** read a credential's secret from a PIWI_CREDENTIAL_* server variable ([b2e8362](https://github.com/PiwiTests/piwi/commit/b2e8362886ecb182706494fe840a347f3b21494b))
-* **app:** save CI server credentials once, name them in CI actions and log every use ([45f22f7](https://github.com/PiwiTests/piwi/commit/45f22f707e459611032bd5cbb9c8c75cab46cffb))
-* **app:** set a project's run variables on every run Piwi starts for it ([262c32f](https://github.com/PiwiTests/piwi/commit/262c32feb8022504d03a2086dc2ff0ca89480ebe))
-* **app:** set a project's run variables on every run Piwi starts for it ([221578b](https://github.com/PiwiTests/piwi/commit/221578bf807b02f7d00db839840f2838da760ad6))
-* **demo:** play a running test's call log and Inspect page in the demo's lane panel ([6b531a8](https://github.com/PiwiTests/piwi/commit/6b531a8b9fe4bb39a6b411e5ce2f016cc3bdf616))
-* **demo:** play a running test's call log and Inspect page in the demo's lane panel ([41c309c](https://github.com/PiwiTests/piwi/commit/41c309c26ccbca517cadc0bd8777373fb1ad4c4f)), closes [#1505](https://github.com/PiwiTests/piwi/issues/1505)
-* **desktop:** find a requested run's folder from your own runs and the project's repository ([f4c18ac](https://github.com/PiwiTests/piwi/commit/f4c18ac231df0432f74838c122c35cd53e6b2a47))
-* **desktop:** find a requested run's folder from your own runs and the project's repository ([2c58a70](https://github.com/PiwiTests/piwi/commit/2c58a70383c0a7ab635ebca579f1961cb7d71ce4))
-* **desktop:** find a requested run's folder on this machine, in Piwi Runner and the desktop app ([2a1672d](https://github.com/PiwiTests/piwi/commit/2a1672d879b99089060e7eb6a8f320d23ae6fece))
-* **desktop:** speak piwi runner in five languages, the system's or the one chosen ([7e391b1](https://github.com/PiwiTests/piwi/commit/7e391b1dd3e9c5e3a746c894ed0f6b3c5d19a6de))
-* **desktop:** speak piwi runner in five languages, the system's or the one chosen ([32d07b0](https://github.com/PiwiTests/piwi/commit/32d07b02d3f650e15f4c1356e351b94c40455ddd))
-* **desktop:** take the run layer's and piwi runner's texts from catalogs ([78ab6ea](https://github.com/PiwiTests/piwi/commit/78ab6ea905bd9b633cc00c48b9b7ca5ee9c758cb))
-* **extension:** merge record actions and report a bug into one recording ([5d966c1](https://github.com/PiwiTests/piwi/commit/5d966c1f35681924e05c616ef40f0dd1cb3db004))
-* **extension:** merge record actions and report a bug into one recording ([b01cd39](https://github.com/PiwiTests/piwi/commit/b01cd394b9959572e21c6b9f34168af241849cc9))
-* **ide:** add a Tests tab to the JetBrains tool window, the editors' test tree ([3bbde1f](https://github.com/PiwiTests/piwi/commit/3bbde1feb216560895d9602d1860ec30811398ef))
-* **ide:** draw a test's card alike in both editors, and say a failure once in its line's hover ([43850ac](https://github.com/PiwiTests/piwi/commit/43850ac900d95cc057627f5ca74f6e7f94a073d1))
-* **ide:** draw a test's card natively in JetBrains and its strip as colored bars in both editors ([7ac3514](https://github.com/PiwiTests/piwi/commit/7ac3514d312e8fbbd3b0e3a788ad659ddb4da4b4))
-* **ide:** focus the JetBrains Tests tab's tree when shown, and expand it with the IDE's keys ([7e997b3](https://github.com/PiwiTests/piwi/commit/7e997b3aa6c44706b5504d878eda981a2f467dc9))
-* **ide:** list every test Playwright finds in both editors, and run any folder, spec or test ([e1a0951](https://github.com/PiwiTests/piwi/commit/e1a095134c4838f00bab35645310f0507862af52))
-* **ide:** list the test tree's tests with Playwright, in the editor service ([6e0553f](https://github.com/PiwiTests/piwi/commit/6e0553f07d85d209ed3e1c66dbbd977ff508a1b6))
-* **ide:** mark the running line of every worker of your run, not only the watched one ([c2f8962](https://github.com/PiwiTests/piwi/commit/c2f89628fd1215c0cc7506ced1a5e4d5f545f83a))
-* **ide:** mark the running line of every worker of your run, not only the watched one ([67976f6](https://github.com/PiwiTests/piwi/commit/67976f6527d6627f65b01e75e2a4774f78384482))
-* **ide:** run each node of the test tree by the narrowest filter Playwright takes ([4dfa764](https://github.com/PiwiTests/piwi/commit/4dfa764f1a75e70ca0e08cb2252b0a764fdd3a3e))
-* **notifications:** keep the Slack tokens of instance channels as credentials ([973690f](https://github.com/PiwiTests/piwi/commit/973690f83e734aec5059615f8099e7c7d80e8d6c))
-* **reporter:** say where each call of the running test begins, as the editor asks ([0a294df](https://github.com/PiwiTests/piwi/commit/0a294df27ad5cf07080751ae6a1625de08486fd9))
-* **reporter:** say where each call of the running test begins, as the editor asks ([a6e05f7](https://github.com/PiwiTests/piwi/commit/a6e05f7949264dd73de11e02da11a6e04ce881ff))
-* **ui:** color the resource tracks and show their values beside the pointer's line ([c6555a0](https://github.com/PiwiTests/piwi/commit/c6555a033967efa03a47539896ace482e172e5d0))
-* **ui:** color the resource tracks and show their values beside the pointer's line ([407bcfd](https://github.com/PiwiTests/piwi/commit/407bcfd02a648df910c5974b037f6db080bdf297))
+#### Credentials
 
+- **app:** add a credential manager for every secret Piwi sends, checked and logged on every use ([4af2cea](https://github.com/PiwiTests/piwi/commit/4af2cea6f0adf2397475378b78f36f3d493b3c02))
+- **ai:** keep AI keys in credentials, opened only for a call to the model ([e2a29fb](https://github.com/PiwiTests/piwi/commit/e2a29fb6301bc9e3b277b72b6d082735a74ccc74))
+- **app:** carry SCM tokens as credentials, logged at each read and write ([8b7cd74](https://github.com/PiwiTests/piwi/commit/8b7cd740bca6d3fff3d161cc420a66cc92f434ce))
+- **app:** save CI server credentials once, name them in CI actions and log every use ([45f22f7](https://github.com/PiwiTests/piwi/commit/45f22f707e459611032bd5cbb9c8c75cab46cffb))
+- **app:** keep Jira and Zephyr Scale tokens as credentials ([1a76b92](https://github.com/PiwiTests/piwi/commit/1a76b926a1837b8a9d961cadbbc45a6568d77831))
+- **notifications:** keep the Slack tokens of instance channels as credentials ([973690f](https://github.com/PiwiTests/piwi/commit/973690f83e734aec5059615f8099e7c7d80e8d6c))
+- **app:** read a credential's secret from a `PIWI_CREDENTIAL_*` server variable ([b2e8362](https://github.com/PiwiTests/piwi/commit/b2e8362886ecb182706494fe840a347f3b21494b))
+- **app:** ask whether to delete a connection's or a channel's credential with it ([dfb4a32](https://github.com/PiwiTests/piwi/commit/dfb4a324c4423ad2dc938dcb40f1e88137ca2c1e))
+
+#### Test tree in the editors
+
+- **ide:** list every test Playwright finds in both editors, and run any folder, spec or test ([e1a0951](https://github.com/PiwiTests/piwi/commit/e1a095134c4838f00bab35645310f0507862af52))
+- **ide:** list the test tree's tests with Playwright, in the editor service ([6e0553f](https://github.com/PiwiTests/piwi/commit/6e0553f07d85d209ed3e1c66dbbd977ff508a1b6))
+- **ide:** run each node of the test tree by the narrowest filter Playwright takes ([4dfa764](https://github.com/PiwiTests/piwi/commit/4dfa764f1a75e70ca0e08cb2252b0a764fdd3a3e))
+- **ide:** add a Tests tab to the JetBrains tool window, the editors' test tree ([3bbde1f](https://github.com/PiwiTests/piwi/commit/3bbde1feb216560895d9602d1860ec30811398ef))
+- **ide:** focus the JetBrains Tests tab's tree when shown, and expand it with the IDE's keys ([7e997b3](https://github.com/PiwiTests/piwi/commit/7e997b3aa6c44706b5504d878eda981a2f467dc9))
+
+#### Test cards and running lines
+
+- **ide:** draw a test's card natively in JetBrains and its strip as colored bars in both editors ([7ac3514](https://github.com/PiwiTests/piwi/commit/7ac3514d312e8fbbd3b0e3a788ad659ddb4da4b4))
+- **ide:** draw a test's card alike in both editors, and say a failure once in its line's hover ([43850ac](https://github.com/PiwiTests/piwi/commit/43850ac900d95cc057627f5ca74f6e7f94a073d1))
+- **ide:** mark the running line of every worker of your run, not only the watched one ([c2f8962](https://github.com/PiwiTests/piwi/commit/c2f89628fd1215c0cc7506ced1a5e4d5f545f83a), [67976f6](https://github.com/PiwiTests/piwi/commit/67976f6527d6627f65b01e75e2a4774f78384482))
+- **reporter:** say where each call of the running test begins, as the editor asks ([0a294df](https://github.com/PiwiTests/piwi/commit/0a294df27ad5cf07080751ae6a1625de08486fd9), [a6e05f7](https://github.com/PiwiTests/piwi/commit/a6e05f7949264dd73de11e02da11a6e04ce881ff))
+
+#### Runs Piwi starts
+
+- **app:** set a project's run variables on every run Piwi starts for it ([262c32f](https://github.com/PiwiTests/piwi/commit/262c32feb8022504d03a2086dc2ff0ca89480ebe), [221578b](https://github.com/PiwiTests/piwi/commit/221578bf807b02f7d00db839840f2838da760ad6))
+- **app:** help choose the right folder when linking a project, in the desktop app too ([817f35c](https://github.com/PiwiTests/piwi/commit/817f35c4f302ef7daf0578c2c7177163c5715a19), [0311157](https://github.com/PiwiTests/piwi/commit/0311157df87f16aa773a9b57adcf676e81f067c2))
+- **desktop:** find a requested run's folder on this machine from your own runs and the project's repository, in Piwi Runner and the desktop app ([f4c18ac](https://github.com/PiwiTests/piwi/commit/f4c18ac231df0432f74838c122c35cd53e6b2a47), [2c58a70](https://github.com/PiwiTests/piwi/commit/2c58a70383c0a7ab635ebca579f1961cb7d71ce4), [2a1672d](https://github.com/PiwiTests/piwi/commit/2a1672d879b99089060e7eb6a8f320d23ae6fece))
+
+#### Piwi Runner in five languages
+
+- **desktop:** speak Piwi Runner in five languages, the system's or the one chosen ([7e391b1](https://github.com/PiwiTests/piwi/commit/7e391b1dd3e9c5e3a746c894ed0f6b3c5d19a6de), [32d07b0](https://github.com/PiwiTests/piwi/commit/32d07b02d3f650e15f4c1356e351b94c40455ddd))
+- **desktop:** take the run layer's and Piwi Runner's texts from catalogs ([78ab6ea](https://github.com/PiwiTests/piwi/commit/78ab6ea905bd9b633cc00c48b9b7ca5ee9c758cb))
+
+#### Dashboard, demo and Piwi Picker
+
+- **app:** add a Changelog window, opened from the user menu, About and the desktop Updates card ([e0fd0ae](https://github.com/PiwiTests/piwi/commit/e0fd0aebecf665e8c679123f919b9c9f1d070553), [96e95c6](https://github.com/PiwiTests/piwi/commit/96e95c67613a3ce7a75e8b089765f45dbe3d13eb))
+- **ui:** color the resource tracks and show their values beside the pointer's line ([c6555a0](https://github.com/PiwiTests/piwi/commit/c6555a033967efa03a47539896ace482e172e5d0), [407bcfd](https://github.com/PiwiTests/piwi/commit/407bcfd02a648df910c5974b037f6db080bdf297))
+- **extension:** merge Record actions and Report a bug into one recording ([5d966c1](https://github.com/PiwiTests/piwi/commit/5d966c1f35681924e05c616ef40f0dd1cb3db004), [b01cd39](https://github.com/PiwiTests/piwi/commit/b01cd394b9959572e21c6b9f34168af241849cc9))
+- **demo:** play a running test's call log and Inspect page in the demo's lane panel (closes [#1505](https://github.com/PiwiTests/piwi/issues/1505)) ([6b531a8](https://github.com/PiwiTests/piwi/commit/6b531a8b9fe4bb39a6b411e5ce2f016cc3bdf616), [41c309c](https://github.com/PiwiTests/piwi/commit/41c309c26ccbca517cadc0bd8777373fb1ad4c4f))
 
 ### Bug Fixes
 
-* **app:** detect backend logs from their header and read them undecided without evidence ([fc344c8](https://github.com/PiwiTests/piwi/commit/fc344c8fbeb997c9fed9ef8090263d796a4b1330))
-* **app:** detect backend logs from their header and read them undecided without evidence ([a2f1ca3](https://github.com/PiwiTests/piwi/commit/a2f1ca3fa140b1ed6564feedf8c368271e96b9a1)), closes [#1482](https://github.com/PiwiTests/piwi/issues/1482)
-* **app:** import shared helpers from their own module, and fit tests to connection credentials ([9b94330](https://github.com/PiwiTests/piwi/commit/9b943304c3ca9781cd253590d0b614e68532a680))
-* **app:** index the credential foreign keys and expect the MCP re-run's API key ([99f312a](https://github.com/PiwiTests/piwi/commit/99f312a4270375cafc31d2757d864c70b23e7740))
-* **app:** keep run variables to plain values a person sees before they apply ([4e3cf82](https://github.com/PiwiTests/piwi/commit/4e3cf820110c4de8e229cc547a30c6db48943067))
-* **app:** keep the saved AI key pick, docs and tests in step with the credentials of step 3 ([2e412bd](https://github.com/PiwiTests/piwi/commit/2e412bd45190ab152ea8070a015f63208e88f905))
-* **app:** log refused dispatches and keep credential management, logs and checks consistent ([590cdb9](https://github.com/PiwiTests/piwi/commit/590cdb9a120ae261245e5e3b4eb77d77d84c786f))
-* **app:** match a copied spec's file: URL, which Windows Playwright up to 1.62 tests ([57a1efb](https://github.com/PiwiTests/piwi/commit/57a1efbb52acb540b4a5fc9b4655b0e916a87071)), closes [#1506](https://github.com/PiwiTests/piwi/issues/1506)
-* **app:** match SCM credentials to the repository's API, and import tokens safely ([b3a5cf3](https://github.com/PiwiTests/piwi/commit/b3a5cf3c4f6ec7a59b14a239f96743db4fd6e598))
-* **app:** name a spec once in a copied command, however its path's separators are written ([1959270](https://github.com/PiwiTests/piwi/commit/19592708f9c4d949683d4d7362db81ab024f7704))
-* **app:** name in the live view setting all a watched worker sends, and what the instance keeps ([e28ef83](https://github.com/PiwiTests/piwi/commit/e28ef83884cb545aa2df578dc179ee63db342645))
-* **app:** name only the Source control section's own labels in the SCM credential guide ([7ea9330](https://github.com/PiwiTests/piwi/commit/7ea933077059a2c515873559183719eb75f39d5f))
-* **app:** never rotate a shared credential, and surface a credential's refusal with its reason ([24580cd](https://github.com/PiwiTests/piwi/commit/24580cd44327433049c328a06ce9fecd34dc3db6))
-* **app:** plan server faults only after backend evidence and keep the project probe on its index ([28a8352](https://github.com/PiwiTests/piwi/commit/28a83528c95da78c6e5acb7a6c3a411f2893ff44))
-* **app:** report no disk size on S3, size the PostgreSQL pool, and match copied specs on Windows ([470254a](https://github.com/PiwiTests/piwi/commit/470254a111052a233cf03e4c1d5f89da4d09a4ff))
-* **app:** report no storage size on disk with S3, and walk no local folder for it ([699a7ff](https://github.com/PiwiTests/piwi/commit/699a7ff031b650778b6c7b46a2e78f4a47a7d17e)), closes [#1511](https://github.com/PiwiTests/piwi/issues/1511)
-* **app:** say in the live view setting that a secret the page writes as text is not masked ([f047b11](https://github.com/PiwiTests/piwi/commit/f047b1143a0d637dc4213a3c005353610c738626))
-* **app:** stop desktop, editor and copied runs from also running specs whose path ends the same ([971f8f2](https://github.com/PiwiTests/piwi/commit/971f8f2281a07fcf0dbdd0244e7e34b2f47d70c9))
-* **app:** write each spec of a copied command after a leading slash ([0f48434](https://github.com/PiwiTests/piwi/commit/0f4843451e5b5d8027a920dc429eb014e0af60b7))
-* **db:** size the PostgreSQL pool from PIWI_DATABASE_POOL_MAX or the URL's max, as a number ([2591a63](https://github.com/PiwiTests/piwi/commit/2591a634ebdf317f545f41652d92c0eca49a5141)), closes [#1512](https://github.com/PiwiTests/piwi/issues/1512)
-* **demo:** keep each attempt's Inspect pages and a view attached again; give inline frames a policy ([114bbd0](https://github.com/PiwiTests/piwi/commit/114bbd091f921a663cf103282ea43206200838fa))
-* **demo:** remove the secret fields' values from the demo's Inspect pages, as a live worker does ([f785555](https://github.com/PiwiTests/piwi/commit/f785555d042fa233f573634a5b638dee93f54cd2))
-* **desktop:** run each spec of a local run, a reproduction or a bisect by its whole path ([bd5c73d](https://github.com/PiwiTests/piwi/commit/bd5c73dd12ce6512fce34271764032dd66b04d0f))
-* **desktop:** say runner's last english texts in its language, and tie every list together ([c1bcf4a](https://github.com/PiwiTests/piwi/commit/c1bcf4ad9e73e5307a8ffc3d45dc202ac52bf711))
-* **extension:** act on the review of one recording for scenarios and bug reports ([98dbd26](https://github.com/PiwiTests/piwi/commit/98dbd269161006c3ca952c745e6af6b725955ea2))
-* **extension:** word replay and the guides for one recording, and test the layout ([ffd5cf6](https://github.com/PiwiTests/piwi/commit/ffd5cf64059521125f7bf1933026fc933e85e58e))
-* **ide:** keep a running line waiting to be told, and list the setting in the walkthrough ([1c8581a](https://github.com/PiwiTests/piwi/commit/1c8581aa5c0d19024799479fe3ba7f762391accd))
-* **ide:** let a requested run select its tests on Windows with Playwright up to 1.62 ([3c9e387](https://github.com/PiwiTests/piwi/commit/3c9e3874809cbb2a794aaf6055e989c6ce8ba003))
-* **ide:** let describe tags through a loop test's grep, and list each spec by its whole path ([deddb73](https://github.com/PiwiTests/piwi/commit/deddb73c672558d939eed8ce45295be1fcde8ea2))
-* **ide:** match a requested run's specs by their file: URL too on Windows ([c75e6a8](https://github.com/PiwiTests/piwi/commit/c75e6a8b037ca49804c66d387dda6f3bc57795db)), closes [#1498](https://github.com/PiwiTests/piwi/issues/1498)
-* **ide:** name a run by its spec when a dashboard's command writes the spec's file: URL encoding ([1707262](https://github.com/PiwiTests/piwi/commit/17072626e8eea123541209891fa022b445152181))
-* **ide:** read a test card's words as plain text, and its failure in the editor's error color ([2895821](https://github.com/PiwiTests/piwi/commit/289582185c4f8b5e915b3c8d9659ca2de7840b56))
-* **ide:** run a spec, describe block or test by its whole path from the config's folder ([aa135ee](https://github.com/PiwiTests/piwi/commit/aa135ee26955c85a8f7352f021e9d67ae007e789)), closes [#1496](https://github.com/PiwiTests/piwi/issues/1496)
-* **ide:** run a test tree folder by its whole path, and a loop's test by its spec's name and title ([e81b405](https://github.com/PiwiTests/piwi/commit/e81b405b5c1c3b3207e6ee99a9d41094778e96e4))
-* **ide:** run tests by id and saved selections by their whole paths, written by the service ([8f73e87](https://github.com/PiwiTests/piwi/commit/8f73e87531198d6146f15d0d51ee0576c8dff4ac))
-* **ide:** say a failure once in its line's hover, whichever URI form the editor sends ([a036317](https://github.com/PiwiTests/piwi/commit/a03631707189c4642d2f87e3aceeeadcd0070e54))
-* **ide:** send a file's failure and analysis diagnostics as one set, whatever its URI form ([0b7096d](https://github.com/PiwiTests/piwi/commit/0b7096d04eb3720cf83ecbfc71217788d5a3ea2d)), closes [#1489](https://github.com/PiwiTests/piwi/issues/1489)
-* **ide:** stop editor runs by location from also running specs whose path ends the same ([2b15bd4](https://github.com/PiwiTests/piwi/commit/2b15bd44535622f2d85e412efd5a81f99cc49488))
-* **ide:** write every run location in its file: URL spelling too, and let a spec's tags through ([fe396d4](https://github.com/PiwiTests/piwi/commit/fe396d472dd9e2ad234d9eb028ed39bc20ecc707))
-* **reporter:** keep one timer for a position's turn, and reset the positions with the channel ([8d4b896](https://github.com/PiwiTests/piwi/commit/8d4b8968993424c9c75f6b4e2d5c9b31783f9410))
-* **ui:** keep the pointer's line on touch and zoom, and draw it apart from the card ([23d30d6](https://github.com/PiwiTests/piwi/commit/23d30d67978cbe66e5b391a36fef4f84df4cbf45))
+#### Running specs by their whole path
 
+- **app:** stop desktop, editor and copied runs from also running specs whose path ends the same ([971f8f2](https://github.com/PiwiTests/piwi/commit/971f8f2281a07fcf0dbdd0244e7e34b2f47d70c9))
+- **ide:** stop editor runs by location from also running specs whose path ends the same ([2b15bd4](https://github.com/PiwiTests/piwi/commit/2b15bd44535622f2d85e412efd5a81f99cc49488))
+- **desktop:** run each spec of a local run, a reproduction or a bisect by its whole path ([bd5c73d](https://github.com/PiwiTests/piwi/commit/bd5c73dd12ce6512fce34271764032dd66b04d0f))
+- **ide:** run a spec, describe block or test by its whole path from the config's folder (closes [#1496](https://github.com/PiwiTests/piwi/issues/1496)) ([aa135ee](https://github.com/PiwiTests/piwi/commit/aa135ee26955c85a8f7352f021e9d67ae007e789))
+- **ide:** run a test tree folder by its whole path, and a loop's test by its spec's name and title ([e81b405](https://github.com/PiwiTests/piwi/commit/e81b405b5c1c3b3207e6ee99a9d41094778e96e4))
+- **ide:** run tests by id and saved selections by their whole paths, written by the service ([8f73e87](https://github.com/PiwiTests/piwi/commit/8f73e87531198d6146f15d0d51ee0576c8dff4ac))
+- **ide:** let describe tags through a loop test's grep, and list each spec by its whole path ([deddb73](https://github.com/PiwiTests/piwi/commit/deddb73c672558d939eed8ce45295be1fcde8ea2))
+- **ide:** write every run location in its `file:` URL spelling too, and let a spec's tags through ([fe396d4](https://github.com/PiwiTests/piwi/commit/fe396d472dd9e2ad234d9eb028ed39bc20ecc707))
+- **ide:** match a requested run's specs by their `file:` URL too on Windows (closes [#1498](https://github.com/PiwiTests/piwi/issues/1498)) ([c75e6a8](https://github.com/PiwiTests/piwi/commit/c75e6a8b037ca49804c66d387dda6f3bc57795db))
+- **ide:** let a requested run select its tests on Windows with Playwright up to 1.62 ([3c9e387](https://github.com/PiwiTests/piwi/commit/3c9e3874809cbb2a794aaf6055e989c6ce8ba003))
+- **ide:** name a run by its spec when a dashboard's command writes the spec's `file:` URL encoding ([1707262](https://github.com/PiwiTests/piwi/commit/17072626e8eea123541209891fa022b445152181))
+- **app:** match a copied spec's `file:` URL, which Windows Playwright up to 1.62 tests (closes [#1506](https://github.com/PiwiTests/piwi/issues/1506)) ([57a1efb](https://github.com/PiwiTests/piwi/commit/57a1efbb52acb540b4a5fc9b4655b0e916a87071))
+- **app:** name a spec once in a copied command, however its path's separators are written ([1959270](https://github.com/PiwiTests/piwi/commit/19592708f9c4d949683d4d7362db81ab024f7704))
+- **app:** write each spec of a copied command after a leading slash ([0f48434](https://github.com/PiwiTests/piwi/commit/0f4843451e5b5d8027a920dc429eb014e0af60b7))
+
+#### Credentials
+
+- **app:** match SCM credentials to the repository's API, and import tokens safely ([b3a5cf3](https://github.com/PiwiTests/piwi/commit/b3a5cf3c4f6ec7a59b14a239f96743db4fd6e598))
+- **app:** never rotate a shared credential, and surface a credential's refusal with its reason ([24580cd](https://github.com/PiwiTests/piwi/commit/24580cd44327433049c328a06ce9fecd34dc3db6))
+- **app:** log refused dispatches and keep credential management, logs and checks consistent ([590cdb9](https://github.com/PiwiTests/piwi/commit/590cdb9a120ae261245e5e3b4eb77d77d84c786f))
+- **app:** keep the saved AI key pick, docs and tests in step with AI keys kept as credentials ([2e412bd](https://github.com/PiwiTests/piwi/commit/2e412bd45190ab152ea8070a015f63208e88f905))
+- **app:** name only the Source control section's own labels in the SCM credential guide ([7ea9330](https://github.com/PiwiTests/piwi/commit/7ea933077059a2c515873559183719eb75f39d5f))
+- **app:** index the credential foreign keys and expect the MCP re-run's API key ([99f312a](https://github.com/PiwiTests/piwi/commit/99f312a4270375cafc31d2757d864c70b23e7740))
+- **app:** import shared helpers from their own module, and fit tests to connection credentials ([9b94330](https://github.com/PiwiTests/piwi/commit/9b943304c3ca9781cd253590d0b614e68532a680))
+
+#### Dashboard and server
+
+- **app:** detect backend logs from their header and read them undecided without evidence (closes [#1482](https://github.com/PiwiTests/piwi/issues/1482)) ([fc344c8](https://github.com/PiwiTests/piwi/commit/fc344c8fbeb997c9fed9ef8090263d796a4b1330), [a2f1ca3](https://github.com/PiwiTests/piwi/commit/a2f1ca3fa140b1ed6564feedf8c368271e96b9a1))
+- **app:** plan server faults only after backend evidence, and keep the project probe on its index ([28a8352](https://github.com/PiwiTests/piwi/commit/28a83528c95da78c6e5acb7a6c3a411f2893ff44))
+- **app:** report no storage size on disk with S3, and walk no local folder for it (closes [#1511](https://github.com/PiwiTests/piwi/issues/1511)) ([699a7ff](https://github.com/PiwiTests/piwi/commit/699a7ff031b650778b6c7b46a2e78f4a47a7d17e), [470254a](https://github.com/PiwiTests/piwi/commit/470254a111052a233cf03e4c1d5f89da4d09a4ff))
+- **db:** size the PostgreSQL pool from `PIWI_DATABASE_POOL_MAX` or the URL's max, as a number (closes [#1512](https://github.com/PiwiTests/piwi/issues/1512)) ([2591a63](https://github.com/PiwiTests/piwi/commit/2591a634ebdf317f545f41652d92c0eca49a5141))
+- **app:** keep run variables to plain values a person sees before they apply ([4e3cf82](https://github.com/PiwiTests/piwi/commit/4e3cf820110c4de8e229cc547a30c6db48943067))
+- **app:** name in the live view setting all a watched worker sends, and what the instance keeps ([e28ef83](https://github.com/PiwiTests/piwi/commit/e28ef83884cb545aa2df578dc179ee63db342645))
+- **app:** say in the live view setting that a secret the page writes as text is not masked ([f047b11](https://github.com/PiwiTests/piwi/commit/f047b1143a0d637dc4213a3c005353610c738626))
+- **ui:** keep the pointer's line on touch and zoom, and draw it apart from the card ([23d30d6](https://github.com/PiwiTests/piwi/commit/23d30d67978cbe66e5b391a36fef4f84df4cbf45))
+- **reporter:** keep one timer for a position's turn, and reset the positions with the channel ([8d4b896](https://github.com/PiwiTests/piwi/commit/8d4b8968993424c9c75f6b4e2d5c9b31783f9410))
+
+#### Editors
+
+- **ide:** keep a running line waiting to be told, and list the setting in the walkthrough ([1c8581a](https://github.com/PiwiTests/piwi/commit/1c8581aa5c0d19024799479fe3ba7f762391accd))
+- **ide:** read a test card's words as plain text, and its failure in the editor's error color ([2895821](https://github.com/PiwiTests/piwi/commit/289582185c4f8b5e915b3c8d9659ca2de7840b56))
+- **ide:** say a failure once in its line's hover, whichever URI form the editor sends ([a036317](https://github.com/PiwiTests/piwi/commit/a03631707189c4642d2f87e3aceeeadcd0070e54))
+- **ide:** send a file's failure and analysis diagnostics as one set, whatever its URI form (closes [#1489](https://github.com/PiwiTests/piwi/issues/1489)) ([0b7096d](https://github.com/PiwiTests/piwi/commit/0b7096d04eb3720cf83ecbfc71217788d5a3ea2d))
+
+#### Piwi Runner, Piwi Picker and the demo
+
+- **desktop:** say Piwi Runner's last English texts in its language, and tie every list together ([c1bcf4a](https://github.com/PiwiTests/piwi/commit/c1bcf4ad9e73e5307a8ffc3d45dc202ac52bf711))
+- **extension:** act on the review of one recording for scenarios and bug reports ([98dbd26](https://github.com/PiwiTests/piwi/commit/98dbd269161006c3ca952c745e6af6b725955ea2))
+- **extension:** word replay and the guides for one recording, and test the layout ([ffd5cf6](https://github.com/PiwiTests/piwi/commit/ffd5cf64059521125f7bf1933026fc933e85e58e))
+- **demo:** keep each attempt's Inspect pages and a view attached again; give inline frames a policy ([114bbd0](https://github.com/PiwiTests/piwi/commit/114bbd091f921a663cf103282ea43206200838fa))
+- **demo:** remove the secret fields' values from the demo's Inspect pages, as a live worker does ([f785555](https://github.com/PiwiTests/piwi/commit/f785555d042fa233f573634a5b638dee93f54cd2))
 
 ### Performance Improvements
 
-* **app:** check for any row first and read a project's runs newest first in its probes ([a696e12](https://github.com/PiwiTests/piwi/commit/a696e1261b9df82eeedc7bd0e08158bd479040a1))
-* **app:** read the project-scoped capability probes from the project's runs and tests ([9c1d3f8](https://github.com/PiwiTests/piwi/commit/9c1d3f87ec341c09214cd9b040e51314d832e693)), closes [#1483](https://github.com/PiwiTests/piwi/issues/1483)
-* **app:** reconcile the environment's connections without a write when none is set ([ab6fc33](https://github.com/PiwiTests/piwi/commit/ab6fc33cba671f166bb992b4f8548a3dbd5341f0))
+- **app:** check for any row first and read a project's runs newest first in its probes ([a696e12](https://github.com/PiwiTests/piwi/commit/a696e1261b9df82eeedc7bd0e08158bd479040a1))
+- **app:** read the project-scoped capability probes from the project's runs and tests (closes [#1483](https://github.com/PiwiTests/piwi/issues/1483)) ([9c1d3f8](https://github.com/PiwiTests/piwi/commit/9c1d3f87ec341c09214cd9b040e51314d832e693))
+- **app:** reconcile the environment's connections without a write when none is set ([ab6fc33](https://github.com/PiwiTests/piwi/commit/ab6fc33cba671f166bb992b4f8548a3dbd5341f0))
+
+<!-- notes:polished -->
 
 ## [0.71.0](https://github.com/PiwiTests/piwi/compare/v0.70.0...v0.71.0) (2026-11-15)
 
+This release brings the runs in progress into both editors: a Runs view and tab with each worker's test, a test's paused, held or stuck state on its line, a test's card in the hover, Piwi runs in JetBrains' test tree and coverage in each IDE's coverage view, a lens above each route handler tests called, and breakpoints that pause in Debug with Piwi alone.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.70.0…v0.71.0](https://github.com/PiwiTests/piwi/compare/v0.70.0...v0.71.0)
 
-* **ide:** `piwi.breakpoints` is a choice, `debug` by default: a plain Run pauses at no breakpoint unless it is set to `always`.
+### ✨ Highlights
+
+- **🏃 Runs in progress in the editors** — A Runs view in VS Code and a Runs tab in JetBrains IDEs list each run in progress with every worker's test, say when a running test may be stuck, and turn a run's Hold failures on or off from its row.
+- **📍 Test lines follow the run** — A test's line shows it paused or held at a stop, stuck, or its result from the run the editor follows, even in a config no instance reads, and the Testing view shows each result as its worker ends it.
+- **🐞 Debug with Piwi** — Debug with Piwi pauses at the editor's breakpoints as the IDE's own Run and Debug do; `piwi.breakpoints` now defaults to `debug`, so a plain Run pauses at none unless it is set to `always`.
+- **🃏 A test's card** — Hover a test in VS Code, or its result icon in JetBrains IDEs, to see its card.
+- **🌳 IDE test tree and coverage** — Piwi runs are drawn in JetBrains' test tree, and Piwi's coverage shows in each IDE's own coverage view.
+- **🧭 Lenses on route handlers** — A lens above each route handler that tests called runs those tests, from handler lines the app, the reporter and the ASP.NET Core route manifest keep.
+- **👋 One onboarding script** — The same first steps play as VS Code's walkthrough and JetBrains' Get started tab, and JetBrains gets one connect panel whose sign-in code and link stay at hand.
+- **⌨️ Chords from one table** — Both editors' key chords come from one table checked against every bundled keymap, with a key for the failures.
+- **🧩 Piwi's menu in the popup and trays** — Piwi Picker's popup and the trays of Piwi Desktop and Piwi Runner follow the sections of Piwi's menu, with a glyph per row.
+- **🔁 Smaller retries and bisects** — A retry or a bisect never runs more tests than the failing ones, and a retry says before the click what it cannot name.
+
+### ⚠ Breaking changes
+
+- **ide:** `piwi.breakpoints` is a choice, `debug` by default: a plain Run pauses at no breakpoint unless it is set to `always`.
 
 ### Features
 
-* **app:** keep each declared route's handler line, and list the routes in the code index ([6f0c4ca](https://github.com/PiwiTests/piwi/commit/6f0c4ca01c6d29dac191a2ef10d96180b6e86a5d))
-* **desktop:** order the trays of Piwi Desktop and Piwi Runner as Piwi's menu, with a glyph per row ([b057576](https://github.com/PiwiTests/piwi/commit/b057576d3cb3c799abed8a4365e23231afa02335))
-* **desktop:** stand Piwi Picker's popup and the desktop trays in the sections of Piwi's menu ([dcdbba2](https://github.com/PiwiTests/piwi/commit/dcdbba24bd7e43445bb0025a00e5cbbc17f6e002))
-* **extension:** stand Piwi Picker's popup tiles in the sections of Piwi's menu ([8ac046b](https://github.com/PiwiTests/piwi/commit/8ac046b60dad33032869c1ecd082517dc205b5e1))
-* **ide:** a lens above each route handler tests called, and an MIT NuGet adapter proposed for .NET ([b034663](https://github.com/PiwiTests/piwi/commit/b034663f33e01ada85e9d233921ad45e46d47499))
-* **ide:** a test's card in VS Code's hover and on JetBrains' result icon ([cc54de2](https://github.com/PiwiTests/piwi/commit/cc54de21ac5230b0bce8a6a2634b1f47c0efef0e))
-* **ide:** a test's card in VS Code's hover and on JetBrains' result icon ([6f880d7](https://github.com/PiwiTests/piwi/commit/6f880d764d87599f1db46b6d4fd1fe3127ac0ef8))
-* **ide:** chords from one table, checked against every bundled keymap, and a key for the failures ([#1443](https://github.com/PiwiTests/piwi/issues/1443)) ([67a8e4e](https://github.com/PiwiTests/piwi/commit/67a8e4e1a3a32484bba2180f8638005718505711))
-* **ide:** draw a Piwi run's tests in JetBrains' test tree, and offer the IDE's runner once ([ee90e4b](https://github.com/PiwiTests/piwi/commit/ee90e4bf0689cc871900e0b4a74e5e94cea9383f))
-* **ide:** fold the recording into VS Code's Piwi item, and say the alarm as the failing count ([a1a5b83](https://github.com/PiwiTests/piwi/commit/a1a5b83712f09c7282d9e2998ca9328042f793d9))
-* **ide:** hold failures from a run's row, and each test's result from its worker ([eca82e1](https://github.com/PiwiTests/piwi/commit/eca82e1c9fe1a15f6e70c0e955d426c188bd9b34))
-* **ide:** leave a failure's quick fixes to edits, and drop M10 and M22 from the proposal ([d50c61c](https://github.com/PiwiTests/piwi/commit/d50c61cd57a3f95760238834dd6a6f9acac01dd1))
-* **ide:** link each failures view state's actions from the service, in both editors ([60159a3](https://github.com/PiwiTests/piwi/commit/60159a3a0c2e22798ed5b3ac639c97a5a1e2be2e))
-* **ide:** list the runs in progress in a Runs view and tab, and say a running test may be stuck ([b72c171](https://github.com/PiwiTests/piwi/commit/b72c1719bab387c391d30b37cbf88326c08470e8))
-* **ide:** list the runs in progress in a Runs view and tab, each worker with its test ([4d2b956](https://github.com/PiwiTests/piwi/commit/4d2b956be407495de0e890aefeaa0a5cc26ed144))
-* **ide:** mark a test paused or held at a stop on its line, from the run the editor follows ([f0c7095](https://github.com/PiwiTests/piwi/commit/f0c7095cc068570f16b913139afb177e04cca17e))
-* **ide:** mark a test paused or held at a stop on its line, from the run the editor follows ([ba9f307](https://github.com/PiwiTests/piwi/commit/ba9f3072046acda820167b453d2b6f82e3e53535))
-* **ide:** name the branch of another's run in progress on the status line ([b3429e7](https://github.com/PiwiTests/piwi/commit/b3429e76e3fcc6c5dc5746c8b279ed56e79c573e))
-* **ide:** one connect panel in jetbrains, and a sign-in whose code and link stay at hand ([8a12666](https://github.com/PiwiTests/piwi/commit/8a12666cc9832f0d3e049e7a5c0ff574a45dec23))
-* **ide:** one connect panel in jetbrains, and a sign-in whose code and link stay at hand ([ec1c2ab](https://github.com/PiwiTests/piwi/commit/ec1c2abefe3bbdd578d07c0dab038a6ba83ae885))
-* **ide:** one glyph for an instance that does not answer, and the shared run's page on its run tab ([00f150d](https://github.com/PiwiTests/piwi/commit/00f150db447230d2669d7e14f6cee25fd9af8dbb))
-* **ide:** one glyph for an unreachable instance, and a shared run's page on JetBrains' run tab ([b9ed0c9](https://github.com/PiwiTests/piwi/commit/b9ed0c915d4366fc05ce3cbb73e6f65e0d96fe4d))
-* **ide:** one onboarding script, played as vs code's walkthrough and jetbrains' get started tab ([#1437](https://github.com/PiwiTests/piwi/issues/1437)) ([d00895c](https://github.com/PiwiTests/piwi/commit/d00895cb00c81f76cf530493a43f6c55486752a0))
-* **ide:** one page per worker, with the stop's controls, toggles and tab icons ([#1441](https://github.com/PiwiTests/piwi/issues/1441)) ([9ff5561](https://github.com/PiwiTests/piwi/commit/9ff55610d574c1ac5a8581dc76329aa3c82deb72))
-* **ide:** one Run options… in both editors, and the waiting line marked with End the test ([2949a2f](https://github.com/PiwiTests/piwi/commit/2949a2f15f9cd43bdc0a373c798a26109523be25))
-* **ide:** one Run options…, links from the service, the waiting line, quick fixes that edit ([3101976](https://github.com/PiwiTests/piwi/commit/31019764f0816a0515a302673f82cbe8c4f31316))
-* **ide:** pause at breakpoints in Debug with Piwi alone, as the IDE's own Run and Debug ([7b2fec9](https://github.com/PiwiTests/piwi/commit/7b2fec9b969b988124a0a1c3ddda0b2c5707c713))
-* **ide:** pause at breakpoints in Debug with Piwi alone, as the IDE's own Run and Debug ([5a8cbc5](https://github.com/PiwiTests/piwi/commit/5a8cbc58782f2840962d34fa4d23500d9f685efa))
-* **ide:** put a lens above each route handler tests called, which runs them ([80fe513](https://github.com/PiwiTests/piwi/commit/80fe51393b429ac01ba6cacf742865a30bc13c23))
-* **ide:** record steps from a test's actions, and give the failure node its jobs and one run name ([04ee020](https://github.com/PiwiTests/piwi/commit/04ee0205aba7226af436c6d3c6cbf1c8b5578269))
-* **ide:** record steps from a test's actions, and one place and name for a failure's actions ([8f5e319](https://github.com/PiwiTests/piwi/commit/8f5e3191cac9d3b9a655ea831ffda199dfe17be8))
-* **ide:** run controls where the debugger has its own, a run listed as it starts, one name per run ([#1440](https://github.com/PiwiTests/piwi/issues/1440)) ([c532a9a](https://github.com/PiwiTests/piwi/commit/c532a9aac9e7c022a5f8a0ff16d0fee11c074daa))
-* **ide:** say a test of the run in progress may be stuck, on its line and the status line ([7c86acb](https://github.com/PiwiTests/piwi/commit/7c86acb44615a1def95e7c9aea2fad9c0924e579))
-* **ide:** say and turn over a run's Hold failures from its row in the Runs view and tab ([1474eb7](https://github.com/PiwiTests/piwi/commit/1474eb794a3eb2ac83590a3c35e58d050242a3fa))
-* **ide:** show a test's line from the run the editor follows in a config no instance reads ([af4a977](https://github.com/PiwiTests/piwi/commit/af4a977bf5c3545adeb53b2bcc1668db5d87b29c))
-* **ide:** show a test's line from the run the editor follows in a config no instance reads ([e88661c](https://github.com/PiwiTests/piwi/commit/e88661c619a180d22a59c9dd8949cb928abc4086))
-* **ide:** show coverage in each IDE's coverage UI, and Piwi runs in a JetBrains test tree ([f1c4aa0](https://github.com/PiwiTests/piwi/commit/f1c4aa0a49351fccf4dfad77d8e6c27ac67a0eb4))
-* **ide:** show each test's result in the Testing view as its worker ends it ([e83bdf1](https://github.com/PiwiTests/piwi/commit/e83bdf15f6e602ac9039240bba8fc28e66e28a23))
-* **ide:** show Piwi's coverage in VS Code's coverage view, and a menu on JetBrains' marks ([fae39eb](https://github.com/PiwiTests/piwi/commit/fae39eb39e41064b8e9ba7a6ffd96470b7d755be))
-* **ide:** tell the verdict of a run started in a terminal or the IDE's test runner ([089b61e](https://github.com/PiwiTests/piwi/commit/089b61e7fc9583c193cf2a47c3b36269720a0854))
-* **ide:** tell the verdict of a run started in a terminal or the IDE's test runner ([16b9564](https://github.com/PiwiTests/piwi/commit/16b9564f1e58c603fbf995ea3272b3dcbd94fece))
-* **ide:** turn JetBrains' running ring, and draw the stop's region and mock in VS Code ([3234de2](https://github.com/PiwiTests/piwi/commit/3234de2c19c7f09fa0ddf00071c25cd7295e34dd))
-* **ide:** turn JetBrains' running ring, fold the recording into VS Code's Piwi item ([98d81eb](https://github.com/PiwiTests/piwi/commit/98d81eb68aa9359592940c9178da722ea675f75d))
-* name each route's handler line in the ASP.NET Core route manifest ([1ad028f](https://github.com/PiwiTests/piwi/commit/1ad028f28ce51aecad75fe7b5dbd7854b94d25db))
-* **reporter:** keep a route handler's line from the app's manifest ([5c089bf](https://github.com/PiwiTests/piwi/commit/5c089bfff24a4d9160491808c4f25619e9838054))
+#### Runs in progress
 
+- **ide:** list the runs in progress in a Runs view and tab, each worker with its test, and say a running test may be stuck ([4d2b956](https://github.com/PiwiTests/piwi/commit/4d2b956be407495de0e890aefeaa0a5cc26ed144), [b72c171](https://github.com/PiwiTests/piwi/commit/b72c1719bab387c391d30b37cbf88326c08470e8))
+- **ide:** say a test of the run in progress may be stuck, on its line and the status line ([7c86acb](https://github.com/PiwiTests/piwi/commit/7c86acb44615a1def95e7c9aea2fad9c0924e579))
+- **ide:** say and turn over a run's Hold failures from its row in the Runs view and tab, and show each test's result in the Testing view as its worker ends it ([1474eb7](https://github.com/PiwiTests/piwi/commit/1474eb794a3eb2ac83590a3c35e58d050242a3fa), [eca82e1](https://github.com/PiwiTests/piwi/commit/eca82e1c9fe1a15f6e70c0e955d426c188bd9b34), [e83bdf1](https://github.com/PiwiTests/piwi/commit/e83bdf15f6e602ac9039240bba8fc28e66e28a23))
+- **ide:** name the branch of another's run in progress on the status line ([b3429e7](https://github.com/PiwiTests/piwi/commit/b3429e76e3fcc6c5dc5746c8b279ed56e79c573e))
+- **ide:** mark a test paused or held at a stop on its line, from the run the editor follows ([f0c7095](https://github.com/PiwiTests/piwi/commit/f0c7095cc068570f16b913139afb177e04cca17e), [ba9f307](https://github.com/PiwiTests/piwi/commit/ba9f3072046acda820167b453d2b6f82e3e53535))
+- **ide:** show a test's line from the run the editor follows in a config no instance reads ([af4a977](https://github.com/PiwiTests/piwi/commit/af4a977bf5c3545adeb53b2bcc1668db5d87b29c), [e88661c](https://github.com/PiwiTests/piwi/commit/e88661c619a180d22a59c9dd8949cb928abc4086))
+- **ide:** tell the verdict of a run started in a terminal or the IDE's test runner ([089b61e](https://github.com/PiwiTests/piwi/commit/089b61e7fc9583c193cf2a47c3b36269720a0854), [16b9564](https://github.com/PiwiTests/piwi/commit/16b9564f1e58c603fbf995ea3272b3dcbd94fece))
+- **ide:** one page per worker, with the stop's controls, toggles and tab icons ([#1441](https://github.com/PiwiTests/piwi/issues/1441)) ([9ff5561](https://github.com/PiwiTests/piwi/commit/9ff55610d574c1ac5a8581dc76329aa3c82deb72))
+- **ide:** put run controls where the debugger has its own, list a run as it starts, and give each run one name ([#1440](https://github.com/PiwiTests/piwi/issues/1440)) ([c532a9a](https://github.com/PiwiTests/piwi/commit/c532a9aac9e7c022a5f8a0ff16d0fee11c074daa))
+- **ide:** one Run options… in both editors, and the waiting line marked with End the test ([2949a2f](https://github.com/PiwiTests/piwi/commit/2949a2f15f9cd43bdc0a373c798a26109523be25), [3101976](https://github.com/PiwiTests/piwi/commit/31019764f0816a0515a302673f82cbe8c4f31316))
+- **ide:** turn JetBrains' running ring, and draw the stop's region and mock in VS Code ([3234de2](https://github.com/PiwiTests/piwi/commit/3234de2c19c7f09fa0ddf00071c25cd7295e34dd), [98d81eb](https://github.com/PiwiTests/piwi/commit/98d81eb68aa9359592940c9178da722ea675f75d))
+- **ide:** fold the recording into VS Code's Piwi item, and say the alarm as the failing count ([a1a5b83](https://github.com/PiwiTests/piwi/commit/a1a5b83712f09c7282d9e2998ca9328042f793d9))
+
+#### Debugging
+
+- **ide:** pause at breakpoints in Debug with Piwi alone, as the IDE's own Run and Debug do ([7b2fec9](https://github.com/PiwiTests/piwi/commit/7b2fec9b969b988124a0a1c3ddda0b2c5707c713), [5a8cbc5](https://github.com/PiwiTests/piwi/commit/5a8cbc58782f2840962d34fa4d23500d9f685efa))
+
+#### Test cards, test tree and coverage
+
+- **ide:** show a test's card in VS Code's hover and on JetBrains' result icon ([cc54de2](https://github.com/PiwiTests/piwi/commit/cc54de21ac5230b0bce8a6a2634b1f47c0efef0e), [6f880d7](https://github.com/PiwiTests/piwi/commit/6f880d764d87599f1db46b6d4fd1fe3127ac0ef8))
+- **ide:** draw a Piwi run's tests in JetBrains' test tree, and offer the IDE's runner once ([ee90e4b](https://github.com/PiwiTests/piwi/commit/ee90e4bf0689cc871900e0b4a74e5e94cea9383f))
+- **ide:** show Piwi's coverage in each IDE's coverage UI, VS Code's coverage view included, with a menu on JetBrains' marks ([fae39eb](https://github.com/PiwiTests/piwi/commit/fae39eb39e41064b8e9ba7a6ffd96470b7d755be), [f1c4aa0](https://github.com/PiwiTests/piwi/commit/f1c4aa0a49351fccf4dfad77d8e6c27ac67a0eb4))
+
+#### Route handlers
+
+- **ide:** put a lens above each route handler tests called, which runs them, and propose an MIT NuGet adapter for .NET ([80fe513](https://github.com/PiwiTests/piwi/commit/80fe51393b429ac01ba6cacf742865a30bc13c23), [b034663](https://github.com/PiwiTests/piwi/commit/b034663f33e01ada85e9d233921ad45e46d47499))
+- **app:** keep each declared route's handler line, and list the routes in the code index ([6f0c4ca](https://github.com/PiwiTests/piwi/commit/6f0c4ca01c6d29dac191a2ef10d96180b6e86a5d))
+- **reporter:** keep a route handler's line from the app's manifest ([5c089bf](https://github.com/PiwiTests/piwi/commit/5c089bfff24a4d9160491808c4f25619e9838054))
+- name each route's handler line in the ASP.NET Core route manifest ([1ad028f](https://github.com/PiwiTests/piwi/commit/1ad028f28ce51aecad75fe7b5dbd7854b94d25db))
+
+#### Failures and their actions
+
+- **ide:** link each failures view state's actions from the service, in both editors ([60159a3](https://github.com/PiwiTests/piwi/commit/60159a3a0c2e22798ed5b3ac639c97a5a1e2be2e))
+- **ide:** leave a failure's quick fixes to edits, and drop two items from the editor UX proposal ([d50c61c](https://github.com/PiwiTests/piwi/commit/d50c61cd57a3f95760238834dd6a6f9acac01dd1))
+- **ide:** record steps from a test's actions, and give a failure's actions one place and name, the failure node its jobs, and each run one name ([04ee020](https://github.com/PiwiTests/piwi/commit/04ee0205aba7226af436c6d3c6cbf1c8b5578269), [8f5e319](https://github.com/PiwiTests/piwi/commit/8f5e3191cac9d3b9a655ea831ffda199dfe17be8))
+
+#### Connecting, onboarding and keys
+
+- **ide:** one connect panel in JetBrains, and a sign-in whose code and link stay at hand ([8a12666](https://github.com/PiwiTests/piwi/commit/8a12666cc9832f0d3e049e7a5c0ff574a45dec23), [ec1c2ab](https://github.com/PiwiTests/piwi/commit/ec1c2abefe3bbdd578d07c0dab038a6ba83ae885))
+- **ide:** one onboarding script, played as VS Code's walkthrough and JetBrains' Get started tab ([#1437](https://github.com/PiwiTests/piwi/issues/1437)) ([d00895c](https://github.com/PiwiTests/piwi/commit/d00895cb00c81f76cf530493a43f6c55486752a0))
+- **ide:** one glyph for an instance that does not answer, and the shared run's page on JetBrains' run tab ([00f150d](https://github.com/PiwiTests/piwi/commit/00f150db447230d2669d7e14f6cee25fd9af8dbb), [b9ed0c9](https://github.com/PiwiTests/piwi/commit/b9ed0c915d4366fc05ce3cbb73e6f65e0d96fe4d))
+- **ide:** take chords from one table, checked against every bundled keymap, and add a key for the failures ([#1443](https://github.com/PiwiTests/piwi/issues/1443)) ([67a8e4e](https://github.com/PiwiTests/piwi/commit/67a8e4e1a3a32484bba2180f8638005718505711))
+
+#### Piwi's menu
+
+- **desktop, extension:** stand Piwi Picker's popup tiles and the desktop trays in the sections of Piwi's menu ([8ac046b](https://github.com/PiwiTests/piwi/commit/8ac046b60dad33032869c1ecd082517dc205b5e1), [dcdbba2](https://github.com/PiwiTests/piwi/commit/dcdbba24bd7e43445bb0025a00e5cbbc17f6e002))
+- **desktop:** order the trays of Piwi Desktop and Piwi Runner as Piwi's menu, with a glyph per row ([b057576](https://github.com/PiwiTests/piwi/commit/b057576d3cb3c799abed8a4365e23231afa02335))
 
 ### Bug Fixes
 
-* **app:** count a test.fail() attempt in a run's live lanes as the run stores it ([610e51b](https://github.com/PiwiTests/piwi/commit/610e51b25f1f7ee66da64bf276c2e3070357d96c))
-* **app:** give each control of a setting its own id, and show a branch's newest coverage ([463a3f5](https://github.com/PiwiTests/piwi/commit/463a3f5476a66507820f497a81f3b01ffd841f2d))
-* **app:** give every newer commit its coverage totals before an older commit's reports go ([42c9763](https://github.com/PiwiTests/piwi/commit/42c9763458a0b27fdc3a868ea7336451467ae17b))
-* **app:** keep each handler file's route lines apart, by branch, and match the file exactly ([4bb6540](https://github.com/PiwiTests/piwi/commit/4bb654091f6a23ac6271d5c4ccb584786bb4bd6c))
-* **app:** leave out the last filters that match more than their test ([#1454](https://github.com/PiwiTests/piwi/issues/1454)) ([6a11041](https://github.com/PiwiTests/piwi/commit/6a11041fe3fa547d55d77f9620c31657e1cd875d))
-* **app:** never run more tests than the failing ones from a retry or a bisect ([#1450](https://github.com/PiwiTests/piwi/issues/1450)) ([4f03933](https://github.com/PiwiTests/piwi/commit/4f03933bd0f304ccd1d3982fc5cd58cfd9da6862))
-* **app:** say before the click what a retry cannot name, and wait for the folder link ([#1457](https://github.com/PiwiTests/piwi/issues/1457)) ([4136cf0](https://github.com/PiwiTests/piwi/commit/4136cf048b33c8a009e8a5d184a7565e2d89c75c))
-* **app:** supersede a branch's commit only once the newer commit's totals exist ([96ff044](https://github.com/PiwiTests/piwi/commit/96ff04407521a2a2934168cf1ceec490161d670d)), closes [#1464](https://github.com/PiwiTests/piwi/issues/1464)
-* **desktop:** shorten the command in the run locally menu ([#1446](https://github.com/PiwiTests/piwi/issues/1446)) ([64ca834](https://github.com/PiwiTests/piwi/commit/64ca834a5e7b1dd5ab810171253c5472d85f6739))
-* **extension:** fit the German popup in the font CI draws, and the French test to its sections ([1e53353](https://github.com/PiwiTests/piwi/commit/1e53353efcc3a91b1b235691fc725f7aca5fd287))
-* **extension:** keep the popup's narrow tiles whole, and the trays' update and docs in step ([f7d7239](https://github.com/PiwiTests/piwi/commit/f7d7239044335f4c50ef700ed5eaa993795390ec))
-* **ide:** adopt a terminal run only from the context's instance and project, once ([02b25f1](https://github.com/PiwiTests/piwi/commit/02b25f1274b83a56e87f4ddad90c04025f347085))
-* **ide:** build the editor quick wins: messages with a way out, runs named by who started them ([ad56b11](https://github.com/PiwiTests/piwi/commit/ad56b117e514b798175b37cdfd11953ffb250eb0))
-* **ide:** check off a first step only where its action succeeds, and run each from the editor in use ([44ce528](https://github.com/PiwiTests/piwi/commit/44ce528459d64a56979b4221d83b6c870bc2d201))
-* **ide:** close the sign-in with its answer, and keep the connect panel's own saves ([50bd8a8](https://github.com/PiwiTests/piwi/commit/50bd8a8fdc2784a3590f001b3f44cacfee924821))
-* **ide:** describe Run this spec as running every test of the spec ([3796f1a](https://github.com/PiwiTests/piwi/commit/3796f1a113d393a708ed89a1a7964adf4e1f11d5))
-* **ide:** dispose the waiting lines with the run control, and one mark per worker ([7bb331d](https://github.com/PiwiTests/piwi/commit/7bb331d2be2539b275ad8e7a5578caa43ff48c59))
-* **ide:** draw eight lenses on a line at most and none outside the file, as Code Vision does ([a496050](https://github.com/PiwiTests/piwi/commit/a496050547830f2571c2ec062d02a52823f26b04))
-* **ide:** draw the same lens rows in both editors, held to one golden fixture ([d975b21](https://github.com/PiwiTests/piwi/commit/d975b21fb1555c43a1ba1fb944dcddaee8604ece))
-* **ide:** end the waiting test the line names, and spell its file as VS Code does ([9df09d8](https://github.com/PiwiTests/piwi/commit/9df09d8fc1b974ae8fa5616188c6a2dd127580c7))
-* **ide:** file an issue only where none is linked, and offer Flake Lab on any failure ([703e2a6](https://github.com/PiwiTests/piwi/commit/703e2a6f02dfa542c7826d9c0b70a727239a04dc))
-* **ide:** give every JetBrains message its way out, and let a repeated confirmation be hidden ([b4c532d](https://github.com/PiwiTests/piwi/commit/b4c532de1aa0e9a73eee6024ee5b7d79d89b05d6))
-* **ide:** keep a failing line's row to its reason and Run with Piwi, its evidence in the actions ([d1c4dcc](https://github.com/PiwiTests/piwi/commit/d1c4dccb9b65eb85fe6a3d22704fc2cd328dd522))
-* **ide:** keep a failing line's row to its reason and Run with Piwi, its evidence in the actions ([d620537](https://github.com/PiwiTests/piwi/commit/d6205370fae61ab54759aecd09fd23b7622eca67)), closes [#1474](https://github.com/PiwiTests/piwi/issues/1474)
-* **ide:** keep a rerun's breakpoints, and debug the test at the cursor ([037ecf8](https://github.com/PiwiTests/piwi/commit/037ecf81f63dff275beb4d2f47c3e9bea7e4b978))
-* **ide:** keep a stuck test through the stream's catch-up, and offer row actions where they apply ([43e78cd](https://github.com/PiwiTests/piwi/commit/43e78cd2a6171cd8e83577e1e50c83416e2840e6))
-* **ide:** keep a test line's own-run state cheap, newest first, and clear of older failures ([75db11a](https://github.com/PiwiTests/piwi/commit/75db11a191d5e646baf0da79ccca959f5fc83e51))
-* **ide:** keep a waiting test on the status item over a recording, and the ring still in lists ([b813b62](https://github.com/PiwiTests/piwi/commit/b813b6227672fae31bb1eca41cc3cb396dd48a2f))
-* **ide:** keep Hold failures to its run, and a test's result to all its projects' last attempts ([f8ff513](https://github.com/PiwiTests/piwi/commit/f8ff513d7eacd0de1c3967c8f9d57a2eaa061954))
-* **ide:** keep the MCP copy reachable before connecting, and say a stopped service when it is ([d495f44](https://github.com/PiwiTests/piwi/commit/d495f44e79476b005892f35648e8a792c6522109))
-* **ide:** leave out a test card's run the history cut short, and stop asking for a card too late ([5a0ab0d](https://github.com/PiwiTests/piwi/commit/5a0ab0dc5ff9ec4d3927b26bf5f466052bd8a797))
-* **ide:** mark a test.fail() test by the status it was expected to end with ([6ae321f](https://github.com/PiwiTests/piwi/commit/6ae321f869a5804157175c4cb1cd67a6982b3118))
-* **ide:** mark a test.fail() test by the status it was expected to end with ([df68dd9](https://github.com/PiwiTests/piwi/commit/df68dd93ca896ae5c79f4e7b6e5e55fc8e82f0db)), closes [#1459](https://github.com/PiwiTests/piwi/issues/1459)
-* **ide:** move Record steps with its test's line, and say where the desktop jobs went ([1e3d06d](https://github.com/PiwiTests/piwi/commit/1e3d06d269b830e4e99b64714a37bea577b45943))
-* **ide:** name an agent's run on the test lines too, and keep its label to the run's end ([76b2ac3](https://github.com/PiwiTests/piwi/commit/76b2ac36e7535d8d7ad0e25b876954128db31378))
-* **ide:** never draw another's run as the developer's, and say who started an agent's run ([1a52bd5](https://github.com/PiwiTests/piwi/commit/1a52bd5b600d3d66d6a072dd10fc1b8e73fcd0fc))
-* **ide:** read a test card's runs from their final attempts, and show none without its history ([a03ca8d](https://github.com/PiwiTests/piwi/commit/a03ca8d8e594fc78c9c63b4b94c34867fc9328c5))
-* **ide:** read a test's end against its expectation in the service alone, for agents too ([cc0c93f](https://github.com/PiwiTests/piwi/commit/cc0c93f7efff2093af66c2666d144617dc05c1e1))
-* **ide:** redraw a test's line when its words change, and keep LR9's running line open ([a34f03d](https://github.com/PiwiTests/piwi/commit/a34f03dd7ae2144201bc58bde6de1f06d20de6d5))
-* **ide:** say a failing line holds its reason and Run with Piwi everywhere, and check it nightly ([4d60e26](https://github.com/PiwiTests/piwi/commit/4d60e2616ce0d306b24fa993a65043c5627db6ea))
-* **ide:** show a run's own coverage, keep its early test events, and tree test runs alone ([fde2ca6](https://github.com/PiwiTests/piwi/commit/fde2ca6b1e03acfac80cd2530ce798d5174ae9ee))
-* **ide:** tie a key change to its address, and reach the instance before connect saves ([f20af38](https://github.com/PiwiTests/piwi/commit/f20af38a24a89bd43fa6773364ce57596d3881a2))
-* **release:** require the macos update file on a signed runner build ([ecd680c](https://github.com/PiwiTests/piwi/commit/ecd680c12b0cc0c358b03065abd3910d861e283a))
-* **release:** stage the signed macOS Piwi Runner build without a dmg signature ([3a32870](https://github.com/PiwiTests/piwi/commit/3a32870246f2571a3ba7752fa4f73dcdf9a37d32))
-* **release:** stop requiring an update signature for the macos runner dmg ([1729739](https://github.com/PiwiTests/piwi/commit/172973959444917adf8950cbdb9c85e43092a6c1))
-* **ui:** give each control of a multi-control setting its own id ([e9851cb](https://github.com/PiwiTests/piwi/commit/e9851cb2a53efc0b0fb3e86666b9e6e9b0d344fe)), closes [#1382](https://github.com/PiwiTests/piwi/issues/1382)
-* **ui:** give every control of a multi-control field its own id ([df7fa48](https://github.com/PiwiTests/piwi/commit/df7fa4846c0fed94c28eb1313034a79ec17a248e))
+#### Retries, coverage and settings
+
+- **app:** never run more tests than the failing ones from a retry or a bisect ([#1450](https://github.com/PiwiTests/piwi/issues/1450)) ([4f03933](https://github.com/PiwiTests/piwi/commit/4f03933bd0f304ccd1d3982fc5cd58cfd9da6862))
+- **app:** leave out the last filters that match more than their test ([#1454](https://github.com/PiwiTests/piwi/issues/1454)) ([6a11041](https://github.com/PiwiTests/piwi/commit/6a11041fe3fa547d55d77f9620c31657e1cd875d))
+- **app:** say before the click what a retry cannot name, and wait for the folder link ([#1457](https://github.com/PiwiTests/piwi/issues/1457)) ([4136cf0](https://github.com/PiwiTests/piwi/commit/4136cf048b33c8a009e8a5d184a7565e2d89c75c))
+- **app:** count a `test.fail()` attempt in a run's live lanes as the run stores it ([610e51b](https://github.com/PiwiTests/piwi/commit/610e51b25f1f7ee66da64bf276c2e3070357d96c))
+- **app:** supersede a branch's commit only once the newer commit's totals exist (closes [#1464](https://github.com/PiwiTests/piwi/issues/1464)) ([96ff044](https://github.com/PiwiTests/piwi/commit/96ff04407521a2a2934168cf1ceec490161d670d))
+- **app:** give every newer commit its coverage totals before an older commit's reports go ([42c9763](https://github.com/PiwiTests/piwi/commit/42c9763458a0b27fdc3a868ea7336451467ae17b))
+- **app:** keep each handler file's route lines apart, by branch, and match the file exactly ([4bb6540](https://github.com/PiwiTests/piwi/commit/4bb654091f6a23ac6271d5c4ccb584786bb4bd6c))
+- **app, ui:** give each control of a multi-control setting or field its own id, and show a branch's newest coverage (closes [#1382](https://github.com/PiwiTests/piwi/issues/1382)) ([463a3f5](https://github.com/PiwiTests/piwi/commit/463a3f5476a66507820f497a81f3b01ffd841f2d), [e9851cb](https://github.com/PiwiTests/piwi/commit/e9851cb2a53efc0b0fb3e86666b9e6e9b0d344fe), [df7fa48](https://github.com/PiwiTests/piwi/commit/df7fa4846c0fed94c28eb1313034a79ec17a248e))
+
+#### Editors: runs, stops and results
+
+- **ide:** adopt a terminal run only from the context's instance and project, once ([02b25f1](https://github.com/PiwiTests/piwi/commit/02b25f1274b83a56e87f4ddad90c04025f347085))
+- **ide:** never draw another's run as the developer's, and say who started an agent's run ([1a52bd5](https://github.com/PiwiTests/piwi/commit/1a52bd5b600d3d66d6a072dd10fc1b8e73fcd0fc))
+- **ide:** name an agent's run on the test lines too, and keep its label to the run's end ([76b2ac3](https://github.com/PiwiTests/piwi/commit/76b2ac36e7535d8d7ad0e25b876954128db31378))
+- **ide:** keep a stuck test through the stream's catch-up, and offer row actions where they apply ([43e78cd](https://github.com/PiwiTests/piwi/commit/43e78cd2a6171cd8e83577e1e50c83416e2840e6))
+- **ide:** keep a waiting test on the status item over a recording, and the ring still in lists ([b813b62](https://github.com/PiwiTests/piwi/commit/b813b6227672fae31bb1eca41cc3cb396dd48a2f))
+- **ide:** dispose the waiting lines with the run control, and one mark per worker ([7bb331d](https://github.com/PiwiTests/piwi/commit/7bb331d2be2539b275ad8e7a5578caa43ff48c59))
+- **ide:** end the waiting test the line names, and spell its file as VS Code does ([9df09d8](https://github.com/PiwiTests/piwi/commit/9df09d8fc1b974ae8fa5616188c6a2dd127580c7))
+- **ide:** keep Hold failures to its run, and a test's result to all its projects' last attempts ([f8ff513](https://github.com/PiwiTests/piwi/commit/f8ff513d7eacd0de1c3967c8f9d57a2eaa061954))
+- **ide:** keep a rerun's breakpoints, and debug the test at the cursor ([037ecf8](https://github.com/PiwiTests/piwi/commit/037ecf81f63dff275beb4d2f47c3e9bea7e4b978))
+- **ide:** mark a `test.fail()` test by the status it was expected to end with (closes [#1459](https://github.com/PiwiTests/piwi/issues/1459)) ([6ae321f](https://github.com/PiwiTests/piwi/commit/6ae321f869a5804157175c4cb1cd67a6982b3118), [df68dd9](https://github.com/PiwiTests/piwi/commit/df68dd93ca896ae5c79f4e7b6e5e55fc8e82f0db))
+- **ide:** read a test's end against its expectation in the service alone, for agents too ([cc0c93f](https://github.com/PiwiTests/piwi/commit/cc0c93f7efff2093af66c2666d144617dc05c1e1))
+- **ide:** show a run's own coverage, keep its early test events, and tree test runs alone ([fde2ca6](https://github.com/PiwiTests/piwi/commit/fde2ca6b1e03acfac80cd2530ce798d5174ae9ee))
+- **ide:** describe Run this spec as running every test of the spec ([3796f1a](https://github.com/PiwiTests/piwi/commit/3796f1a113d393a708ed89a1a7964adf4e1f11d5))
+
+#### Editors: test lines, lenses and cards
+
+- **ide:** keep a failing line's row to its reason and Run with Piwi, its evidence in the actions (closes [#1474](https://github.com/PiwiTests/piwi/issues/1474)) ([d1c4dcc](https://github.com/PiwiTests/piwi/commit/d1c4dccb9b65eb85fe6a3d22704fc2cd328dd522), [d620537](https://github.com/PiwiTests/piwi/commit/d6205370fae61ab54759aecd09fd23b7622eca67))
+- **ide:** say a failing line holds its reason and Run with Piwi everywhere, and check it nightly ([4d60e26](https://github.com/PiwiTests/piwi/commit/4d60e2616ce0d306b24fa993a65043c5627db6ea))
+- **ide:** draw eight lenses on a line at most and none outside the file, as Code Vision does ([a496050](https://github.com/PiwiTests/piwi/commit/a496050547830f2571c2ec062d02a52823f26b04))
+- **ide:** draw the same lens rows in both editors, held to one golden fixture ([d975b21](https://github.com/PiwiTests/piwi/commit/d975b21fb1555c43a1ba1fb944dcddaee8604ece))
+- **ide:** keep a test line's own-run state cheap, newest first, and clear of older failures ([75db11a](https://github.com/PiwiTests/piwi/commit/75db11a191d5e646baf0da79ccca959f5fc83e51))
+- **ide:** redraw a test's line when its words change, and keep the every-worker running line open in the proposal ([a34f03d](https://github.com/PiwiTests/piwi/commit/a34f03dd7ae2144201bc58bde6de1f06d20de6d5))
+- **ide:** leave out a test card's run the history cut short, and stop asking for a card too late ([5a0ab0d](https://github.com/PiwiTests/piwi/commit/5a0ab0dc5ff9ec4d3927b26bf5f466052bd8a797))
+- **ide:** read a test card's runs from their final attempts, and show none without its history ([a03ca8d](https://github.com/PiwiTests/piwi/commit/a03ca8d8e594fc78c9c63b4b94c34867fc9328c5))
+- **ide:** move Record steps with its test's line, and say where the desktop jobs went ([1e3d06d](https://github.com/PiwiTests/piwi/commit/1e3d06d269b830e4e99b64714a37bea577b45943))
+- **ide:** file an issue only where none is linked, and offer Flake Lab on any failure ([703e2a6](https://github.com/PiwiTests/piwi/commit/703e2a6f02dfa542c7826d9c0b70a727239a04dc))
+
+#### Editors: connection, messages and first steps
+
+- **ide:** build the editor quick wins: messages with a way out, runs named by who started them ([ad56b11](https://github.com/PiwiTests/piwi/commit/ad56b117e514b798175b37cdfd11953ffb250eb0))
+- **ide:** give every JetBrains message its way out, and let a repeated confirmation be hidden ([b4c532d](https://github.com/PiwiTests/piwi/commit/b4c532de1aa0e9a73eee6024ee5b7d79d89b05d6))
+- **ide:** check off a first step only where its action succeeds, and run each from the editor in use ([44ce528](https://github.com/PiwiTests/piwi/commit/44ce528459d64a56979b4221d83b6c870bc2d201))
+- **ide:** close the sign-in with its answer, and keep the connect panel's own saves ([50bd8a8](https://github.com/PiwiTests/piwi/commit/50bd8a8fdc2784a3590f001b3f44cacfee924821))
+- **ide:** tie a key change to its address, and reach the instance before connect saves ([f20af38](https://github.com/PiwiTests/piwi/commit/f20af38a24a89bd43fa6773364ce57596d3881a2))
+- **ide:** keep the MCP copy reachable before connecting, and say a stopped service when it is ([d495f44](https://github.com/PiwiTests/piwi/commit/d495f44e79476b005892f35648e8a792c6522109))
+
+#### Piwi Picker, Piwi Desktop and releases
+
+- **extension:** fit the German popup in the font CI draws, and the French test to its sections ([1e53353](https://github.com/PiwiTests/piwi/commit/1e53353efcc3a91b1b235691fc725f7aca5fd287))
+- **extension:** keep the popup's narrow tiles whole, and the trays' update and docs in step ([f7d7239](https://github.com/PiwiTests/piwi/commit/f7d7239044335f4c50ef700ed5eaa993795390ec))
+- **desktop:** shorten the command in the run locally menu ([#1446](https://github.com/PiwiTests/piwi/issues/1446)) ([64ca834](https://github.com/PiwiTests/piwi/commit/64ca834a5e7b1dd5ab810171253c5472d85f6739))
+- **release:** stage the signed macOS Piwi Runner build without a dmg signature, stop requiring an update signature for its dmg, and require the macOS update file on a signed runner build ([3a32870](https://github.com/PiwiTests/piwi/commit/3a32870246f2571a3ba7752fa4f73dcdf9a37d32), [1729739](https://github.com/PiwiTests/piwi/commit/172973959444917adf8950cbdb9c85e43092a6c1), [ecd680c](https://github.com/PiwiTests/piwi/commit/ecd680c12b0cc0c358b03065abd3910d861e283a))
+
+<!-- notes:polished -->
 
 ## [0.70.0](https://github.com/PiwiTests/piwi/compare/v0.69.0...v0.70.0) (2026-11-14)
 
+This release makes Piwi's tools look and work alike: both editors share one settings registry, action catalog and status item, draw their outcome marks in the dashboard's colors and list a run's flaky tests beside its failures, while projects configure CI as named actions, the pull-request comment lists a change's new servers and the leaks it closed, and the Video tab maximizes and searches its checklist.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.69.0…v0.70.0](https://github.com/PiwiTests/piwi/compare/v0.69.0...v0.70.0)
 
-* **ide:** the JetBrains plugin keeps a person's own options in the IDE's settings for every project: a value chosen before in one project's settings is not carried over. VS Code's coverage marks follow piwi.coverageMarks in the user settings, not each workspace's choice.
-* **ide:** VS Code ignores a value of piwi.breakpoints, piwi.runHeaded, piwi.runHoldFailures, piwi.runNotifications, piwi.runNotificationsScope, piwi.statusBarAlert, piwi.trace.server or piwi.hiddenMessages set in a workspace's settings: set it in the user settings.
-* **app:** a project's `ciRerun` is `{ enabled, actions, defaults }`, a list of named CI actions; a stored value in the earlier shape is converted when read and accepted on PATCH. `POST /api/projects/:id/ci-server-check` is replaced by `POST /api/projects/:id/ci-actions/:actionId/check`.
-* **ide:** run notices default to failures in both editors; set piwi.runNotifications (or the JetBrains choice) to always for every run's end.
+### ✨ Highlights
+
+- **🎛️ CI actions** — Configure a project's CI as named actions, each with its own target, inputs and defaults, and check each action on its own; a setting saved in the earlier shape is converted when read.
+- **🧹 Leaks in the pull-request comment** — The comment lists a change's new servers and the leaks it closed, gives each new leak the fix its kind takes, and offers `leakCheck` for any new leak a test opened.
+- **🎬 Video review** — Maximize the run's Video tab into the video review dialog, and search its test-case checklist by test title.
+- **⚙️ One set of editor settings** — VS Code and the JetBrains plugin read one settings registry, its options grouped and kept per person across projects, with switches to turn off Piwi's lenses, locator warnings, failing tint and CI positions.
+- **🚦 One status item** — Both editors show one status item with the service's run line and the run controls in its menu, red only for a new failure your own run caused; a run's end is notified only on failure by default.
+- **🔀 Flaky tests in the editors** — The failures trees list a run's flaky tests with their Flake Lab rate and actions, and the status bar opens them.
+- **🐞 Debug and run with Piwi** — Debug with Piwi from a test's actions, the Testing view or a failure in both editors, run with Piwi from the JetBrains run icon, and pick from one action list per test line in both gutters.
+- **🎨 One outcome palette, one glyph per concept** — The editors' marks and tinted lines, the desktop tray, the Runs window and Piwi Picker's result dots take the dashboard's outcome colors, flaky drawn as its shuffle, and every editor action and pause-bar control has a glyph, each glyph with one meaning.
+- **🧪 More in VS Code's Testing view** — Each test shows its duration, tags, owner and quarantine, and each result its own duration.
+- **⏺️ Recording from the editor** — Record here as a code action, the recorded block marked in VS Code's gutter, and a recorded Playwright test in JetBrains' New menu on config folders.
+- **🧭 Command palette** — Project pages and every project tab in the palette, one name per place, and Settings in the places map.
+
+### ⚠ Breaking changes
+
+- **ide:** the JetBrains plugin keeps a person's own options in the IDE's settings for every project: a value chosen before in one project's settings is not carried over. VS Code's coverage marks follow `piwi.coverageMarks` in the user settings, not each workspace's choice.
+- **ide:** VS Code ignores a value of `piwi.breakpoints`, `piwi.runHeaded`, `piwi.runHoldFailures`, `piwi.runNotifications`, `piwi.runNotificationsScope`, `piwi.statusBarAlert`, `piwi.trace.server` or `piwi.hiddenMessages` set in a workspace's settings: set it in the user settings.
+- **app:** a project's `ciRerun` is `{ enabled, actions, defaults }`, a list of named CI actions; a stored value in the earlier shape is converted when read and accepted on PATCH. `POST /api/projects/:id/ci-server-check` is replaced by `POST /api/projects/:id/ci-actions/:actionId/check`.
+- **ide:** run notices default to failures in both editors; set `piwi.runNotifications` (or the JetBrains choice) to `always` for every run's end.
 
 ### Features
 
-* **app:** configure CI as named CI actions with their own targets, inputs and defaults ([#1379](https://github.com/PiwiTests/piwi/issues/1379)) ([61e9b73](https://github.com/PiwiTests/piwi/commit/61e9b731f20fd6d3ce227dae0a1be1efdb95a7bd))
-* **app:** list a change's new servers and the leaks it closed in the pull-request comment ([#1393](https://github.com/PiwiTests/piwi/issues/1393)) ([e932e6c](https://github.com/PiwiTests/piwi/commit/e932e6c6930882b7508f2792dfe74669d39d85f0)), closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)
-* **app:** maximize the run's Video tab into the video review dialog ([#1431](https://github.com/PiwiTests/piwi/issues/1431)) ([af5bd65](https://github.com/PiwiTests/piwi/commit/af5bd65cc6de74ccf0909562c2ac572ec7e32b72))
-* **app:** search the Video tab's test-case checklist ([fbc6fcf](https://github.com/PiwiTests/piwi/commit/fbc6fcf5bb91d1dca20b0d53bdbf6b824b382058))
-* **app:** search the Video tab's test-case checklist ([d575ce0](https://github.com/PiwiTests/piwi/commit/d575ce0e46b07edd0261772df10a3a30c0ad9df0)), closes [#1342](https://github.com/PiwiTests/piwi/issues/1342)
-* **desktop:** keep the tray's runs through a reload, count their tests and lead to the failure ([31717b8](https://github.com/PiwiTests/piwi/commit/31717b81c999e49f27905122f204379de55a9f8f))
-* **desktop:** run a reproduction on the editor whose workspace holds its folder ([704f084](https://github.com/PiwiTests/piwi/commit/704f08481769cd707cb3f2d382a605a528fdac16))
-* **desktop:** run a reproduction on the editor's channel, and close the live runs plan ([afd8078](https://github.com/PiwiTests/piwi/commit/afd80789e2090b6b189b70ced90515fa4fb78c2b))
-* **desktop:** the tray, the Runs window and the flaky word in the outcome palette ([#1358](https://github.com/PiwiTests/piwi/issues/1358)) ([403e201](https://github.com/PiwiTests/piwi/commit/403e201a04aa1d2865a97f2e15ff352d03e28d36))
-* **extension:** count a test that waits for you in the pause bar's violet ([#1385](https://github.com/PiwiTests/piwi/issues/1385)) ([1676dfb](https://github.com/PiwiTests/piwi/commit/1676dfb75f08b180f65b53a7c74b594ed83bac08))
-* **extension:** draw End the test and Finish as the editors do, and order the pause bar ([3994d45](https://github.com/PiwiTests/piwi/commit/3994d45d9a7e399671113e794f7ca789f20a765c))
-* **extension:** draw stop recording and share live apart, and spin VS Code's running ring ([#1392](https://github.com/PiwiTests/piwi/issues/1392)) ([e3ddb84](https://github.com/PiwiTests/piwi/commit/e3ddb84b738d74543d164e52799a3f53d6d778fd))
-* **extension:** say the editor service's answers in the Runs window's language ([48b3c8a](https://github.com/PiwiTests/piwi/commit/48b3c8ab90b0dc4171bed831006a4a73619377f2)), closes [#1224](https://github.com/PiwiTests/piwi/issues/1224)
-* fix 22 open issues and say the Runs window's answers in each language ([#1361](https://github.com/PiwiTests/piwi/issues/1361)) ([3dceed4](https://github.com/PiwiTests/piwi/commit/3dceed4930efedffd05401b9230a67bc0d66facd))
-* **ide:** compose the runs' status line in the editor service ([7b38212](https://github.com/PiwiTests/piwi/commit/7b382124a36236228e55c01cad88e4ac57d506b0))
-* **ide:** connect's failures from one table, and a one-line Piwi tool window header ([#1359](https://github.com/PiwiTests/piwi/issues/1359)) ([587a156](https://github.com/PiwiTests/piwi/commit/587a1568742ebec144ec1d21536bc7af8314d1de))
-* **ide:** debug with piwi from a test's actions, the testing view and a failure, in both editors ([5af6ff3](https://github.com/PiwiTests/piwi/commit/5af6ff3da2ba6029d9129b95e8f6bbfcbc6f1e13))
-* **ide:** debug with piwi from a test's actions, the testing view and a failure, in both editors ([#1401](https://github.com/PiwiTests/piwi/issues/1401)) ([e118a8a](https://github.com/PiwiTests/piwi/commit/e118a8a3deefcf5c3a31ff1b953fa101e7bf50c4))
-* **ide:** draw a CI test's outcome with its line's own mark ([07e5299](https://github.com/PiwiTests/piwi/commit/07e529971bb1ac608edad4cb587bf505f1c2ebeb))
-* **ide:** draw Piwi's outline mark in both editors, generated with the brand assets ([#1374](https://github.com/PiwiTests/piwi/issues/1374)) ([f165e22](https://github.com/PiwiTests/piwi/commit/f165e226caa8e6c058d60bc7e44176b7cecfa900))
-* **ide:** draw recording with a record family of its own in JetBrains ([#1384](https://github.com/PiwiTests/piwi/issues/1384)) ([6354bde](https://github.com/PiwiTests/piwi/commit/6354bde403d4bb7153653595d2c9a64caed9b64d))
-* **ide:** draw the editors' outcome marks in the dashboard's colors, flaky as its shuffle ([bfb33e7](https://github.com/PiwiTests/piwi/commit/bfb33e7a3cb9e0c15a6e9a4a430c1c34cf280fc4))
-* **ide:** give each flaky test of the failures trees its Flake Lab rate and actions ([#1364](https://github.com/PiwiTests/piwi/issues/1364)) ([c9af248](https://github.com/PiwiTests/piwi/commit/c9af248a0a5f895bdb83e7a1a4687551c9b94d82))
-* **ide:** give every JetBrains action a glyph and each glyph one meaning ([7058673](https://github.com/PiwiTests/piwi/commit/7058673f82375caf6ed274bc2e2db542675a57db))
-* **ide:** give every VS Code command a glyph, Piwi's own where no codicon fits ([#1377](https://github.com/PiwiTests/piwi/issues/1377)) ([acb1679](https://github.com/PiwiTests/piwi/commit/acb16798de816c8b5da9d7d6879b4675ab5636d6))
-* **ide:** keep each person's settings in every jetbrains project, and link every group to its docs ([#1436](https://github.com/PiwiTests/piwi/issues/1436)) ([100eac1](https://github.com/PiwiTests/piwi/commit/100eac13b413375d5b927c66739568837099292f))
-* **ide:** label the JetBrains plugin in sentence case, as VS Code is ([5559366](https://github.com/PiwiTests/piwi/commit/55593664d68e8dfab458710373fa8c053bf2f5a5))
-* **ide:** list the run's flaky tests in both editors' failures trees ([#1360](https://github.com/PiwiTests/piwi/issues/1360)) ([deaabf0](https://github.com/PiwiTests/piwi/commit/deaabf0bc33a5755ba01b931ac01636fb8180fda))
-* **ide:** mark the recorded block in VS Code's gutter, with JetBrains' recording glyphs ([#1386](https://github.com/PiwiTests/piwi/issues/1386)) ([f02617e](https://github.com/PiwiTests/piwi/commit/f02617ebc28e2e48155c1590473c4d12c759d598))
-* **ide:** notify a run's end only on failure by default, titled by its run ([2d2cb9e](https://github.com/PiwiTests/piwi/commit/2d2cb9e95979ebb17d5ad014303e2086c29d80e9))
-* **ide:** offer a recorded playwright test in JetBrains' new menu on config folders alone ([#1391](https://github.com/PiwiTests/piwi/issues/1391)) ([8285c40](https://github.com/PiwiTests/piwi/commit/8285c40a17eecb66dab9983cb684577763152946))
-* **ide:** offer don't show again on the service notices that come unasked in VS Code ([#1390](https://github.com/PiwiTests/piwi/issues/1390)) ([a8a3c2f](https://github.com/PiwiTests/piwi/commit/a8a3c2f05ab1bc8a340175ef0dc334d90f745e8c))
-* **ide:** offer record here as a code action where the service says it writes ([8c765ac](https://github.com/PiwiTests/piwi/commit/8c765ac9bf1dc547ff0b225bc5d69b06a5a7ee62))
-* **ide:** offer record here as a code action where the service says it writes ([f0a95cd](https://github.com/PiwiTests/piwi/commit/f0a95cd22c9dcb9438b80974230a567b9fa48364))
-* **ide:** offer registered actions in the JetBrains popups ([46a9d44](https://github.com/PiwiTests/piwi/commit/46a9d44d821555286d6bdc2fa3c25f09f628313c))
-* **ide:** one action catalog for both editors' titles, and one Piwi menu in more places ([#1381](https://github.com/PiwiTests/piwi/issues/1381)) ([9e5a3f8](https://github.com/PiwiTests/piwi/commit/9e5a3f8f4c89542d0844d076db9c36c3bbaed453))
-* **ide:** one action list per test line from the service, in both editors' gutters ([ab609bb](https://github.com/PiwiTests/piwi/commit/ab609bb3ef7889b1f0524e1f64f9dad76637ed07))
-* **ide:** one action list per test line from the service, in both editors' gutters ([#1400](https://github.com/PiwiTests/piwi/issues/1400)) ([16bbe60](https://github.com/PiwiTests/piwi/commit/16bbe607bda3040a0ab099bfc39970e8093ffd36))
-* **ide:** one failure-tree node table in both editors, and the run notice's setting ([#1370](https://github.com/PiwiTests/piwi/issues/1370)) ([35ae749](https://github.com/PiwiTests/piwi/commit/35ae7497ea40ca0cb598983b6fe7fb169137d99d))
-* **ide:** one glyph per concept, pause bar glyphs, and test tags in the Testing view ([4af919d](https://github.com/PiwiTests/piwi/commit/4af919d266e102955241bac6cae48dda914d0bd5))
-* **ide:** one run control group for Tools → Piwi and the status popup ([7ee9b44](https://github.com/PiwiTests/piwi/commit/7ee9b44ca1a94931b03d930e9776affd26a11448))
-* **ide:** one settings registry for both editors, its options grouped and each person's own ([#1434](https://github.com/PiwiTests/piwi/issues/1434)) ([d160720](https://github.com/PiwiTests/piwi/commit/d16072085f6760dc99659168c16f9bdb590fa41d))
-* **ide:** one status item in both editors, red only for a new failure your own run caused ([#1395](https://github.com/PiwiTests/piwi/issues/1395)) ([17d5b6b](https://github.com/PiwiTests/piwi/commit/17d5b6b0458f6db4e87fc11424f943dda367df71))
-* **ide:** one status item with the service's run line, and the run controls in its menu ([d191128](https://github.com/PiwiTests/piwi/commit/d191128f69b6cf9cac5fe0d2baafc0717d44e6e2))
-* **ide:** one status item with the service's run line, and the run controls in its menu ([#1399](https://github.com/PiwiTests/piwi/issues/1399)) ([e831ae7](https://github.com/PiwiTests/piwi/commit/e831ae7977bdab42ade078ae8ca33f1e60cc9190))
-* **ide:** one table of the words both editors write, held across both clients ([#1433](https://github.com/PiwiTests/piwi/issues/1433)) ([99e08ba](https://github.com/PiwiTests/piwi/commit/99e08baf8c5b14ebff29816a1901ffa5c8a3d9c8))
-* **ide:** open the Piwi menu from VS Code's status item, its action first ([#1383](https://github.com/PiwiTests/piwi/issues/1383)) ([b5c9e0b](https://github.com/PiwiTests/piwi/commit/b5c9e0b5c83f6b883db47cf85f598ced33ad1be8))
-* **ide:** open the run's flaky tests from the status bar in both editors ([#1362](https://github.com/PiwiTests/piwi/issues/1362)) ([2b52f7e](https://github.com/PiwiTests/piwi/commit/2b52f7e45d810c615ec6e1ad9baf3af81c10797d))
-* **ide:** publish each Testing view result with its own duration ([#1365](https://github.com/PiwiTests/piwi/issues/1365)) ([0f97ae5](https://github.com/PiwiTests/piwi/commit/0f97ae5aaad8cd3ed8c88b30c25d3fe1ddb2bf57))
-* **ide:** register the JetBrains status popup's own rows ([be4927e](https://github.com/PiwiTests/piwi/commit/be4927ef9ae17dd23ae8325b016d50dc131114e1))
-* **ide:** reload Piwi under its own name, and open the docs from the tool window ([d99bab8](https://github.com/PiwiTests/piwi/commit/d99bab8b99a5c449e9348d7a911d259e99486828))
-* **ide:** run with piwi from the jetbrains run icon, and switch piwi's result icon ([#1432](https://github.com/PiwiTests/piwi/issues/1432)) ([f95cf6a](https://github.com/PiwiTests/piwi/commit/f95cf6a2cd662acdfce3f2ebd52f51eb83f7175b))
-* **ide:** say what a ci run of the branch changed, and raise the ide on focus on breakpoint ([85bcc6b](https://github.com/PiwiTests/piwi/commit/85bcc6b1f535ef16edcd7abe9ede7171699d93f6))
-* **ide:** show a desktop app's reproduction at its commit and offer its code to copy ([b7b333d](https://github.com/PiwiTests/piwi/commit/b7b333d9235eb7f179df8eae2724bad14ed8766a))
-* **ide:** show a test's duration, tags, owner and quarantine in VS Code's Testing view ([4b5c175](https://github.com/PiwiTests/piwi/commit/4b5c1755c2b2bb7e3cdea5a6294a5759eb9489dc))
-* **ide:** switch off piwi's lenses, locator warnings, failing tint and ci positions ([#1435](https://github.com/PiwiTests/piwi/issues/1435)) ([3c92b6f](https://github.com/PiwiTests/piwi/commit/3c92b6f41fe7e34525b461301c817464234b2919))
-* **ide:** tint failing lines and the recorded block in the outcome palette in both editors ([#1389](https://github.com/PiwiTests/piwi/issues/1389)) ([4f34dc6](https://github.com/PiwiTests/piwi/commit/4f34dc6473ca1cec2372497519cda13a33d8bb0e))
-* **ide:** try an address from the JetBrains settings page before saving it ([07b5c2a](https://github.com/PiwiTests/piwi/commit/07b5c2a87d642356c79188fe4dc59576bde0712a))
-* **ide:** verdicts for the branch's ci runs, testing view names, opaque scrollbar marks ([#1398](https://github.com/PiwiTests/piwi/issues/1398)) ([afc5be3](https://github.com/PiwiTests/piwi/commit/afc5be3c66e18783b5153bfab1c9d610f8ac619a))
-* **ide:** verify and go to a failure's test from its node, and name every quick fix piwi ([910cd45](https://github.com/PiwiTests/piwi/commit/910cd454bc541048604edbdb0df9a56dda9996e5))
-* **ide:** verify and go to a failure's test from its node, and name every quick fix piwi ([#1404](https://github.com/PiwiTests/piwi/issues/1404)) ([3eb8a26](https://github.com/PiwiTests/piwi/commit/3eb8a26ace5927b5c788dae34dcc6a07de0ef0b6))
-* **ide:** word a run's verdict in the service, and call when a held test waits unseen ([7607a09](https://github.com/PiwiTests/piwi/commit/7607a0900492cc604921b8227bb8a86967b96df8))
-* **ide:** word a run's verdict in the service, and call when a held test waits unseen ([#1396](https://github.com/PiwiTests/piwi/issues/1396)) ([b20b7d4](https://github.com/PiwiTests/piwi/commit/b20b7d4ae6eb05138939f35a630ac8001a22fcc1))
-* **reporter:** draw each control's glyph on the pause bar ([16d3d2c](https://github.com/PiwiTests/piwi/commit/16d3d2c2cfdbc9c7157b186f38093b71c56cfbd9))
-* **ui:** project pages in the palette, one name per place, Settings in the places map ([#1424](https://github.com/PiwiTests/piwi/issues/1424)) ([ab2280d](https://github.com/PiwiTests/piwi/commit/ab2280d212d578c66b297ad775d00bbf833c0493))
-* **ui:** search the Video tab's checklist by test title ([33f48df](https://github.com/PiwiTests/piwi/commit/33f48df73bd4bbd4b68fb10f598cb1a2553c72e2)), closes [#1342](https://github.com/PiwiTests/piwi/issues/1342)
+#### CI actions and the pull-request comment
 
+- **app:** configure CI as named CI actions with their own targets, inputs and defaults ([#1379](https://github.com/PiwiTests/piwi/issues/1379)) ([61e9b73](https://github.com/PiwiTests/piwi/commit/61e9b731f20fd6d3ce227dae0a1be1efdb95a7bd))
+- **app:** list a change's new servers and the leaks it closed in the pull-request comment ([#1393](https://github.com/PiwiTests/piwi/issues/1393), closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)) ([e932e6c](https://github.com/PiwiTests/piwi/commit/e932e6c6930882b7508f2792dfe74669d39d85f0))
+
+#### Dashboard
+
+- **app:** maximize the run's Video tab into the video review dialog ([#1431](https://github.com/PiwiTests/piwi/issues/1431)) ([af5bd65](https://github.com/PiwiTests/piwi/commit/af5bd65cc6de74ccf0909562c2ac572ec7e32b72))
+- **app, ui:** search the Video tab's test-case checklist by test title (closes [#1342](https://github.com/PiwiTests/piwi/issues/1342)) ([fbc6fcf](https://github.com/PiwiTests/piwi/commit/fbc6fcf5bb91d1dca20b0d53bdbf6b824b382058), [d575ce0](https://github.com/PiwiTests/piwi/commit/d575ce0e46b07edd0261772df10a3a30c0ad9df0), [33f48df](https://github.com/PiwiTests/piwi/commit/33f48df73bd4bbd4b68fb10f598cb1a2553c72e2))
+- **ui:** add project pages to the command palette, give each place one name, and show Settings in the places map ([#1424](https://github.com/PiwiTests/piwi/issues/1424)) ([ab2280d](https://github.com/PiwiTests/piwi/commit/ab2280d212d578c66b297ad775d00bbf833c0493))
+
+#### Editor settings and connection
+
+- **ide:** read both editors' settings from one registry, its options grouped and each person's own ([#1434](https://github.com/PiwiTests/piwi/issues/1434)) ([d160720](https://github.com/PiwiTests/piwi/commit/d16072085f6760dc99659168c16f9bdb590fa41d))
+- **ide:** keep each person's settings in every JetBrains project, and link every settings group to its docs ([#1436](https://github.com/PiwiTests/piwi/issues/1436)) ([100eac1](https://github.com/PiwiTests/piwi/commit/100eac13b413375d5b927c66739568837099292f))
+- **ide:** switch off Piwi's lenses, locator warnings, failing tint and CI positions ([#1435](https://github.com/PiwiTests/piwi/issues/1435)) ([3c92b6f](https://github.com/PiwiTests/piwi/commit/3c92b6f41fe7e34525b461301c817464234b2919))
+- **ide:** try an address from the JetBrains settings page before saving it ([07b5c2a](https://github.com/PiwiTests/piwi/commit/07b5c2a87d642356c79188fe4dc59576bde0712a))
+- **ide:** word Connect's failures from one table, and give the Piwi tool window a one-line header ([#1359](https://github.com/PiwiTests/piwi/issues/1359)) ([587a156](https://github.com/PiwiTests/piwi/commit/587a1568742ebec144ec1d21536bc7af8314d1de))
+
+#### Actions and menus
+
+- **ide:** take both editors' titles from one action catalog, and open one Piwi menu in more places ([#1381](https://github.com/PiwiTests/piwi/issues/1381)) ([9e5a3f8](https://github.com/PiwiTests/piwi/commit/9e5a3f8f4c89542d0844d076db9c36c3bbaed453))
+- **ide:** take one action list per test line from the service, in both editors' gutters ([#1400](https://github.com/PiwiTests/piwi/issues/1400)) ([ab609bb](https://github.com/PiwiTests/piwi/commit/ab609bb3ef7889b1f0524e1f64f9dad76637ed07), [16bbe60](https://github.com/PiwiTests/piwi/commit/16bbe607bda3040a0ab099bfc39970e8093ffd36))
+- **ide:** open the Piwi menu from VS Code's status item, its action first ([#1383](https://github.com/PiwiTests/piwi/issues/1383)) ([b5c9e0b](https://github.com/PiwiTests/piwi/commit/b5c9e0b5c83f6b883db47cf85f598ced33ad1be8))
+- **ide:** offer registered actions in the JetBrains popups ([46a9d44](https://github.com/PiwiTests/piwi/commit/46a9d44d821555286d6bdc2fa3c25f09f628313c))
+- **ide:** register the JetBrains status popup's own rows ([be4927e](https://github.com/PiwiTests/piwi/commit/be4927ef9ae17dd23ae8325b016d50dc131114e1))
+- **ide:** share one run control group between Tools → Piwi and the status popup ([7ee9b44](https://github.com/PiwiTests/piwi/commit/7ee9b44ca1a94931b03d930e9776affd26a11448))
+- **ide:** debug with Piwi from a test's actions, the Testing view and a failure, in both editors ([#1401](https://github.com/PiwiTests/piwi/issues/1401)) ([5af6ff3](https://github.com/PiwiTests/piwi/commit/5af6ff3da2ba6029d9129b95e8f6bbfcbc6f1e13), [e118a8a](https://github.com/PiwiTests/piwi/commit/e118a8a3deefcf5c3a31ff1b953fa101e7bf50c4))
+- **ide:** run with Piwi from the JetBrains run icon, and switch Piwi's result icon ([#1432](https://github.com/PiwiTests/piwi/issues/1432)) ([f95cf6a](https://github.com/PiwiTests/piwi/commit/f95cf6a2cd662acdfce3f2ebd52f51eb83f7175b))
+- **ide:** verify and go to a failure's test from its node, and name every quick fix with Piwi ([#1404](https://github.com/PiwiTests/piwi/issues/1404)) ([910cd45](https://github.com/PiwiTests/piwi/commit/910cd454bc541048604edbdb0df9a56dda9996e5), [3eb8a26](https://github.com/PiwiTests/piwi/commit/3eb8a26ace5927b5c788dae34dcc6a07de0ef0b6))
+- **ide:** reload Piwi under its own name, and open the docs from the tool window ([d99bab8](https://github.com/PiwiTests/piwi/commit/d99bab8b99a5c449e9348d7a911d259e99486828))
+
+#### Status item, run line and notices
+
+- **ide:** show one status item in both editors, red only for a new failure your own run caused ([#1395](https://github.com/PiwiTests/piwi/issues/1395)) ([17d5b6b](https://github.com/PiwiTests/piwi/commit/17d5b6b0458f6db4e87fc11424f943dda367df71))
+- **ide:** show the service's run line in that one status item, with the run controls in its menu ([#1399](https://github.com/PiwiTests/piwi/issues/1399)) ([d191128](https://github.com/PiwiTests/piwi/commit/d191128f69b6cf9cac5fe0d2baafc0717d44e6e2), [e831ae7](https://github.com/PiwiTests/piwi/commit/e831ae7977bdab42ade078ae8ca33f1e60cc9190))
+- **ide:** compose the runs' status line in the editor service ([7b38212](https://github.com/PiwiTests/piwi/commit/7b382124a36236228e55c01cad88e4ac57d506b0))
+- **ide:** word a run's verdict in the service, and call when a held test waits unseen ([#1396](https://github.com/PiwiTests/piwi/issues/1396)) ([7607a09](https://github.com/PiwiTests/piwi/commit/7607a0900492cc604921b8227bb8a86967b96df8), [b20b7d4](https://github.com/PiwiTests/piwi/commit/b20b7d4ae6eb05138939f35a630ac8001a22fcc1))
+- **ide:** notify a run's end only on failure by default, titled by its run ([2d2cb9e](https://github.com/PiwiTests/piwi/commit/2d2cb9e95979ebb17d5ad014303e2086c29d80e9))
+- **ide:** offer Don't show again on the service notices that come unasked in VS Code ([#1390](https://github.com/PiwiTests/piwi/issues/1390)) ([a8a3c2f](https://github.com/PiwiTests/piwi/commit/a8a3c2f05ab1bc8a340175ef0dc334d90f745e8c))
+
+#### Failures, flaky tests and the Testing view
+
+- **ide:** list the run's flaky tests in both editors' failures trees ([#1360](https://github.com/PiwiTests/piwi/issues/1360)) ([deaabf0](https://github.com/PiwiTests/piwi/commit/deaabf0bc33a5755ba01b931ac01636fb8180fda))
+- **ide:** give each flaky test of the failures trees its Flake Lab rate and actions ([#1364](https://github.com/PiwiTests/piwi/issues/1364)) ([c9af248](https://github.com/PiwiTests/piwi/commit/c9af248a0a5f895bdb83e7a1a4687551c9b94d82))
+- **ide:** open the run's flaky tests from the status bar in both editors ([#1362](https://github.com/PiwiTests/piwi/issues/1362)) ([2b52f7e](https://github.com/PiwiTests/piwi/commit/2b52f7e45d810c615ec6e1ad9baf3af81c10797d))
+- **ide:** share one failure-tree node table between both editors, and add the run notice's setting ([#1370](https://github.com/PiwiTests/piwi/issues/1370)) ([35ae749](https://github.com/PiwiTests/piwi/commit/35ae7497ea40ca0cb598983b6fe7fb169137d99d))
+- **ide:** give verdicts for the branch's CI runs, name Testing view items, and mark the scrollbar in opaque colors ([#1398](https://github.com/PiwiTests/piwi/issues/1398)) ([afc5be3](https://github.com/PiwiTests/piwi/commit/afc5be3c66e18783b5153bfab1c9d610f8ac619a))
+- **ide:** say what a CI run of the branch changed, and raise the IDE at a breakpoint when the debugger's Focus application on breakpoint is on ([85bcc6b](https://github.com/PiwiTests/piwi/commit/85bcc6b1f535ef16edcd7abe9ede7171699d93f6))
+- **ide:** draw a CI test's outcome with its line's own mark ([07e5299](https://github.com/PiwiTests/piwi/commit/07e529971bb1ac608edad4cb587bf505f1c2ebeb))
+- **ide:** show a test's duration, tags, owner and quarantine in VS Code's Testing view ([4b5c175](https://github.com/PiwiTests/piwi/commit/4b5c1755c2b2bb7e3cdea5a6294a5759eb9489dc))
+- **ide:** publish each Testing view result with its own duration ([#1365](https://github.com/PiwiTests/piwi/issues/1365)) ([0f97ae5](https://github.com/PiwiTests/piwi/commit/0f97ae5aaad8cd3ed8c88b30c25d3fe1ddb2bf57))
+
+#### Recording
+
+- **ide:** offer Record here as a code action where the service says it writes ([8c765ac](https://github.com/PiwiTests/piwi/commit/8c765ac9bf1dc547ff0b225bc5d69b06a5a7ee62), [f0a95cd](https://github.com/PiwiTests/piwi/commit/f0a95cd22c9dcb9438b80974230a567b9fa48364))
+- **ide:** mark the recorded block in VS Code's gutter, with JetBrains' recording glyphs ([#1386](https://github.com/PiwiTests/piwi/issues/1386)) ([f02617e](https://github.com/PiwiTests/piwi/commit/f02617ebc28e2e48155c1590473c4d12c759d598))
+- **ide:** draw recording with a record glyph family of its own in JetBrains ([#1384](https://github.com/PiwiTests/piwi/issues/1384)) ([6354bde](https://github.com/PiwiTests/piwi/commit/6354bde403d4bb7153653595d2c9a64caed9b64d))
+- **ide:** offer a recorded Playwright test in JetBrains' New menu on config folders alone ([#1391](https://github.com/PiwiTests/piwi/issues/1391)) ([8285c40](https://github.com/PiwiTests/piwi/commit/8285c40a17eecb66dab9983cb684577763152946))
+
+#### Outcome palette, glyphs and words
+
+- **ide:** draw the editors' outcome marks in the dashboard's colors, flaky as its shuffle ([bfb33e7](https://github.com/PiwiTests/piwi/commit/bfb33e7a3cb9e0c15a6e9a4a430c1c34cf280fc4))
+- **ide:** tint failing lines and the recorded block in the outcome palette in both editors ([#1389](https://github.com/PiwiTests/piwi/issues/1389)) ([4f34dc6](https://github.com/PiwiTests/piwi/commit/4f34dc6473ca1cec2372497519cda13a33d8bb0e))
+- **desktop:** draw the tray, the Runs window and the flaky word in the outcome palette ([#1358](https://github.com/PiwiTests/piwi/issues/1358)) ([403e201](https://github.com/PiwiTests/piwi/commit/403e201a04aa1d2865a97f2e15ff352d03e28d36))
+- **extension:** count a test that waits for you in the pause bar's violet ([#1385](https://github.com/PiwiTests/piwi/issues/1385)) ([1676dfb](https://github.com/PiwiTests/piwi/commit/1676dfb75f08b180f65b53a7c74b594ed83bac08))
+- **ide:** use one glyph per concept, give the pause bar its glyphs, and show test tags in the Testing view ([4af919d](https://github.com/PiwiTests/piwi/commit/4af919d266e102955241bac6cae48dda914d0bd5))
+- **ide:** give every JetBrains action a glyph and each glyph one meaning ([7058673](https://github.com/PiwiTests/piwi/commit/7058673f82375caf6ed274bc2e2db542675a57db))
+- **ide:** give every VS Code command a glyph, Piwi's own where no codicon fits ([#1377](https://github.com/PiwiTests/piwi/issues/1377)) ([acb1679](https://github.com/PiwiTests/piwi/commit/acb16798de816c8b5da9d7d6879b4675ab5636d6))
+- **ide:** draw Piwi's outline mark in both editors, generated with the brand assets ([#1374](https://github.com/PiwiTests/piwi/issues/1374)) ([f165e22](https://github.com/PiwiTests/piwi/commit/f165e226caa8e6c058d60bc7e44176b7cecfa900))
+- **reporter:** draw each control's glyph on the pause bar ([16d3d2c](https://github.com/PiwiTests/piwi/commit/16d3d2c2cfdbc9c7157b186f38093b71c56cfbd9))
+- **extension:** draw End the test and Finish as the editors do, and order the pause bar ([3994d45](https://github.com/PiwiTests/piwi/commit/3994d45d9a7e399671113e794f7ca789f20a765c))
+- **extension:** draw Stop recording and Share live apart, and spin VS Code's running ring ([#1392](https://github.com/PiwiTests/piwi/issues/1392)) ([e3ddb84](https://github.com/PiwiTests/piwi/commit/e3ddb84b738d74543d164e52799a3f53d6d778fd))
+- **ide:** keep one table of the words both editors write, held across both clients ([#1433](https://github.com/PiwiTests/piwi/issues/1433)) ([99e08ba](https://github.com/PiwiTests/piwi/commit/99e08baf8c5b14ebff29816a1901ffa5c8a3d9c8))
+- **ide:** label the JetBrains plugin in sentence case, as VS Code is ([5559366](https://github.com/PiwiTests/piwi/commit/55593664d68e8dfab458710373fa8c053bf2f5a5))
+
+#### Desktop app: tray and reproductions
+
+- **desktop:** keep the tray's runs through a reload, count their tests and lead to the failure ([31717b8](https://github.com/PiwiTests/piwi/commit/31717b81c999e49f27905122f204379de55a9f8f))
+- **desktop:** run a reproduction on the editor whose workspace holds its folder ([704f084](https://github.com/PiwiTests/piwi/commit/704f08481769cd707cb3f2d382a605a528fdac16))
+- **desktop:** run a reproduction on the editor's channel ([afd8078](https://github.com/PiwiTests/piwi/commit/afd80789e2090b6b189b70ced90515fa4fb78c2b))
+- **ide:** show a desktop app's reproduction at its commit and offer its code to copy ([b7b333d](https://github.com/PiwiTests/piwi/commit/b7b333d9235eb7f179df8eae2724bad14ed8766a))
+
+#### Runs window languages
+
+- **extension:** say the editor service's answers in the Runs window's language (closes [#1224](https://github.com/PiwiTests/piwi/issues/1224)) ([48b3c8a](https://github.com/PiwiTests/piwi/commit/48b3c8ab90b0dc4171bed831006a4a73619377f2))
+- fix 22 open issues and say the Runs window's answers in each language ([#1361](https://github.com/PiwiTests/piwi/issues/1361)) ([3dceed4](https://github.com/PiwiTests/piwi/commit/3dceed4930efedffd05401b9230a67bc0d66facd))
 
 ### Bug Fixes
 
-* **app:** give each new leak in the pull-request comment the fix its kind takes ([4aaa7f6](https://github.com/PiwiTests/piwi/commit/4aaa7f635edde8ce180a65da4dfdbb202ee6da8a)), closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)
-* **app:** keep the run errors fold in a cookie so a folded page loads folded ([4c4d84e](https://github.com/PiwiTests/piwi/commit/4c4d84ea3464b20fe2cd2516c6529b87e1250bdb))
-* **app:** keep the Video tab's checklist search across reels and fit its verb to the count ([8c32b06](https://github.com/PiwiTests/piwi/commit/8c32b068403381dc15610051a7a8db21e7fa14ee))
-* **app:** let the run page's error block collapse so the video keeps its height ([7a357ca](https://github.com/PiwiTests/piwi/commit/7a357caafcda4d042f0084aa9b11fd9a8a70d616))
-* **app:** let the run page's error block collapse so the video keeps its height ([b0ddd3e](https://github.com/PiwiTests/piwi/commit/b0ddd3e620dd134c5868cd22cf8f3ead64581182)), closes [#1341](https://github.com/PiwiTests/piwi/issues/1341)
-* **app:** offer leakCheck for any new leak a test opened, and close a hook's leak in an afterAll ([6f4df05](https://github.com/PiwiTests/piwi/commit/6f4df05dff29fff425f74cdc4dcdb3bc5f4c369b)), closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)
-* **ci:** analyze both copies alike and flag a server-render time only when every session shows it ([#1429](https://github.com/PiwiTests/piwi/issues/1429)) ([7fc1e87](https://github.com/PiwiTests/piwi/commit/7fc1e87bcf819d7eed0e323629380745bb827ac4))
-* **desktop:** close unowned run output windows only on the reload of a page that kept its runs ([956b943](https://github.com/PiwiTests/piwi/commit/956b94313c6cc485f8db7e3585c417da1cfb3a86))
-* **desktop:** end an agent's run with its process and start it once, as a person's ([d013573](https://github.com/PiwiTests/piwi/commit/d01357384f964b4a8f3ed942f0753a68aa603503))
-* **desktop:** keep a tray run's output, verdict and next step through a reload ([3680aa6](https://github.com/PiwiTests/piwi/commit/3680aa6537c98cdad23826f74a4e1902efeea211))
-* **desktop:** keep the taskbar progress of a job run on an editor's channel ([1e6a135](https://github.com/PiwiTests/piwi/commit/1e6a1350e42ef34c25bba61fb2aedc8826d77d23))
-* **desktop:** list the run ended route among the desktop's routes the demo leaves out ([7efffd5](https://github.com/PiwiTests/piwi/commit/7efffd5b70f05a09b9d8dce0d9091d9e540d1e0c))
-* **desktop:** run a job only on an editor that knows reproductions, its file written since boot ([7381456](https://github.com/PiwiTests/piwi/commit/7381456991bf8d9caa81a8ff667996f048033df4))
-* **desktop:** write how many tests of a run ended as its count is written ([fe06e40](https://github.com/PiwiTests/piwi/commit/fe06e40c3a560bbb5d329f2a2f256fdf4c3d7b97))
-* **extension:** answer each window of a ci watch and stop a window's share from its line ([511c3a4](https://github.com/PiwiTests/piwi/commit/511c3a40909cec1ddb27223b2ce9345e18363e1f))
-* **extension:** center the step-out glyph on its grid ([34f48c8](https://github.com/PiwiTests/piwi/commit/34f48c89305742f01ddff6da9fd573e42758e6f2))
-* **extension:** color Piwi Picker's result dots in the dashboard's outcome palette ([5d55dcf](https://github.com/PiwiTests/piwi/commit/5d55dcfe50b78b2196f70a24592bda272291a1d8))
-* **extension:** point pairing at the desktop app's real settings, and one name per Piwi Picker tool ([#1421](https://github.com/PiwiTests/piwi/issues/1421)) ([dfdfbae](https://github.com/PiwiTests/piwi/commit/dfdfbaebcff48093cfabd3d2c022d3c1bef96528))
-* **extension:** stop firefox upgrading the run hubs' ws:// to wss:// ([a3fa7d4](https://github.com/PiwiTests/piwi/commit/a3fa7d4f73851048e33273f6ba6f97976066aa7b))
-* **extension:** stop Firefox upgrading the run hubs' ws:// to wss:// ([5960996](https://github.com/PiwiTests/piwi/commit/596099617dc98a16f63932914f53dc4968270be4))
-* **extension:** word the Share live sentences around the instance in German and Portuguese ([ab91f1b](https://github.com/PiwiTests/piwi/commit/ab91f1bfd2322c535952c495e8056aaffeffe587)), closes [#1224](https://github.com/PiwiTests/piwi/issues/1224)
-* **extension:** write how many tests of a run ended as the runs window writes its count ([7db6fbf](https://github.com/PiwiTests/piwi/commit/7db6fbff76fcf51cad815b4d3ace58924170c0d7))
-* **ide:** act on the test a menu names, name each group of its actions, and open them while indexing ([11ddb38](https://github.com/PiwiTests/piwi/commit/11ddb386567f42a7d530cd4f73217faa86b4b37f))
-* **ide:** call only for a stop launched here that no agent holds, and reveal it from the call ([80c0e4d](https://github.com/PiwiTests/piwi/commit/80c0e4d72e356b5d48be757a0b889da41545ad05))
-* **ide:** count what a ci run fixed across the branch, and tell only the checked-out branch's ([800675e](https://github.com/PiwiTests/piwi/commit/800675e2254ccaadb46c959d6cafff925a267229))
-* **ide:** debug the test a describe block holds, offer only runs the service takes, save every file ([265c667](https://github.com/PiwiTests/piwi/commit/265c66724909c6dcfb0e3e091802f4f7c9463107))
-* **ide:** draw a running test as the dashboard's blue ring, flaky with a thicker shuffle ([4639a0d](https://github.com/PiwiTests/piwi/commit/4639a0d684cd6785c4b1dd3d07879fb253de83da))
-* **ide:** draw the flaky mark's arrows on their lines' ends ([01f9d38](https://github.com/PiwiTests/piwi/commit/01f9d3828d8d883d4d22d19a661c1279b3e73aa0))
-* **ide:** end, count and check an agent's run on a desktop shell's hub ([d7c843b](https://github.com/PiwiTests/piwi/commit/d7c843b5b2886b66ac4a6afb1e4bd96bc6c5f4a9))
-* **ide:** finish the JetBrains plugin's sentence-case labels ([a1601c3](https://github.com/PiwiTests/piwi/commit/a1601c3023acac0a70c0c1083e93c578aa5c1cc8))
-* **ide:** follow a reproduction's file the editor opens, so its stop's code can be copied ([77269b3](https://github.com/PiwiTests/piwi/commit/77269b349f452dd0227a6485d0b095e16c67faae))
-* **ide:** give a popup's registered action its data in update too ([21c5b99](https://github.com/PiwiTests/piwi/commit/21c5b99423700f0f22eb2afb1d5dce07cd72ebb4))
-* **ide:** give a test's Playwright tags their @, apart from Piwi's own tags ([e7d54b3](https://github.com/PiwiTests/piwi/commit/e7d54b3cecc0a0b0be8cbe473bc7679191046f56))
-* **ide:** give the JetBrains plugin's no-answer messages their way out, and each balloon its group ([c3f5935](https://github.com/PiwiTests/piwi/commit/c3f5935eb85c0f4895ba1c7e2c2c9abc4c5b2519)), closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)
-* **ide:** keep a CI run's tests off the test lines, and name the CI run beside their result ([be36055](https://github.com/PiwiTests/piwi/commit/be36055cc0d988407579dc96dc8ee97d21a2e5d2)), closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)
-* **ide:** keep the run line true across a service restart and a window share, and in the tooltip ([a576200](https://github.com/PiwiTests/piwi/commit/a576200c6d59813d71c7ce4bf28550325ef22923))
-* **ide:** leave a reproduction and a terminal's run out of VS Code's Stop ([316d244](https://github.com/PiwiTests/piwi/commit/316d2442eaa226ef9780301bee676cc17cd9cf74))
-* **ide:** link Connect in VS Code's status tooltip only while not connected, and say one count ([#1388](https://github.com/PiwiTests/piwi/issues/1388)) ([fbea5cf](https://github.com/PiwiTests/piwi/commit/fbea5cfe51dfcdffe7b921dbdef9f989de36d1c1))
-* **ide:** name an agent's run beside it in both status bars and JetBrains' Run tab ([b896eeb](https://github.com/PiwiTests/piwi/commit/b896eebf47eb8893ac9d82df077b0e42cc038b97)), closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)
-* **ide:** name testing view items by their titles and mark the scrollbar in opaque colors ([f7eed11](https://github.com/PiwiTests/piwi/commit/f7eed117e9d39c9e48fb64096e227615dbb85b2c)), closes [#1367](https://github.com/PiwiTests/piwi/issues/1367) [#1387](https://github.com/PiwiTests/piwi/issues/1387)
-* **ide:** name the desktop app's windows as one tool for a stop's driver and watchers ([868c75e](https://github.com/PiwiTests/piwi/commit/868c75e3bd11bffd76141c90e082bb3683dc3516)), closes [#1285](https://github.com/PiwiTests/piwi/issues/1285)
-* **ide:** name the JetBrains page image for the kind of lane it shows ([0e7db57](https://github.com/PiwiTests/piwi/commit/0e7db5791e84f20e7665988a3f29101594bbf438)), closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)
-* **ide:** name the paused page's live view Watch in both editors ([1ab35ee](https://github.com/PiwiTests/piwi/commit/1ab35ee81d4454a2deca174b36147a480dc75042))
-* **ide:** offer Re-run Failing only while a listed test still fails ([d1007f3](https://github.com/PiwiTests/piwi/commit/d1007f308efda2c3ea53f991df2bfe9aec8a8963)), closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)
-* **ide:** offer record here only under a config's folder, at the line it names ([9de5642](https://github.com/PiwiTests/piwi/commit/9de5642386bf7ffa0f233ad142b57db775cf9b5d))
-* **ide:** one name per action in the editors, pause bar and Runner, and document what they offer ([#1423](https://github.com/PiwiTests/piwi/issues/1423)) ([5eabbde](https://github.com/PiwiTests/piwi/commit/5eabbdeeb2ea02374ebd3fabfc283a086dd0e043))
-* **ide:** open a run's page from VS Code's failures menu, and name the screenshot once ([1c0262f](https://github.com/PiwiTests/piwi/commit/1c0262fb3e8ac0f5d6bfa1924d0b62d3f70555eb))
-* **ide:** open an initializing run's stream only once the run starts ([e003223](https://github.com/PiwiTests/piwi/commit/e003223887ab1735f51be770af932d9d471acea3)), closes [#1297](https://github.com/PiwiTests/piwi/issues/1297)
-* **ide:** open the stream of a run that starts before its first read returns ([bda1425](https://github.com/PiwiTests/piwi/commit/bda142541c7634d5a7ecd4b5180f16734e1f4fda)), closes [#1297](https://github.com/PiwiTests/piwi/issues/1297)
-* **ide:** refuse steering to an observing hub connection, and name the desktop app's windows once ([82f073d](https://github.com/PiwiTests/piwi/commit/82f073dde50c0120e0caabd38a3442a19c3a9309)), closes [#1285](https://github.com/PiwiTests/piwi/issues/1285)
-* **ide:** save every file before a failure's verify, and keep the failures page's action names ([752b3c2](https://github.com/PiwiTests/piwi/commit/752b3c20b21d1333dbb06fda830218b38e87b38c))
-* **ide:** say a failure's headline once in VS Code's Testing view ([6c5a40e](https://github.com/PiwiTests/piwi/commit/6c5a40e620f079fa2be9206e1ce690b467f313fd))
-* **ide:** say a stopped editor service is not running in JetBrains, with Restart first ([0634b96](https://github.com/PiwiTests/piwi/commit/0634b967cf9437977aeec405006eb916b77361c5)), closes [#1255](https://github.com/PiwiTests/piwi/issues/1255)
-* **ide:** say why VS Code's Connect failed, in the JetBrains plugin's words ([5ec9bfa](https://github.com/PiwiTests/piwi/commit/5ec9bfa31035863b1496762afa97ed94f8f2fa5d))
-* **ide:** send a locator picked at a stop to the project whose run made it ([1fdd60d](https://github.com/PiwiTests/piwi/commit/1fdd60d5982d772fdeb5b66880f23c7c53d0dc1a)), closes [#1289](https://github.com/PiwiTests/piwi/issues/1289)
-* **ide:** word a held failure as the run page does, and name more Connect failures ([4914176](https://github.com/PiwiTests/piwi/commit/4914176cf1d2f87495b8f2eef862a58bf6576b86))
-* **ide:** word Test connection's failures as Connect does, and clear them on an edit ([b9bf766](https://github.com/PiwiTests/piwi/commit/b9bf766535c7c2ae0a6c9410576ceef2b350eab2))
-* **reporter:** end a pick as skipped once the page navigates away from its picker ([bcca3dd](https://github.com/PiwiTests/piwi/commit/bcca3dd0c703cbdabcd8e34e041c77daa7499d96)), closes [#1278](https://github.com/PiwiTests/piwi/issues/1278)
-* **reporter:** find where a URL ends in prose in one pass ([d7bc6a1](https://github.com/PiwiTests/piwi/commit/d7bc6a19a620cfac6490e9578c2c56c86256c9e3)), closes [#1318](https://github.com/PiwiTests/piwi/issues/1318)
-* **reporter:** judge a fixture by its test's teardown whatever its timeout ([e3ea287](https://github.com/PiwiTests/piwi/commit/e3ea2872eef550a81d35e4ac4d8131906eb535ac)), closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)
-* **reporter:** keep the pause bar's glyphs at their size and color on any page ([6c687b2](https://github.com/PiwiTests/piwi/commit/6c687b29aaf02cb0f59b9c41fa2762f79761a4e8))
-* **reporter:** keep the punctuation that ends a URL outside its hidden value ([4f7884f](https://github.com/PiwiTests/piwi/commit/4f7884fb5491cf5a2deb50527baa7ccee3734985)), closes [#1318](https://github.com/PiwiTests/piwi/issues/1318)
-* **reporter:** leave a context whose scripts are off to the test ([750c1fc](https://github.com/PiwiTests/piwi/commit/750c1fcaa6e64b4ddbca90c2cb7e13e19ac4a98e))
-* **reporter:** list the pause bar's buttons in the terminal in the bar's order ([79b6076](https://github.com/PiwiTests/piwi/commit/79b6076f3b372cef0a5b0dac7d79c2756c8c84ae))
-* **reporter:** report what a timed fixture of one test leaves open ([4d865a9](https://github.com/PiwiTests/piwi/commit/4d865a9f29ace71bd1a52b6e5b0c7e30074a6055)), closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)
-* **ui:** draw Reproduce here as the editors' monitor ([4ad5381](https://github.com/PiwiTests/piwi/commit/4ad5381d1d1af6e5c77d35329fe4d275197f37ae))
-* **ui:** find a running test's usual time by the names its rows store ([9e81ad9](https://github.com/PiwiTests/piwi/commit/9e81ad964f2b8276fb10f690980b669856570b9d)), closes [#1295](https://github.com/PiwiTests/piwi/issues/1295)
-* **ui:** fold the run's errors outside the tests to one line ([09bbc8f](https://github.com/PiwiTests/piwi/commit/09bbc8f9417a5984831819e4c0ea4544a366b529)), closes [#1341](https://github.com/PiwiTests/piwi/issues/1341)
-* **ui:** follow the project's own capabilities in the command palette ([2fee760](https://github.com/PiwiTests/piwi/commit/2fee7601b1b43f85cb9d353ffe123db55b270183))
-* **ui:** keep the instance's answer until a project's capabilities are read ([f3bc527](https://github.com/PiwiTests/piwi/commit/f3bc5279f87dacd42cd7209c1989d3ff96ce39d7))
-* **ui:** list every project tab in the command palette ([c4ced7d](https://github.com/PiwiTests/piwi/commit/c4ced7db6d49d5ab76c4ec76e2c55a4b5fb69de6))
-* **ui:** list every project tab in the command palette ([5c5e926](https://github.com/PiwiTests/piwi/commit/5c5e9265eb537cee971e2439a11c203d3cc4c080))
-* **ui:** read a project's capabilities for the palette once the app has hydrated ([a1fc81e](https://github.com/PiwiTests/piwi/commit/a1fc81ec4775b8f00353d825d969521f8f60c288))
-* **ui:** show a stop from the tray's compact line with a neutral button ([493c887](https://github.com/PiwiTests/piwi/commit/493c887f5205ae5aa886b3e0404f712462512eda))
-* **ui:** show the line that started a server or process left running ([516757d](https://github.com/PiwiTests/piwi/commit/516757d59befdc41053a20f1ae8659c9075b34dc)), closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)
+#### Run page and Video tab
 
+- **app:** let the run page's error block collapse so the video keeps its height (closes [#1341](https://github.com/PiwiTests/piwi/issues/1341)) ([7a357ca](https://github.com/PiwiTests/piwi/commit/7a357caafcda4d042f0084aa9b11fd9a8a70d616), [b0ddd3e](https://github.com/PiwiTests/piwi/commit/b0ddd3e620dd134c5868cd22cf8f3ead64581182))
+- **ui:** fold the run's errors outside the tests to one line (closes [#1341](https://github.com/PiwiTests/piwi/issues/1341)) ([09bbc8f](https://github.com/PiwiTests/piwi/commit/09bbc8f9417a5984831819e4c0ea4544a366b529))
+- **app:** keep the run errors fold in a cookie so a folded page loads folded ([4c4d84e](https://github.com/PiwiTests/piwi/commit/4c4d84ea3464b20fe2cd2516c6529b87e1250bdb))
+- **app:** keep the Video tab's checklist search across reels and fit its verb to the count ([8c32b06](https://github.com/PiwiTests/piwi/commit/8c32b068403381dc15610051a7a8db21e7fa14ee))
+- **ui:** find a running test's usual time by the names its rows store (closes [#1295](https://github.com/PiwiTests/piwi/issues/1295)) ([9e81ad9](https://github.com/PiwiTests/piwi/commit/9e81ad964f2b8276fb10f690980b669856570b9d))
+- **ui:** draw Reproduce here as the editors' monitor ([4ad5381](https://github.com/PiwiTests/piwi/commit/4ad5381d1d1af6e5c77d35329fe4d275197f37ae))
+
+#### Command palette
+
+- **ui:** list every project tab in the command palette ([c4ced7d](https://github.com/PiwiTests/piwi/commit/c4ced7db6d49d5ab76c4ec76e2c55a4b5fb69de6), [5c5e926](https://github.com/PiwiTests/piwi/commit/5c5e9265eb537cee971e2439a11c203d3cc4c080))
+- **ui:** follow the project's own capabilities in the command palette ([2fee760](https://github.com/PiwiTests/piwi/commit/2fee7601b1b43f85cb9d353ffe123db55b270183))
+- **ui:** read a project's capabilities for the palette once the app has hydrated ([a1fc81e](https://github.com/PiwiTests/piwi/commit/a1fc81ec4775b8f00353d825d969521f8f60c288))
+- **ui:** keep the instance's answer until a project's capabilities are read ([f3bc527](https://github.com/PiwiTests/piwi/commit/f3bc5279f87dacd42cd7209c1989d3ff96ce39d7))
+
+#### Resource leaks
+
+- **app:** give each new leak in the pull-request comment the fix its kind takes (closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)) ([4aaa7f6](https://github.com/PiwiTests/piwi/commit/4aaa7f635edde8ce180a65da4dfdbb202ee6da8a))
+- **app:** offer `leakCheck` for any new leak a test opened, and close a hook's leak in an `afterAll` (closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)) ([6f4df05](https://github.com/PiwiTests/piwi/commit/6f4df05dff29fff425f74cdc4dcdb3bc5f4c369b))
+- **ui:** show the line that started a server or process left running (closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)) ([516757d](https://github.com/PiwiTests/piwi/commit/516757d59befdc41053a20f1ae8659c9075b34dc))
+- **reporter:** judge a fixture by its test's teardown whatever its timeout (closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)) ([e3ea287](https://github.com/PiwiTests/piwi/commit/e3ea2872eef550a81d35e4ac4d8131906eb535ac))
+- **reporter:** report what a timed fixture of one test leaves open (closes [#1174](https://github.com/PiwiTests/piwi/issues/1174)) ([4d865a9](https://github.com/PiwiTests/piwi/commit/4d865a9f29ace71bd1a52b6e5b0c7e30074a6055))
+
+#### Reporter and the pause bar
+
+- **reporter:** end a pick as skipped once the page navigates away from its picker (closes [#1278](https://github.com/PiwiTests/piwi/issues/1278)) ([bcca3dd](https://github.com/PiwiTests/piwi/commit/bcca3dd0c703cbdabcd8e34e041c77daa7499d96))
+- **reporter:** find where a URL ends in prose in one pass (closes [#1318](https://github.com/PiwiTests/piwi/issues/1318)) ([d7bc6a1](https://github.com/PiwiTests/piwi/commit/d7bc6a19a620cfac6490e9578c2c56c86256c9e3))
+- **reporter:** keep the punctuation that ends a URL outside its hidden value (closes [#1318](https://github.com/PiwiTests/piwi/issues/1318)) ([4f7884f](https://github.com/PiwiTests/piwi/commit/4f7884fb5491cf5a2deb50527baa7ccee3734985))
+- **reporter:** leave a context whose scripts are off to the test ([750c1fc](https://github.com/PiwiTests/piwi/commit/750c1fcaa6e64b4ddbca90c2cb7e13e19ac4a98e))
+- **reporter:** keep the pause bar's glyphs at their size and color on any page ([6c687b2](https://github.com/PiwiTests/piwi/commit/6c687b29aaf02cb0f59b9c41fa2762f79761a4e8))
+- **reporter:** list the pause bar's buttons in the terminal in the bar's order ([79b6076](https://github.com/PiwiTests/piwi/commit/79b6076f3b372cef0a5b0dac7d79c2756c8c84ae))
+
+#### Desktop app
+
+- **desktop:** keep a tray run's output, verdict and next step through a reload ([3680aa6](https://github.com/PiwiTests/piwi/commit/3680aa6537c98cdad23826f74a4e1902efeea211))
+- **desktop:** close unowned run output windows only on the reload of a page that kept its runs ([956b943](https://github.com/PiwiTests/piwi/commit/956b94313c6cc485f8db7e3585c417da1cfb3a86))
+- **desktop:** end an agent's run with its process and start it once, as a person's ([d013573](https://github.com/PiwiTests/piwi/commit/d01357384f964b4a8f3ed942f0753a68aa603503))
+- **desktop:** run a job only on an editor that knows reproductions, its file written since boot ([7381456](https://github.com/PiwiTests/piwi/commit/7381456991bf8d9caa81a8ff667996f048033df4))
+- **desktop:** keep the taskbar progress of a job run on an editor's channel ([1e6a135](https://github.com/PiwiTests/piwi/commit/1e6a1350e42ef34c25bba61fb2aedc8826d77d23))
+- **desktop:** write how many tests of a run ended as its count is written ([fe06e40](https://github.com/PiwiTests/piwi/commit/fe06e40c3a560bbb5d329f2a2f256fdf4c3d7b97))
+- **ui:** show a stop from the tray's compact line with a neutral button ([493c887](https://github.com/PiwiTests/piwi/commit/493c887f5205ae5aa886b3e0404f712462512eda))
+
+#### Piwi Picker and the Runs window
+
+- **extension:** stop Firefox upgrading the run hubs' `ws://` to `wss://` ([a3fa7d4](https://github.com/PiwiTests/piwi/commit/a3fa7d4f73851048e33273f6ba6f97976066aa7b), [5960996](https://github.com/PiwiTests/piwi/commit/596099617dc98a16f63932914f53dc4968270be4))
+- **extension:** answer each window of a CI watch, and stop a window's share from its line ([511c3a4](https://github.com/PiwiTests/piwi/commit/511c3a40909cec1ddb27223b2ce9345e18363e1f))
+- **extension:** point pairing at the desktop app's real settings, and give each Piwi Picker tool one name ([#1421](https://github.com/PiwiTests/piwi/issues/1421)) ([dfdfbae](https://github.com/PiwiTests/piwi/commit/dfdfbaebcff48093cfabd3d2c022d3c1bef96528))
+- **extension:** write how many tests of a run ended as the Runs window writes its count ([7db6fbf](https://github.com/PiwiTests/piwi/commit/7db6fbff76fcf51cad815b4d3ace58924170c0d7))
+- **extension:** word the Share live sentences around the instance in German and Portuguese (closes [#1224](https://github.com/PiwiTests/piwi/issues/1224)) ([ab91f1b](https://github.com/PiwiTests/piwi/commit/ab91f1bfd2322c535952c495e8056aaffeffe587))
+- **extension:** color Piwi Picker's result dots in the dashboard's outcome palette ([5d55dcf](https://github.com/PiwiTests/piwi/commit/5d55dcfe50b78b2196f70a24592bda272291a1d8))
+- **extension:** center the step-out glyph on its grid ([34f48c8](https://github.com/PiwiTests/piwi/commit/34f48c89305742f01ddff6da9fd573e42758e6f2))
+
+#### Tooling
+
+- **ci:** analyze both copies alike and flag a server-render time only when every session shows it ([#1429](https://github.com/PiwiTests/piwi/issues/1429)) ([7fc1e87](https://github.com/PiwiTests/piwi/commit/7fc1e87bcf819d7eed0e323629380745bb827ac4))
+- **desktop:** list the run ended route among the desktop's routes the demo leaves out ([7efffd5](https://github.com/PiwiTests/piwi/commit/7efffd5b70f05a09b9d8dce0d9091d9e540d1e0c))
+
+<details>
+<summary><strong>Editor fixes (VS Code and JetBrains IDEs)</strong> — connection messages, menus and labels, test lines and the Testing view, and runs, stops and reproductions</summary>
+
+##### Connection and the editor service
+
+- **ide:** say why VS Code's Connect failed, in the JetBrains plugin's words ([5ec9bfa](https://github.com/PiwiTests/piwi/commit/5ec9bfa31035863b1496762afa97ed94f8f2fa5d))
+- **ide:** word Test connection's failures as Connect does, and clear them on an edit ([b9bf766](https://github.com/PiwiTests/piwi/commit/b9bf766535c7c2ae0a6c9410576ceef2b350eab2))
+- **ide:** word a held failure as the run page does, and name more Connect failures ([4914176](https://github.com/PiwiTests/piwi/commit/4914176cf1d2f87495b8f2eef862a58bf6576b86))
+- **ide:** link Connect in VS Code's status tooltip only while not connected, and say one count ([#1388](https://github.com/PiwiTests/piwi/issues/1388)) ([fbea5cf](https://github.com/PiwiTests/piwi/commit/fbea5cfe51dfcdffe7b921dbdef9f989de36d1c1))
+- **ide:** say a stopped editor service is not running in JetBrains, with Restart first (closes [#1255](https://github.com/PiwiTests/piwi/issues/1255)) ([0634b96](https://github.com/PiwiTests/piwi/commit/0634b967cf9437977aeec405006eb916b77361c5))
+- **ide:** give the JetBrains plugin's no-answer messages their way out, and each balloon its group (closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)) ([c3f5935](https://github.com/PiwiTests/piwi/commit/c3f5935eb85c0f4895ba1c7e2c2c9abc4c5b2519))
+- **ide:** keep the run line true across a service restart and a window share, and in the tooltip ([a576200](https://github.com/PiwiTests/piwi/commit/a576200c6d59813d71c7ce4bf28550325ef22923))
+
+##### Menus, actions and labels
+
+- **ide:** act on the test a menu names, name each group of its actions, and open them while indexing ([11ddb38](https://github.com/PiwiTests/piwi/commit/11ddb386567f42a7d530cd4f73217faa86b4b37f))
+- **ide:** give a popup's registered action its data in `update` too ([21c5b99](https://github.com/PiwiTests/piwi/commit/21c5b99423700f0f22eb2afb1d5dce07cd72ebb4))
+- **ide:** give each action one name in the editors, the pause bar and Piwi Runner, and document what they offer ([#1423](https://github.com/PiwiTests/piwi/issues/1423)) ([5eabbde](https://github.com/PiwiTests/piwi/commit/5eabbdeeb2ea02374ebd3fabfc283a086dd0e043))
+- **ide:** finish the JetBrains plugin's sentence-case labels ([a1601c3](https://github.com/PiwiTests/piwi/commit/a1601c3023acac0a70c0c1083e93c578aa5c1cc8))
+- **ide:** name the paused page's live view Watch in both editors ([1ab35ee](https://github.com/PiwiTests/piwi/commit/1ab35ee81d4454a2deca174b36147a480dc75042))
+- **ide:** open a run's page from VS Code's failures menu, and name the screenshot once ([1c0262f](https://github.com/PiwiTests/piwi/commit/1c0262fb3e8ac0f5d6bfa1924d0b62d3f70555eb))
+- **ide:** save every file before a failure's verify, and keep the failures page's action names ([752b3c2](https://github.com/PiwiTests/piwi/commit/752b3c20b21d1333dbb06fda830218b38e87b38c))
+- **ide:** offer Re-run Failing only while a listed test still fails (closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)) ([d1007f3](https://github.com/PiwiTests/piwi/commit/d1007f308efda2c3ea53f991df2bfe9aec8a8963))
+- **ide:** debug the test a describe block holds, offer only runs the service takes, and save every file ([265c667](https://github.com/PiwiTests/piwi/commit/265c66724909c6dcfb0e3e091802f4f7c9463107))
+
+##### Test lines, the Testing view and marks
+
+- **ide:** keep a CI run's tests off the test lines, and name the CI run beside their result (closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)) ([be36055](https://github.com/PiwiTests/piwi/commit/be36055cc0d988407579dc96dc8ee97d21a2e5d2))
+- **ide:** count what a CI run fixed across the branch, and tell only the checked-out branch's ([800675e](https://github.com/PiwiTests/piwi/commit/800675e2254ccaadb46c959d6cafff925a267229))
+- **ide:** name Testing view items by their titles and mark the scrollbar in opaque colors (closes [#1367](https://github.com/PiwiTests/piwi/issues/1367) [#1387](https://github.com/PiwiTests/piwi/issues/1387)) ([f7eed11](https://github.com/PiwiTests/piwi/commit/f7eed117e9d39c9e48fb64096e227615dbb85b2c))
+- **ide:** say a failure's headline once in VS Code's Testing view ([6c5a40e](https://github.com/PiwiTests/piwi/commit/6c5a40e620f079fa2be9206e1ce690b467f313fd))
+- **ide:** give a test's Playwright tags their `@`, apart from Piwi's own tags ([e7d54b3](https://github.com/PiwiTests/piwi/commit/e7d54b3cecc0a0b0be8cbe473bc7679191046f56))
+- **ide:** draw a running test as the dashboard's blue ring, flaky with a thicker shuffle ([4639a0d](https://github.com/PiwiTests/piwi/commit/4639a0d684cd6785c4b1dd3d07879fb253de83da))
+- **ide:** draw the flaky mark's arrows on their lines' ends ([01f9d38](https://github.com/PiwiTests/piwi/commit/01f9d3828d8d883d4d22d19a661c1279b3e73aa0))
+- **ide:** offer Record here only under a config's folder, at the line it names ([9de5642](https://github.com/PiwiTests/piwi/commit/9de5642386bf7ffa0f233ad142b57db775cf9b5d))
+
+##### Runs, stops, agents and reproductions
+
+- **ide:** call only for a stop launched here that no agent holds, and reveal it from the call ([80c0e4d](https://github.com/PiwiTests/piwi/commit/80c0e4d72e356b5d48be757a0b889da41545ad05))
+- **ide:** end, count and check an agent's run on a desktop shell's hub ([d7c843b](https://github.com/PiwiTests/piwi/commit/d7c843b5b2886b66ac4a6afb1e4bd96bc6c5f4a9))
+- **ide:** name an agent's run beside it in both status bars and JetBrains' Run tab (closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)) ([b896eeb](https://github.com/PiwiTests/piwi/commit/b896eebf47eb8893ac9d82df077b0e42cc038b97))
+- **ide:** open an initializing run's stream only once the run starts (closes [#1297](https://github.com/PiwiTests/piwi/issues/1297)) ([e003223](https://github.com/PiwiTests/piwi/commit/e003223887ab1735f51be770af932d9d471acea3))
+- **ide:** open the stream of a run that starts before its first read returns (closes [#1297](https://github.com/PiwiTests/piwi/issues/1297)) ([bda1425](https://github.com/PiwiTests/piwi/commit/bda142541c7634d5a7ecd4b5180f16734e1f4fda))
+- **ide:** follow a reproduction's file the editor opens, so its stop's code can be copied ([77269b3](https://github.com/PiwiTests/piwi/commit/77269b349f452dd0227a6485d0b095e16c67faae))
+- **ide:** leave a reproduction and a terminal's run out of VS Code's Stop ([316d244](https://github.com/PiwiTests/piwi/commit/316d2442eaa226ef9780301bee676cc17cd9cf74))
+- **ide:** name the desktop app's windows as one tool for a stop's driver and watchers (closes [#1285](https://github.com/PiwiTests/piwi/issues/1285)) ([868c75e](https://github.com/PiwiTests/piwi/commit/868c75e3bd11bffd76141c90e082bb3683dc3516))
+- **ide:** refuse steering to an observing hub connection, and name the desktop app's windows once (closes [#1285](https://github.com/PiwiTests/piwi/issues/1285)) ([82f073d](https://github.com/PiwiTests/piwi/commit/82f073dde50c0120e0caabd38a3442a19c3a9309))
+- **ide:** name the JetBrains page image for the kind of lane it shows (closes [#1315](https://github.com/PiwiTests/piwi/issues/1315)) ([0e7db57](https://github.com/PiwiTests/piwi/commit/0e7db5791e84f20e7665988a3f29101594bbf438))
+- **ide:** send a locator picked at a stop to the project whose run made it (closes [#1289](https://github.com/PiwiTests/piwi/issues/1289)) ([1fdd60d](https://github.com/PiwiTests/piwi/commit/1fdd60d5982d772fdeb5b66880f23c7c53d0dc1a))
+
+</details>
 
 ### Performance Improvements
 
-* **ui:** read no project capabilities the server render already holds ([79d023b](https://github.com/PiwiTests/piwi/commit/79d023b051bd1a529e4ace4f7c1bad982b8f79d8))
-
+- **ui:** read no project capabilities the server render already holds ([79d023b](https://github.com/PiwiTests/piwi/commit/79d023b051bd1a529e4ace4f7c1bad982b8f79d8))
 
 ### Reverts
 
-* **ui:** leave the error block collapse and checklist search to their open pull requests ([7aaa214](https://github.com/PiwiTests/piwi/commit/7aaa214d6330f1c44f768814b59ff2d61b109e85))
+- **ui:** leave the error block collapse and checklist search to their open pull requests ([7aaa214](https://github.com/PiwiTests/piwi/commit/7aaa214d6330f1c44f768814b59ff2d61b109e85))
+
+<!-- notes:polished -->
 
 ## [0.69.0](https://github.com/PiwiTests/piwi/compare/v0.68.0...v0.69.0) (2026-11-12)
 
@@ -6064,816 +6606,1152 @@ A stability and accessibility pass over the run, execution and failure pages: co
 
 ## [0.26.0](https://github.com/PiwiTests/platform/compare/v0.25.0...v0.26.0) (2026-08-19)
 
+This release turns Piwi's run history into decisions: run only the tests your change touches, order the flaky ones first, let the platform open a PR when a locator breaks, and watch every step stream live as it happens.
+
+**Full diff:** [v0.25.0…v0.26.0](https://github.com/PiwiTests/platform/compare/v0.25.0...v0.26.0)
+
+### ✨ Highlights
+
+- **🌿 Branch as a first-class dimension** — Baselines, analytics, and history are now keyed on the git branch, making it a queryable, analysis-bearing dimension. The reporter resolves the branch through a CI fallback chain and captures the PR number, so every run knows where it came from.
+- **🎯 Test selections** — Build data-driven test subsets from run history, browse them in a new **Selections** tab, and expose them to agents through MCP tools. `piwi select` / `piwi run` resolve a selection, `--require-selection` can gate a run on one, and selections come with health & drift analytics plus suggestions.
+- **🔍 Impact-from-diff** — `piwi run impact --base <ref>` maps a changed-file set to the tests it affects, so CI can run just the tests your diff can break.
+- **⚡ Fail-fast ordering & balanced shards** — `piwi run --fail-fast` runs the least-reliable tests first to surface failures sooner, and `--shard` splits a selection into duration-balanced shards.
+- **🩹 Auto-heal broken locators** — When a locator breaks, Piwi can automatically open a fix PR with a git-applyable edit — backed by a settings toggle, healing chips, a "PR opened" notification, and retention controls.
+- **📡 Live step streaming** — Watch each test's steps stream onto the run page in real time, with per-attempt outcomes shown as attempt chips and distinct statuses for timed-out vs. interrupted runs.
+- **🚦 Flaky-as-failure & "why didn't this run?"** — Runs can now fail when flaky tests are detected (`PIWI_FAIL_ON_FLAKY_TESTS`), and the dashboard explains why tests didn't run, linking the blocking failure that stopped them.
+- **🔗 Public share links** — Share an execution or a failure cluster with a public link, no login required.
+- **🔔 Notifications** — Global (project-wide) channels, browser push subscriptions, auth-less support, and digest delivery.
+- **🧱 API surface hardening (pre-1.0)** — List endpoints now return a consistent `{ items }` envelope, every error carries a machine-readable `errorCode` with normalized status codes, and query parsing is unified behind clamp-and-400 helpers.
+- **📊 Cleaner charts** — Test runs render as per-run bars (dropping the `unovis` dependency), and flaky tests are no longer double-counted.
+- **🤖 Text-only AI models** — Diagnosis now works with models that have no vision: it retries without images and falls back gracefully.
 
 ### Features
 
-* add branch as first-class dimension for baselines and analytics ([2a13b17](https://github.com/PiwiTests/platform/commit/2a13b17e31316297b368033511eaf3db74f658d2))
-* add test selections — data-driven test subsets from run history ([f46f251](https://github.com/PiwiTests/platform/commit/f46f251959ddf662265a4318d43d5ba0df61cea0))
-* **ai:** support text-only models and live diagnosis E2E tests ([ad40d16](https://github.com/PiwiTests/platform/commit/ad40d1697bad3113b12088e4200faddd6697ed2c))
-* **app:** { items } envelope for cluster commits — D6 complete ([bff5ece](https://github.com/PiwiTests/platform/commit/bff5ecef2e829afa5fc17f082e44083cfa7b46b0))
-* **app:** { items } envelope for GET /api/projects ([368d262](https://github.com/PiwiTests/platform/commit/368d262786ecd72cc9d365368471a068e992e015))
-* **app:** { items } envelopes for flaky-tests and project clusters ([8f95263](https://github.com/PiwiTests/platform/commit/8f952630ab773feb12cfd2f2ff369680b2c1bdb3))
-* **app:** { items } envelopes for project performance and slow-tests ([e52176b](https://github.com/PiwiTests/platform/commit/e52176bba4b539d018786fc2c9443b6947ee8296))
-* **app:** { items } envelopes for the content CRUD list routes ([afaba0e](https://github.com/PiwiTests/platform/commit/afaba0e45f93e8d9c82be899653a8fe5c8462535))
-* **app:** { items } envelopes for the project/run listing routes ([90a0e5c](https://github.com/PiwiTests/platform/commit/90a0e5cc3c249e1d30832adc6ad7f318d37c3c03))
-* **app:** { items } envelopes for the settings/user CRUD list routes ([6c0b364](https://github.com/PiwiTests/platform/commit/6c0b36436105fc58b4516df8068a06e5dbe9a144))
-* **app:** add machine-readable errorCode to every API error (D8) ([04351ce](https://github.com/PiwiTests/platform/commit/04351ced55d54a7d1d24d4590e6220b3606a0fd7))
-* **app:** add test selections — model, resolver, API and demo ([c17aaa2](https://github.com/PiwiTests/platform/commit/c17aaa2baa5e69f6d5c2749b64e917582382aa87))
-* **app:** auto-heal broken locators by opening a fix PR ([4ef18c2](https://github.com/PiwiTests/platform/commit/4ef18c2db0eb8db3a2ea8dcf9d53f4e15b4e0f3e))
-* **app:** explain why tests did not run and link blocking failures ([142b13d](https://github.com/PiwiTests/platform/commit/142b13dfdd966810a7e181d245f0c6a69aad20d2))
-* **app:** explain why tests did not run and link blocking failures ([9dbe7f4](https://github.com/PiwiTests/platform/commit/9dbe7f46e562cff6032349acd0c561e239ed3a27))
-* **app:** finish auto-heal — settings UI, PR-opened notification, healing chips, retention ([e681bde](https://github.com/PiwiTests/platform/commit/e681bdea6b3f66f28094d858d6413f2ae644b695))
-* **app:** gate on a selection, selection MCP tools, and the Selections tab ([f2af353](https://github.com/PiwiTests/platform/commit/f2af3539dedf285bd4c012e653b90fe005a63b56))
-* **app:** hand back a git-applyable edit for healed locators ([e39f98e](https://github.com/PiwiTests/platform/commit/e39f98e9b241b476050ed5f5642d07a8d832e8ad))
-* **app:** impact-from-diff — map a changed-file set to the tests it affects ([62feeb5](https://github.com/PiwiTests/platform/commit/62feeb551bce12818d86292f9ffd38688e3eb278))
-* **app:** live step streaming, attempt chips, fail-on-flaky, distinct run statuses ([fb86633](https://github.com/PiwiTests/platform/commit/fb86633d879dfcee2868bf13685fc2c55d7fe962))
-* **app:** make git branch a first-class, queryable, analysis-bearing dimension ([7278f0c](https://github.com/PiwiTests/platform/commit/7278f0c4487eb5f0a57b5762d24baebba8bd4c5d))
-* **app:** make git branch first class data ([3d51f25](https://github.com/PiwiTests/platform/commit/3d51f25b5fb0d8aac9d5cb23d3a008714354a116))
-* **app:** open a fix pull request automatically when a locator breaks ([ab4e09b](https://github.com/PiwiTests/platform/commit/ab4e09bbaae96f854197b9ec6a3a21a80e5cea03))
-* **app:** public share links for executions and failure clusters ([1ec2a90](https://github.com/PiwiTests/platform/commit/1ec2a90bf49f22615435875d24d5b6a438bfd35d))
-* **app:** public share links for executions and failure clusters ([7118f63](https://github.com/PiwiTests/platform/commit/7118f63d65ee9ab9e1fe50593cb38f4efb51444d))
-* **app:** rank a selection's materialized order for fail-fast ([d248692](https://github.com/PiwiTests/platform/commit/d248692be4e08279d4340920382b14e57f793860))
-* **app:** record per-attempt outcomes and show attempt chips ([ead8c28](https://github.com/PiwiTests/platform/commit/ead8c288e8befff4fb349503a610a52b728e8dc2))
-* **app:** return { items } envelopes from the low-fanout list routes ([0848327](https://github.com/PiwiTests/platform/commit/0848327a83036ae20edfd62e0642f38bd2ea1f94))
-* **app:** selection health & drift analytics ([4221b09](https://github.com/PiwiTests/platform/commit/4221b094a649fef881128b881afaf92bc04c7ab1))
-* **app:** selection suggestions, an ids predicate, and duration-balanced shards ([c54bcfa](https://github.com/PiwiTests/platform/commit/c54bcfa08f70e5ab51c0d7909c37586187b58dbe))
-* **app:** show live running steps inline on each running test row ([018be70](https://github.com/PiwiTests/platform/commit/018be7036fa9a151367388a979ee93ea477c8a51))
-* **app:** stream live per-test steps to the run page ([ed407a3](https://github.com/PiwiTests/platform/commit/ed407a337ee9117d5d8e3806817f925e6d858957))
-* **app:** unify query parsing with clamp-and-400 helpers — D10 ([d87df0e](https://github.com/PiwiTests/platform/commit/d87df0e3b9b9c9cde5f46a21a0c146e93c05aacc))
-* **auth:** harden auth rate limiting and polish the first-admin setup flow ([2459da9](https://github.com/PiwiTests/platform/commit/2459da936870acace3ebdd47004a453bf9b8ea74))
-* **auth:** harden auth rate limiting and polish the first-admin setup flow ([0f8f686](https://github.com/PiwiTests/platform/commit/0f8f6864fa4cdb38c650617dc0bf8dea5af629e1))
-* **db:** persist run-level shardIndex — D3 ([551d2fc](https://github.com/PiwiTests/platform/commit/551d2fc7ac7655ce8e06725da0f0c3e684c3589e))
-* **demo:** seed did-not-run reasons and a serial-group cascade ([7785502](https://github.com/PiwiTests/platform/commit/7785502ca73fb4defcc3f42311320c92de9b4046))
-* **docs:** make the split hero a scene and recapture it from the current app ([4288b38](https://github.com/PiwiTests/platform/commit/4288b38aa519d4268ca2eef4550bfc7b98558aac))
-* **notifications:** auth-less support, global subscriptions, digests, delivery fixes ([803ac3c](https://github.com/PiwiTests/platform/commit/803ac3c20bc22c6067b75d4edf98aa020e34fcfa))
-* **notifications:** support global channels and browser subscriptions ([bfb7182](https://github.com/PiwiTests/platform/commit/bfb7182a6f7371edb8758fb36d69e78eda40387a))
-* piwi run impact --base — run the tests your diff affects ([091a828](https://github.com/PiwiTests/platform/commit/091a828afd58826d9b517a0ad953f75ed5398808))
-* **reporter:** add piwi select/run and resolveSelection ([f4dfc7c](https://github.com/PiwiTests/platform/commit/f4dfc7c072414fd8cc320b465e2551ec0371ee7a))
-* **reporter:** fail the run when flaky tests are detected ([84fc7da](https://github.com/PiwiTests/platform/commit/84fc7daa291679e0988bec4afecca8573c4833d3))
-* **reporter:** gate --require-selection and the run-the-right-tests skill ([7eeaa31](https://github.com/PiwiTests/platform/commit/7eeaa310fefaf846ffe5f1b38fb3eb1b9f3dd386))
-* **reporter:** keep timed-out and interrupted runs distinct ([253d83e](https://github.com/PiwiTests/platform/commit/253d83ece406b02639fc1cf6b4bfcfb8e23aa2e5))
-* **reporter:** piwi run --fail-fast — least-reliable tests first ([79f1a64](https://github.com/PiwiTests/platform/commit/79f1a6408d088ec01dd6c2a28e71fa3f46f04161))
-* **reporter:** piwi run impact --base — run the tests your diff impacts ([c6faf2e](https://github.com/PiwiTests/platform/commit/c6faf2e17b4b722077f1462b8d174685343d8ce5))
-* **reporter:** piwi select/run --shard for duration-balanced shards ([7d97cae](https://github.com/PiwiTests/platform/commit/7d97caea6edaa3565c43ce97129842b71ec08c39))
-* **reporter:** resolve branch via CI fallback chain and capture PR number ([c0c4e3e](https://github.com/PiwiTests/platform/commit/c0c4e3e57c0be993c5d96abc8f0731e6f27b0622))
-* selection health & drift analytics, fail-fast ordering ([f84f803](https://github.com/PiwiTests/platform/commit/f84f803b234518c3100c6369719f29af76fb53b0))
-* **ui:** chart test runs as per-run bars and drop the unovis dependency ([b536c9e](https://github.com/PiwiTests/platform/commit/b536c9e25c58bf0ea3bd70c817eb945589294880))
-* **ui:** chart test runs as per-run bars and drop the unovis dependency ([e3e8bd9](https://github.com/PiwiTests/platform/commit/e3e8bd994f484341a6a2a9b82421fb6d454fdba0))
+#### Branches & selections
+- Add branch as a first-class dimension for baselines and analytics ([2a13b17](https://github.com/PiwiTests/platform/commit/2a13b17e31316297b368033511eaf3db74f658d2)), queryable and analysis-bearing across the app ([7278f0c](https://github.com/PiwiTests/platform/commit/7278f0c4487eb5f0a57b5762d24baebba8bd4c5d), [3d51f25](https://github.com/PiwiTests/platform/commit/3d51f25b5fb0d8aac9d5cb23d3a008714354a116))
+- **reporter:** resolve branch via a CI fallback chain and capture the PR number ([c0c4e3e](https://github.com/PiwiTests/platform/commit/c0c4e3e57c0be993c5d96abc8f0731e6f27b0622))
+- Add test selections — data-driven test subsets from run history ([f46f251](https://github.com/PiwiTests/platform/commit/f46f251959ddf662265a4318d43d5ba0df61cea0)); model, resolver, API and demo ([c17aaa2](https://github.com/PiwiTests/platform/commit/c17aaa2baa5e69f6d5c2749b64e917582382aa87))
+- **app:** gate on a selection, add selection MCP tools, and a Selections tab ([f2af353](https://github.com/PiwiTests/platform/commit/f2af3539dedf285bd4c012e653b90fe005a63b56))
+- **app:** rank a selection's materialized order for fail-fast ([d248692](https://github.com/PiwiTests/platform/commit/d248692be4e08279d4340920382b14e57f793860))
+- **app:** selection suggestions, an ids predicate, and duration-balanced shards ([c54bcfa](https://github.com/PiwiTests/platform/commit/c54bcfa08f70e5ab51c0d7909c37586187b58dbe))
+- **app:** selection health & drift analytics, fail-fast ordering ([4221b09](https://github.com/PiwiTests/platform/commit/4221b094a649fef881128b881afaf92bc04c7ab1), [f84f803](https://github.com/PiwiTests/platform/commit/f84f803b234518c3100c6369719f29af76fb53b0))
+- **reporter:** add `piwi select` / `piwi run` and `resolveSelection` ([f4dfc7c](https://github.com/PiwiTests/platform/commit/f4dfc7c072414fd8cc320b465e2551ec0371ee7a))
+- **reporter:** gate `--require-selection` and the run-the-right-tests skill ([7eeaa31](https://github.com/PiwiTests/platform/commit/7eeaa310fefaf846ffe5f1b38fb3eb1b9f3dd386))
+- **reporter:** `piwi select`/`run --shard` for duration-balanced shards ([7d97cae](https://github.com/PiwiTests/platform/commit/7d97caea6edaa3565c43ce97129842b71ec08c39))
+- **db:** persist run-level `shardIndex` ([551d2fc](https://github.com/PiwiTests/platform/commit/551d2fc7ac7655ce8e06725da0f0c3e684c3589e))
 
+#### Impact & fail-fast
+- **app:** impact-from-diff — map a changed-file set to the tests it affects ([62feeb5](https://github.com/PiwiTests/platform/commit/62feeb551bce12818d86292f9ffd38688e3eb278))
+- `piwi run impact --base` — run the tests your diff affects ([091a828](https://github.com/PiwiTests/platform/commit/091a828afd58826d9b517a0ad953f75ed5398808), [c6faf2e](https://github.com/PiwiTests/platform/commit/c6faf2e17b4b722077f1462b8d174685343d8ce5))
+- **reporter:** `piwi run --fail-fast` — least-reliable tests first ([79f1a64](https://github.com/PiwiTests/platform/commit/79f1a6408d088ec01dd6c2a28e71fa3f46f04161))
+
+#### Auto-heal broken locators
+- **app:** auto-heal broken locators by opening a fix PR when a locator breaks ([4ef18c2](https://github.com/PiwiTests/platform/commit/4ef18c2db0eb8db3a2ea8dcf9d53f4e15b4e0f3e), [ab4e09b](https://github.com/PiwiTests/platform/commit/ab4e09bbaae96f854197b9ec6a3a21a80e5cea03))
+- **app:** hand back a git-applyable edit for healed locators ([e39f98e](https://github.com/PiwiTests/platform/commit/e39f98e9b241b476050ed5f5642d07a8d832e8ad))
+- **app:** finish auto-heal — settings UI, PR-opened notification, healing chips, retention ([e681bde](https://github.com/PiwiTests/platform/commit/e681bdea6b3f66f28094d858d6413f2ae644b695))
+
+#### Live runs
+- **app:** live step streaming, attempt chips, fail-on-flaky, and distinct run statuses ([fb86633](https://github.com/PiwiTests/platform/commit/fb86633d879dfcee2868bf13685fc2c55d7fe962))
+- **app:** stream live per-test steps to the run page ([ed407a3](https://github.com/PiwiTests/platform/commit/ed407a337ee9117d5d8e3806817f925e6d858957)) and show them inline on each running test row ([018be70](https://github.com/PiwiTests/platform/commit/018be7036fa9a151367388a979ee93ea477c8a51))
+- **app:** record per-attempt outcomes and show attempt chips ([ead8c28](https://github.com/PiwiTests/platform/commit/ead8c288e8befff4fb349503a610a52b728e8dc2))
+- **app:** explain why tests did not run and link blocking failures ([142b13d](https://github.com/PiwiTests/platform/commit/142b13dfdd966810a7e181d245f0c6a69aad20d2), [9dbe7f4](https://github.com/PiwiTests/platform/commit/9dbe7f46e562cff6032349acd0c561e239ed3a27))
+- **reporter:** fail the run when flaky tests are detected ([84fc7da](https://github.com/PiwiTests/platform/commit/84fc7daa291679e0988bec4afecca8573c4833d3))
+- **reporter:** keep timed-out and interrupted runs distinct ([253d83e](https://github.com/PiwiTests/platform/commit/253d83ece406b02639fc1cf6b4bfcfb8e23aa2e5))
+
+#### Sharing, notifications & AI
+- **app:** public share links for executions and failure clusters ([1ec2a90](https://github.com/PiwiTests/platform/commit/1ec2a90bf49f22615435875d24d5b6a438bfd35d), [7118f63](https://github.com/PiwiTests/platform/commit/7118f63d65ee9ab9e1fe50593cb38f4efb51444d))
+- **notifications:** auth-less support, global subscriptions, digests, delivery fixes ([803ac3c](https://github.com/PiwiTests/platform/commit/803ac3c20bc22c6067b75d4edf98aa020e34fcfa)); global channels and browser subscriptions ([bfb7182](https://github.com/PiwiTests/platform/commit/bfb7182a6f7371edb8758fb36d69e78eda40387a))
+- **ai:** support text-only models and live diagnosis E2E tests ([ad40d16](https://github.com/PiwiTests/platform/commit/ad40d1697bad3113b12088e4200faddd6697ed2c))
+- **auth:** harden auth rate limiting and polish the first-admin setup flow ([2459da9](https://github.com/PiwiTests/platform/commit/2459da936870acace3ebdd47004a453bf9b8ea74), [0f8f686](https://github.com/PiwiTests/platform/commit/0f8f6864fa4cdb38c650617dc0bf8dea5af629e1))
+
+#### API surface & UI
+- **app:** return a consistent `{ items }` envelope from list routes — projects ([368d262](https://github.com/PiwiTests/platform/commit/368d262786ecd72cc9d365368471a068e992e015)), project/run listings ([90a0e5c](https://github.com/PiwiTests/platform/commit/90a0e5cc3c249e1d30832adc6ad7f318d37c3c03)), content CRUD ([afaba0e](https://github.com/PiwiTests/platform/commit/afaba0e45f93e8d9c82be899653a8fe5c8462535)), settings/user CRUD ([6c0b364](https://github.com/PiwiTests/platform/commit/6c0b36436105fc58b4516df8068a06e5dbe9a144)), flaky-tests & clusters ([8f95263](https://github.com/PiwiTests/platform/commit/8f952630ab773feb12cfd2f2ff369680b2c1bdb3)), performance & slow-tests ([e52176b](https://github.com/PiwiTests/platform/commit/e52176bba4b539d018786fc2c9443b6947ee8296)), cluster commits ([bff5ece](https://github.com/PiwiTests/platform/commit/bff5ecef2e829afa5fc17f082e44083cfa7b46b0)), and the low-fanout routes ([0848327](https://github.com/PiwiTests/platform/commit/0848327a83036ae20edfd62e0642f38bd2ea1f94))
+- **app:** add a machine-readable `errorCode` to every API error ([04351ce](https://github.com/PiwiTests/platform/commit/04351ced55d54a7d1d24d4590e6220b3606a0fd7))
+- **app:** unify query parsing with clamp-and-400 helpers ([d87df0e](https://github.com/PiwiTests/platform/commit/d87df0e3b9b9c9cde5f46a21a0c146e93c05aacc))
+- **ui:** chart test runs as per-run bars and drop the `unovis` dependency ([b536c9e](https://github.com/PiwiTests/platform/commit/b536c9e25c58bf0ea3bd70c817eb945589294880), [e3e8bd9](https://github.com/PiwiTests/platform/commit/e3e8bd994f484341a6a2a9b82421fb6d454fdba0))
+- **demo:** seed did-not-run reasons and a serial-group cascade ([7785502](https://github.com/PiwiTests/platform/commit/7785502ca73fb4defcc3f42311320c92de9b4046))
+- **docs:** make the split hero a scene and recapture it from the current app ([4288b38](https://github.com/PiwiTests/platform/commit/4288b38aa519d4268ca2eef4550bfc7b98558aac))
 
 ### Bug Fixes
 
-* **ai:** retry without images when the model has no vision ([0499501](https://github.com/PiwiTests/platform/commit/04995016274476d6da076a836ccb43729c343ac9))
-* **app:** count attempts in the summary tile fallback ([5aa1384](https://github.com/PiwiTests/platform/commit/5aa1384ea82a12664601f6bc4f77216a4fd3eb7f))
-* **app:** drain the event batch past a worker-less step event ([2fa54a1](https://github.com/PiwiTests/platform/commit/2fa54a1134bf2af93700c284fe069ade47282196))
-* **app:** let the recorded content type decide evidence classification ([75f3f60](https://github.com/PiwiTests/platform/commit/75f3f6061f5382ecb878ca9442c1b97026573568))
-* **app:** lower the dashboard Node floor to 22 ([95686ae](https://github.com/PiwiTests/platform/commit/95686aea1d06717a80991e29860bfc11aebdf9ba))
-* **app:** lower the dashboard Node floor to 22 ([3b4d880](https://github.com/PiwiTests/platform/commit/3b4d8805781c7af6e42dce4e57338e296a02e802))
-* **app:** normalize error status codes across the API (D8) ([6e12373](https://github.com/PiwiTests/platform/commit/6e12373129c07a8ac934328f23b31b6d47bb8ef4))
-* **app:** read projects/menu items on auto-heal page so reload survives ([37f42b1](https://github.com/PiwiTests/platform/commit/37f42b1635511bf82649861d53d28b1ffb9b3bac))
-* **app:** read runId from the desktop import response (D2 follow-up) ([2abd141](https://github.com/PiwiTests/platform/commit/2abd141eeeb71f6909c1cf9f671dc39d0603909c))
-* **app:** render the execution History tab from the SSR payload ([66ae5ac](https://github.com/PiwiTests/platform/commit/66ae5ac4bd8c4e8bd58c751f305cc9b9afaae415))
-* **app:** render the execution History tab from the SSR payload ([62eb745](https://github.com/PiwiTests/platform/commit/62eb7455acfd5195bf414d29d0697be362f476ec))
-* **app:** serve icons from local bundles and bake head metadata into the demo shell ([0afa861](https://github.com/PiwiTests/platform/commit/0afa8613eda024fde3016005793ba47d27efc8e1))
-* **app:** settle pre-1.0 surface inconsistencies flagged by the API audit ([9bcd6ec](https://github.com/PiwiTests/platform/commit/9bcd6ece3c8a64611ccac55124ba6c58625c9924))
-* **app:** settle pre-1.0 wire and API-surface inconsistencies from a full audit ([9eecaba](https://github.com/PiwiTests/platform/commit/9eecabaac6e70fcdf055b2594e7b48f83ea142d3))
-* **app:** stop double-counting flaky tests in test runs bar graph ([bee0d16](https://github.com/PiwiTests/platform/commit/bee0d16352c7546466e0a5bf69081902d950b4ff))
-* **app:** stop double-counting flaky tests in test runs bar graph ([20699d3](https://github.com/PiwiTests/platform/commit/20699d347a33036090d50bc4866f589fc6dbfe74))
-* **app:** stop the failure-evidence count showing NaN ([8575223](https://github.com/PiwiTests/platform/commit/85752235ae34d117aafad6b3eb77132c805f9c24))
-* **app:** store one canonical per-case timeout status and match both spellings everywhere ([0280015](https://github.com/PiwiTests/platform/commit/02800158d7aeb56a8416435984d79b0cdceaa63e))
-* bundle icons locally, bake demo head metadata, docs SEO and release-note backfill ([7d71ae5](https://github.com/PiwiTests/platform/commit/7d71ae5d1ff7dfd5ebbf6f4f2a8403bb3684c61e))
-* **ci:** answer 404 before writing the demo server headers ([8a98e2d](https://github.com/PiwiTests/platform/commit/8a98e2d81333c5de460a217e533d489603f192e5))
-* **ci:** bust poisoned Nuxt build cache for the docs-URL change ([1a7ccc0](https://github.com/PiwiTests/platform/commit/1a7ccc0265cc12be85a9b478d33cda1a5e482194))
-* **db:** map pg integer boolean columns to booleans at the drizzle layer ([f53d54b](https://github.com/PiwiTests/platform/commit/f53d54b519d2a665805c9d459c840b62a0bdfc62))
-* **demo:** accept expiresAt and generate api keys with real randomness ([8cbc007](https://github.com/PiwiTests/platform/commit/8cbc007085b45bbf7c1e422d254e51b306f8e680))
-* **demo:** align the ingest pipeline with the server persist ([2b5c7dc](https://github.com/PiwiTests/platform/commit/2b5c7dc6d53b5a67aaaabeebecae1ee3dc81f5da))
-* **demo:** carry tags, test meta and ai usage on simulated runs ([46c6912](https://github.com/PiwiTests/platform/commit/46c6912f998831bdcd0242ff04e61300ed33726b))
-* **demo:** drop the unused auth stub constant ([70c65ef](https://github.com/PiwiTests/platform/commit/70c65ef5fbb26a893e699e6094fda4102f9a863a))
-* **demo:** drop the vestigial auth session route ([481bcb9](https://github.com/PiwiTests/platform/commit/481bcb97f524268defd632ce07298699e86e5d6d))
-* **demo:** enforce project scope on entity endpoints ([991212a](https://github.com/PiwiTests/platform/commit/991212aa4ed743cc7ac2ad8dfd4e4ca380b301ac))
-* **demo:** forward flaky-tests filters like the server ([918d7d2](https://github.com/PiwiTests/platform/commit/918d7d2d19808af2f4e3b686fec8b8ea24111255))
-* **demo:** forward performance and run-limit query params ([8ef8d5b](https://github.com/PiwiTests/platform/commit/8ef8d5b407947d57cf149e0d7d579cc4c07aaf1d))
-* **demo:** honor timeout thresholds in timeout opportunities ([a921512](https://github.com/PiwiTests/platform/commit/a921512ad7a56c7dff02d7d898d057494e58f893))
-* **demo:** match the admin cleanup response shape ([76024a0](https://github.com/PiwiTests/platform/commit/76024a074e3b0143a4554b54391261bfdfff482d))
-* **demo:** match the ai usage response and compute hasScmToken ([78ffb44](https://github.com/PiwiTests/platform/commit/78ffb44aaf3deef26bf27a84c0d700a4f00b7bf4))
-* **demo:** match the diagnosis context endpoint shapes ([130de38](https://github.com/PiwiTests/platform/commit/130de388226458ab5fedd7cd8344099408694446))
-* **demo:** materialize didnotrun cases for interrupted runs ([3d34c83](https://github.com/PiwiTests/platform/commit/3d34c8377fd85d5cf2996b7b6af42d16874a06e4))
-* **demo:** mirror run label patching and wasted-waits resolution ([c1f1972](https://github.com/PiwiTests/platform/commit/c1f1972680bae6728975b0aa97fa3a5b8507ca81))
-* **demo:** persist setup steps and emit didNotRunTests on finish ([c06524e](https://github.com/PiwiTests/platform/commit/c06524efe0fb2eb84e8545ee396147ccc1a2618e))
-* **demo:** persist shard tokens and drop them on shard finish ([81eed14](https://github.com/PiwiTests/platform/commit/81eed14051b5ffb3131ffc964b34481f55038f9f))
-* **demo:** point never-fired cluster spans at the correct runs ([843404c](https://github.com/PiwiTests/platform/commit/843404c5531f77c8394deefd9ff4a76aceb19c06))
-* **demo:** recompute cluster counts when runs are deleted ([71e1431](https://github.com/PiwiTests/platform/commit/71e143150bcb941942b4ce2cc087a6caa347252c))
-* **demo:** resolve dev-seed and screenshot deps from the workspace ([2370948](https://github.com/PiwiTests/platform/commit/2370948ca05fb44531d818b87fdc9c3db95ab19d))
-* **demo:** return stored diagnoses unless force is set ([4a230d4](https://github.com/PiwiTests/platform/commit/4a230d448127e7f33b5af20340c11cd9716c3b4c))
-* **demo:** seed app settings so setup status reports AI active ([2dd06c8](https://github.com/PiwiTests/platform/commit/2dd06c83c5e159df8281b35b75647f61dbcbcab2))
-* **demo:** seed cluster merge suggestions ([df98038](https://github.com/PiwiTests/platform/commit/df98038486e28a94b59e04dae260657320f5f3cc))
-* **demo:** seed the partial quarantine streak part-way ([d5ecf3e](https://github.com/PiwiTests/platform/commit/d5ecf3ebb3c7d73ea5cb049f8fef01d1470be289))
-* **demo:** send the test timeout on simulated completions ([52c6e7a](https://github.com/PiwiTests/platform/commit/52c6e7aedbba5a637c91053b51f2edb5029fb3cb))
-* **demo:** shape user creation like the server ([94a94a2](https://github.com/PiwiTests/platform/commit/94a94a236ea532bfc48fad5806f78c3debaac9a3))
-* **demo:** strip scmToken from project responses ([ca97e56](https://github.com/PiwiTests/platform/commit/ca97e561dbc071cf773abf0a57d0d4805b546eec))
-* **demo:** surface 4xx status codes from demo handlers ([b1be9d6](https://github.com/PiwiTests/platform/commit/b1be9d60fb75c49074371a65a5c25e90701b0ee5))
-* **demo:** surface constraint violations in the dev seed loader ([143d498](https://github.com/PiwiTests/platform/commit/143d4987d730a6b012b70de5e5a6484692acc172))
-* **demo:** tolerate re-begin on running runs and revive interrupted ones ([80b4b3e](https://github.com/PiwiTests/platform/commit/80b4b3eed3e87cf057ca33cec63ab84a05e4f16a))
-* **demo:** validate quarantine requests like the server ([d1186f4](https://github.com/PiwiTests/platform/commit/d1186f400484b9e5ab3d23daa7110772aea0d4ae))
-* **demo:** validate tags, markers and subscriptions like the server ([9555e6c](https://github.com/PiwiTests/platform/commit/9555e6cbc7b0b7d501467f233539317014d9afd2))
-* **demo:** various fixes ([c1d059e](https://github.com/PiwiTests/platform/commit/c1d059e26900a07cb26cdaac7a798ae9fa589d09))
-* **demo:** write the generated visual diff into the seed output dir ([2ea51c8](https://github.com/PiwiTests/platform/commit/2ea51c80297d4455283c95918d3eba1dd60190a1))
-* **docs:** add favicon, sitemap and robots.txt and de-linkify config examples ([17fc828](https://github.com/PiwiTests/platform/commit/17fc828c802baa0f6ba0ef511ef7934d775ee57f))
-* **docs:** commit CNAME so the Pages deploy keeps the piwitests.dev domain ([0d8fe88](https://github.com/PiwiTests/platform/commit/0d8fe88bba7677862716af319c664874657ad2ec))
-* **docs:** commit CNAME so the Pages deploy keeps the piwitests.dev domain ([1da1fb7](https://github.com/PiwiTests/platform/commit/1da1fb73e5e1e14821be2f44de856c74f0bfffcd))
-* **reporter:** honor PIWI_FAIL_ON_FLAKY_TESTS in wrapConfig ([79d97ca](https://github.com/PiwiTests/platform/commit/79d97cae956e43789ac4f8a5a843f0c5df012fe1))
-* **reporter:** stream step events queued before the run starts ([7221370](https://github.com/PiwiTests/platform/commit/722137088c4fab802b46eb7d14bc9a8c960d5ffc))
-* **settings:** extract items from projects menu API response ([1c25d68](https://github.com/PiwiTests/platform/commit/1c25d6840257bd8ee9224dd4ea49a9472fb13fff))
+- **ai:** retry without images when the model has no vision ([0499501](https://github.com/PiwiTests/platform/commit/04995016274476d6da076a836ccb43729c343ac9))
+- **app:** stop double-counting flaky tests in the test-runs bar graph ([bee0d16](https://github.com/PiwiTests/platform/commit/bee0d16352c7546466e0a5bf69081902d950b4ff), [20699d3](https://github.com/PiwiTests/platform/commit/20699d347a33036090d50bc4866f589fc6dbfe74))
+- **app:** stop the failure-evidence count showing NaN ([8575223](https://github.com/PiwiTests/platform/commit/85752235ae34d117aafad6b3eb77132c805f9c24)) and count attempts in the summary-tile fallback ([5aa1384](https://github.com/PiwiTests/platform/commit/5aa1384ea82a12664601f6bc4f77216a4fd3eb7f))
+- **app:** store one canonical per-case timeout status and match both spellings everywhere ([0280015](https://github.com/PiwiTests/platform/commit/02800158d7aeb56a8416435984d79b0cdceaa63e))
+- **app:** let the recorded content type decide evidence classification ([75f3f60](https://github.com/PiwiTests/platform/commit/75f3f6061f5382ecb878ca9442c1b97026573568))
+- **app:** drain the event batch past a worker-less step event ([2fa54a1](https://github.com/PiwiTests/platform/commit/2fa54a1134bf2af93700c284fe069ade47282196))
+- **app:** render the execution History tab from the SSR payload ([66ae5ac](https://github.com/PiwiTests/platform/commit/66ae5ac4bd8c4e8bd58c751f305cc9b9afaae415), [62eb745](https://github.com/PiwiTests/platform/commit/62eb7455acfd5195bf414d29d0697be362f476ec))
+- **app:** read projects/menu items on the auto-heal page so reload survives ([37f42b1](https://github.com/PiwiTests/platform/commit/37f42b1635511bf82649861d53d28b1ffb9b3bac))
+- **app:** read `runId` from the desktop import response ([2abd141](https://github.com/PiwiTests/platform/commit/2abd141eeeb71f6909c1cf9f671dc39d0603909c))
+- **app:** normalize error status codes across the API ([6e12373](https://github.com/PiwiTests/platform/commit/6e12373129c07a8ac934328f23b31b6d47bb8ef4)) and settle pre-1.0 wire/API-surface inconsistencies from a full audit ([9bcd6ec](https://github.com/PiwiTests/platform/commit/9bcd6ece3c8a64611ccac55124ba6c58625c9924), [9eecaba](https://github.com/PiwiTests/platform/commit/9eecabaac6e70fcdf055b2594e7b48f83ea142d3))
+- **app:** serve icons from local bundles and bake head metadata into the demo shell ([0afa861](https://github.com/PiwiTests/platform/commit/0afa8613eda024fde3016005793ba47d27efc8e1), [7d71ae5](https://github.com/PiwiTests/platform/commit/7d71ae5d1ff7dfd5ebbf6f4f2a8403bb3684c61e))
+- **app:** lower the dashboard Node floor to 22 ([95686ae](https://github.com/PiwiTests/platform/commit/95686aea1d06717a80991e29860bfc11aebdf9ba), [3b4d880](https://github.com/PiwiTests/platform/commit/3b4d8805781c7af6e42dce4e57338e296a02e802))
+- **reporter:** honor `PIWI_FAIL_ON_FLAKY_TESTS` in `wrapConfig` ([79d97ca](https://github.com/PiwiTests/platform/commit/79d97cae956e43789ac4f8a5a843f0c5df012fe1))
+- **reporter:** stream step events queued before the run starts ([7221370](https://github.com/PiwiTests/platform/commit/722137088c4fab802b46eb7d14bc9a8c960d5ffc))
+- **db:** map Postgres integer-boolean columns to booleans at the Drizzle layer ([f53d54b](https://github.com/PiwiTests/platform/commit/f53d54b519d2a665805c9d459c840b62a0bdfc62))
+- **settings:** extract items from the projects-menu API response ([1c25d68](https://github.com/PiwiTests/platform/commit/1c25d6840257bd8ee9224dd4ea49a9472fb13fff))
+- **ci:** answer 404 before writing the demo server headers ([8a98e2d](https://github.com/PiwiTests/platform/commit/8a98e2d81333c5de460a217e533d489603f192e5)) and bust the poisoned Nuxt build cache for the docs-URL change ([1a7ccc0](https://github.com/PiwiTests/platform/commit/1a7ccc0265cc12be85a9b478d33cda1a5e482194))
+- **docs:** add favicon, sitemap and robots.txt and de-linkify config examples ([17fc828](https://github.com/PiwiTests/platform/commit/17fc828c802baa0f6ba0ef511ef7934d775ee57f)); commit CNAME so the Pages deploy keeps the piwitests.dev domain ([0d8fe88](https://github.com/PiwiTests/platform/commit/0d8fe88bba7677862716af319c664874657ad2ec), [1da1fb7](https://github.com/PiwiTests/platform/commit/1da1fb73e5e1e14821be2f44de856c74f0bfffcd))
+
+<details>
+<summary><strong>Demo / mock-server parity fixes</strong> — bringing the in-browser demo up to the real server's behavior</summary>
+
+- **demo:** align the ingest pipeline with the server persist ([2b5c7dc](https://github.com/PiwiTests/platform/commit/2b5c7dc6d53b5a67aaaabeebecae1ee3dc81f5da))
+- **demo:** enforce project scope on entity endpoints ([991212a](https://github.com/PiwiTests/platform/commit/991212aa4ed743cc7ac2ad8dfd4e4ca380b301ac))
+- **demo:** surface 4xx status codes from demo handlers ([b1be9d6](https://github.com/PiwiTests/platform/commit/b1be9d60fb75c49074371a65a5c25e90701b0ee5))
+- **demo:** shape user creation like the server ([94a94a2](https://github.com/PiwiTests/platform/commit/94a94a236ea532bfc48fad5806f78c3debaac9a3)) and validate quarantine requests ([d1186f4](https://github.com/PiwiTests/platform/commit/d1186f400484b9e5ab3d23daa7110772aea0d4ae)), tags/markers/subscriptions ([9555e6c](https://github.com/PiwiTests/platform/commit/9555e6cbc7b0b7d501467f233539317014d9afd2)) like the server
+- **demo:** forward flaky-tests filters ([918d7d2](https://github.com/PiwiTests/platform/commit/918d7d2d19808af2f4e3b686fec8b8ea24111255)) and performance/run-limit query params ([8ef8d5b](https://github.com/PiwiTests/platform/commit/8ef8d5b407947d57cf149e0d7d579cc4c07aaf1d)) like the server
+- **demo:** honor timeout thresholds in timeout opportunities ([a921512](https://github.com/PiwiTests/platform/commit/a921512ad7a56c7dff02d7d898d057494e58f893)) and send the test timeout on simulated completions ([52c6e7a](https://github.com/PiwiTests/platform/commit/52c6e7aedbba5a637c91053b51f2edb5029fb3cb))
+- **demo:** match the admin cleanup response shape ([76024a0](https://github.com/PiwiTests/platform/commit/76024a074e3b0143a4554b54391261bfdfff482d)), the AI-usage response and compute `hasScmToken` ([78ffb44](https://github.com/PiwiTests/platform/commit/78ffb44aaf3deef26bf27a84c0d700a4f00b7bf4)), and the diagnosis context endpoint shapes ([130de38](https://github.com/PiwiTests/platform/commit/130de388226458ab5fedd7cd8344099408694446))
+- **demo:** return stored diagnoses unless `force` is set ([4a230d4](https://github.com/PiwiTests/platform/commit/4a230d448127e7f33b5af20340c11cd9716c3b4c))
+- **demo:** strip `scmToken` from project responses ([ca97e56](https://github.com/PiwiTests/platform/commit/ca97e561dbc071cf773abf0a57d0d4805b546eec))
+- **demo:** accept `expiresAt` and generate API keys with real randomness ([8cbc007](https://github.com/PiwiTests/platform/commit/8cbc007085b45bbf7c1e422d254e51b306f8e680))
+- **demo:** carry tags, test meta and AI usage on simulated runs ([46c6912](https://github.com/PiwiTests/platform/commit/46c6912f998831bdcd0242ff04e61300ed33726b))
+- **demo:** persist setup steps and emit `didNotRunTests` on finish ([c06524e](https://github.com/PiwiTests/platform/commit/c06524efe0fb2eb84e8545ee396147ccc1a2618e)); materialize did-not-run cases for interrupted runs ([3d34c83](https://github.com/PiwiTests/platform/commit/3d34c8377fd85d5cf2996b7b6af42d16874a06e4))
+- **demo:** persist shard tokens and drop them on shard finish ([81eed14](https://github.com/PiwiTests/platform/commit/81eed14051b5ffb3131ffc964b34481f55038f9f))
+- **demo:** tolerate re-begin on running runs and revive interrupted ones ([80b4b3e](https://github.com/PiwiTests/platform/commit/80b4b3eed3e87cf057ca33cec63ab84a05e4f16a))
+- **demo:** mirror run-label patching and wasted-waits resolution ([c1f1972](https://github.com/PiwiTests/platform/commit/c1f1972680bae6728975b0aa97fa3a5b8507ca81))
+- **demo:** point never-fired cluster spans at the correct runs ([843404c](https://github.com/PiwiTests/platform/commit/843404c5531f77c8394deefd9ff4a76aceb19c06)) and recompute cluster counts when runs are deleted ([71e1431](https://github.com/PiwiTests/platform/commit/71e143150bcb941942b4ce2cc087a6caa347252c))
+- **demo:** seed app settings so setup status reports AI active ([2dd06c8](https://github.com/PiwiTests/platform/commit/2dd06c83c5e159df8281b35b75647f61dbcbcab2)), cluster merge suggestions ([df98038](https://github.com/PiwiTests/platform/commit/df98038486e28a94b59e04dae260657320f5f3cc)), and the partial quarantine streak part-way ([d5ecf3e](https://github.com/PiwiTests/platform/commit/d5ecf3ebb3c7d73ea5cb049f8fef01d1470be289))
+- **demo:** surface constraint violations in the dev-seed loader ([143d498](https://github.com/PiwiTests/platform/commit/143d4987d730a6b012b70de5e5a6484692acc172)) and resolve dev-seed/screenshot deps from the workspace ([2370948](https://github.com/PiwiTests/platform/commit/2370948ca05fb44531d818b87fdc9c3db95ab19d))
+- **demo:** write the generated visual diff into the seed output dir ([2ea51c8](https://github.com/PiwiTests/platform/commit/2ea51c80297d4455283c95918d3eba1dd60190a1))
+- **demo:** drop the vestigial auth session route ([481bcb9](https://github.com/PiwiTests/platform/commit/481bcb97f524268defd632ce07298699e86e5d6d)) and the unused auth-stub constant ([70c65ef](https://github.com/PiwiTests/platform/commit/70c65ef5fbb26a893e699e6094fda4102f9a863a))
+- **demo:** various fixes ([c1d059e](https://github.com/PiwiTests/platform/commit/c1d059e26900a07cb26cdaac7a798ae9fa589d09))
+
+</details>
+
+
+<!-- notes:polished -->
 
 ## [0.25.0](https://github.com/PiwiTests/platform/compare/v0.24.0...v0.25.0) (2026-08-02)
 
+This release lets the desktop app create a project from a local folder and move back and forward through its history, drives the docs screenshots from scenes, and makes the reporter probe each locator call site once.
+
+**Full diff:** [v0.24.0…v0.25.0](https://github.com/PiwiTests/platform/compare/v0.24.0...v0.25.0)
+
+### ✨ Highlights
+
+- **📁 Projects from local folders** — The desktop app creates a project from a folder on your machine and detects how it is set up.
+- **🧭 Back and forward in the desktop app** — The desktop app moves back and forward through its history from a joined pair of buttons.
+- **⚡ Lighter locator capture** — The reporter probes each call site once and seeds the element probe into the page once per context.
+- **📸 Docs screenshots from scenes** — The docs screenshots come from scenes that target elements and add annotations.
 
 ### Features
 
-* **app:** desktop history navigation and new-project-from-folder flow ([b599a4f](https://github.com/PiwiTests/platform/commit/b599a4f4a534f89e2aa81d7a68fcee47806d7768))
-* **app:** expand feature screenshot harness with annotations and docs scenes ([0d3c4bc](https://github.com/PiwiTests/platform/commit/0d3c4bc3b6641db0e0f1a2237189d044ed8760fe))
-* **app:** joined desktop nav pair, feature-screenshot harness, reporter init command fix ([bbefab9](https://github.com/PiwiTests/platform/commit/bbefab937de4d195a1e2426d1231ba5b75ea0b4e))
-* **app:** scene-driven docs screenshots with element targeting and annotations ([1d69393](https://github.com/PiwiTests/platform/commit/1d693932bbf4e68cfcf17071625728c1a1d3a824))
-* **desktop:** create projects from local folders with setup detection ([937958a](https://github.com/PiwiTests/platform/commit/937958a77c949339f80612fdc71f5484d46f9c95))
+#### Desktop app
+- **desktop:** create projects from local folders, with setup detection ([937958a](https://github.com/PiwiTests/platform/commit/937958a77c949339f80612fdc71f5484d46f9c95))
+- **app:** add history navigation and a new-project-from-folder flow to the desktop app ([b599a4f](https://github.com/PiwiTests/platform/commit/b599a4f4a534f89e2aa81d7a68fcee47806d7768))
+- **app:** join the desktop navigation buttons into a pair, extend the feature-screenshot harness, and fix the reporter's `init` command ([bbefab9](https://github.com/PiwiTests/platform/commit/bbefab937de4d195a1e2426d1231ba5b75ea0b4e))
 
+#### Docs screenshots
+- **app:** drive the docs screenshots from scenes, with element targeting and annotations ([1d69393](https://github.com/PiwiTests/platform/commit/1d693932bbf4e68cfcf17071625728c1a1d3a824))
+- **app:** extend the feature-screenshot harness with annotations and docs scenes ([0d3c4bc](https://github.com/PiwiTests/platform/commit/0d3c4bc3b6641db0e0f1a2237189d044ed8760fe))
 
 ### Bug Fixes
 
-* **app:** load the dev seed completely and rebase its timestamps ([2f84e31](https://github.com/PiwiTests/platform/commit/2f84e312a02fc173bd9b3c808ff220832b7a80a8))
-* **app:** render a cluster's open time in human units ([9a8229c](https://github.com/PiwiTests/platform/commit/9a8229c5fcddb05bf6a4c8e9f7197c07e63d271d))
-
+- **app:** load the dev seed completely and rebase its timestamps ([2f84e31](https://github.com/PiwiTests/platform/commit/2f84e312a02fc173bd9b3c808ff220832b7a80a8))
+- **app:** show a cluster's open time in human units ([9a8229c](https://github.com/PiwiTests/platform/commit/9a8229c5fcddb05bf6a4c8e9f7197c07e63d271d))
 
 ### Performance Improvements
 
-* **reporter:** cut locator capture down to one probe per call site ([98faeb1](https://github.com/PiwiTests/platform/commit/98faeb18412f9be8d6ec3e22ff65eea9cecd0f2a))
-* **reporter:** dedupe locator probes by call site and seed probe into page ([efd8ba6](https://github.com/PiwiTests/platform/commit/efd8ba6f94af153c209338eb2557ea512e605ace))
-* **reporter:** seed the element probe into the page once per context ([3209409](https://github.com/PiwiTests/platform/commit/32094093b24f3113ef81ac57f197067d255b811b))
+- **reporter:** cut locator capture down to one probe per call site ([98faeb1](https://github.com/PiwiTests/platform/commit/98faeb18412f9be8d6ec3e22ff65eea9cecd0f2a))
+- **reporter:** dedupe locator probes by call site and seed the probe into the page ([efd8ba6](https://github.com/PiwiTests/platform/commit/efd8ba6f94af153c209338eb2557ea512e605ace))
+- **reporter:** seed the element probe into the page once per context ([3209409](https://github.com/PiwiTests/platform/commit/32094093b24f3113ef81ac57f197067d255b811b))
+
+<!-- notes:polished -->
 
 ## [0.24.0](https://github.com/PiwiTests/platform/compare/v0.23.0...v0.24.0) (2026-08-01)
 
+This release adds AI steps: write a test step in natural language, let Piwi author it once through an author-verify-commit loop, and replay it deterministically after that, with its intent shown where you debug a failure.
+
+**Full diff:** [v0.23.0…v0.24.0](https://github.com/PiwiTests/platform/compare/v0.23.0...v0.24.0)
+
+### ✨ Highlights
+
+- **🤖 AI steps** — The reporter authors a natural-language step once, verifies it and commits it, then replays it deterministically; `piwiRun` flows wait for Ajax responses without races.
+- **🩹 Locator repair without a model** — A rename-match repair fixes a drifted locator with no LLM call.
+- **🔍 Intent where you debug** — The healing panel and AI diagnosis show what an AI step meant to do, and the dashboard shows AI-step coverage.
+- **⚙️ Limits you set, vision you opt into** — AI-step limits and caps are configurable, and the screenshot vision fallback is opt-in, off by default.
 
 ### Features
 
-* **ai:** add deterministic replay core for natural-language AI steps ([031c0e0](https://github.com/PiwiTests/platform/commit/031c0e053e68e9b809335ca276b7336c0c9e0bd9))
-* **ai:** add no-LLM rename-match repair for drifted locators ([bf86e5a](https://github.com/PiwiTests/platform/commit/bf86e5abb300623eb3c21ff0fb841662d5a8fbb3))
-* **ai:** make AI-step limits and caps configurable ([5d9caac](https://github.com/PiwiTests/platform/commit/5d9caacc93e464261114fb23879fa66301bbb079))
-* **ai:** surface AI-step intent on the healing panel and in diagnosis ([adb81e0](https://github.com/PiwiTests/platform/commit/adb81e063411ac6ab2b95825904da82aa0a45eeb), [77e2d8f](https://github.com/PiwiTests/platform/commit/77e2d8f31c3a7e646743b095e29b0abe250d1914))
-* **ai:** wait for Ajax responses race-proof in piwiRun flows ([af02386](https://github.com/PiwiTests/platform/commit/af02386170adcb61733f190e4f68137a972bdc46))
-* **ai:** wire the author-verify-commit loop for natural-language steps ([242ce7f](https://github.com/PiwiTests/platform/commit/242ce7f347ae583e6ea8a06740c5dca6ddca347a))
-* **ai:** wire the screenshot vision fallback as opt-in (default off) ([b8afe64](https://github.com/PiwiTests/platform/commit/b8afe64a2efd8d0ef8f4bb86c4104d8b828f6a67))
-* **app:** surface AI-step coverage in the dashboard and demo ([a1545bb](https://github.com/PiwiTests/platform/commit/a1545bb024395d92f92d9befe79c26f19507742c))
-* **reporter:** add AI-step authoring and replay system ([5a730d1](https://github.com/PiwiTests/platform/commit/5a730d1c9230cbd8cdfd719281646041048644c3))
+#### Authoring and replay
+- **reporter:** add the AI-step authoring and replay system ([5a730d1](https://github.com/PiwiTests/platform/commit/5a730d1c9230cbd8cdfd719281646041048644c3))
+- **ai:** add the deterministic replay core for natural-language AI steps ([031c0e0](https://github.com/PiwiTests/platform/commit/031c0e053e68e9b809335ca276b7336c0c9e0bd9))
+- **ai:** wire the author-verify-commit loop for natural-language steps ([242ce7f](https://github.com/PiwiTests/platform/commit/242ce7f347ae583e6ea8a06740c5dca6ddca347a))
+- **ai:** wait for Ajax responses without races in `piwiRun` flows ([af02386](https://github.com/PiwiTests/platform/commit/af02386170adcb61733f190e4f68137a972bdc46))
+- **ai:** add a rename-match repair for drifted locators that needs no LLM ([bf86e5a](https://github.com/PiwiTests/platform/commit/bf86e5abb300623eb3c21ff0fb841662d5a8fbb3))
+- **ai:** make AI-step limits and caps configurable ([5d9caac](https://github.com/PiwiTests/platform/commit/5d9caacc93e464261114fb23879fa66301bbb079))
+- **ai:** wire the screenshot vision fallback as an opt-in, off by default ([b8afe64](https://github.com/PiwiTests/platform/commit/b8afe64a2efd8d0ef8f4bb86c4104d8b828f6a67))
 
+#### In the dashboard
+- **ai:** show an AI step's intent on the healing panel and in diagnosis ([adb81e0](https://github.com/PiwiTests/platform/commit/adb81e063411ac6ab2b95825904da82aa0a45eeb), [77e2d8f](https://github.com/PiwiTests/platform/commit/77e2d8f31c3a7e646743b095e29b0abe250d1914))
+- **app:** show AI-step coverage in the dashboard and the demo ([a1545bb](https://github.com/PiwiTests/platform/commit/a1545bb024395d92f92d9befe79c26f19507742c))
 
 ### Bug Fixes
 
-* **demo:** tie AI-step intents to the demo's real failing locators ([8457ffc](https://github.com/PiwiTests/platform/commit/8457ffc766026c222e3d34ecb62c65dacb2112a2))
+- **demo:** tie AI-step intents to the demo's real failing locators ([8457ffc](https://github.com/PiwiTests/platform/commit/8457ffc766026c222e3d34ecb62c65dacb2112a2))
+
+<!-- notes:polished -->
 
 ## [0.23.0](https://github.com/PiwiTests/platform/compare/v0.22.1...v0.23.0) (2026-07-31)
 
+This release runs a project's tests on your machine from the desktop app: check the local environment, start a run from a split button, and follow it in a persistent runs tray and on the Piwi run it is linked to.
+
+**Full diff:** [v0.22.1…v0.23.0](https://github.com/PiwiTests/platform/compare/v0.22.1...v0.23.0)
 
 ### Features
 
-* **app:** desktop_check_local_env pre-flight for local runs ([3ebbd3f](https://github.com/PiwiTests/platform/commit/3ebbd3f024ef839bb265f929385a5b3b8e4c2ae4))
-* **app:** link local runs to Piwi runs, live progress, sidebar pill, env pre-flight ([160d4b8](https://github.com/PiwiTests/platform/commit/160d4b8bd29145eaa9df6899b5fcf937a802fb06))
-* **app:** link local runs to their Piwi run, with live progress and an activity pill ([31c1f03](https://github.com/PiwiTests/platform/commit/31c1f0320442e00631746ad9db0f5a3790fd596d))
-* **app:** local run notifications, quit confirmation, and new run-locally entry points ([b54ae47](https://github.com/PiwiTests/platform/commit/b54ae47cedc4f19e67ed8620a7ba412a90faaf6c), [64d1497](https://github.com/PiwiTests/platform/commit/64d1497cb1ffdf598aba6a8cba1614b2ba0ec886))
-* **app:** run tests locally from a split button with a persistent runs tray ([f850c65](https://github.com/PiwiTests/platform/commit/f850c65530f389304f6cd73be9791c8353c5b9ee), [441708e](https://github.com/PiwiTests/platform/commit/441708eb2b35a0c08b3fa6de88a5df00a7db3a78))
-
+- **app:** run tests locally from a split button, with a persistent runs tray ([f850c65](https://github.com/PiwiTests/platform/commit/f850c65530f389304f6cd73be9791c8353c5b9ee), [441708e](https://github.com/PiwiTests/platform/commit/441708eb2b35a0c08b3fa6de88a5df00a7db3a78))
+- **app:** link each local run to its Piwi run, with live progress, an activity pill in the sidebar and a pre-flight check of the local environment (`desktop_check_local_env`) ([160d4b8](https://github.com/PiwiTests/platform/commit/160d4b8bd29145eaa9df6899b5fcf937a802fb06), [31c1f03](https://github.com/PiwiTests/platform/commit/31c1f0320442e00631746ad9db0f5a3790fd596d), [3ebbd3f](https://github.com/PiwiTests/platform/commit/3ebbd3f024ef839bb265f929385a5b3b8e4c2ae4))
+- **app:** notify about local runs, confirm before quitting, and add new run-locally entry points ([b54ae47](https://github.com/PiwiTests/platform/commit/b54ae47cedc4f19e67ed8620a7ba412a90faaf6c), [64d1497](https://github.com/PiwiTests/platform/commit/64d1497cb1ffdf598aba6a8cba1614b2ba0ec886))
 
 ### Bug Fixes
 
-* **app:** guard tray quit and update restart when local runs are active ([16726c1](https://github.com/PiwiTests/platform/commit/16726c12c5e7eb43f0b58c56b72eed3a8c00de13))
+- **app:** guard the tray's quit and the update restart while local runs are active ([16726c1](https://github.com/PiwiTests/platform/commit/16726c12c5e7eb43f0b58c56b72eed3a8c00de13))
+
+<!-- notes:polished -->
 
 ## [0.22.1](https://github.com/PiwiTests/platform/compare/v0.22.0...v0.22.1) (2026-07-31)
 
+A patch release that points the desktop build at the Tauri project's new path, `apps/desktop`.
+
+**Full diff:** [v0.22.0…v0.22.1](https://github.com/PiwiTests/platform/compare/v0.22.0...v0.22.1)
 
 ### Bug Fixes
 
-* **desktop:** update Tauri project path to apps/desktop ([68e359d](https://github.com/PiwiTests/platform/commit/68e359db595306c44567e89ab223f5f4adcf82fb))
+- **desktop:** update the Tauri project path to `apps/desktop` ([68e359d](https://github.com/PiwiTests/platform/commit/68e359db595306c44567e89ab223f5f4adcf82fb))
+
+<!-- notes:polished -->
 
 ## [0.22.0](https://github.com/PiwiTests/platform/compare/v0.21.0...v0.22.0) (2026-07-30)
 
+This release works through a security audit: the run-event and notification streams, subscriptions and entity-link routes keep to the projects a user can access, sign-in and sessions are hardened, uploads and trace archives are contained, webhooks and link unfurling refuse private addresses, and the desktop app connects Claude Desktop through a built-in MCP bridge.
+
+**Full diff:** [v0.21.0…v0.22.0](https://github.com/PiwiTests/platform/compare/v0.21.0...v0.22.0)
+
+### ✨ Highlights
+
+- **🔒 Project access enforced** — Entity-link routes, the run-event stream, the trace check, notification subscriptions and the notification stream reach only the projects a user can access, and notification channel credentials are redacted.
+- **🔑 Sign-in and sessions** — Secrets fail closed, sign-in is rate limited and takes the same time either way, tokens are compared in constant time, sessions can be revoked, the session cookie sets `SameSite`, `HttpOnly` and `Secure`, and only one first admin can be created.
+- **📦 Uploads and archives kept contained** — Uploaded HTML and SVG are isolated from the dashboard origin, decompression output is capped, and trace extraction cannot write outside its folder.
+- **🌐 Outbound requests checked** — Webhooks and link unfurling refuse private addresses, and the reporter warns when it sends results over plain `http` to a remote host.
+- **🖥️ A stricter desktop webview** — The desktop webview runs under a strict content security policy, and a download never overwrites an existing file.
+- **🤖 Claude Desktop through a built-in bridge** — The desktop app bundles an MCP stdio bridge that Claude Desktop connects through.
 
 ### Features
 
-* **desktop:** built-in MCP stdio bridge for Claude Desktop ([d92f60d](https://github.com/PiwiTests/platform/commit/d92f60d44eb52ee6e467d1a01c422e333fa5e351))
-
+- **desktop:** add a built-in MCP stdio bridge for Claude Desktop ([d92f60d](https://github.com/PiwiTests/platform/commit/d92f60d44eb52ee6e467d1a01c422e333fa5e351))
 
 ### Bug Fixes
 
-* **app:** block SSRF to private addresses in webhooks and unfurling ([efe14b6](https://github.com/PiwiTests/platform/commit/efe14b668af948fe508241f729a4cf4e1314a2fb))
-* **app:** cap decompression output to prevent zip-bomb DoS ([248a3e5](https://github.com/PiwiTests/platform/commit/248a3e531590e473afc02dd4b38b9032b18378cc))
-* **app:** connect Claude Desktop through a bundled MCP stdio bridge ([8df7a12](https://github.com/PiwiTests/platform/commit/8df7a12a7ff8904c10f251e4d32ca817ab41ebc6))
-* **app:** enforce project access on entity-link routes ([30a8d70](https://github.com/PiwiTests/platform/commit/30a8d7029e19685bf45a748b8098d9cf8680b949))
-* **app:** isolate uploaded HTML and SVG from the dashboard origin ([6ed1919](https://github.com/PiwiTests/platform/commit/6ed1919ad0f20cce772a5012d4a2f2a57012784b))
-* **app:** keep trace-resource names intact, rejecting only traversal ([8de5b54](https://github.com/PiwiTests/platform/commit/8de5b54e7121400cc0f9fe830e37ca8efdf25b42))
-* **app:** name the Claude Desktop header variable AUTH_HEADER ([c95598b](https://github.com/PiwiTests/platform/commit/c95598b34631dee69bcc5faead1bdb67d7cd13f5))
-* **app:** point E2E fixtures at reporter's new packages/ path ([c7f16a8](https://github.com/PiwiTests/platform/commit/c7f16a8923c5df1cead5e730f2e890ba21599f19))
-* **app:** point E2E specs at reporter's new packages/ path ([38626f7](https://github.com/PiwiTests/platform/commit/38626f7326a12e36e32a20e24abb21fe569c31a8))
-* **app:** prevent zip-slip file write in trace-resource extraction ([8ec217d](https://github.com/PiwiTests/platform/commit/8ec217da13664a54390cbf212f5389581ff9cd62))
-* **app:** scope run-event stream and trace-check to accessible projects ([5657cc9](https://github.com/PiwiTests/platform/commit/5657cc9b601b2a29415321b45ad0980e2bccdec5))
-* **auth:** close the initial-setup race so only one admin is created ([5717808](https://github.com/PiwiTests/platform/commit/57178087241506484ae9aec8f7a55ec7dce9dc10))
-* **auth:** equalize login timing and compare tokens in constant time ([58e9931](https://github.com/PiwiTests/platform/commit/58e993183d6428bcd8b4d8c932b6b351d094874a))
-* **auth:** fail-closed secrets, auth rate limiting, and session revocation ([030af22](https://github.com/PiwiTests/platform/commit/030af22d16e9d039d50c02d4f06953c43cf60793))
-* **auth:** set explicit SameSite/HttpOnly/Secure on the session cookie ([d7e4503](https://github.com/PiwiTests/platform/commit/d7e45035fa9e5bfb6a4b894322f36e1d81f0a4fe))
-* **desktop:** add a strict content-security-policy to the desktop webview ([0677b88](https://github.com/PiwiTests/platform/commit/0677b888d6ab44bb22ef36b977a9d925e0dbb26b))
-* **desktop:** never overwrite an existing file in desktop_save_download ([35a1b0c](https://github.com/PiwiTests/platform/commit/35a1b0c707ae1b91555fab5a8dbf820878b5c12b))
-* **extension:** recover recording start when permission prompt closes popup ([11febe2](https://github.com/PiwiTests/platform/commit/11febe21519d1d73317ba3d9897f3c52b523d341))
-* **extension:** start recording on the first permission grant ([0b1ef91](https://github.com/PiwiTests/platform/commit/0b1ef9134953a902dbe4bc96d40b1394ff64cc40))
-* **notifications:** redact channel credentials in the list endpoint ([e041f95](https://github.com/PiwiTests/platform/commit/e041f9504d775be3415897c0fa4622879eac156c))
-* **notifications:** scope subscriptions to accessible projects ([b03dd34](https://github.com/PiwiTests/platform/commit/b03dd34ebdcc82b3f19275a7180c9ad011b0af78))
-* **notifications:** scope the notification stream to accessible projects ([9ad3d6d](https://github.com/PiwiTests/platform/commit/9ad3d6dcf4cdb5b0a592816cbf0baeb7ee3d2ff5))
-* **reporter:** warn when the dashboard URL is plaintext http to a remote host ([eb2ec2c](https://github.com/PiwiTests/platform/commit/eb2ec2c96132de53c3e4a62ca65dd5875708159c))
-* resolve critical, high and medium security audit findings ([41e75ba](https://github.com/PiwiTests/platform/commit/41e75babe9622e78ed75e117d5d5e1230779f4dd))
+- resolve the critical, high and medium findings of a security audit ([41e75ba](https://github.com/PiwiTests/platform/commit/41e75babe9622e78ed75e117d5d5e1230779f4dd))
+
+#### Project access
+- **app:** enforce project access on entity-link routes ([30a8d70](https://github.com/PiwiTests/platform/commit/30a8d7029e19685bf45a748b8098d9cf8680b949))
+- **app:** scope the run-event stream and the trace check to accessible projects ([5657cc9](https://github.com/PiwiTests/platform/commit/5657cc9b601b2a29415321b45ad0980e2bccdec5))
+- **notifications:** scope subscriptions and the notification stream to accessible projects ([b03dd34](https://github.com/PiwiTests/platform/commit/b03dd34ebdcc82b3f19275a7180c9ad011b0af78), [9ad3d6d](https://github.com/PiwiTests/platform/commit/9ad3d6dcf4cdb5b0a592816cbf0baeb7ee3d2ff5))
+- **notifications:** redact channel credentials in the list endpoint ([e041f95](https://github.com/PiwiTests/platform/commit/e041f9504d775be3415897c0fa4622879eac156c))
+
+#### Sign-in and sessions
+- **auth:** make secrets fail closed, rate-limit authentication, and add session revocation ([030af22](https://github.com/PiwiTests/platform/commit/030af22d16e9d039d50c02d4f06953c43cf60793))
+- **auth:** equalize login timing and compare tokens in constant time ([58e9931](https://github.com/PiwiTests/platform/commit/58e993183d6428bcd8b4d8c932b6b351d094874a))
+- **auth:** set explicit `SameSite`, `HttpOnly` and `Secure` attributes on the session cookie ([d7e4503](https://github.com/PiwiTests/platform/commit/d7e45035fa9e5bfb6a4b894322f36e1d81f0a4fe))
+- **auth:** close the initial-setup race so only one admin is created ([5717808](https://github.com/PiwiTests/platform/commit/57178087241506484ae9aec8f7a55ec7dce9dc10))
+
+#### Uploads, archives and outbound requests
+- **app:** isolate uploaded HTML and SVG from the dashboard origin ([6ed1919](https://github.com/PiwiTests/platform/commit/6ed1919ad0f20cce772a5012d4a2f2a57012784b))
+- **app:** cap decompression output to prevent a zip-bomb denial of service ([248a3e5](https://github.com/PiwiTests/platform/commit/248a3e531590e473afc02dd4b38b9032b18378cc))
+- **app:** prevent a zip-slip file write in trace-resource extraction ([8ec217d](https://github.com/PiwiTests/platform/commit/8ec217da13664a54390cbf212f5389581ff9cd62))
+- **app:** keep trace-resource names intact, rejecting only path traversal ([8de5b54](https://github.com/PiwiTests/platform/commit/8de5b54e7121400cc0f9fe830e37ca8efdf25b42))
+- **app:** block SSRF to private addresses in webhooks and link unfurling ([efe14b6](https://github.com/PiwiTests/platform/commit/efe14b668af948fe508241f729a4cf4e1314a2fb))
+- **reporter:** warn when the dashboard URL is plaintext `http` to a remote host ([eb2ec2c](https://github.com/PiwiTests/platform/commit/eb2ec2c96132de53c3e4a62ca65dd5875708159c))
+
+#### Desktop app
+- **desktop:** add a strict content security policy to the desktop webview ([0677b88](https://github.com/PiwiTests/platform/commit/0677b888d6ab44bb22ef36b977a9d925e0dbb26b))
+- **desktop:** never overwrite an existing file in `desktop_save_download` ([35a1b0c](https://github.com/PiwiTests/platform/commit/35a1b0c707ae1b91555fab5a8dbf820878b5c12b))
+- **app:** connect Claude Desktop through the bundled MCP stdio bridge ([8df7a12](https://github.com/PiwiTests/platform/commit/8df7a12a7ff8904c10f251e4d32ca817ab41ebc6))
+- **app:** name the Claude Desktop header variable `AUTH_HEADER` ([c95598b](https://github.com/PiwiTests/platform/commit/c95598b34631dee69bcc5faead1bdb67d7cd13f5))
+
+#### Browser extension
+- **extension:** start recording on the first permission grant ([0b1ef91](https://github.com/PiwiTests/platform/commit/0b1ef9134953a902dbe4bc96d40b1394ff64cc40))
+- **extension:** recover the recording start when the permission prompt closes the popup ([11febe2](https://github.com/PiwiTests/platform/commit/11febe21519d1d73317ba3d9897f3c52b523d341))
+
+#### Tests
+- **app:** point the E2E fixtures and specs at the reporter's new `packages/` path ([c7f16a8](https://github.com/PiwiTests/platform/commit/c7f16a8923c5df1cead5e730f2e890ba21599f19), [38626f7](https://github.com/PiwiTests/platform/commit/38626f7326a12e36e32a20e24abb21fe569c31a8))
+
+<!-- notes:polished -->
 
 ## [0.21.0](https://github.com/PiwiTests/platform/compare/v0.20.0...v0.21.0) (2026-07-30)
 
+This release introduces Piwi Picker, a standalone browser extension that picks and lints locators, records actions across pages and matches a recording against your own test functions, alongside a Setup page that checks what an instance can do, `piwi init` for agents, and locators scoped by `data-*` attributes and by text.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.20.0…v0.21.0](https://github.com/PiwiTests/platform/compare/v0.20.0...v0.21.0)
 
-* **deps:** `@piwitests/instrumentation` is now published as `@piwitests/instrumentation-nitro`. Update the dependency and any `export { default } from '@piwitests/instrumentation'` plugin re-export.
+### ✨ Highlights
+
+- **🧩 Piwi Picker** — A standalone browser extension that picks a locator, suggests assertions, lints the page's locators, keeps a named pick session to export as a fixture, Markdown or JSON, and copies an element's context for an agent, from a popup with a digit shortcut for each action.
+- **⏺️ Recording across pages** — Piwi Picker records actions across pages and matches them live against your own test functions.
+- **📚 A test functions catalog** — Register test functions from pasted code with AI, test them against the live page, give them object parameters and edit their entries; agents reach the catalog through an MCP tool.
+- **✅ A Setup page** — A permanent, administrator-only Setup page detects the instance's capabilities and shows a checklist, and a capability-gated block says why it is empty.
+- **🤖 Setting up agents** — `piwi init` sets a project up and installs the agent skills, the MCP server gains prompts, a server-aware `setup_piwi` MCP prompt shows on the MCP server page, and the desktop app installs the MCP server into OpenCode.
+- **🎯 Scoped, legible locators** — Locators anchor on app-specific `data-*` attributes, scope role-less elements by their text, single out a repeated container with `filter({ hasText })`, rank ambiguous candidates lower, and read clearly in the picker and the dashboard.
+- **🪪 One card per summary** — The run and execution summary headers are each a single adaptive card.
+
+### ⚠ Breaking changes
+
+- **deps:** `@piwitests/instrumentation` is now published as `@piwitests/instrumentation-nitro`. Update the dependency and any `export { default } from '@piwitests/instrumentation'` plugin re-export.
 
 ### Features
 
-* add Setup page with capability detection and checklist ([5a46e3e](https://github.com/PiwiTests/platform/commit/5a46e3e875357ba3dc7026129dc4447004b675de))
-* **app:** a permanent Setup page with a capability checklist ([22b451d](https://github.com/PiwiTests/platform/commit/22b451d07d9e848a9265c73f9df930bfd6a3ad03))
-* **app:** add OpenCode MCP auto installer in the Desktop app ([f1e1304](https://github.com/PiwiTests/platform/commit/f1e13042a01ac394c26ae5111505f74f3768a8d0), [5a053eb](https://github.com/PiwiTests/platform/commit/5a053eb0f2c3b75f5a0a0c0cd7d34d63ba089170))
-* **app:** add server-aware setup_piwi MCP prompt ([10b2d32](https://github.com/PiwiTests/platform/commit/10b2d32ea73fc4d92bca87317659fbd4301a9deb))
-* **app:** no-AI-credits prompt copy flow + MCP tool for the function catalog ([aeeb242](https://github.com/PiwiTests/platform/commit/aeeb242ffae12d0d910cc08fa804fc1b771f4725))
-* **app:** object params for test functions, editable catalog entries ([1835b93](https://github.com/PiwiTests/platform/commit/1835b93d5352d93cde7df612a5361f7077673b6e))
-* **app:** surface the setup_piwi prompt on the MCP server page ([3d27eda](https://github.com/PiwiTests/platform/commit/3d27eda9a7d0264a9f98319dd43bfafe02d08ea7))
-* **app:** warn when the linked folder holds none of the tests being run ([ebff14e](https://github.com/PiwiTests/platform/commit/ebff14e3be9f2484b419949a53ba3028e4d4679d), [7bc5d2c](https://github.com/PiwiTests/platform/commit/7bc5d2cc1c2bec909e06e27cce4a81b464802825))
-* **deps:** rename @piwitests/instrumentation to @piwitests/instrumentation-nitro ([101f8b3](https://github.com/PiwiTests/platform/commit/101f8b34129f0b10662e72e9fc24059d72e72bcb))
-* **extension:** add npm run extension:dev for rebuild-on-save ([7b03b3b](https://github.com/PiwiTests/platform/commit/7b03b3b4d8434ee001f4f1a1bd28b6fab47702e8))
-* **extension:** add npm run extension:zip to package a store-ready build ([f9606ce](https://github.com/PiwiTests/platform/commit/f9606cecc531d3f1ca10eb039099be2a09cac834))
-* **extension:** add Piwi Picker browser extension (standalone MVP) ([b0f6236](https://github.com/PiwiTests/platform/commit/b0f623659d43a0d7a6187aed0e99df0329c60581), [7d72290](https://github.com/PiwiTests/platform/commit/7d72290a6994e7ecc81825054cb7fbece6b88cc3))
-* **extension:** add the Firefox add-on ID to the manifest ([2ba30fe](https://github.com/PiwiTests/platform/commit/2ba30fec7a3670df030e3315d8727d776ed470ea))
-* **extension:** assertion suggester (C2) ([8a63376](https://github.com/PiwiTests/platform/commit/8a633765055e0b3f7440e2805f06eda9cc4f03ab))
-* **extension:** copy context for agent (E1, standalone portion) ([a0db8b3](https://github.com/PiwiTests/platform/commit/a0db8b3d5077bab1d6b363b7f072333b1d99e41a))
-* **extension:** digit shortcuts for every popup action, icon beside the label ([979ad7e](https://github.com/PiwiTests/platform/commit/979ad7edafd146be5b2e1caf5b8d673f5ba66d0b))
-* **extension:** lay the popup out as a two-column icon grid ([20c70be](https://github.com/PiwiTests/platform/commit/20c70be7bd34973f4f7b81a5815546437196eb8f))
-* **extension:** link from the "Test functions" panel to the catalog in Piwi ([55c0b79](https://github.com/PiwiTests/platform/commit/55c0b790eb3a48f022bd10057dcf86dac29561bd))
-* **extension:** locator console (A6) and multi-pick pattern derivation (A7) ([012da71](https://github.com/PiwiTests/platform/commit/012da719ee1852e373482c5dd2b8e5acf2bad19d))
-* **extension:** locator lint overlay (A9) ([56b3db7](https://github.com/PiwiTests/platform/commit/56b3db78d4a82f1706fc946b529cb7cc3275688d))
-* **extension:** map URL patterns to projects, with an active-project popup override ([510266e](https://github.com/PiwiTests/platform/commit/510266e0a6337f12cf947bae3dd64b3588877040))
-* **extension:** named pick session with fixture/Markdown/JSON export (C3/C7) ([da43eba](https://github.com/PiwiTests/platform/commit/da43eba20ae9e73f2ab10115644487b6f6b41b69))
-* **extension:** record actions across pages, matched live against your own test functions ([5618641](https://github.com/PiwiTests/platform/commit/5618641f79b75a555864753671f403494e90c377), [6c40b6d](https://github.com/PiwiTests/platform/commit/6c40b6da168f8fe748c0191a4a71247ecb0be021))
-* **extension:** register test functions from pasted code (AI), and test them against the live page ([9c0f3bd](https://github.com/PiwiTests/platform/commit/9c0f3bd30824776aaca3e6ed59b4a7eda2dbd7d1))
-* **extension:** run one tool at a time, show which, cancel with Esc ([7652e48](https://github.com/PiwiTests/platform/commit/7652e487989d57a382a7daa8936e732dea27e0a0))
-* **extension:** standalone power tools (P2) ([63b5a06](https://github.com/PiwiTests/platform/commit/63b5a06a2f2e4267e894fd1292aec4e1cb59f03f))
-* **reporter:** add `piwi init` command and MCP prompts ([ac0d24d](https://github.com/PiwiTests/platform/commit/ac0d24d382a878e7b4f129b7015253a75d3aeba0))
-* **reporter:** add piwi init command and agent skills ([0735adc](https://github.com/PiwiTests/platform/commit/0735adcddbafaedc12d4cf133dd292d404043652))
-* **ui:** anchor scoped locators on app-specific data-* attributes ([4517b8d](https://github.com/PiwiTests/platform/commit/4517b8d2bb38dd34014eafd44ea1b1edd9f5816b))
-* **ui:** make picked locators legible in the picker and the dashboard ([66f46bd](https://github.com/PiwiTests/platform/commit/66f46bded5bfbaff9ff263e4e25b91a3cb552992), [6e630f4](https://github.com/PiwiTests/platform/commit/6e630f497dc9d99392201c15e8621e79f4f1cb47))
-* **ui:** redesign the run and execution summary headers as single adaptive cards ([4ba71a2](https://github.com/PiwiTests/platform/commit/4ba71a2c8e6d3cbddea4a21f26d0a254a82ccc60))
-* **ui:** scope role-less elements to a parent by their text ([2d5b9a7](https://github.com/PiwiTests/platform/commit/2d5b9a70769af28af50b93b576609062a50a4355))
-* **ui:** single out a repeated container with filter({ hasText }) ([7f6bb60](https://github.com/PiwiTests/platform/commit/7f6bb6015cf329d8e8b2b8dec0eb3ced6cc18e60))
+#### Piwi Picker
+- **extension:** add Piwi Picker, a standalone browser extension (MVP) ([b0f6236](https://github.com/PiwiTests/platform/commit/b0f623659d43a0d7a6187aed0e99df0329c60581), [7d72290](https://github.com/PiwiTests/platform/commit/7d72290a6994e7ecc81825054cb7fbece6b88cc3))
+- **extension:** add the standalone power tools ([63b5a06](https://github.com/PiwiTests/platform/commit/63b5a06a2f2e4267e894fd1292aec4e1cb59f03f))
+- **extension:** add the assertion suggester ([8a63376](https://github.com/PiwiTests/platform/commit/8a633765055e0b3f7440e2805f06eda9cc4f03ab))
+- **extension:** add the locator console and multi-pick pattern derivation ([012da71](https://github.com/PiwiTests/platform/commit/012da719ee1852e373482c5dd2b8e5acf2bad19d))
+- **extension:** add the locator lint overlay ([56b3db7](https://github.com/PiwiTests/platform/commit/56b3db78d4a82f1706fc946b529cb7cc3275688d))
+- **extension:** keep a named pick session and export it as a fixture, Markdown or JSON ([da43eba](https://github.com/PiwiTests/platform/commit/da43eba20ae9e73f2ab10115644487b6f6b41b69))
+- **extension:** copy an element's context for an agent (the standalone part) ([a0db8b3](https://github.com/PiwiTests/platform/commit/a0db8b3d5077bab1d6b363b7f072333b1d99e41a))
+- **extension:** map URL patterns to projects, with an active-project override in the popup ([510266e](https://github.com/PiwiTests/platform/commit/510266e0a6337f12cf947bae3dd64b3588877040))
+- **extension:** add the Firefox add-on ID to the manifest ([2ba30fe](https://github.com/PiwiTests/platform/commit/2ba30fec7a3670df030e3315d8727d776ed470ea))
 
+#### Piwi Picker popup
+- **extension:** lay the popup out as a two-column icon grid ([20c70be](https://github.com/PiwiTests/platform/commit/20c70be7bd34973f4f7b81a5815546437196eb8f))
+- **extension:** add digit shortcuts for every popup action, with the icon beside the label ([979ad7e](https://github.com/PiwiTests/platform/commit/979ad7edafd146be5b2e1caf5b8d673f5ba66d0b))
+- **extension:** run one tool at a time, show which, and cancel it with Esc ([7652e48](https://github.com/PiwiTests/platform/commit/7652e487989d57a382a7daa8936e732dea27e0a0))
+
+#### Recording and test functions
+- **extension:** record actions across pages, matched live against your own test functions ([5618641](https://github.com/PiwiTests/platform/commit/5618641f79b75a555864753671f403494e90c377), [6c40b6d](https://github.com/PiwiTests/platform/commit/6c40b6da168f8fe748c0191a4a71247ecb0be021))
+- **extension:** register test functions from pasted code with AI, and test them against the live page ([9c0f3bd](https://github.com/PiwiTests/platform/commit/9c0f3bd30824776aaca3e6ed59b4a7eda2dbd7d1))
+- **extension:** link from the "Test functions" panel to the catalog in Piwi ([55c0b79](https://github.com/PiwiTests/platform/commit/55c0b790eb3a48f022bd10057dcf86dac29561bd))
+- **app:** give test functions object parameters and make catalog entries editable ([1835b93](https://github.com/PiwiTests/platform/commit/1835b93d5352d93cde7df612a5361f7077673b6e))
+- **app:** add a prompt to copy when no AI credits are available, and an MCP tool for the function catalog ([aeeb242](https://github.com/PiwiTests/platform/commit/aeeb242ffae12d0d910cc08fa804fc1b771f4725))
+
+#### Locators
+- **ui:** anchor scoped locators on app-specific `data-*` attributes ([4517b8d](https://github.com/PiwiTests/platform/commit/4517b8d2bb38dd34014eafd44ea1b1edd9f5816b))
+- **ui:** scope role-less elements to a parent by their text ([2d5b9a7](https://github.com/PiwiTests/platform/commit/2d5b9a70769af28af50b93b576609062a50a4355))
+- **ui:** single out a repeated container with `filter({ hasText })` ([7f6bb60](https://github.com/PiwiTests/platform/commit/7f6bb6015cf329d8e8b2b8dec0eb3ced6cc18e60))
+- **ui:** make picked locators legible in the picker and the dashboard ([66f46bd](https://github.com/PiwiTests/platform/commit/66f46bded5bfbaff9ff263e4e25b91a3cb552992), [6e630f4](https://github.com/PiwiTests/platform/commit/6e630f497dc9d99392201c15e8621e79f4f1cb47))
+
+#### Setup and agents
+- **app:** add a permanent Setup page with capability detection and a checklist ([5a46e3e](https://github.com/PiwiTests/platform/commit/5a46e3e875357ba3dc7026129dc4447004b675de), [22b451d](https://github.com/PiwiTests/platform/commit/22b451d07d9e848a9265c73f9df930bfd6a3ad03))
+- **app:** add a server-aware `setup_piwi` MCP prompt and show it on the MCP server page ([10b2d32](https://github.com/PiwiTests/platform/commit/10b2d32ea73fc4d92bca87317659fbd4301a9deb), [3d27eda](https://github.com/PiwiTests/platform/commit/3d27eda9a7d0264a9f98319dd43bfafe02d08ea7))
+- **reporter:** add the `piwi init` command and agent skills, and MCP prompts ([ac0d24d](https://github.com/PiwiTests/platform/commit/ac0d24d382a878e7b4f129b7015253a75d3aeba0), [0735adc](https://github.com/PiwiTests/platform/commit/0735adcddbafaedc12d4cf133dd292d404043652))
+- **app:** add an OpenCode MCP auto-installer to the desktop app ([f1e1304](https://github.com/PiwiTests/platform/commit/f1e13042a01ac394c26ae5111505f74f3768a8d0), [5a053eb](https://github.com/PiwiTests/platform/commit/5a053eb0f2c3b75f5a0a0c0cd7d34d63ba089170))
+
+#### Desktop app and dashboard
+- **app:** warn when the linked folder holds none of the tests being run ([ebff14e](https://github.com/PiwiTests/platform/commit/ebff14e3be9f2484b419949a53ba3028e4d4679d), [7bc5d2c](https://github.com/PiwiTests/platform/commit/7bc5d2cc1c2bec909e06e27cce4a81b464802825))
+- **ui:** redesign the run and execution summary headers as single adaptive cards ([4ba71a2](https://github.com/PiwiTests/platform/commit/4ba71a2c8e6d3cbddea4a21f26d0a254a82ccc60))
+
+#### Packages and tooling
+- **deps:** rename `@piwitests/instrumentation` to `@piwitests/instrumentation-nitro` ([101f8b3](https://github.com/PiwiTests/platform/commit/101f8b34129f0b10662e72e9fc24059d72e72bcb))
+- **extension:** add `npm run extension:dev` to rebuild on save ([7b03b3b](https://github.com/PiwiTests/platform/commit/7b03b3b4d8434ee001f4f1a1bd28b6fab47702e8))
+- **extension:** add `npm run extension:zip` to package a store-ready build ([f9606ce](https://github.com/PiwiTests/platform/commit/f9606cecc531d3f1ca10eb039099be2a09cac834))
 
 ### Bug Fixes
 
-* **app:** confirm a catalog delete, validate demo writes, and report a rename collision as 409 ([63bbcb5](https://github.com/PiwiTests/platform/commit/63bbcb50e7cd6feae46b3d57fcf5d9fe89ef6917))
-* **app:** find Claude Desktop's config inside the Store build's package container ([08c5806](https://github.com/PiwiTests/platform/commit/08c58068dde4b96fe1ea385dbbadf7e48097d389), [c343e0d](https://github.com/PiwiTests/platform/commit/c343e0d648d44e4d1308bcebcacb79025e11e78c))
-* **app:** hold a catalog entry's receiver and import name to being identifiers ([2d9ad5a](https://github.com/PiwiTests/platform/commit/2d9ad5a36fd39e77bc57dbbe9eb821c9e5ba3dac))
-* **app:** include the rest of the copy-prompt/MCP change set ([a754fe5](https://github.com/PiwiTests/platform/commit/a754fe50816a33ce07b6c55a4f0e115dcdf60d46))
-* **app:** restrict Setup to administrators ([77fffda](https://github.com/PiwiTests/platform/commit/77fffdaf2e5dbbce6dc516c1410e8f019b958853))
-* **app:** say why a capability-gated block is empty, not just that it is ([85e2f45](https://github.com/PiwiTests/platform/commit/85e2f454dac43086e9969ffa30ee293e6e0e5dd2))
-* **app:** sync TAG_TO_ROLE's table-role entries into the dashboard's copy ([506a027](https://github.com/PiwiTests/platform/commit/506a0279ce978dc98593ac812a97114c1aa738ff))
-* **ci:** close a check-then-wait race in the extension's serviceworker fixture ([8568aa0](https://github.com/PiwiTests/platform/commit/8568aa0e58d381673ff30e06fe1cb0176bd41f0a))
-* **ci:** copy picker-dom into the image and stop masking native install failures ([85726dd](https://github.com/PiwiTests/platform/commit/85726dd3f0241965c9f0a3733f294fa8d669a89d), [c36ae26](https://github.com/PiwiTests/platform/commit/c36ae2683bf0fddceea291e32eed6807289dc6f6))
-* **ci:** give the extension e2e suite's service-worker wait more headroom ([50fcd87](https://github.com/PiwiTests/platform/commit/50fcd878c5e250a82063721712d885389293111f), [2585033](https://github.com/PiwiTests/platform/commit/258503308d8301cad43d83a3b6d171185c1913dd))
-* **ci:** launch the extension e2e context with channel: 'chromium' ([648ed29](https://github.com/PiwiTests/platform/commit/648ed29a1558224ff53453e294b6dd795517e5de), [45d2062](https://github.com/PiwiTests/platform/commit/45d20624a3c2d2e1fb69cf8c262e51e25964fc40))
-* **ci:** open a warmup page while waiting for the extension's service worker ([2aea569](https://github.com/PiwiTests/platform/commit/2aea56975d5c717af4f1e9d7cef1eafc936822dc), [8d9d1a8](https://github.com/PiwiTests/platform/commit/8d9d1a87a4d872f93b563668875f8331d9fb5924))
-* **ci:** portable Chromium path + full browser install for extension E2E ([8caa13e](https://github.com/PiwiTests/platform/commit/8caa13e514c1165c935997c31d9b2ab8e8c315d4))
-* **ci:** use a portable Chromium executable path in the picker-dom integration config ([c8f7ab9](https://github.com/PiwiTests/platform/commit/c8f7ab91c0c39ba0a08b9b619489e015bc5861a3))
-* **extension:** collapse the popup status line when it has nothing to say ([161bc69](https://github.com/PiwiTests/platform/commit/161bc69ecc3cf8e2e21ebf0346954db4e02aab43))
-* **extension:** keep both values from two indistinguishable fields, and drop Enter's echo click ([a9e0a8f](https://github.com/PiwiTests/platform/commit/a9e0a8f5bff3ec3295e61c21e4a17624c152b037))
-* **extension:** keep the function catalog up to date instead of fetching once ([59ffd04](https://github.com/PiwiTests/platform/commit/59ffd04d6fdf18a5a3fef29e6b797cb6c9a50cb2))
-* **extension:** remove stray NUL bytes from function-match.ts's glob matcher ([6fe7dcf](https://github.com/PiwiTests/platform/commit/6fe7dcfc5f3cdb4568f2f6005efb93a22c4acbb7))
-* **extension:** report the pick shortcut the browser actually bound ([de5e286](https://github.com/PiwiTests/platform/commit/de5e286d1288dd9242ce54b75c59a4611e0c4551))
-* **extension:** serialize capture writes, surface a failed one, and unwind a failed start ([8f775aa](https://github.com/PiwiTests/platform/commit/8f775aaff04eb3c1c2e9a529f986b86924322b12))
-* **extension:** stop leaking a keydown listener, revoke a disconnected instance, bound every request ([9dfb09d](https://github.com/PiwiTests/platform/commit/9dfb09d029c633518d0c94ebd3f3fae29e71be84))
-* **extension:** stop the recorder cleanly, and ask for its permission in the click ([442c889](https://github.com/PiwiTests/platform/commit/442c889fe8c24246dd660a534d0f86fe365081a7))
-* **extension:** stop the recorder HUD appearing only sometimes, and outline the page ([86ad2d1](https://github.com/PiwiTests/platform/commit/86ad2d1ea055c21410da258b8bf9d9b3c216e485))
-* **extension:** tear down the picking overlay once a pick is committed ([943d725](https://github.com/PiwiTests/platform/commit/943d72507d76b7b2923fb4ed07ab99b18bfdea25))
-* **extension:** three correctness bugs in the recorder's codegen path ([dd31704](https://github.com/PiwiTests/platform/commit/dd3170429601f3c0ef0b649014501ec5e06d6523))
-* **reporter:** invoke the CLI via npx @piwitests/reporter to avoid the piwi collision ([fe27718](https://github.com/PiwiTests/platform/commit/fe277187ebeec2f54c55b51911840999b481289b), [82c13ee](https://github.com/PiwiTests/platform/commit/82c13ee34664a24b19b959efc1166c7ced76dcc9))
-* restore the lockfile's root name field to "platform" ([6e47bb7](https://github.com/PiwiTests/platform/commit/6e47bb74590db2e4361daae74528af855b21da28), [9a8f544](https://github.com/PiwiTests/platform/commit/9a8f544b1fa84b6de12c807eacb9f77c6dfc1b7e))
-* stabilize recording of indistinguishable form fields and improve capture reliability ([367273e](https://github.com/PiwiTests/platform/commit/367273eb3c425ba516dcb7ef98790b67357b3482))
-* **ui:** pick a data-* anchor by what it means, and stop re-reading the DOM for it ([3810070](https://github.com/PiwiTests/platform/commit/3810070c50952fdf548c5f256b33a04ae9dc3f0f))
-* **ui:** rank ambiguous locators below ones that resolve to a single element ([09a5d58](https://github.com/PiwiTests/platform/commit/09a5d58269baae383f8582193fe71d5b716941f3))
-* **ui:** rank every countable candidate by ambiguity, and stop trusting widget counters ([f574900](https://github.com/PiwiTests/platform/commit/f57490053775342255dde5ec3bfb133c5d68cc73))
+#### Piwi Picker
+- **extension:** tear down the picking overlay once a pick is committed ([943d725](https://github.com/PiwiTests/platform/commit/943d72507d76b7b2923fb4ed07ab99b18bfdea25))
+- **extension:** report the pick shortcut the browser actually bound ([de5e286](https://github.com/PiwiTests/platform/commit/de5e286d1288dd9242ce54b75c59a4611e0c4551))
+- **extension:** collapse the popup status line when it has nothing to say ([161bc69](https://github.com/PiwiTests/platform/commit/161bc69ecc3cf8e2e21ebf0346954db4e02aab43))
+- **extension:** keep the function catalog up to date instead of fetching it once ([59ffd04](https://github.com/PiwiTests/platform/commit/59ffd04d6fdf18a5a3fef29e6b797cb6c9a50cb2))
+- **extension:** remove stray NUL bytes from the glob matcher in `function-match.ts` ([6fe7dcf](https://github.com/PiwiTests/platform/commit/6fe7dcfc5f3cdb4568f2f6005efb93a22c4acbb7))
+- **extension:** stop leaking a keydown listener, revoke a disconnected instance, and bound every request ([9dfb09d](https://github.com/PiwiTests/platform/commit/9dfb09d029c633518d0c94ebd3f3fae29e71be84))
+
+#### Recording
+- stabilize the recording of indistinguishable form fields and improve capture reliability ([367273e](https://github.com/PiwiTests/platform/commit/367273eb3c425ba516dcb7ef98790b67357b3482))
+- **extension:** keep both values from two indistinguishable fields, and drop Enter's echo click ([a9e0a8f](https://github.com/PiwiTests/platform/commit/a9e0a8f5bff3ec3295e61c21e4a17624c152b037))
+- **extension:** serialize capture writes, surface a failed one, and unwind a failed start ([8f775aa](https://github.com/PiwiTests/platform/commit/8f775aaff04eb3c1c2e9a529f986b86924322b12))
+- **extension:** stop the recorder cleanly, and ask for its permission in the click ([442c889](https://github.com/PiwiTests/platform/commit/442c889fe8c24246dd660a534d0f86fe365081a7))
+- **extension:** stop the recorder HUD from appearing only sometimes, and outline the page ([86ad2d1](https://github.com/PiwiTests/platform/commit/86ad2d1ea055c21410da258b8bf9d9b3c216e485))
+- **extension:** fix three correctness bugs in the recorder's code generation ([dd31704](https://github.com/PiwiTests/platform/commit/dd3170429601f3c0ef0b649014501ec5e06d6523))
+
+#### Locators
+- **ui:** rank ambiguous locators below ones that resolve to a single element ([09a5d58](https://github.com/PiwiTests/platform/commit/09a5d58269baae383f8582193fe71d5b716941f3))
+- **ui:** rank every countable candidate by ambiguity, and stop trusting widget counters ([f574900](https://github.com/PiwiTests/platform/commit/f57490053775342255dde5ec3bfb133c5d68cc73))
+- **ui:** pick a `data-*` anchor by what it means, and stop re-reading the DOM for it ([3810070](https://github.com/PiwiTests/platform/commit/3810070c50952fdf548c5f256b33a04ae9dc3f0f))
+- **app:** sync the table-role entries of `TAG_TO_ROLE` into the dashboard's copy ([506a027](https://github.com/PiwiTests/platform/commit/506a0279ce978dc98593ac812a97114c1aa738ff))
+
+#### Setup, catalog and agents
+- **app:** restrict Setup to administrators ([77fffda](https://github.com/PiwiTests/platform/commit/77fffdaf2e5dbbce6dc516c1410e8f019b958853))
+- **app:** say why a capability-gated block is empty, not just that it is ([85e2f45](https://github.com/PiwiTests/platform/commit/85e2f454dac43086e9969ffa30ee293e6e0e5dd2))
+- **app:** confirm a catalog delete, validate demo writes, and report a rename collision as `409` ([63bbcb5](https://github.com/PiwiTests/platform/commit/63bbcb50e7cd6feae46b3d57fcf5d9fe89ef6917))
+- **app:** require a catalog entry's receiver and import name to be identifiers ([2d9ad5a](https://github.com/PiwiTests/platform/commit/2d9ad5a36fd39e77bc57dbbe9eb821c9e5ba3dac))
+- **app:** include the rest of the copy-prompt and MCP change set ([a754fe5](https://github.com/PiwiTests/platform/commit/a754fe50816a33ce07b6c55a4f0e115dcdf60d46))
+- **app:** find Claude Desktop's config inside the Store build's package container ([08c5806](https://github.com/PiwiTests/platform/commit/08c58068dde4b96fe1ea385dbbadf7e48097d389), [c343e0d](https://github.com/PiwiTests/platform/commit/c343e0d648d44e4d1308bcebcacb79025e11e78c))
+- **reporter:** invoke the CLI through `npx @piwitests/reporter` to avoid the `piwi` name collision ([fe27718](https://github.com/PiwiTests/platform/commit/fe277187ebeec2f54c55b51911840999b481289b), [82c13ee](https://github.com/PiwiTests/platform/commit/82c13ee34664a24b19b959efc1166c7ced76dcc9))
+
+<details>
+<summary><strong>CI and repository fixes</strong> — the extension's end-to-end suite, portable Chromium paths and the container image</summary>
+
+- **ci:** close a check-then-wait race in the extension's service-worker fixture ([8568aa0](https://github.com/PiwiTests/platform/commit/8568aa0e58d381673ff30e06fe1cb0176bd41f0a))
+- **ci:** give the extension E2E suite's service-worker wait more headroom ([50fcd87](https://github.com/PiwiTests/platform/commit/50fcd878c5e250a82063721712d885389293111f), [2585033](https://github.com/PiwiTests/platform/commit/258503308d8301cad43d83a3b6d171185c1913dd))
+- **ci:** open a warmup page while waiting for the extension's service worker ([2aea569](https://github.com/PiwiTests/platform/commit/2aea56975d5c717af4f1e9d7cef1eafc936822dc), [8d9d1a8](https://github.com/PiwiTests/platform/commit/8d9d1a87a4d872f93b563668875f8331d9fb5924))
+- **ci:** launch the extension E2E context with `channel: 'chromium'` ([648ed29](https://github.com/PiwiTests/platform/commit/648ed29a1558224ff53453e294b6dd795517e5de), [45d2062](https://github.com/PiwiTests/platform/commit/45d20624a3c2d2e1fb69cf8c262e51e25964fc40))
+- **ci:** use a portable Chromium path and a full browser install for the extension E2E suite ([8caa13e](https://github.com/PiwiTests/platform/commit/8caa13e514c1165c935997c31d9b2ab8e8c315d4))
+- **ci:** use a portable Chromium executable path in the picker-dom integration config ([c8f7ab9](https://github.com/PiwiTests/platform/commit/c8f7ab91c0c39ba0a08b9b619489e015bc5861a3))
+- **ci:** copy picker-dom into the image and stop masking native install failures ([85726dd](https://github.com/PiwiTests/platform/commit/85726dd3f0241965c9f0a3733f294fa8d669a89d), [c36ae26](https://github.com/PiwiTests/platform/commit/c36ae2683bf0fddceea291e32eed6807289dc6f6))
+- restore the lockfile's root `name` field to `"platform"` ([6e47bb7](https://github.com/PiwiTests/platform/commit/6e47bb74590db2e4361daae74528af855b21da28), [9a8f544](https://github.com/PiwiTests/platform/commit/9a8f544b1fa84b6de12c807eacb9f77c6dfc1b7e))
+
+</details>
+
+<!-- notes:polished -->
 
 ## [0.20.0](https://github.com/PiwiTests/platform/compare/v0.19.0...v0.20.0) (2026-07-27)
 
+This release lets you deploy Piwi from a one-click template on Railway, Render, Fly, Koyeb or Coolify, and gives the desktop app in-app updates, an unread badge and tray status, drag-and-drop import, one-click MCP client setup and local runs of failing tests.
+
+**Full diff:** [v0.19.0…v0.20.0](https://github.com/PiwiTests/platform/compare/v0.19.0...v0.20.0)
+
+### ✨ Highlights
+
+- **🚀 One-click deploy templates** — Deploy Piwi to Railway, Render, Fly, Koyeb or Coolify from a template.
+- **🔄 In-app updates** — The desktop app checks for, downloads and installs updates from inside the app.
+- **🔔 Unread badge and tray status** — Desktop notifications show as an unread badge and in the tray status.
+- **📥 Drag-and-drop import** — Drop a local archive on the desktop app, or open it with the app, to import it.
+- **🤖 One-click MCP setup** — Configure an MCP client from the desktop app in one click.
+- **▶️ Run failing tests locally** — Run a failing test on your machine from the desktop app.
+- **🎯 Styled DOM snapshots in the picker** — The snapshot picker inlines external stylesheets, embeds CSS `url()` assets as data URIs, and is inert.
 
 ### Features
 
-* add one-click deploy templates for hosting platforms ([afacc75](https://github.com/PiwiTests/platform/commit/afacc75f6e63e93935008af792972d5e55f33613))
-* **app:** ambient unread badge and tray status for desktop notifications ([5c5e8aa](https://github.com/PiwiTests/platform/commit/5c5e8aae239208137f867147f163a6bb42cbc5da), [ba98465](https://github.com/PiwiTests/platform/commit/ba984650c53ba57af6e9a05a1bc521b21ba8378e))
-* **app:** embed CSS url() assets as data URIs in the snapshot picker ([4ddd949](https://github.com/PiwiTests/platform/commit/4ddd949e48c9a0d6f60a746daf882996812ea935))
-* **app:** import local archives by drag and drop or open-with in the desktop app ([c4b2610](https://github.com/PiwiTests/platform/commit/c4b2610081f895ff3a1034c437b71a01d9bf05f0), [444ac09](https://github.com/PiwiTests/platform/commit/444ac09b1dfec2adde0e48d88feb036fb5ebe447))
-* **app:** in-app updates for the desktop app ([6cf9b30](https://github.com/PiwiTests/platform/commit/6cf9b30cd610f18e27e471dbad533d1b42a0f39f), [0da85fc](https://github.com/PiwiTests/platform/commit/0da85fc5964bff573f8d45059c10c185d60e7b90))
-* **app:** one-click deploy templates for Railway, Render, Fly, Koyeb and Coolify ([2481869](https://github.com/PiwiTests/platform/commit/24818694d1635387e5a9b1adb055743e826042c6))
-* **app:** one-click MCP client configuration in the desktop app ([087080e](https://github.com/PiwiTests/platform/commit/087080e0652fbfda398b1cff969c97385528ec85), [c661eb6](https://github.com/PiwiTests/platform/commit/c661eb6661ac9558089d12da1fe2542686792af1))
-* **app:** run failing tests locally from the desktop app ([5713195](https://github.com/PiwiTests/platform/commit/57131954474d382a8e3494bdb89c246911ea22bd), [069db17](https://github.com/PiwiTests/platform/commit/069db17ff313e97dd415ab97aff957c61bcb3c70))
-* **snapshot:** inline external stylesheets in DOM picker ([b63abe6](https://github.com/PiwiTests/platform/commit/b63abe61896974f316eaed8533680d1a61a428f8))
+#### Desktop app
+- **app:** add in-app updates for the desktop app ([6cf9b30](https://github.com/PiwiTests/platform/commit/6cf9b30cd610f18e27e471dbad533d1b42a0f39f), [0da85fc](https://github.com/PiwiTests/platform/commit/0da85fc5964bff573f8d45059c10c185d60e7b90))
+- **app:** show an ambient unread badge and tray status for desktop notifications ([5c5e8aa](https://github.com/PiwiTests/platform/commit/5c5e8aae239208137f867147f163a6bb42cbc5da), [ba98465](https://github.com/PiwiTests/platform/commit/ba984650c53ba57af6e9a05a1bc521b21ba8378e))
+- **app:** import local archives by drag and drop or open-with in the desktop app ([c4b2610](https://github.com/PiwiTests/platform/commit/c4b2610081f895ff3a1034c437b71a01d9bf05f0), [444ac09](https://github.com/PiwiTests/platform/commit/444ac09b1dfec2adde0e48d88feb036fb5ebe447))
+- **app:** configure MCP clients in one click from the desktop app ([087080e](https://github.com/PiwiTests/platform/commit/087080e0652fbfda398b1cff969c97385528ec85), [c661eb6](https://github.com/PiwiTests/platform/commit/c661eb6661ac9558089d12da1fe2542686792af1))
+- **app:** run failing tests locally from the desktop app ([5713195](https://github.com/PiwiTests/platform/commit/57131954474d382a8e3494bdb89c246911ea22bd), [069db17](https://github.com/PiwiTests/platform/commit/069db17ff313e97dd415ab97aff957c61bcb3c70))
 
+#### One-click deploy
+- **app:** add one-click deploy templates for hosting platforms: Railway, Render, Fly, Koyeb and Coolify ([afacc75](https://github.com/PiwiTests/platform/commit/afacc75f6e63e93935008af792972d5e55f33613), [2481869](https://github.com/PiwiTests/platform/commit/24818694d1635387e5a9b1adb055743e826042c6))
+
+#### DOM snapshot picker
+- **snapshot:** inline external stylesheets in the DOM picker ([b63abe6](https://github.com/PiwiTests/platform/commit/b63abe61896974f316eaed8533680d1a61a428f8))
+- **app:** embed CSS `url()` assets as data URIs in the snapshot picker ([4ddd949](https://github.com/PiwiTests/platform/commit/4ddd949e48c9a0d6f60a746daf882996812ea935))
 
 ### Bug Fixes
 
-* **app:** add Tauri updater public key ([81a6591](https://github.com/PiwiTests/platform/commit/81a65915180e5c05b4c1db0165d7be9afcfbf698))
-* **app:** make the DOM snapshot picker inert and load its stylesheets ([e2f2f99](https://github.com/PiwiTests/platform/commit/e2f2f992c666978c0dacbba9327252b484843ee7))
+- **app:** add the Tauri updater public key ([81a6591](https://github.com/PiwiTests/platform/commit/81a65915180e5c05b4c1db0165d7be9afcfbf698))
+- **app:** make the DOM snapshot picker inert and load its stylesheets ([e2f2f99](https://github.com/PiwiTests/platform/commit/e2f2f992c666978c0dacbba9327252b484843ee7))
+
+<!-- notes:polished -->
 
 ## [0.19.0](https://github.com/PiwiTests/platform/compare/v0.18.2...v0.19.0) (2026-07-26)
 
+This release closes the loop on a failure: check that a fix landed and held, quarantine flaky tests with a way back out, assign tests to owners from CODEOWNERS and annotations, hand an agent a fix plan and gate CI on the run's analysis, while past runs can be imported from Playwright blob reports and traces and any execution or cluster exported for offline reading.
+
+**Full diff:** [v0.18.2…v0.19.0](https://github.com/PiwiTests/platform/compare/v0.18.2...v0.19.0)
+
+### ✨ Highlights
+
+- **✅ Fix verification** — Piwi checks whether a recorded fix actually landed, and shows whether it held.
+- **🚧 Quarantine with an exit ramp** — Quarantine flaky tests with an exit ramp out, from a new Quarantine tab.
+- **👥 Ownership, tags and priority** — The reporter captures per-test tags and Piwi ownership annotations, ownership can come from CODEOWNERS, and tests can be filtered by tag, owner and priority.
+- **🤖 Fix plans for agents** — Piwi assembles a fix plan an agent can act on, and you can copy the exact request a diagnosis would send.
+- **🧩 Semantic cluster merging** — Failure clusters merge by meaning, with an LLM adjudicating.
+- **🚦 Gate CI on the analysis** — `piwi gate` fails a CI job on the dashboard's analysis of the run, and run summaries are posted back to pull requests.
+- **📥 Import past runs** — Import historical runs from Playwright blob reports and bare trace files, with import progress, on the server and in the browser demo.
+- **📄 Offline exports** — Export an execution or a cluster for offline reading from one export menu, with highlighted source blocks and a markdown export at parity.
+- **🖥️ The reporter finds the desktop app** — With no server configured, the reporter discovers the running desktop app, and it skips run registration in Playwright UI mode.
+- **📱 Phones and a calmer palette** — A card layout for a run's test cases on phones, a usable run tree on mobile, compact durations everywhere and a calmer status palette.
 
 ### Features
 
-* **ai:** copy the exact request a diagnosis would send ([2b34ba2](https://github.com/PiwiTests/platform/commit/2b34ba203c7d789e08009bdedfea38122987fe04))
-* **app:** assemble a fix plan an agent can act on ([b2260f6](https://github.com/PiwiTests/platform/commit/b2260f6ca99d85e7b8888f877d19b0e45eb0762d))
-* **app:** bring the markdown export to parity and tighten the report design ([03eb9f1](https://github.com/PiwiTests/platform/commit/03eb9f1668f82e06fc55037912a4df4e17a8570c))
-* **app:** card layout for the run's test-case list on phones ([230cd7b](https://github.com/PiwiTests/platform/commit/230cd7bbab9fd95ea4dd0f5a2269bee907b8002f), [0e6c724](https://github.com/PiwiTests/platform/commit/0e6c7241ba3beaba3cf83afd0657694792fe0ff9))
-* **app:** close the loop — fix verification, quarantine, ownership and agent fix plans ([62cfef0](https://github.com/PiwiTests/platform/commit/62cfef088e4b99bccc3573b72c11f535d6523fef))
-* **app:** derive test ownership from CODEOWNERS ([8b69965](https://github.com/PiwiTests/platform/commit/8b699655855f5bfb843e4c1e6bcdd578f0d33c50))
-* **app:** export an execution or cluster for offline reading ([692a0a0](https://github.com/PiwiTests/platform/commit/692a0a0b8e678863262801099c4d00d98f2b0b10), [59ba8d1](https://github.com/PiwiTests/platform/commit/59ba8d12153b2b09fd2b04b24cdad108e03dbb60))
-* **app:** filter tests by tag, owner and priority ([78b19e8](https://github.com/PiwiTests/platform/commit/78b19e80dfd428246d8a9bbcc20f1dd3d9c01c09))
-* **app:** import bare trace files, and show import progress ([912b313](https://github.com/PiwiTests/platform/commit/912b313ef112d4e949817fd4bed0bf2c827efed8))
-* **app:** import past runs from Playwright blob reports ([09f0d38](https://github.com/PiwiTests/platform/commit/09f0d38a06bbb89284276009a4bbd189fd6d7f23))
-* **app:** post run summaries back to pull requests ([7e103d8](https://github.com/PiwiTests/platform/commit/7e103d8111931d2d2edf5f6e099b55f7c05dd508))
-* **app:** quarantine flaky tests with an exit ramp ([5da8e1f](https://github.com/PiwiTests/platform/commit/5da8e1f1aefdcf0850b158b47e962b1033dbb8ac))
-* **app:** support base path in file API URLs with compress option ([f7dae75](https://github.com/PiwiTests/platform/commit/f7dae7549a1b5a83f85bb15627e53130a53cd2ed))
-* **app:** verify whether a fix actually landed ([da062f8](https://github.com/PiwiTests/platform/commit/da062f8936e3494a8d7a2bc6595d2343fef67348))
-* **clustering:** semantic merging with LLM adjudication ([cabc4a5](https://github.com/PiwiTests/platform/commit/cabc4a5914f6d71ca794c47e3cabf94753472253))
-* **db:** store test tags and ownership metadata ([0206c7e](https://github.com/PiwiTests/platform/commit/0206c7e21d12910734ee6459105bc7c588c75e63))
-* **demo:** import blob reports and traces in the browser ([b17afd7](https://github.com/PiwiTests/platform/commit/b17afd724d32d30d896930db3219ccc778381b83))
-* import historical Playwright blob reports and traces ([d3a385c](https://github.com/PiwiTests/platform/commit/d3a385c6311bbb7641db48634111323ec10119b4))
-* **reporter:** add a gate command that fails CI on the run's analysis ([c21c4b0](https://github.com/PiwiTests/platform/commit/c21c4b0c68fa4680fc9aa832d5f46df5309a43cc))
-* **reporter:** capture locators from passing assertions ([355b207](https://github.com/PiwiTests/platform/commit/355b2076a3a3fc2fdffb0d35f0778bcbec59ca49))
-* **reporter:** capture per-test tags and piwi ownership annotations ([5a955a9](https://github.com/PiwiTests/platform/commit/5a955a989a6f977aa2f98df2234dcc3efee2bb68), [870489e](https://github.com/PiwiTests/platform/commit/870489ed875402caf23a2421eb035d0bb60d234b))
-* **reporter:** discover the running desktop app when no server is configured ([8dc5d76](https://github.com/PiwiTests/platform/commit/8dc5d76a48ed4ea74612899a3d11b2bea36ee099))
-* **reporter:** skip run registration in Playwright UI mode ([3ddba9c](https://github.com/PiwiTests/platform/commit/3ddba9c4259a1879903edd8c5a7858986bcd29ff))
-* **ui:** add the quarantine tab and seed the demo with both tiers ([2d4b824](https://github.com/PiwiTests/platform/commit/2d4b82429680b68caa2fe30115dd3c6eff89e2ed))
-* **ui:** calmer status palette, readable tag pills, quieter run rows ([c17bdb7](https://github.com/PiwiTests/platform/commit/c17bdb78c4ec6baec354a6bd3d383dee79974549))
-* **ui:** compact durations everywhere and a usable run tree on mobile ([3053582](https://github.com/PiwiTests/platform/commit/30535825b3b3136500685cffd266f1a69665bafe))
-* **ui:** highlight source blocks in the export and share one highlighter ([b0168f1](https://github.com/PiwiTests/platform/commit/b0168f1eedba3f83530fb3a6484fc76198df4e41))
-* **ui:** one export menu instead of three scattered copy affordances ([23e19b2](https://github.com/PiwiTests/platform/commit/23e19b2af7f0d7bc404c55e93162a34b7029419d))
-* **ui:** quiet the environment pills ([1337576](https://github.com/PiwiTests/platform/commit/13375760caee936cef52d1aeace1fab9baa72439))
-* **ui:** separate the page canvas from cards and block headers ([2a03530](https://github.com/PiwiTests/platform/commit/2a03530aeecf4c35eb1bddba142a8ddf322f6295))
-* **ui:** show the same test-case data in the run's flat list and tree ([0a11c38](https://github.com/PiwiTests/platform/commit/0a11c380998e55ec922591e87fcb5953c4e40391))
-* **ui:** show whether a recorded fix actually held ([6ff8900](https://github.com/PiwiTests/platform/commit/6ff890072f3428001ce1f1d43bd99763382a93de), [cb25827](https://github.com/PiwiTests/platform/commit/cb2582727b043aaf2ec352f9156d67d196021099))
+#### Fix verification & quarantine
+- **app:** close the loop with fix verification, quarantine, ownership and agent fix plans ([62cfef0](https://github.com/PiwiTests/platform/commit/62cfef088e4b99bccc3573b72c11f535d6523fef))
+- **app:** verify whether a fix actually landed ([da062f8](https://github.com/PiwiTests/platform/commit/da062f8936e3494a8d7a2bc6595d2343fef67348))
+- **ui:** show whether a recorded fix actually held ([6ff8900](https://github.com/PiwiTests/platform/commit/6ff890072f3428001ce1f1d43bd99763382a93de), [cb25827](https://github.com/PiwiTests/platform/commit/cb2582727b043aaf2ec352f9156d67d196021099))
+- **app:** quarantine flaky tests with an exit ramp ([5da8e1f](https://github.com/PiwiTests/platform/commit/5da8e1f1aefdcf0850b158b47e962b1033dbb8ac))
+- **ui:** add the Quarantine tab and seed the demo with both tiers ([2d4b824](https://github.com/PiwiTests/platform/commit/2d4b82429680b68caa2fe30115dd3c6eff89e2ed))
 
+#### Ownership & tags
+- **reporter:** capture per-test tags and Piwi ownership annotations ([5a955a9](https://github.com/PiwiTests/platform/commit/5a955a989a6f977aa2f98df2234dcc3efee2bb68), [870489e](https://github.com/PiwiTests/platform/commit/870489ed875402caf23a2421eb035d0bb60d234b))
+- **db:** store test tags and ownership metadata ([0206c7e](https://github.com/PiwiTests/platform/commit/0206c7e21d12910734ee6459105bc7c588c75e63))
+- **app:** derive test ownership from CODEOWNERS ([8b69965](https://github.com/PiwiTests/platform/commit/8b699655855f5bfb843e4c1e6bcdd578f0d33c50))
+- **app:** filter tests by tag, owner and priority ([78b19e8](https://github.com/PiwiTests/platform/commit/78b19e80dfd428246d8a9bbcc20f1dd3d9c01c09))
+
+#### Agents, AI & CI
+- **app:** assemble a fix plan an agent can act on ([b2260f6](https://github.com/PiwiTests/platform/commit/b2260f6ca99d85e7b8888f877d19b0e45eb0762d))
+- **ai:** copy the exact request a diagnosis would send ([2b34ba2](https://github.com/PiwiTests/platform/commit/2b34ba203c7d789e08009bdedfea38122987fe04))
+- **clustering:** merge clusters semantically, with LLM adjudication ([cabc4a5](https://github.com/PiwiTests/platform/commit/cabc4a5914f6d71ca794c47e3cabf94753472253))
+- **reporter:** add a gate command that fails CI on the run's analysis ([c21c4b0](https://github.com/PiwiTests/platform/commit/c21c4b0c68fa4680fc9aa832d5f46df5309a43cc))
+- **app:** post run summaries back to pull requests ([7e103d8](https://github.com/PiwiTests/platform/commit/7e103d8111931d2d2edf5f6e099b55f7c05dd508))
+
+#### Import past runs
+- **app:** import historical runs from Playwright blob reports and traces ([d3a385c](https://github.com/PiwiTests/platform/commit/d3a385c6311bbb7641db48634111323ec10119b4), [09f0d38](https://github.com/PiwiTests/platform/commit/09f0d38a06bbb89284276009a4bbd189fd6d7f23))
+- **app:** import bare trace files, and show the import's progress ([912b313](https://github.com/PiwiTests/platform/commit/912b313ef112d4e949817fd4bed0bf2c827efed8))
+- **demo:** import blob reports and traces in the browser ([b17afd7](https://github.com/PiwiTests/platform/commit/b17afd724d32d30d896930db3219ccc778381b83))
+
+#### Exports
+- **app:** export an execution or a cluster for offline reading ([692a0a0](https://github.com/PiwiTests/platform/commit/692a0a0b8e678863262801099c4d00d98f2b0b10), [59ba8d1](https://github.com/PiwiTests/platform/commit/59ba8d12153b2b09fd2b04b24cdad108e03dbb60))
+- **ui:** gather the export actions in one menu instead of three scattered copy affordances ([23e19b2](https://github.com/PiwiTests/platform/commit/23e19b2af7f0d7bc404c55e93162a34b7029419d))
+- **app:** bring the markdown export to parity and tighten the report design ([03eb9f1](https://github.com/PiwiTests/platform/commit/03eb9f1668f82e06fc55037912a4df4e17a8570c))
+- **ui:** highlight source blocks in the export and share one highlighter ([b0168f1](https://github.com/PiwiTests/platform/commit/b0168f1eedba3f83530fb3a6484fc76198df4e41))
+
+#### Reporter & server
+- **reporter:** discover the running desktop app when no server is configured ([8dc5d76](https://github.com/PiwiTests/platform/commit/8dc5d76a48ed4ea74612899a3d11b2bea36ee099))
+- **reporter:** skip run registration in Playwright UI mode ([3ddba9c](https://github.com/PiwiTests/platform/commit/3ddba9c4259a1879903edd8c5a7858986bcd29ff), [7299bb2](https://github.com/PiwiTests/platform/commit/7299bb2e1fa274abadf606f0c33f8c7c812154c4))
+- **reporter:** capture locators from passing assertions ([355b207](https://github.com/PiwiTests/platform/commit/355b2076a3a3fc2fdffb0d35f0778bcbec59ca49))
+- **app:** support a base path in file API URLs, with a compress option ([f7dae75](https://github.com/PiwiTests/platform/commit/f7dae7549a1b5a83f85bb15627e53130a53cd2ed))
+
+#### Dashboard design & mobile
+- **app:** lay out the run's test-case list as cards on phones ([230cd7b](https://github.com/PiwiTests/platform/commit/230cd7bbab9fd95ea4dd0f5a2269bee907b8002f), [0e6c724](https://github.com/PiwiTests/platform/commit/0e6c7241ba3beaba3cf83afd0657694792fe0ff9))
+- **ui:** compact durations everywhere and a usable run tree on mobile ([3053582](https://github.com/PiwiTests/platform/commit/30535825b3b3136500685cffd266f1a69665bafe))
+- **ui:** show the same test-case data in the run's flat list and tree ([0a11c38](https://github.com/PiwiTests/platform/commit/0a11c380998e55ec922591e87fcb5953c4e40391))
+- **ui:** a calmer status palette, readable tag pills and quieter run rows ([c17bdb7](https://github.com/PiwiTests/platform/commit/c17bdb78c4ec6baec354a6bd3d383dee79974549))
+- **ui:** quiet the environment pills ([1337576](https://github.com/PiwiTests/platform/commit/13375760caee936cef52d1aeace1fab9baa72439))
+- **ui:** separate the page canvas from cards and block headers ([2a03530](https://github.com/PiwiTests/platform/commit/2a03530aeecf4c35eb1bddba142a8ddf322f6295))
 
 ### Bug Fixes
 
-* **app:** anchor the cluster-list assertion on the row's own link ([79fab23](https://github.com/PiwiTests/platform/commit/79fab231cb99921401190759e768db576c43c195))
-* **app:** improve tags coloring ([1caeff9](https://github.com/PiwiTests/platform/commit/1caeff9a8225386c1acf939b4d25cf541dc96947))
-* **app:** keep a retried import in its siblings' run, and hide import in demo ([09d3301](https://github.com/PiwiTests/platform/commit/09d3301c5ca1cad8e8d7e12b03e68ab315c8e161))
-* **app:** make the import suites survive a retry ([b837458](https://github.com/PiwiTests/platform/commit/b83745853081c5e88ae18e14b7ccf2c7f3abcdf1))
-* **app:** stop shipping a service worker outside demo mode ([c1138db](https://github.com/PiwiTests/platform/commit/c1138db99dced291816a0ccfbf6cc4886d685e49))
-* **ci:** build the reporter before the application unit tests ([32bbde6](https://github.com/PiwiTests/platform/commit/32bbde66e7b922a862142beb395d015cb87bbb88))
-* **ci:** cache the nuxt build from the workspace root and use five shards ([cb6040d](https://github.com/PiwiTests/platform/commit/cb6040ddeed79176e761c965ebf4a41226fed916))
-* **ci:** create the e2e temp directory before starting the servers ([06c575c](https://github.com/PiwiTests/platform/commit/06c575cf113c940cf3d05d1954ee946a4cd859c3))
-* **ci:** include hidden files when uploading the build output ([414e264](https://github.com/PiwiTests/platform/commit/414e264f6a4d6cbc42646c7fdb14353a2727957f))
-* **ci:** seed the demo before running it ([1bfe298](https://github.com/PiwiTests/platform/commit/1bfe29848b38955077d50581eeb566aef7da2eb9))
-* **ci:** stop the sharded e2e jobs failing on flakes ([a623d68](https://github.com/PiwiTests/platform/commit/a623d68d9d34d31862d068970b91519c80fac490))
-* **demo:** place recorded fixes in runs the cluster did not fail in ([87c2ec2](https://github.com/PiwiTests/platform/commit/87c2ec2c8127dd2da5ba0d9a95983960ca8c501a))
-* **demo:** size the import limit from real storage, not a guess ([1a1dabd](https://github.com/PiwiTests/platform/commit/1a1dabd37ac84bbcb4c82ee332038bce1d26cc40))
-* **docs:** stop building AGENTS.md as a page of the docs site ([94f818f](https://github.com/PiwiTests/platform/commit/94f818f1d298055e44217058b9c83a605906cace))
-* **reporter:** skip run registration in Playwright UI mode ([7299bb2](https://github.com/PiwiTests/platform/commit/7299bb2e1fa274abadf606f0c33f8c7c812154c4))
-* **reporter:** stop PiwiDashboardOptions from inheriting the Playwright config ([b1f872c](https://github.com/PiwiTests/platform/commit/b1f872c86c5d46dd6c5098c145527fbefd1a6704), [95d8e20](https://github.com/PiwiTests/platform/commit/95d8e2051881ec71f4cfa58c6e86871aa5592791))
-* **ui:** keep file URLs inside the app's base path ([27f1479](https://github.com/PiwiTests/platform/commit/27f1479db39c40d6198eeea2f03c71c911382c99))
-* **ui:** keep the help popover content props within their type ([4074859](https://github.com/PiwiTests/platform/commit/407485924f5e3266490159fa08d167c3fd9a34ce))
-* **ui:** make the export links work when the app has a base path ([2c65758](https://github.com/PiwiTests/platform/commit/2c657582f41e2e2660498f4a160572c50f6fbaec))
-* **ui:** match the export's status colors to the dashboard ([0d2a7cd](https://github.com/PiwiTests/platform/commit/0d2a7cd4c2a1b3d4376dcac689f85f5d58b8cd90))
-* **ui:** name the help popover for assistive tech ([56d3392](https://github.com/PiwiTests/platform/commit/56d3392159f2bdba1bae80b87f0a997fea29f920))
-* **ui:** point the in-app help links at docs anchors that exist ([e126725](https://github.com/PiwiTests/platform/commit/e1267258cb8a845ee1423da3d6a7668674f2626b))
+- **app:** keep a retried import in its siblings' run, and hide import in the demo ([09d3301](https://github.com/PiwiTests/platform/commit/09d3301c5ca1cad8e8d7e12b03e68ab315c8e161))
+- **app:** stop shipping a service worker outside demo mode ([c1138db](https://github.com/PiwiTests/platform/commit/c1138db99dced291816a0ccfbf6cc4886d685e49))
+- **app:** improve the tag coloring ([1caeff9](https://github.com/PiwiTests/platform/commit/1caeff9a8225386c1acf939b4d25cf541dc96947))
+- **reporter:** stop `PiwiDashboardOptions` from inheriting the Playwright config ([b1f872c](https://github.com/PiwiTests/platform/commit/b1f872c86c5d46dd6c5098c145527fbefd1a6704), [95d8e20](https://github.com/PiwiTests/platform/commit/95d8e2051881ec71f4cfa58c6e86871aa5592791))
+- **ui:** keep file URLs inside the app's base path ([27f1479](https://github.com/PiwiTests/platform/commit/27f1479db39c40d6198eeea2f03c71c911382c99)), and make the export links work when the app has one ([2c65758](https://github.com/PiwiTests/platform/commit/2c657582f41e2e2660498f4a160572c50f6fbaec))
+- **ui:** match the export's status colors to the dashboard ([0d2a7cd](https://github.com/PiwiTests/platform/commit/0d2a7cd4c2a1b3d4376dcac689f85f5d58b8cd90))
+- **ui:** name the help popover for assistive tech ([56d3392](https://github.com/PiwiTests/platform/commit/56d3392159f2bdba1bae80b87f0a997fea29f920)) and keep its content props within their type ([4074859](https://github.com/PiwiTests/platform/commit/407485924f5e3266490159fa08d167c3fd9a34ce))
+- **ui:** point the in-app help links at docs anchors that exist ([e126725](https://github.com/PiwiTests/platform/commit/e1267258cb8a845ee1423da3d6a7668674f2626b))
+- **demo:** place recorded fixes in runs the cluster did not fail in ([87c2ec2](https://github.com/PiwiTests/platform/commit/87c2ec2c8127dd2da5ba0d9a95983960ca8c501a))
+- **demo:** size the import limit from real storage, not a guess ([1a1dabd](https://github.com/PiwiTests/platform/commit/1a1dabd37ac84bbcb4c82ee332038bce1d26cc40))
+- **docs:** stop building `AGENTS.md` as a page of the docs site ([94f818f](https://github.com/PiwiTests/platform/commit/94f818f1d298055e44217058b9c83a605906cace))
 
+<details>
+<summary><strong>CI and test fixes</strong> — steadier sharded end-to-end jobs and test suites</summary>
+
+- **ci:** build the reporter before the application unit tests ([32bbde6](https://github.com/PiwiTests/platform/commit/32bbde66e7b922a862142beb395d015cb87bbb88))
+- **ci:** cache the Nuxt build from the workspace root and use five shards ([cb6040d](https://github.com/PiwiTests/platform/commit/cb6040ddeed79176e761c965ebf4a41226fed916))
+- **ci:** create the end-to-end temp directory before starting the servers ([06c575c](https://github.com/PiwiTests/platform/commit/06c575cf113c940cf3d05d1954ee946a4cd859c3))
+- **ci:** include hidden files when uploading the build output ([414e264](https://github.com/PiwiTests/platform/commit/414e264f6a4d6cbc42646c7fdb14353a2727957f))
+- **ci:** seed the demo before running it ([1bfe298](https://github.com/PiwiTests/platform/commit/1bfe29848b38955077d50581eeb566aef7da2eb9))
+- **ci:** stop the sharded end-to-end jobs failing on flakes ([a623d68](https://github.com/PiwiTests/platform/commit/a623d68d9d34d31862d068970b91519c80fac490))
+- **app:** make the import suites survive a retry ([b837458](https://github.com/PiwiTests/platform/commit/b83745853081c5e88ae18e14b7ccf2c7f3abcdf1))
+- **app:** anchor the cluster-list assertion on the row's own link ([79fab23](https://github.com/PiwiTests/platform/commit/79fab231cb99921401190759e768db576c43c195))
+
+</details>
 
 ### Performance Improvements
 
-* **app:** hash imports as a stream, so nothing has to hold the archive ([cb81f82](https://github.com/PiwiTests/platform/commit/cb81f824fcceb42cdbb47dd05aaae32be517427e))
-* **ci:** build once and shard the e2e suite ([2668cb5](https://github.com/PiwiTests/platform/commit/2668cb5bdff370d08cc9070906725d9c8ae18c01))
-* **ci:** cache the nuxt build between runs ([9135084](https://github.com/PiwiTests/platform/commit/9135084e40a7c9bfbe90a4f52cc7e9e4e2e771eb))
-* **ci:** drop the playwright system dependency install ([6840dce](https://github.com/PiwiTests/platform/commit/6840dce98b651b2a4d04e26d63b3064f77c8422d))
-* **ci:** split the e2e suite into six shards ([969ab93](https://github.com/PiwiTests/platform/commit/969ab93bc5a825fb3d326ec4080478c8d90cc24c))
-* **demo:** read an imported archive by slicing the File, not by buffering it ([098f4c2](https://github.com/PiwiTests/platform/commit/098f4c2f8e323cafce86c17d4a2c5e18be144de0))
+- **app:** hash imports as a stream, so nothing has to hold the archive ([cb81f82](https://github.com/PiwiTests/platform/commit/cb81f824fcceb42cdbb47dd05aaae32be517427e))
+- **demo:** read an imported archive by slicing the `File`, not by buffering it ([098f4c2](https://github.com/PiwiTests/platform/commit/098f4c2f8e323cafce86c17d4a2c5e18be144de0))
+- **ci:** build once and shard the end-to-end suite ([2668cb5](https://github.com/PiwiTests/platform/commit/2668cb5bdff370d08cc9070906725d9c8ae18c01)) and split it into six shards ([969ab93](https://github.com/PiwiTests/platform/commit/969ab93bc5a825fb3d326ec4080478c8d90cc24c))
+- **ci:** cache the Nuxt build between runs ([9135084](https://github.com/PiwiTests/platform/commit/9135084e40a7c9bfbe90a4f52cc7e9e4e2e771eb))
+- **ci:** drop the Playwright system dependency install ([6840dce](https://github.com/PiwiTests/platform/commit/6840dce98b651b2a4d04e26d63b3064f77c8422d))
+
+<!-- notes:polished -->
 
 ## [0.18.2](https://github.com/PiwiTests/platform/compare/v0.18.1...v0.18.2) (2026-07-23)
 
+A patch release that picks a project's latest run by its start time and keeps a deep link's page on reload in the demo.
+
+**Full diff:** [v0.18.1…v0.18.2](https://github.com/PiwiTests/platform/compare/v0.18.1...v0.18.2)
 
 ### Bug Fixes
 
-* **app:** select a project's latest run by start time, not max id ([788755e](https://github.com/PiwiTests/platform/commit/788755e044ed20d460f4bc704256383662074659))
-* correct latest run selection and SPA routing edge cases ([c4c88e6](https://github.com/PiwiTests/platform/commit/c4c88e614fc4aa9bff0a649e63a432e1c8405b6b))
-* **demo:** keep the route on deep-link reload instead of redirecting home ([202a486](https://github.com/PiwiTests/platform/commit/202a48646b4b0f9c8eabf511930698e9b2d06e90))
+- **app:** correct the latest-run selection and SPA routing edge cases: pick a project's latest run by start time, not max id ([788755e](https://github.com/PiwiTests/platform/commit/788755e044ed20d460f4bc704256383662074659), [c4c88e6](https://github.com/PiwiTests/platform/commit/c4c88e614fc4aa9bff0a649e63a432e1c8405b6b))
+- **demo:** fix an SPA routing edge case: keep the route on a deep-link reload instead of redirecting home ([202a486](https://github.com/PiwiTests/platform/commit/202a48646b4b0f9c8eabf511930698e9b2d06e90))
+
+<!-- notes:polished -->
 
 ## [0.18.1](https://github.com/PiwiTests/platform/compare/v0.18.0...v0.18.1) (2026-07-23)
 
+A patch release that gives the desktop app's dashboard access to the shell commands, so external links, downloads and notifications work in the app.
+
+**Full diff:** [v0.18.0…v0.18.1](https://github.com/PiwiTests/platform/compare/v0.18.0...v0.18.1)
 
 ### Bug Fixes
 
-* **ci:** raise node heap for the desktop e2e server build ([084a451](https://github.com/PiwiTests/platform/commit/084a45104a2b23d988a5653784693af34603aba6))
-* **desktop:** grant the dashboard webview access to the shell IPC commands ([0a97e4b](https://github.com/PiwiTests/platform/commit/0a97e4bca97b24cbf0a76d810e9175704d74cef6))
-* **desktop:** make external links, downloads, and notifications work in the app ([a6d6241](https://github.com/PiwiTests/platform/commit/a6d6241a29cd582668907a3e4aa0c9b54b2028d9))
+- **desktop:** grant the dashboard webview access to the shell IPC commands ([0a97e4b](https://github.com/PiwiTests/platform/commit/0a97e4bca97b24cbf0a76d810e9175704d74cef6))
+- **desktop:** make external links, downloads, and notifications work in the app ([a6d6241](https://github.com/PiwiTests/platform/commit/a6d6241a29cd582668907a3e4aa0c9b54b2028d9))
+- **ci:** raise the Node heap for the desktop end-to-end server build ([084a451](https://github.com/PiwiTests/platform/commit/084a45104a2b23d988a5653784693af34603aba6))
+
+<!-- notes:polished -->
 
 ## [0.18.0](https://github.com/PiwiTests/platform/compare/v0.17.0...v0.18.0) (2026-07-23)
 
+This release makes external links, downloads, notifications and MCP setup work inside the desktop app, through its shell integration.
+
+**Full diff:** [v0.17.0…v0.18.0](https://github.com/PiwiTests/platform/compare/v0.17.0...v0.18.0)
 
 ### Features
 
-* **desktop:** add shell integration for external links and notifications ([5d8dfa5](https://github.com/PiwiTests/platform/commit/5d8dfa5c21fa8ecef2d345a6e92e7ece7b631698))
-
+- **desktop:** add shell integration for external links and notifications ([5d8dfa5](https://github.com/PiwiTests/platform/commit/5d8dfa5c21fa8ecef2d345a6e92e7ece7b631698))
 
 ### Bug Fixes
 
-* **desktop:** make links, downloads, notifications, and MCP setup work in the shell ([f882ba4](https://github.com/PiwiTests/platform/commit/f882ba4316ca473b4b8f7aef8f6c4942d9b15155))
+- **desktop:** make links, downloads, notifications, and MCP setup work in the desktop shell ([f882ba4](https://github.com/PiwiTests/platform/commit/f882ba4316ca473b4b8f7aef8f6c4942d9b15155))
+
+<!-- notes:polished -->
 
 ## [0.17.0](https://github.com/PiwiTests/platform/compare/v0.16.0...v0.17.0) (2026-07-22)
 
+This release lets the desktop app keep running in the background and start with the system, opens it from a tray click, shows its local connection details, and fixes the Node sidecar's path on Windows.
+
+**Full diff:** [v0.16.0…v0.17.0](https://github.com/PiwiTests/platform/compare/v0.16.0...v0.17.0)
 
 ### Features
 
-* **desktop:** add in-app background/autostart toggles and open on tray click ([cac2996](https://github.com/PiwiTests/platform/commit/cac2996817d93b467a383151bcf923e984bc1839))
-* **desktop:** surface local connection details and hide auth-only settings in desktop mode ([67e1fea](https://github.com/PiwiTests/platform/commit/67e1fea578bc6c6bb76376ea09e86185cd5ca514))
-
+- **desktop:** add in-app background and autostart toggles, and open the app on a tray click ([cac2996](https://github.com/PiwiTests/platform/commit/cac2996817d93b467a383151bcf923e984bc1839))
+- **desktop:** show the local connection details and hide the auth-only settings in desktop mode ([67e1fea](https://github.com/PiwiTests/platform/commit/67e1fea578bc6c6bb76376ea09e86185cd5ca514))
 
 ### Bug Fixes
 
-* **desktop:** allow a null default on the About stats fetch ([eb015b7](https://github.com/PiwiTests/platform/commit/eb015b7af4bebecd8b360b3f550cdae43eefa56e))
-* **desktop:** strip the Windows verbatim path prefix for the Node sidecar ([df6f5d2](https://github.com/PiwiTests/platform/commit/df6f5d253956ea3261b71aeb6a37c25df5067806))
-* **desktop:** write server logs to a file and trim unused bundle assets ([71502ab](https://github.com/PiwiTests/platform/commit/71502ab846e02cb77dcf19b0afebeed31d532d45), [9298bde](https://github.com/PiwiTests/platform/commit/9298bdee3c6ac48f49418f84625cf1e12c4319b9))
+- **desktop:** strip the Windows verbatim path prefix for the Node sidecar ([df6f5d2](https://github.com/PiwiTests/platform/commit/df6f5d253956ea3261b71aeb6a37c25df5067806))
+- **desktop:** write the server logs to a file and trim unused bundle assets ([71502ab](https://github.com/PiwiTests/platform/commit/71502ab846e02cb77dcf19b0afebeed31d532d45), [9298bde](https://github.com/PiwiTests/platform/commit/9298bdee3c6ac48f49418f84625cf1e12c4319b9))
+- **desktop:** allow a null default on the About stats fetch ([eb015b7](https://github.com/PiwiTests/platform/commit/eb015b7af4bebecd8b360b3f550cdae43eefa56e))
+
+<!-- notes:polished -->
 
 ## [0.16.0](https://github.com/PiwiTests/platform/compare/v0.15.0...v0.16.0) (2026-07-22)
 
+This release introduces the desktop app, a Tauri shell that bundles the server, runs it locally and takes results from the Playwright reporter, surfaces oversized timeouts, the CI time they waste and stale `test.slow()` marks, and carries OpenTelemetry-style server traces from the reporter to the dashboard.
+
+**Full diff:** [v0.15.0…v0.16.0](https://github.com/PiwiTests/platform/compare/v0.15.0...v0.16.0)
+
+### ✨ Highlights
+
+- **🖥️ The desktop app** — A Tauri desktop app bundles the server and runs it locally, behind a loopback access guard, and the Playwright reporter can submit its results to it.
+- **⏱️ Timeout hygiene** — Piwi surfaces timeout-reduction opportunities and stale `test.slow()` marks, shows the reclaimable timeout time in the Wasted CI time widget, and takes its thresholds from a settings page.
+- **🧵 Server traces** — OpenTelemetry-style server traces flow end to end from the reporter, and the demo seeds their spans on network requests.
+- **📊 Analytics by project** — Filter the analytics page by project; durations read in a compact form with a faded unit.
+- **🗂️ Where your data lives** — The storage settings show the resolved database and storage paths.
 
 ### Features
 
-* **app:** add loopback access guard for the desktop build ([b7e0015](https://github.com/PiwiTests/platform/commit/b7e001560ba047d083da8dc8ab6dfbd9805101f2))
-* **app:** add timeout-hygiene thresholds settings page ([269da5a](https://github.com/PiwiTests/platform/commit/269da5a8eb90f9a9cdd827bb559b948caf8185d8), [9318636](https://github.com/PiwiTests/platform/commit/931863687c3470aa0405c9988fce9aaddfa2bbbf))
-* **app:** let the Playwright reporter submit to the desktop app ([6479342](https://github.com/PiwiTests/platform/commit/64793427101dc44b38fed6f6aa606c34b6a337a0))
-* **app:** show resolved database and storage paths in storage settings ([11f6ada](https://github.com/PiwiTests/platform/commit/11f6ada7e52c758fc9bee727af7b9c83b0357864))
-* **app:** surface reclaimable timeout time in the Wasted CI time widget ([20bda99](https://github.com/PiwiTests/platform/commit/20bda9950230f9ff86fb8cde33c8cb8f8973d73f), [2d30465](https://github.com/PiwiTests/platform/commit/2d30465b7f30a5dee6f730345e95c86f9ae693b0))
-* **app:** surface timeout-reduction opportunities & stale test.slow() marks ([67a7ba6](https://github.com/PiwiTests/platform/commit/67a7ba6b7c9cfa23ed05bbc5eb505fff60c9dc9f), [3d69a59](https://github.com/PiwiTests/platform/commit/3d69a59e3eee4a3f12bc5dccd757933b8047c1d8))
-* **demo:** auto-reseed when demo schema becomes stale ([8830fb1](https://github.com/PiwiTests/platform/commit/8830fb1fded8648eef2987fddd9dffda52710ad5))
-* **demo:** seed server-trace spans on network requests ([2f28e8a](https://github.com/PiwiTests/platform/commit/2f28e8a5b8da3333b91ea070716276b35b373574))
-* **desktop:** add Tauri desktop app bundling the local server ([033b4e4](https://github.com/PiwiTests/platform/commit/033b4e4a0687bb802080ec63e95eae2955b275d7))
-* **desktop:** add Tauri desktop app with bundled server ([14338a4](https://github.com/PiwiTests/platform/commit/14338a453656e72ba6480e9a06b73c298605243a))
-* **reporter:** add OpenTelemetry-style server traces end to end ([f824684](https://github.com/PiwiTests/platform/commit/f8246844a7825f615a08ca37f1502a1f3db1e3c6), [e6d48d4](https://github.com/PiwiTests/platform/commit/e6d48d46b5347f9e8a075a39a992aee99983a3f5))
-* **ui:** add DurationValue for compact durations with a faded unit ([9a49a56](https://github.com/PiwiTests/platform/commit/9a49a56b9335fccc2355105f75de72d292b1c137))
-* **ui:** add project filter and reduce padding on analytics page ([f626824](https://github.com/PiwiTests/platform/commit/f62682444ceb22c334ef0569d68f6c4c719b9c70), [bb592c2](https://github.com/PiwiTests/platform/commit/bb592c2cf57fbe306e46a81c7fb00d414884e27d))
+#### Desktop app
+- **desktop:** add a Tauri desktop app that bundles and runs the local server ([033b4e4](https://github.com/PiwiTests/platform/commit/033b4e4a0687bb802080ec63e95eae2955b275d7), [14338a4](https://github.com/PiwiTests/platform/commit/14338a453656e72ba6480e9a06b73c298605243a))
+- **app:** add a loopback access guard for the desktop build ([b7e0015](https://github.com/PiwiTests/platform/commit/b7e001560ba047d083da8dc8ab6dfbd9805101f2))
+- **app:** let the Playwright reporter submit to the desktop app ([6479342](https://github.com/PiwiTests/platform/commit/64793427101dc44b38fed6f6aa606c34b6a337a0))
+- **app:** show the resolved database and storage paths in the storage settings ([11f6ada](https://github.com/PiwiTests/platform/commit/11f6ada7e52c758fc9bee727af7b9c83b0357864))
 
+#### Timeout hygiene
+- **app:** surface timeout-reduction opportunities and stale `test.slow()` marks ([67a7ba6](https://github.com/PiwiTests/platform/commit/67a7ba6b7c9cfa23ed05bbc5eb505fff60c9dc9f), [3d69a59](https://github.com/PiwiTests/platform/commit/3d69a59e3eee4a3f12bc5dccd757933b8047c1d8))
+- **app:** surface reclaimable timeout time in the Wasted CI time widget ([20bda99](https://github.com/PiwiTests/platform/commit/20bda9950230f9ff86fb8cde33c8cb8f8973d73f), [2d30465](https://github.com/PiwiTests/platform/commit/2d30465b7f30a5dee6f730345e95c86f9ae693b0))
+- **app:** add a timeout-hygiene thresholds settings page ([269da5a](https://github.com/PiwiTests/platform/commit/269da5a8eb90f9a9cdd827bb559b948caf8185d8), [9318636](https://github.com/PiwiTests/platform/commit/931863687c3470aa0405c9988fce9aaddfa2bbbf))
+
+#### Server traces
+- **reporter:** add OpenTelemetry-style server traces end to end ([f824684](https://github.com/PiwiTests/platform/commit/f8246844a7825f615a08ca37f1502a1f3db1e3c6), [e6d48d4](https://github.com/PiwiTests/platform/commit/e6d48d46b5347f9e8a075a39a992aee99983a3f5))
+- **demo:** seed server-trace spans on network requests ([2f28e8a](https://github.com/PiwiTests/platform/commit/2f28e8a5b8da3333b91ea070716276b35b373574))
+
+#### Dashboard & demo
+- **ui:** add a project filter and reduce the padding on the analytics page ([f626824](https://github.com/PiwiTests/platform/commit/f62682444ceb22c334ef0569d68f6c4c719b9c70), [bb592c2](https://github.com/PiwiTests/platform/commit/bb592c2cf57fbe306e46a81c7fb00d414884e27d))
+- **ui:** add `DurationValue` for compact durations with a faded unit ([9a49a56](https://github.com/PiwiTests/platform/commit/9a49a56b9335fccc2355105f75de72d292b1c137))
+- **demo:** reseed automatically when the demo schema becomes stale ([8830fb1](https://github.com/PiwiTests/platform/commit/8830fb1fded8648eef2987fddd9dffda52710ad5))
 
 ### Bug Fixes
 
-* **app:** register PIWI_DESKTOP_TOKEN in the env-var registry ([976a3c3](https://github.com/PiwiTests/platform/commit/976a3c3b470117a1bd63d3c1cea26b1820fb17da))
-* **ci:** include hidden files when uploading the .output artifact ([a30927a](https://github.com/PiwiTests/platform/commit/a30927a199c2f12bb15c10f18281105ae9615e02))
-* **ci:** point tauri icon at the real square logo asset ([2d99700](https://github.com/PiwiTests/platform/commit/2d997002c207e10302dca22498dcd7875052d405))
-* **demo:** self-heal in-browser DB when the seed schema changes ([e0cf1e0](https://github.com/PiwiTests/platform/commit/e0cf1e0670b7f776ad7ed8d2f77d152e4086601a))
-* **demo:** show timeout-hygiene opportunities in the demo ([c266b42](https://github.com/PiwiTests/platform/commit/c266b42c34e77c30d3ef54f823552d38663f75d5), [eeddf05](https://github.com/PiwiTests/platform/commit/eeddf05e91ff308c5b6391e7c9d494d585210b31))
-* **desktop:** stage the bundled server under src-tauri/resources ([83dbaef](https://github.com/PiwiTests/platform/commit/83dbaef222f6609bee16dbc55ba21a3aec06ce2f))
+- **app:** register `PIWI_DESKTOP_TOKEN` in the env var registry ([976a3c3](https://github.com/PiwiTests/platform/commit/976a3c3b470117a1bd63d3c1cea26b1820fb17da))
+- **desktop:** stage the bundled server under `src-tauri/resources` ([83dbaef](https://github.com/PiwiTests/platform/commit/83dbaef222f6609bee16dbc55ba21a3aec06ce2f))
+- **demo:** self-heal the in-browser database when the seed schema changes ([e0cf1e0](https://github.com/PiwiTests/platform/commit/e0cf1e0670b7f776ad7ed8d2f77d152e4086601a))
+- **demo:** show timeout-hygiene opportunities in the demo ([c266b42](https://github.com/PiwiTests/platform/commit/c266b42c34e77c30d3ef54f823552d38663f75d5), [eeddf05](https://github.com/PiwiTests/platform/commit/eeddf05e91ff308c5b6391e7c9d494d585210b31))
+- **ci:** include hidden files when uploading the `.output` artifact ([a30927a](https://github.com/PiwiTests/platform/commit/a30927a199c2f12bb15c10f18281105ae9615e02))
+- **ci:** point the Tauri icon at the real square logo asset ([2d99700](https://github.com/PiwiTests/platform/commit/2d997002c207e10302dca22498dcd7875052d405))
+
+<!-- notes:polished -->
 
 ## [0.15.0](https://github.com/PiwiTests/platform/compare/v0.14.0...v0.15.0) (2026-07-19)
 
+This release lets you run the dashboard server from an npm package, mark project events on a timeline drawn over the charts, read regression, browser and endpoint analytics, find a CI run's dashboard URL on the runner, and move around the dashboard from the keyboard.
+
+**Full diff:** [v0.14.0…v0.15.0](https://github.com/PiwiTests/platform/compare/v0.14.0...v0.15.0)
+
+### ✨ Highlights
+
+- **📦 `@piwitests/server` on npm** — Run the dashboard server from an npm package.
+- **📍 Timeline markers** — Project events are stored as markers, created through an API or detected automatically, drawn over the charts and listed in a Timeline tab.
+- **📊 More analytics** — Regression, browser and endpoint widgets, and a pass-rate heatmap whose axis spans the full period with clearer labels.
+- **🔗 The run URL in CI** — The reporter publishes the dashboard URL of the run to CI runners.
+- **⚙️ A generated configuration reference** — The docs generate the configuration reference from the env var registry, which gains wizard metadata and version ranges, and add an offline env generator.
+- **⌨️ Keyboard navigation** — Keyboard navigation, a skip link and tabs kept in sync with the URL, with the keyboard, focus and navigation fixes of a usability audit.
+- **⚡ A virtualized test-case list** — The test-case list renders only the rows in view.
 
 ### Features
 
-* add @piwitests/server npm package to run the dashboard server ([e390cc3](https://github.com/PiwiTests/platform/commit/e390cc3bd547456163f3539e9a6d717503df1770), [919910f](https://github.com/PiwiTests/platform/commit/919910f6a5fd191a89b48fa5d504e6ad85060a65))
-* add timeline markers for project events ([7ee315e](https://github.com/PiwiTests/platform/commit/7ee315e66aa5c8b4758554552d980e60e9e09dde))
-* **analytics:** improve pass rate heatmap axis labels ([ee7f73a](https://github.com/PiwiTests/platform/commit/ee7f73aca4662dc75ad270d6310c3d635b0340c6))
-* **app:** add env-format emitters for deployment config snippets ([6b958e4](https://github.com/PiwiTests/platform/commit/6b958e49010545fbdeb4c399a1121f1f61f3b219))
-* **app:** add regression, browser, and endpoint analytics widgets ([01b413d](https://github.com/PiwiTests/platform/commit/01b413d1ed8d256d3c6e95e26b73e3ab0a89a6e7), [775cf2a](https://github.com/PiwiTests/platform/commit/775cf2adff8b1c144cdf242841f9330c2cde3d20))
-* **app:** add timeline markers API, handlers and auto-detection ([894228c](https://github.com/PiwiTests/platform/commit/894228cb1787609395448b405f7081e126ff6902))
-* **app:** add wizard metadata and version ranges to the piwi env var registry ([990e3db](https://github.com/PiwiTests/platform/commit/990e3db8dab8cf6aa5b5061f4be4bec225c66494))
-* **db:** add markers table for project timeline events ([c5e63ed](https://github.com/PiwiTests/platform/commit/c5e63ed9816b53bdf4c23e6b30a2052d0d583b68))
-* **docs:** generate the configuration reference and add an offline env generator ([6f09fd6](https://github.com/PiwiTests/platform/commit/6f09fd6344d1121e18b0a702ebd7c432ead62f83))
-* keyboard navigation, skip link, and tab URL sync ([bb210db](https://github.com/PiwiTests/platform/commit/bb210dbae8077cfea6150d9acc18f6557918beee))
-* **reporter:** publish the dashboard run URL to CI runners ([ac26d29](https://github.com/PiwiTests/platform/commit/ac26d29f991cd3b48ba50b3f73e990a64f7d7bb8), [22c6432](https://github.com/PiwiTests/platform/commit/22c64325f41a2c8d77b2bda32b316dd575f12f6c))
-* **ui:** full-period pass-rate heatmap axis and side-by-side insights layout ([326567c](https://github.com/PiwiTests/platform/commit/326567c4bd86b55ae66cbfd3848793691174fb0f))
-* **ui:** overlay timeline markers on charts and add timeline tab ([bb3b5fe](https://github.com/PiwiTests/platform/commit/bb3b5fefc4eceee0cca59c42e10ebe531e699704))
+#### Server package & CI
+- add the `@piwitests/server` npm package to run the dashboard server ([e390cc3](https://github.com/PiwiTests/platform/commit/e390cc3bd547456163f3539e9a6d717503df1770), [919910f](https://github.com/PiwiTests/platform/commit/919910f6a5fd191a89b48fa5d504e6ad85060a65))
+- **reporter:** publish the dashboard run URL to CI runners ([ac26d29](https://github.com/PiwiTests/platform/commit/ac26d29f991cd3b48ba50b3f73e990a64f7d7bb8), [22c6432](https://github.com/PiwiTests/platform/commit/22c64325f41a2c8d77b2bda32b316dd575f12f6c))
 
+#### Timeline markers
+- add timeline markers for project events ([7ee315e](https://github.com/PiwiTests/platform/commit/7ee315e66aa5c8b4758554552d980e60e9e09dde))
+- **db:** add a markers table for project timeline events ([c5e63ed](https://github.com/PiwiTests/platform/commit/c5e63ed9816b53bdf4c23e6b30a2052d0d583b68))
+- **app:** add the timeline markers API, handlers and auto-detection ([894228c](https://github.com/PiwiTests/platform/commit/894228cb1787609395448b405f7081e126ff6902))
+- **ui:** overlay timeline markers on charts and add a Timeline tab ([bb3b5fe](https://github.com/PiwiTests/platform/commit/bb3b5fefc4eceee0cca59c42e10ebe531e699704))
+
+#### Analytics
+- **app:** add regression, browser, and endpoint analytics widgets ([01b413d](https://github.com/PiwiTests/platform/commit/01b413d1ed8d256d3c6e95e26b73e3ab0a89a6e7), [775cf2a](https://github.com/PiwiTests/platform/commit/775cf2adff8b1c144cdf242841f9330c2cde3d20))
+- **ui:** span the pass-rate heatmap axis over the full period and lay the insights out side by side ([326567c](https://github.com/PiwiTests/platform/commit/326567c4bd86b55ae66cbfd3848793691174fb0f))
+- **analytics:** improve the pass-rate heatmap axis labels ([ee7f73a](https://github.com/PiwiTests/platform/commit/ee7f73aca4662dc75ad270d6310c3d635b0340c6))
+
+#### Configuration
+- **app:** add wizard metadata and version ranges to the Piwi env var registry ([990e3db](https://github.com/PiwiTests/platform/commit/990e3db8dab8cf6aa5b5061f4be4bec225c66494))
+- **app:** add env-format emitters for deployment config snippets ([6b958e4](https://github.com/PiwiTests/platform/commit/6b958e49010545fbdeb4c399a1121f1f61f3b219))
+- **docs:** generate the configuration reference and add an offline env generator ([6f09fd6](https://github.com/PiwiTests/platform/commit/6f09fd6344d1121e18b0a702ebd7c432ead62f83))
+
+#### Accessibility & navigation
+- add keyboard navigation, a skip link, and tab URL sync ([bb210db](https://github.com/PiwiTests/platform/commit/bb210dbae8077cfea6150d9acc18f6557918beee))
 
 ### Bug Fixes
 
-* **app:** clearer empty analytics + non-blocking home/projects loads ([ed55e05](https://github.com/PiwiTests/platform/commit/ed55e05ef644ede7e65cc0ef16dab52e3d59858e))
-* **app:** keep Performance-tab loader text out of the test selectors ([1477444](https://github.com/PiwiTests/platform/commit/1477444882ce00c2f7e7977de113cc127d4a37b1))
-* **app:** show a loading state on the project Performance tab ([f5b2954](https://github.com/PiwiTests/platform/commit/f5b295442fb82c91331ac1cc3de6e4feb4ef0c59), [22cf6d4](https://github.com/PiwiTests/platform/commit/22cf6d4f0c8d881f6095d3036b59d9f5794addbd))
-* **app:** usability-audit keyboard, focus & navigation fixes ([51a2ee4](https://github.com/PiwiTests/platform/commit/51a2ee4749fe3d9a42e3a4154c55e913d8085d81))
-* **docs:** keep the docs build independent of the app install state ([d0618a4](https://github.com/PiwiTests/platform/commit/d0618a4a0a82219b07a40f58346c47b321eba025), [dc4e7bf](https://github.com/PiwiTests/platform/commit/dc4e7bf15f4ad95053425a986443c2c44d49f5cd))
-* **ui:** restore table a11y roles and tidy test-cases columns ([aa616dc](https://github.com/PiwiTests/platform/commit/aa616dccbe9313dd485ab7925961f441608ca9f3))
-
+- **app:** clearer empty analytics states, and Home and Projects pages that load without blocking ([ed55e05](https://github.com/PiwiTests/platform/commit/ed55e05ef644ede7e65cc0ef16dab52e3d59858e))
+- **app:** show a loading state on the project Performance tab ([f5b2954](https://github.com/PiwiTests/platform/commit/f5b295442fb82c91331ac1cc3de6e4feb4ef0c59), [22cf6d4](https://github.com/PiwiTests/platform/commit/22cf6d4f0c8d881f6095d3036b59d9f5794addbd)) and keep its loader text out of the test selectors ([1477444](https://github.com/PiwiTests/platform/commit/1477444882ce00c2f7e7977de113cc127d4a37b1))
+- **app:** keyboard, focus and navigation fixes from a usability audit ([51a2ee4](https://github.com/PiwiTests/platform/commit/51a2ee4749fe3d9a42e3a4154c55e913d8085d81))
+- **ui:** restore the table accessibility roles and tidy the test-cases columns ([aa616dc](https://github.com/PiwiTests/platform/commit/aa616dccbe9313dd485ab7925961f441608ca9f3))
+- **docs:** keep the docs build independent of the app's install state ([d0618a4](https://github.com/PiwiTests/platform/commit/d0618a4a0a82219b07a40f58346c47b321eba025), [dc4e7bf](https://github.com/PiwiTests/platform/commit/dc4e7bf15f4ad95053425a986443c2c44d49f5cd))
 
 ### Performance Improvements
 
-* **ui:** virtualize test cases list to render only visible rows ([8d8e107](https://github.com/PiwiTests/platform/commit/8d8e107030220fa03d1b1a5593261a79d1f00daa))
+- **ui:** virtualize the test-case list to render only the visible rows ([8d8e107](https://github.com/PiwiTests/platform/commit/8d8e107030220fa03d1b1a5593261a79d1f00daa))
+
+<!-- notes:polished -->
 
 ## [0.14.0](https://github.com/PiwiTests/platform/compare/v0.13.0...v0.14.0) (2026-07-18)
 
+This release lets you go deeper into a failure from its trace, with the full call stack and the network requests in the evidence cards and in AI diagnosis, adds a cross-project analytics dashboard, and rebuilds the demo around one set of failure stories whose runs never look stale.
+
+**Full diff:** [v0.13.0…v0.14.0](https://github.com/PiwiTests/platform/compare/v0.13.0...v0.14.0)
+
+### ✨ Highlights
+
+- **🔍 Go deeper into a trace** — Evidence cards show a failure's full call stack and the network requests recorded in its trace, parsed on the server and served by new evidence endpoints.
+- **🤖 Trace context in AI diagnosis** — Diagnosis gains call-stack and network sections taken from the trace.
+- **🧵 Modern trace events** — Playwright's before/after trace events are merged into the parsed actions.
+- **📊 Cross-project analytics** — A dashboard that shows analytics across projects.
+- **🎭 A demo built from one set of stories** — Seed data, the run simulator and the canned SCM and AI diagnoses all come from one failure fixture module, seeded timestamps move to load time, and a toolbar button resets the demo's data.
 
 ### Features
 
-* add trace-derived "go deeper" evidence views (call stack, network) ([2a1e33e](https://github.com/PiwiTests/platform/commit/2a1e33e88afcf555f3072ac7e465f130d225a73d))
-* **ai:** add trace call stack and network diagnosis sections ([9848c7a](https://github.com/PiwiTests/platform/commit/9848c7a3d58c71eeab588d17047ef2712386d797))
-* **app:** add cross-project analytics dashboard ([0b1d880](https://github.com/PiwiTests/platform/commit/0b1d8805723e1bacb7ad37ad5bed29fa3e58c700), [d0da2ac](https://github.com/PiwiTests/platform/commit/d0da2ac96fb26dccb300a40abc3aed1d5fe3f738))
-* **app:** add trace stack and network parsing with evidence endpoints ([789ef79](https://github.com/PiwiTests/platform/commit/789ef7915cd2075a0ca878887bbc5819bb7770fc))
-* **app:** merge modern before/after trace events into parsed actions ([f4f42c4](https://github.com/PiwiTests/platform/commit/f4f42c4cf33424169ee9ef8c63858ae56749235a))
-* **app:** port locator-alternative generation into shared with a dri… ([ccf6b67](https://github.com/PiwiTests/platform/commit/ccf6b67893857776693a491eb4f370948b265ccc))
-* **demo:** add a reset-data button to the demo toolbar ([563f810](https://github.com/PiwiTests/platform/commit/563f810aae2f8dec2a8f5386390aa7165976d430))
-* **demo:** rebase seed timestamps to load time ([306c16e](https://github.com/PiwiTests/platform/commit/306c16ea9d1a147a07aa3a05d4cf6d89675bd4d5))
-* **demo:** rebase seeded timestamps to load time so runs never look stale ([ff85730](https://github.com/PiwiTests/platform/commit/ff857308d6124e2591dec85b6d0e1353a6af324a))
-* **demo:** record app-under-test evidence instead of dashboard screenshots ([73a63df](https://github.com/PiwiTests/platform/commit/73a63df1be77df36fab241116b371d63eca9719e))
-* **demo:** serve trace stacks and network insights in demo mode ([ab4e508](https://github.com/PiwiTests/platform/commit/ab4e50889f852335c531ca08a979a33e2e61604b))
-* **demo:** single-source failure fixture module ([b90db43](https://github.com/PiwiTests/platform/commit/b90db43bd57b80454085aef2496ca167eeb8d8b8))
-* **demo:** wire the 12 demo routes with no client-side equivalent ([ebf76f6](https://github.com/PiwiTests/platform/commit/ebf76f6f6b41084e9dfabc929579a33cccbea11d))
-* **ui:** show full call stack and trace network in evidence cards ([4330fa3](https://github.com/PiwiTests/platform/commit/4330fa3ff1b2712d7894ea3a337c91b27464fded))
+#### Trace evidence & diagnosis
+- add trace-derived "go deeper" evidence views for the call stack and the network ([2a1e33e](https://github.com/PiwiTests/platform/commit/2a1e33e88afcf555f3072ac7e465f130d225a73d))
+- **app:** parse a trace's call stack and network, with evidence endpoints ([789ef79](https://github.com/PiwiTests/platform/commit/789ef7915cd2075a0ca878887bbc5819bb7770fc))
+- **app:** merge modern before/after trace events into parsed actions ([f4f42c4](https://github.com/PiwiTests/platform/commit/f4f42c4cf33424169ee9ef8c63858ae56749235a))
+- **ui:** show the full call stack and the trace's network in evidence cards ([4330fa3](https://github.com/PiwiTests/platform/commit/4330fa3ff1b2712d7894ea3a337c91b27464fded))
+- **ai:** add trace call stack and network sections to the diagnosis ([9848c7a](https://github.com/PiwiTests/platform/commit/9848c7a3d58c71eeab588d17047ef2712386d797))
 
+#### Analytics & locators
+- **app:** add a cross-project analytics dashboard ([0b1d880](https://github.com/PiwiTests/platform/commit/0b1d8805723e1bacb7ad37ad5bed29fa3e58c700), [d0da2ac](https://github.com/PiwiTests/platform/commit/d0da2ac96fb26dccb300a40abc3aed1d5fe3f738))
+- **app:** port locator-alternative generation into `shared` ([ccf6b67](https://github.com/PiwiTests/platform/commit/ccf6b67893857776693a491eb4f370948b265ccc))
+
+#### Demo
+- **demo:** add a single-source failure fixture module ([b90db43](https://github.com/PiwiTests/platform/commit/b90db43bd57b80454085aef2496ca167eeb8d8b8))
+- **demo:** rebase seeded timestamps to load time so runs never look stale ([306c16e](https://github.com/PiwiTests/platform/commit/306c16ea9d1a147a07aa3a05d4cf6d89675bd4d5), [ff85730](https://github.com/PiwiTests/platform/commit/ff857308d6124e2591dec85b6d0e1353a6af324a))
+- **demo:** add a reset-data button to the demo toolbar ([563f810](https://github.com/PiwiTests/platform/commit/563f810aae2f8dec2a8f5386390aa7165976d430))
+- **demo:** record evidence from the app under test instead of dashboard screenshots ([73a63df](https://github.com/PiwiTests/platform/commit/73a63df1be77df36fab241116b371d63eca9719e))
+- **demo:** serve trace stacks and network insights in demo mode ([ab4e508](https://github.com/PiwiTests/platform/commit/ab4e50889f852335c531ca08a979a33e2e61604b))
+- **demo:** wire the 12 demo routes that have no client-side equivalent ([ebf76f6](https://github.com/PiwiTests/platform/commit/ebf76f6f6b41084e9dfabc929579a33cccbea11d))
 
 ### Bug Fixes
 
-* **demo:** align the run simulator with the seeded failure stories ([c891bb6](https://github.com/PiwiTests/platform/commit/c891bb6f9ee2e25d91583c35d7b400ee90b1b3df))
-* **demo:** assemble the canned SCM and AI diagnoses from the story fixtures ([697b510](https://github.com/PiwiTests/platform/commit/697b510abad1dedc7225669fe13c9c4a058a4522))
-* **demo:** generate seed data from the story fixtures instead of position ([9fb1627](https://github.com/PiwiTests/platform/commit/9fb1627c92952d93059c5a9513c2c28932c08ae8))
-* **demo:** port the real error fingerprint into the seed mirror ([2a2b058](https://github.com/PiwiTests/platform/commit/2a2b058ea69b74c8bbed295d407d1f771d1b5e85))
-* **demo:** reconcile the rebase onto main's trace-insights work ([5dab7b2](https://github.com/PiwiTests/platform/commit/5dab7b25ba9a6046e9f79bad810cf3e1ff199fd2))
-* **demo:** stop seed-regenerating unit tests racing on the same file ([226a269](https://github.com/PiwiTests/platform/commit/226a269d6281f857e7b49c0af691373549cc3f79))
-* **demo:** stop the AI settings page crashing in demo mode ([d907484](https://github.com/PiwiTests/platform/commit/d90748441bb4aecfccf7050e4bdd7d78b7749295))
-* **demo:** wire GET /api/auth/setup after the main rebase ([fdb123d](https://github.com/PiwiTests/platform/commit/fdb123d5267b1808f8a2518783cd6d92e2beb294))
-* **docs:** remove obsolete DB audit file ([98085dc](https://github.com/PiwiTests/platform/commit/98085dc89f4967707861e0629e945a8563166ef9))
+- **demo:** generate seed data from the story fixtures instead of by position ([9fb1627](https://github.com/PiwiTests/platform/commit/9fb1627c92952d93059c5a9513c2c28932c08ae8))
+- **demo:** align the run simulator with the seeded failure stories ([c891bb6](https://github.com/PiwiTests/platform/commit/c891bb6f9ee2e25d91583c35d7b400ee90b1b3df))
+- **demo:** assemble the canned SCM and AI diagnoses from the story fixtures ([697b510](https://github.com/PiwiTests/platform/commit/697b510abad1dedc7225669fe13c9c4a058a4522))
+- **demo:** port the real error fingerprint into the seed mirror ([2a2b058](https://github.com/PiwiTests/platform/commit/2a2b058ea69b74c8bbed295d407d1f771d1b5e85))
+- **demo:** reconcile the demo with the trace-insights work ([5dab7b2](https://github.com/PiwiTests/platform/commit/5dab7b25ba9a6046e9f79bad810cf3e1ff199fd2))
+- **demo:** wire `GET /api/auth/setup` in demo mode ([fdb123d](https://github.com/PiwiTests/platform/commit/fdb123d5267b1808f8a2518783cd6d92e2beb294))
+- **demo:** stop the AI settings page crashing in demo mode ([d907484](https://github.com/PiwiTests/platform/commit/d90748441bb4aecfccf7050e4bdd7d78b7749295))
+- **demo:** stop the seed-regenerating unit tests racing on the same file ([226a269](https://github.com/PiwiTests/platform/commit/226a269d6281f857e7b49c0af691373549cc3f79))
+- **docs:** remove an obsolete database audit file ([98085dc](https://github.com/PiwiTests/platform/commit/98085dc89f4967707861e0629e945a8563166ef9))
+
+<!-- notes:polished -->
 
 ## [0.13.0](https://github.com/PiwiTests/platform/compare/v0.12.0...v0.13.0) (2026-07-18)
 
+This release helps fix a failing test where it failed: pick the locator it should have used in a DOM snapshot or on the live failing page, see locator healing lead with the recommended fix, read an execution's own diagnosis and call stack on a rebuilt test case page, open the source in your IDE, and prune stored data with automatic retention.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.12.0…v0.13.0](https://github.com/PiwiTests/platform/compare/v0.12.0...v0.13.0)
 
-* **app:** GET /api/projects/:id/test-cases now returns { items, total, limit, offset } instead of a bare array and accepts limit/offset/q/status/maxAgeDays/sort/dir query parameters.
+### ✨ Highlights
+
+- **🎯 Locator picker** — Pick a locator in a DOM snapshot on the dashboard, or on the failing page itself with `pickLocatorOnFailure`, guided by anchors, snapping and live match counts; `inspectOnFailure` opens Playwright Inspector on the failing page.
+- **🩹 Healing that leads with the fix** — The healing panel leads with the recommended fix and a one-line edit, shows the failing call site and the locator you picked, detects a healed locator, and notes when one fix covers a whole cluster.
+- **🔍 A diagnosis-first test case page** — The test-run-case page is rebuilt around the diagnosis, with an execution-scoped AI diagnosis, the failing call stack as multi-frame source, a step timing waterfall and a nested ARIA tree.
+- **🧑‍💻 Open in IDE** — Source paths shown in the dashboard open in the local IDE.
+- **🗂️ Test-cases catalog** — A project's test cases are searchable, filterable and paginated, with a tree view.
+- **🗄️ Automatic data retention** — A scheduled retention sweep, size caps on stored per-case payloads, and content-addressed payload dedup.
+- **📖 In-app API reference** — The API reference renders in the app, with a try-it-out console, code samples and each route's required role.
+- **⚡ Read paths** — Indexes for hot read paths and cascade targets, and trimmed project and run reads.
+
+### ⚠ Breaking changes
+
+- **app:** `GET /api/projects/:id/test-cases` now returns `{ items, total, limit, offset }` instead of a bare array, and accepts the `limit`, `offset`, `q`, `status`, `maxAgeDays`, `sort` and `dir` query parameters.
 
 ### Features
 
-* add "Open in IDE" integration for source files ([20a0c8b](https://github.com/PiwiTests/platform/commit/20a0c8bef2a70c4d300f3f686002096e9ac03071))
-* add execution-scoped AI diagnosis and source frames ([1054952](https://github.com/PiwiTests/platform/commit/10549529f6b763dbe268dbc5683ed399adb524af))
-* **app:** add step timing waterfall and per-category summary ([893a01a](https://github.com/PiwiTests/platform/commit/893a01abe9fe2b90d5b064804e410a32a44e3467))
-* **app:** cap stored per-case payload sizes at ingest ([093fafe](https://github.com/PiwiTests/platform/commit/093fafeef67e9b99c43220109778966d88d9fd0c))
-* **app:** expose test source and an execution-scoped diagnosis read ([302da73](https://github.com/PiwiTests/platform/commit/302da73807a802d543c4495941fee1969d889d37))
-* **app:** expose the failing call site and source line in healing results ([6f655dc](https://github.com/PiwiTests/platform/commit/6f655dcf9b905d93efa31081de9b5ca30cdff98f))
-* **app:** flag failure groups that have a locator fix available ([25aa98a](https://github.com/PiwiTests/platform/commit/25aa98af412da1231b35a5aead162b9067745bac))
-* **app:** nested ARIA tree view + switch to it with a trace loaded ([8ccd8b1](https://github.com/PiwiTests/platform/commit/8ccd8b19d546ac0398899af2125d9905a17ec6a2))
-* **app:** paginate, filter and revamp the project test-cases catalog ([77b1651](https://github.com/PiwiTests/platform/commit/77b1651117cefc870dc9437600a62c04807f27f7))
-* **app:** scheduled retention sweep ([c35b29d](https://github.com/PiwiTests/platform/commit/c35b29db44f8efa82ecdb783894f083d5a4dfca8))
-* **app:** show a prominent Your pick callout in the healing panel ([14bb853](https://github.com/PiwiTests/platform/commit/14bb85375b659fb25103941c2106f08bae517b0c))
-* **app:** surface user-picked locators and trace-viewer picking in healing panel ([c48933c](https://github.com/PiwiTests/platform/commit/c48933c38003ba3d030d057868d45390b47cfb55), [34932ed](https://github.com/PiwiTests/platform/commit/34932ed16b970b9237a5d8d646106d7cd941ada3))
-* **app:** thread and render the test-source call stack ([c531c4c](https://github.com/PiwiTests/platform/commit/c531c4c537372055fa30303cad21c2c4e68b6a62))
-* **app:** unify the healing ladder and detect when a locator is healed ([5df9f89](https://github.com/PiwiTests/platform/commit/5df9f896d7a822321a43de872839968716d261e3))
-* automatic data retention and storage efficiency ([ddf9ff4](https://github.com/PiwiTests/platform/commit/ddf9ff42fc32ee1cdcb946a842bf5f051bff8599))
-* **db:** add a test_source_frames column ([6b4dfe5](https://github.com/PiwiTests/platform/commit/6b4dfe534585af140d3180ed4f003d3d489c199e))
-* **db:** content-addressed case payload dedup ([fcf717b](https://github.com/PiwiTests/platform/commit/fcf717bc0071adc4d7da447b1882f567d651a405))
-* **demo:** parse the committed trace ZIP in-browser for the locator picker ([661383b](https://github.com/PiwiTests/platform/commit/661383b1347c1779d25a2c64eb01612e28d18cee))
-* enrich browser configs with context fields and merge browser card into CI/Env ([2c94ca9](https://github.com/PiwiTests/platform/commit/2c94ca9a986ee965f1eadee68701281908812e42))
-* interactive DOM snapshot locator picker with healing integration ([224d78d](https://github.com/PiwiTests/platform/commit/224d78df64ec292a7ab7e91e62b66b0535519aeb))
-* **reporter:** add failure-time locator picker with pickLocatorOnFailure ([06ef91b](https://github.com/PiwiTests/platform/commit/06ef91be5383871d571efd29361255b76e880ac1), [8459636](https://github.com/PiwiTests/platform/commit/8459636fe3470cd1ee167b81d855f90580fad194))
-* **reporter:** add locator picker from the failure pages ([c42bfba](https://github.com/PiwiTests/platform/commit/c42bfba0540caa606041bcbff69f7a307f961319))
-* **reporter:** capture the failing call stack as multi-frame test source ([d45160d](https://github.com/PiwiTests/platform/commit/d45160d74fdf3c94161746918b2f08ebe518fed0))
-* **reporter:** explain why a failure-time locator tool was skipped ([34f7d1e](https://github.com/PiwiTests/platform/commit/34f7d1e089690eedd7331045836c0745d22e1b59))
-* **reporter:** fire the locator picker on assertion failures too ([e09b13b](https://github.com/PiwiTests/platform/commit/e09b13b0ea2984d37b8c213dbfd6ca2e1ae4dcd9))
-* **reporter:** guide the locator picker with anchors, snapping and live match counts ([bfb3a43](https://github.com/PiwiTests/platform/commit/bfb3a431da9337125aae98b59b0c462a39efccfc))
-* **reporter:** open Playwright Inspector on failing page with inspectOnFailure ([9a8fd9c](https://github.com/PiwiTests/platform/commit/9a8fd9c6bbb8558654e5150f617aaf16d3c9568c), [a51bd46](https://github.com/PiwiTests/platform/commit/a51bd461413c16626d6c3a1c08ec834c7962d8d0))
-* **reporter:** syntax-highlight locators in the picker overlay ([d02966e](https://github.com/PiwiTests/platform/commit/d02966efb9bef734a636452565cf7425e3f986e5))
-* **snapshot:** render ARIA tree as nested inspector view with toggle ([0c11bc1](https://github.com/PiwiTests/platform/commit/0c11bc12ea61befb6aa383b4c49c36768c23bcf6))
-* **test-cases:** add searchable, filterable catalog with tree view ([3f8e08c](https://github.com/PiwiTests/platform/commit/3f8e08c3ed127300ab5ad7424668f5dbce9518ef))
-* **ui:** add a try-it-out console and code samples to the API docs ([5a62618](https://github.com/PiwiTests/platform/commit/5a62618c5c104ea12467b4c9142ae5e4b9b80acb))
-* **ui:** enrich the test run case steps tab ([e421557](https://github.com/PiwiTests/platform/commit/e421557f5b7177905e602f0c067c3d875918d3a0))
-* **ui:** fold the browser block into the CI / Env card on the run-case page ([8ae0299](https://github.com/PiwiTests/platform/commit/8ae029962bdda9c8940326fec2d8a4aabe856200))
-* **ui:** harden the snapshot picker and guide users to the target element ([05d6da3](https://github.com/PiwiTests/platform/commit/05d6da3a08539cf05a7d585e0583b56934b58c85))
-* **ui:** lead locator healing with the recommended fix and a one-line edit ([9dae910](https://github.com/PiwiTests/platform/commit/9dae910e14826cda96d66e09800e1984c42d89ff))
-* **ui:** note when one locator fix covers the whole cluster ([dff0f4c](https://github.com/PiwiTests/platform/commit/dff0f4c506c636d54ad28bedb80a41b864a4b3d1))
-* **ui:** open displayed source paths in the local IDE ([3f082fb](https://github.com/PiwiTests/platform/commit/3f082fb53960bf348294455624b1b4918690c874))
-* **ui:** rebuild the test-run-case page as a diagnosis-first flow ([d907435](https://github.com/PiwiTests/platform/commit/d90743532bcacf03c1b731334c74f864d23e2a24))
-* **ui:** render the API reference in-app instead of a CDN ([9814de6](https://github.com/PiwiTests/platform/commit/9814de670eea22ac7e2e6e33db1ea068b7b49775), [b7514a4](https://github.com/PiwiTests/platform/commit/b7514a448982bec70f0e59a7c5f1ffc9b6b49e3a))
-* **ui:** show each route's required role in the API docs ([f1cc963](https://github.com/PiwiTests/platform/commit/f1cc963ca4149bde17d3ffe52296d23e5d20c730))
+#### Locator picker
+- add an interactive DOM snapshot locator picker with healing integration ([224d78d](https://github.com/PiwiTests/platform/commit/224d78df64ec292a7ab7e91e62b66b0535519aeb))
+- **ui:** harden the snapshot picker and guide users to the target element ([05d6da3](https://github.com/PiwiTests/platform/commit/05d6da3a08539cf05a7d585e0583b56934b58c85))
+- **demo:** parse the committed trace ZIP in the browser for the locator picker ([661383b](https://github.com/PiwiTests/platform/commit/661383b1347c1779d25a2c64eb01612e28d18cee))
+- **reporter:** add a failure-time locator picker with `pickLocatorOnFailure` ([06ef91b](https://github.com/PiwiTests/platform/commit/06ef91be5383871d571efd29361255b76e880ac1), [8459636](https://github.com/PiwiTests/platform/commit/8459636fe3470cd1ee167b81d855f90580fad194))
+- **reporter:** add the locator picker, reachable from the failure pages ([c42bfba](https://github.com/PiwiTests/platform/commit/c42bfba0540caa606041bcbff69f7a307f961319))
+- **reporter:** fire the locator picker on assertion failures too ([e09b13b](https://github.com/PiwiTests/platform/commit/e09b13b0ea2984d37b8c213dbfd6ca2e1ae4dcd9))
+- **reporter:** guide the locator picker with anchors, snapping and live match counts ([bfb3a43](https://github.com/PiwiTests/platform/commit/bfb3a431da9337125aae98b59b0c462a39efccfc))
+- **reporter:** syntax-highlight locators in the picker overlay ([d02966e](https://github.com/PiwiTests/platform/commit/d02966efb9bef734a636452565cf7425e3f986e5))
+- **reporter:** explain why a failure-time locator tool was skipped ([34f7d1e](https://github.com/PiwiTests/platform/commit/34f7d1e089690eedd7331045836c0745d22e1b59))
+- **reporter:** open Playwright Inspector on the failing page with `inspectOnFailure` ([9a8fd9c](https://github.com/PiwiTests/platform/commit/9a8fd9c6bbb8558654e5150f617aaf16d3c9568c), [a51bd46](https://github.com/PiwiTests/platform/commit/a51bd461413c16626d6c3a1c08ec834c7962d8d0))
 
+#### Locator healing
+- **app:** unify the healing ladder and detect when a locator is healed ([5df9f89](https://github.com/PiwiTests/platform/commit/5df9f896d7a822321a43de872839968716d261e3))
+- **ui:** lead locator healing with the recommended fix and a one-line edit ([9dae910](https://github.com/PiwiTests/platform/commit/9dae910e14826cda96d66e09800e1984c42d89ff))
+- **app:** show a prominent Your pick callout in the healing panel ([14bb853](https://github.com/PiwiTests/platform/commit/14bb85375b659fb25103941c2106f08bae517b0c))
+- **app:** surface user-picked locators and trace-viewer picking in the healing panel ([c48933c](https://github.com/PiwiTests/platform/commit/c48933c38003ba3d030d057868d45390b47cfb55), [34932ed](https://github.com/PiwiTests/platform/commit/34932ed16b970b9237a5d8d646106d7cd941ada3))
+- **app:** expose the failing call site and source line in healing results ([6f655dc](https://github.com/PiwiTests/platform/commit/6f655dcf9b905d93efa31081de9b5ca30cdff98f))
+- **app:** flag failure groups that have a locator fix available ([25aa98a](https://github.com/PiwiTests/platform/commit/25aa98af412da1231b35a5aead162b9067745bac))
+- **ui:** note when one locator fix covers the whole cluster ([dff0f4c](https://github.com/PiwiTests/platform/commit/dff0f4c506c636d54ad28bedb80a41b864a4b3d1))
+
+#### Diagnosis-first test case page
+- **ui:** rebuild the test-run-case page as a diagnosis-first flow ([d907435](https://github.com/PiwiTests/platform/commit/d90743532bcacf03c1b731334c74f864d23e2a24))
+- add execution-scoped AI diagnosis and source frames ([1054952](https://github.com/PiwiTests/platform/commit/10549529f6b763dbe268dbc5683ed399adb524af))
+- **app:** expose the test source and an execution-scoped diagnosis read ([302da73](https://github.com/PiwiTests/platform/commit/302da73807a802d543c4495941fee1969d889d37))
+- **reporter:** capture the failing call stack as multi-frame test source ([d45160d](https://github.com/PiwiTests/platform/commit/d45160d74fdf3c94161746918b2f08ebe518fed0))
+- **app:** thread and render the test-source call stack ([c531c4c](https://github.com/PiwiTests/platform/commit/c531c4c537372055fa30303cad21c2c4e68b6a62))
+- **db:** add a `test_source_frames` column ([6b4dfe5](https://github.com/PiwiTests/platform/commit/6b4dfe534585af140d3180ed4f003d3d489c199e))
+- **app:** add a step timing waterfall and a per-category summary ([893a01a](https://github.com/PiwiTests/platform/commit/893a01abe9fe2b90d5b064804e410a32a44e3467))
+- **ui:** enrich the test run case's Steps tab ([e421557](https://github.com/PiwiTests/platform/commit/e421557f5b7177905e602f0c067c3d875918d3a0))
+- **app:** render the ARIA tree as a nested inspector view with a toggle, and switch to it when a trace is loaded ([8ccd8b1](https://github.com/PiwiTests/platform/commit/8ccd8b19d546ac0398899af2125d9905a17ec6a2), [0c11bc1](https://github.com/PiwiTests/platform/commit/0c11bc12ea61befb6aa383b4c49c36768c23bcf6))
+- **ui:** enrich browser configs with context fields and fold the browser block into the CI / Env card on the run-case page ([2c94ca9](https://github.com/PiwiTests/platform/commit/2c94ca9a986ee965f1eadee68701281908812e42), [8ae0299](https://github.com/PiwiTests/platform/commit/8ae029962bdda9c8940326fec2d8a4aabe856200))
+
+#### Open in IDE & test-cases catalog
+- **ui:** add an Open in IDE integration that opens the source paths the dashboard shows in the local IDE ([20a0c8b](https://github.com/PiwiTests/platform/commit/20a0c8bef2a70c4d300f3f686002096e9ac03071), [3f082fb](https://github.com/PiwiTests/platform/commit/3f082fb53960bf348294455624b1b4918690c874))
+- **app:** paginate, filter and revamp the project test-cases catalog, searchable with a tree view ([77b1651](https://github.com/PiwiTests/platform/commit/77b1651117cefc870dc9437600a62c04807f27f7), [3f8e08c](https://github.com/PiwiTests/platform/commit/3f8e08c3ed127300ab5ad7424668f5dbce9518ef))
+
+#### Retention & storage
+- add automatic data retention and storage efficiency ([ddf9ff4](https://github.com/PiwiTests/platform/commit/ddf9ff42fc32ee1cdcb946a842bf5f051bff8599))
+- **app:** add a scheduled retention sweep ([c35b29d](https://github.com/PiwiTests/platform/commit/c35b29db44f8efa82ecdb783894f083d5a4dfca8))
+- **app:** cap stored per-case payload sizes at ingest ([093fafe](https://github.com/PiwiTests/platform/commit/093fafeef67e9b99c43220109778966d88d9fd0c))
+- **db:** dedup case payloads by content address ([fcf717b](https://github.com/PiwiTests/platform/commit/fcf717bc0071adc4d7da447b1882f567d651a405))
+
+#### API docs
+- **ui:** render the API reference in the app instead of from a CDN ([9814de6](https://github.com/PiwiTests/platform/commit/9814de670eea22ac7e2e6e33db1ea068b7b49775), [b7514a4](https://github.com/PiwiTests/platform/commit/b7514a448982bec70f0e59a7c5f1ffc9b6b49e3a))
+- **ui:** add a try-it-out console and code samples to the API docs ([5a62618](https://github.com/PiwiTests/platform/commit/5a62618c5c104ea12467b4c9142ae5e4b9b80acb))
+- **ui:** show each route's required role in the API docs ([f1cc963](https://github.com/PiwiTests/platform/commit/f1cc963ca4149bde17d3ffe52296d23e5d20c730))
 
 ### Bug Fixes
 
-* apply UX audit fixes across the reporter, auth, and home page ([93081e2](https://github.com/PiwiTests/platform/commit/93081e2e0e3fcc215f54b1b94400680d58e50ed7))
-* **app:** make test-cases table full width and support choosing page size ([668e94a](https://github.com/PiwiTests/platform/commit/668e94a8966e79bd55b2e836744299193fbc99be))
-* **app:** persist locator picks against server-derived identity ([b43675b](https://github.com/PiwiTests/platform/commit/b43675b5543f6372a2cec58c302bf1a29d90c78d))
-* **app:** resolve payload-stored aria and test source in locator healing ([f90407a](https://github.com/PiwiTests/platform/commit/f90407a7d43792db34998889d33a67bc0f3aec9a))
-* capture backend logs for every request and load the plugin outside nitro builds ([145c254](https://github.com/PiwiTests/platform/commit/145c25489b5594511e45829eee91a850d82b947f))
-* **ci:** copy @piwitests/core workspace into the Docker builder stage ([7e21c44](https://github.com/PiwiTests/platform/commit/7e21c4446b29ff89b6e96d59ca11d4e42956b05d))
-* **db:** align failure_diagnoses unique indexes across dialects ([5441ece](https://github.com/PiwiTests/platform/commit/5441ece88bfc6273309cd3ce271b90f04c39cab2))
-* **db:** allow a null cluster on execution-scoped diagnoses ([1a259bd](https://github.com/PiwiTests/platform/commit/1a259bdea5152d1f31480311b249c59ee6d68a39))
-* **db:** enforce SQLite foreign keys and make cleanup dialect-safe ([d9f3073](https://github.com/PiwiTests/platform/commit/d9f3073bccf2c1dc3d149b479d3d098c576b0f53))
-* **demo:** render ARIA fallback so the locator picker works from failure pages/clusters ([f33180b](https://github.com/PiwiTests/platform/commit/f33180bd1c9ff5e06748f545653691049dddbd9a))
-* **demo:** split seed SQL on statement boundaries in seed-dev-from-demo ([1fe9ffa](https://github.com/PiwiTests/platform/commit/1fe9ffa3bcac1129d15d87c39f3435ad22822f6f))
-* **demo:** store test_runs_cases created_at in milliseconds in seed ([4265073](https://github.com/PiwiTests/platform/commit/42650733ab96c9e125d2664f4b7493575e33a601))
-* **docs:** fix docs rendering ([400c431](https://github.com/PiwiTests/platform/commit/400c431ee20c583297b92616e163f413637c74e5))
-* **reporter:** fix a typecheck failure in the git-stderr-suppression fix ([10cb5ba](https://github.com/PiwiTests/platform/commit/10cb5ba851168918c04ae39e9c7bd0609d5c0804))
-* **reporter:** improve locators list ([2e29a0d](https://github.com/PiwiTests/platform/commit/2e29a0d5ccd8d83a2bba191ffe71971f7bee2eb9))
-* **reporter:** point options.d.ts CI checks at the bundled dist entry ([d9bfe3c](https://github.com/PiwiTests/platform/commit/d9bfe3c1c446139f91acd197b4c4f86723c96dc3))
-* **ui:** avoid a hydration mismatch in TestCaseVerdictCard ([0636125](https://github.com/PiwiTests/platform/commit/0636125e4493e7e516ad92309374354ddd9242f9))
-* **ui:** correct verdict anchoring, timeout casing, AI running state and SSR time ([bd62b3c](https://github.com/PiwiTests/platform/commit/bd62b3c030d0729c3ff3ce1dfbee33d7a6ca75fa))
-* **ui:** dim worker timeline bars on hover with pure CSS ([9fbeabd](https://github.com/PiwiTests/platform/commit/9fbeabd032ed1b86c3a0b5ad0604c14d9927b8b7), [e49b737](https://github.com/PiwiTests/platform/commit/e49b737a48c5afb5657adbde2d14ce7845d1ed6f))
-* **ui:** make snapshot picker picks reliable and locator notes visible ([6bbfc88](https://github.com/PiwiTests/platform/commit/6bbfc88448114956f72a43f4fdc8ed46f055e869))
-* **ui:** sync the diagnosis-tab URL on the initial load ([38e35b6](https://github.com/PiwiTests/platform/commit/38e35b6129bd7bdf520dc499d8f1e16213696806))
+#### Locator picker & healing
+- **app:** persist locator picks against a server-derived identity ([b43675b](https://github.com/PiwiTests/platform/commit/b43675b5543f6372a2cec58c302bf1a29d90c78d))
+- **app:** resolve payload-stored ARIA and test source in locator healing ([f90407a](https://github.com/PiwiTests/platform/commit/f90407a7d43792db34998889d33a67bc0f3aec9a))
+- **ui:** make snapshot picker picks reliable and locator notes visible ([6bbfc88](https://github.com/PiwiTests/platform/commit/6bbfc88448114956f72a43f4fdc8ed46f055e869))
+- **reporter:** improve the locators list ([2e29a0d](https://github.com/PiwiTests/platform/commit/2e29a0d5ccd8d83a2bba191ffe71971f7bee2eb9))
+- **demo:** render the ARIA fallback so the locator picker works from failure pages and clusters ([f33180b](https://github.com/PiwiTests/platform/commit/f33180bd1c9ff5e06748f545653691049dddbd9a))
 
+#### Dashboard
+- **ui:** avoid a hydration mismatch in `TestCaseVerdictCard` ([0636125](https://github.com/PiwiTests/platform/commit/0636125e4493e7e516ad92309374354ddd9242f9))
+- **ui:** correct verdict anchoring, timeout casing, the AI running state and SSR time ([bd62b3c](https://github.com/PiwiTests/platform/commit/bd62b3c030d0729c3ff3ce1dfbee33d7a6ca75fa))
+- **ui:** sync the diagnosis-tab URL on the initial load ([38e35b6](https://github.com/PiwiTests/platform/commit/38e35b6129bd7bdf520dc499d8f1e16213696806))
+- **ui:** dim worker timeline bars on hover with pure CSS ([9fbeabd](https://github.com/PiwiTests/platform/commit/9fbeabd032ed1b86c3a0b5ad0604c14d9927b8b7), [e49b737](https://github.com/PiwiTests/platform/commit/e49b737a48c5afb5657adbde2d14ce7845d1ed6f))
+- **app:** make the test-cases table full width and support choosing the page size ([668e94a](https://github.com/PiwiTests/platform/commit/668e94a8966e79bd55b2e836744299193fbc99be))
+- apply UX audit fixes across the reporter, auth and home page ([93081e2](https://github.com/PiwiTests/platform/commit/93081e2e0e3fcc215f54b1b94400680d58e50ed7))
+
+#### Database & server
+- **db:** align the `failure_diagnoses` unique indexes across dialects ([5441ece](https://github.com/PiwiTests/platform/commit/5441ece88bfc6273309cd3ce271b90f04c39cab2))
+- **db:** allow a null cluster on execution-scoped diagnoses ([1a259bd](https://github.com/PiwiTests/platform/commit/1a259bdea5152d1f31480311b249c59ee6d68a39))
+- **db:** enforce SQLite foreign keys and make cleanup dialect-safe ([d9f3073](https://github.com/PiwiTests/platform/commit/d9f3073bccf2c1dc3d149b479d3d098c576b0f53))
+- capture backend logs for every request and load the plugin outside Nitro builds ([145c254](https://github.com/PiwiTests/platform/commit/145c25489b5594511e45829eee91a850d82b947f))
+
+#### Build, CI, docs & demo seed
+- **ci:** copy the `@piwitests/core` workspace into the Docker builder stage ([7e21c44](https://github.com/PiwiTests/platform/commit/7e21c4446b29ff89b6e96d59ca11d4e42956b05d))
+- **reporter:** fix a typecheck failure in the git-stderr-suppression fix ([10cb5ba](https://github.com/PiwiTests/platform/commit/10cb5ba851168918c04ae39e9c7bd0609d5c0804))
+- **reporter:** point the `options.d.ts` CI checks at the bundled dist entry ([d9bfe3c](https://github.com/PiwiTests/platform/commit/d9bfe3c1c446139f91acd197b4c4f86723c96dc3))
+- **docs:** fix docs rendering ([400c431](https://github.com/PiwiTests/platform/commit/400c431ee20c583297b92616e163f413637c74e5))
+- **demo:** split seed SQL on statement boundaries in `seed-dev-from-demo` ([1fe9ffa](https://github.com/PiwiTests/platform/commit/1fe9ffa3bcac1129d15d87c39f3435ad22822f6f))
+- **demo:** store `test_runs_cases.created_at` in milliseconds in the seed ([4265073](https://github.com/PiwiTests/platform/commit/42650733ab96c9e125d2664f4b7493575e33a601))
 
 ### Performance Improvements
 
-* **app:** trim project and run read paths ([c849230](https://github.com/PiwiTests/platform/commit/c8492305e1cc8ae8362cf6c99c31b91f7b698128))
-* **db:** add indexes for hot read paths and cascade targets ([679dac4](https://github.com/PiwiTests/platform/commit/679dac4a27ab31b33f5dfe0da9dd48323cd29253))
+- **app:** trim the project and run read paths ([c849230](https://github.com/PiwiTests/platform/commit/c8492305e1cc8ae8362cf6c99c31b91f7b698128))
+- **db:** add indexes for hot read paths and cascade targets ([679dac4](https://github.com/PiwiTests/platform/commit/679dac4a27ab31b33f5dfe0da9dd48323cd29253))
+
+<!-- notes:polished -->
 
 ## [0.12.0](https://github.com/PiwiTests/platform/compare/v0.11.0...v0.12.0) (2026-07-12)
 
+This release gives a failure more evidence to diagnose from: a visual diff and an environment diff against the last pass, sanitized DOM snapshots, the page state at test end and core web vitals, each shown as evidence and fed to the AI diagnosis, while locator healing proposes structural locators for renamed labels and headings.
+
+**Full diff:** [v0.11.0…v0.12.0](https://github.com/PiwiTests/platform/compare/v0.11.0...v0.12.0)
+
+### ✨ Highlights
+
+- **🖼️ Visual diff** — A failure's screenshot is compared with the last pass, shown in a viewer on test case and cluster evidence, and given to the AI diagnosis as an overlay and a metric.
+- **🌍 Environment diff** — Evidence cards and a diagnosis section compare the failing execution's environment with the last pass.
+- **🧬 DOM snapshots & page state** — Sanitized DOM snapshots rendered from stored trace blobs, and the page state captured at test end, appear as evidence cards and diagnosis sections.
+- **📊 Core web vitals** — The reporter captures LCP, CLS and INP, shown as tiles on the test case page and included in the diagnosis context.
+- **🩹 Healing renamed elements** — Renamed labels and headings heal with structural alternatives and stale-aware fixes.
+- **🔔 Browser notifications** — Browser notifications are fixed and can be configured.
 
 ### Features
 
-* add visual diff, environment diff, DOM snapshot, and page state capture ([ac14f3c](https://github.com/PiwiTests/platform/commit/ac14f3ca6690e4bcdd9732f60b9bbf93bd42dba2))
-* **ai:** add environment diff section comparing failing execution to last pass ([079e157](https://github.com/PiwiTests/platform/commit/079e157c5ae93ea9d04c12d46e08ab4ef309dfd3))
-* **ai:** add trace-derived DOM snapshot diagnosis section with context limit ([42e97d3](https://github.com/PiwiTests/platform/commit/42e97d39782d4550fa8beefca0a3fb4efe959013))
-* **ai:** attach visual diff overlay and metric to the diagnosis context ([a8d89d3](https://github.com/PiwiTests/platform/commit/a8d89d37778d38345a5533bf994388b5e76fb163))
-* **app:** add lazy visual diff endpoint comparing failure screenshot to last pass ([8920d66](https://github.com/PiwiTests/platform/commit/8920d6639d514038e694c22cfd29905095daa552))
-* **app:** expose environment diff endpoint and evidence cards ([2a6adc5](https://github.com/PiwiTests/platform/commit/2a6adc5dc28af1a9874fc4bbafac0188033ee57c))
-* **app:** heal renamed labels and headings with structural alternatives and stale-aware fixes ([e7ba663](https://github.com/PiwiTests/platform/commit/e7ba663567f3d1b6860d840892fa7c9d3b7ac83d))
-* **app:** ingest page state and add app state diagnosis section ([4d8c6a7](https://github.com/PiwiTests/platform/commit/4d8c6a709a330716fcc1246a0d0cddffda17cf4c))
-* **app:** render sanitized DOM snapshots from stored trace blobs ([239a74a](https://github.com/PiwiTests/platform/commit/239a74af50d2412ca0c6944c1636504bf3c8bb60))
-* **db:** add metadata json column to files table ([9cb83f9](https://github.com/PiwiTests/platform/commit/9cb83f93c89df2d4497c5a842de860824b0887e3))
-* **db:** add page state column to test run cases ([835f6aa](https://github.com/PiwiTests/platform/commit/835f6aaea62fbb8bae95398b6ba3921ed07adc51))
-* **reporter:** capture LCP, CLS and INP core web vitals ([7e6a31e](https://github.com/PiwiTests/platform/commit/7e6a31e572bb59601a4fdffa9063a0c91ca1b71b))
-* **reporter:** capture page state at test end ([281a3e8](https://github.com/PiwiTests/platform/commit/281a3e80b7ca89a572806d063b4e22a4949c8dd5))
-* **reporter:** structural locators for renamed elements ([82ac7c0](https://github.com/PiwiTests/platform/commit/82ac7c0a725e4f1dafd7e68d8c3b24eb4bede54c))
-* **ui:** add page state and DOM snapshot evidence cards ([2b4a0cf](https://github.com/PiwiTests/platform/commit/2b4a0cffe97df974fb623a4ed598116b4b777ab6))
-* **ui:** add visual diff viewer to test case and cluster evidence ([5f8a374](https://github.com/PiwiTests/platform/commit/5f8a374f24707e5ccb03e27a83789ddcf1976589))
-* **ui:** show LCP, CLS and INP tiles on the test case page ([2c037a6](https://github.com/PiwiTests/platform/commit/2c037a6561d4be6c76f0dffadd2150d72691f87f))
+#### Evidence capture
+- add visual diff, environment diff, DOM snapshot and page state capture ([ac14f3c](https://github.com/PiwiTests/platform/commit/ac14f3ca6690e4bcdd9732f60b9bbf93bd42dba2))
+- **db:** add a `metadata` JSON column to the `files` table ([9cb83f9](https://github.com/PiwiTests/platform/commit/9cb83f93c89df2d4497c5a842de860824b0887e3))
 
+#### Visual diff
+- **app:** add a lazy visual diff endpoint comparing the failure screenshot with the last pass ([8920d66](https://github.com/PiwiTests/platform/commit/8920d6639d514038e694c22cfd29905095daa552))
+- **ui:** add a visual diff viewer to test case and cluster evidence ([5f8a374](https://github.com/PiwiTests/platform/commit/5f8a374f24707e5ccb03e27a83789ddcf1976589))
+- **ai:** attach the visual diff overlay and metric to the diagnosis context ([a8d89d3](https://github.com/PiwiTests/platform/commit/a8d89d37778d38345a5533bf994388b5e76fb163))
+
+#### Environment diff
+- **app:** expose an environment diff endpoint and evidence cards ([2a6adc5](https://github.com/PiwiTests/platform/commit/2a6adc5dc28af1a9874fc4bbafac0188033ee57c))
+- **ai:** add an environment diff section comparing the failing execution with the last pass ([079e157](https://github.com/PiwiTests/platform/commit/079e157c5ae93ea9d04c12d46e08ab4ef309dfd3))
+
+#### DOM snapshots & page state
+- **app:** render sanitized DOM snapshots from stored trace blobs ([239a74a](https://github.com/PiwiTests/platform/commit/239a74af50d2412ca0c6944c1636504bf3c8bb60))
+- **ai:** add a trace-derived DOM snapshot section to the diagnosis, within a context limit ([42e97d3](https://github.com/PiwiTests/platform/commit/42e97d39782d4550fa8beefca0a3fb4efe959013))
+- **reporter:** capture the page state at test end ([281a3e8](https://github.com/PiwiTests/platform/commit/281a3e80b7ca89a572806d063b4e22a4949c8dd5))
+- **db:** add a page state column to test run cases ([835f6aa](https://github.com/PiwiTests/platform/commit/835f6aaea62fbb8bae95398b6ba3921ed07adc51))
+- **app:** ingest the page state and add an app state diagnosis section ([4d8c6a7](https://github.com/PiwiTests/platform/commit/4d8c6a709a330716fcc1246a0d0cddffda17cf4c))
+- **ui:** add page state and DOM snapshot evidence cards ([2b4a0cf](https://github.com/PiwiTests/platform/commit/2b4a0cffe97df974fb623a4ed598116b4b777ab6))
+
+#### Core web vitals
+- **reporter:** capture the LCP, CLS and INP core web vitals ([7e6a31e](https://github.com/PiwiTests/platform/commit/7e6a31e572bb59601a4fdffa9063a0c91ca1b71b))
+- **ui:** show LCP, CLS and INP tiles on the test case page ([2c037a6](https://github.com/PiwiTests/platform/commit/2c037a6561d4be6c76f0dffadd2150d72691f87f))
+
+#### Locator healing
+- **reporter:** add structural locators for renamed elements ([82ac7c0](https://github.com/PiwiTests/platform/commit/82ac7c0a725e4f1dafd7e68d8c3b24eb4bede54c))
+- **app:** heal renamed labels and headings with structural alternatives and stale-aware fixes ([e7ba663](https://github.com/PiwiTests/platform/commit/e7ba663567f3d1b6860d840892fa7c9d3b7ac83d))
 
 ### Bug Fixes
 
-* **ai:** read camelCase paint keys and include core web vitals in diagnosis context ([28c8a6e](https://github.com/PiwiTests/platform/commit/28c8a6eb734f5ff965551b04342ddf2d69369a2a))
-* **ai:** resolve screenshots stored as attachment rows with screenshot subtype ([22cd5f7](https://github.com/PiwiTests/platform/commit/22cd5f736f8878a00365acb497272fe2ef01994e))
-* **demo:** serve real trace, video, and screenshot evidence in the demo ([b7091e7](https://github.com/PiwiTests/platform/commit/b7091e7b244d84e3ed7a6ac335102b29e341f53e), [ecc2443](https://github.com/PiwiTests/platform/commit/ecc2443bd67abf13dae795db9ef00d10540e6d79))
-* **notifications:** fix browser notifications and make them configurable ([bc0bdcb](https://github.com/PiwiTests/platform/commit/bc0bdcbdafc68c74fe2be7bd80aab71d11340175), [e606d3e](https://github.com/PiwiTests/platform/commit/e606d3ee9f9297683ef32b0eb90097fbe089ddb4))
-* **notifications:** fix notif tests ([c6423d8](https://github.com/PiwiTests/platform/commit/c6423d8a64460797cb7a6181255150fbb10cdcc3), [976b169](https://github.com/PiwiTests/platform/commit/976b169a7f7abf35d6c6f81fa44b36b1a5d83b18))
+- **ai:** read camelCase paint keys and include the core web vitals in the diagnosis context ([28c8a6e](https://github.com/PiwiTests/platform/commit/28c8a6eb734f5ff965551b04342ddf2d69369a2a))
+- **ai:** resolve screenshots stored as attachment rows with the `screenshot` subtype ([22cd5f7](https://github.com/PiwiTests/platform/commit/22cd5f736f8878a00365acb497272fe2ef01994e))
+- **notifications:** fix browser notifications and make them configurable ([bc0bdcb](https://github.com/PiwiTests/platform/commit/bc0bdcbdafc68c74fe2be7bd80aab71d11340175), [e606d3e](https://github.com/PiwiTests/platform/commit/e606d3ee9f9297683ef32b0eb90097fbe089ddb4))
+- **notifications:** fix the notification tests ([c6423d8](https://github.com/PiwiTests/platform/commit/c6423d8a64460797cb7a6181255150fbb10cdcc3), [976b169](https://github.com/PiwiTests/platform/commit/976b169a7f7abf35d6c6f81fa44b36b1a5d83b18))
+- **demo:** serve real trace, video and screenshot evidence in the demo ([b7091e7](https://github.com/PiwiTests/platform/commit/b7091e7b244d84e3ed7a6ac335102b29e341f53e), [ecc2443](https://github.com/PiwiTests/platform/commit/ecc2443bd67abf13dae795db9ef00d10540e6d79))
+
+<!-- notes:polished -->
 
 ## [0.11.0](https://github.com/PiwiTests/platform/compare/v0.10.0...v0.11.0) (2026-07-11)
 
+This release brings together the changes of v0.9.0, v0.9.1 and v0.10.0, whose entries it repeats: the `piwiFixtures` capture fixtures, test videos as evidence, screenshots and a context preview for the AI diagnosis, flaky-test analysis per environment, failing-test context in alerts, and release-please versioning.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.10.0…v0.11.0](https://github.com/PiwiTests/platform/compare/v0.10.0...v0.11.0)
 
-* **reporter:** dashboardFixtures / extendDashboardFixtures (exported in 0.9.1) are removed. Import piwiFixtures / extendPiwiFixtures instead.
+### ✨ Highlights
+
+- **🧩 `piwiFixtures`** — The capture fixtures are now `piwiFixtures` and `extendPiwiFixtures`, with an exported `PiwiFixtures` type; the `dashboardFixtures` aliases are removed.
+- **🎬 Videos as evidence** — Test videos are surfaced as first-class evidence.
+- **🖼️ Screenshots for the AI** — Test screenshots are compressed server-side with `sharp` and sent to the AI model, and embedded in the HTML export.
+- **🤖 Diagnosis context you can see** — A coverage strip previews the evidence a diagnosis will send, a citation reveals what it cites on the page, and the settings show AI usage and test each model role's connection.
+- **🌍 Flaky analysis per environment** — Flaky-test analysis can be scoped to a single environment.
+- **🔔 Alerts with context** — Run and cluster alerts embed the context of the failing tests.
+- **🏷️ Versioning with release-please** — Versions and the changelog come from release-please, with the files as the source of truth, and a personal access token lets its tags trigger the publish workflows.
+- **👥 User management** — Account activation, display name editing and user creation work, the password is optional when adding a user, and the Members tab lists every user.
+
+### ⚠ Breaking changes
+
+- **reporter:** `dashboardFixtures` / `extendDashboardFixtures` (exported in 0.9.1) are removed. Import `piwiFixtures` / `extendPiwiFixtures` instead.
 
 ### Features
 
-* **app:** scope flaky-test analysis to a single environment ([6652de9](https://github.com/PiwiTests/platform/commit/6652de90fc6e179f879b79561e9055d5f53d5188), [812a956](https://github.com/PiwiTests/platform/commit/812a95654f91826f94816a0683b82f684da4f433))
-* **capture:** teardown race guard and web vitals stashing ([dd98d66](https://github.com/PiwiTests/platform/commit/dd98d662323eb0742410b6941c969310ebd0e41b))
-* **cluster:** global-view diagnosis layout ([b5c7ba9](https://github.com/PiwiTests/platform/commit/b5c7ba9052ac757216fb5f2bef650de7ae7a062f))
-* compress screenshots server-side via sharp before sending to AI ([3f3ed09](https://github.com/PiwiTests/platform/commit/3f3ed096857747c9b77981dc788276ff336b3fe4))
-* **demo:** enrich step events with hooks/fixtures and add wait-heavy scenario ([201f3da](https://github.com/PiwiTests/platform/commit/201f3da98b1c03cd9cff4f3fd0ac7c5ce5a24be6))
-* **demo:** enrich step events with hooks/fixtures and add wait-heavy… ([1fe644f](https://github.com/PiwiTests/platform/commit/1fe644fc029fa34bc64f5371dbc8d1859b2053cf))
-* **diagnosis:** context coverage strip and citation reveal-on-page ([67f5625](https://github.com/PiwiTests/platform/commit/67f56259b993689c72d5cc770a289e78736c2830))
-* **notifications:** embed failing-test context in run and cluster alerts ([6c4d8db](https://github.com/PiwiTests/platform/commit/6c4d8db9bffa42b7b182006c96b7e0c8f3e106d3), [a3777d5](https://github.com/PiwiTests/platform/commit/a3777d52d9240478410c92cf0f0008017f6122b2))
-* **release:** adopt release-please for file-authoritative versioning ([#215](https://github.com/PiwiTests/platform/issues/215)) ([8e7b7cb](https://github.com/PiwiTests/platform/commit/8e7b7cb094c3abb8d990cb0fc4e79421215ad560))
-* **reporter:** rename capture fixtures to piwiFixtures and export the PiwiFixtures type ([4e4569c](https://github.com/PiwiTests/platform/commit/4e4569c5b597034f76773146d82f53b7a0efb7be))
-* **reporter:** respect explicit `enabled` option ([4466da3](https://github.com/PiwiTests/platform/commit/4466da3766206a865fbd48ad0b904741e4c3f0e4))
-* send test screenshots to AI and embed in HTML export ([d4fa1fd](https://github.com/PiwiTests/platform/commit/d4fa1fddd8c0297cad1bf7e131fef3c1f33d2795), [22471d7](https://github.com/PiwiTests/platform/commit/22471d78d73799d190e0125b280db03ffda51b08))
-* **settings:** AI usage panel, per-role connection tests, form fixes ([b6419e2](https://github.com/PiwiTests/platform/commit/b6419e2c74464735962c37e444e9f8629ba0e4e8))
-* **ui:** add CollapsibleSectionCard and useFoldedState primitives ([29bf152](https://github.com/PiwiTests/platform/commit/29bf1521fa3690375e515af9978fb3f22a05b2b2))
-* **ui:** surface test videos as first-class evidence ([519b66c](https://github.com/PiwiTests/platform/commit/519b66ce61aa1a4c1031460ec2f6d19cb249d9a8), [3f11c51](https://github.com/PiwiTests/platform/commit/3f11c51c597a723a55ee8cc250470b31d16c12ad))
-* **users:** replace Global Access toggle with radio group in Project Access modal ([bf05f4b](https://github.com/PiwiTests/platform/commit/bf05f4bf38bbdcd85318ad45a4c15ce9a747bdce))
+#### Capture fixtures & evidence
+- **reporter:** rename the capture fixtures to `piwiFixtures` and export the `PiwiFixtures` type ([4e4569c](https://github.com/PiwiTests/platform/commit/4e4569c5b597034f76773146d82f53b7a0efb7be))
+- **capture:** guard against teardown races and stash web vitals ([dd98d66](https://github.com/PiwiTests/platform/commit/dd98d662323eb0742410b6941c969310ebd0e41b))
+- **reporter:** respect an explicit `enabled` option ([4466da3](https://github.com/PiwiTests/platform/commit/4466da3766206a865fbd48ad0b904741e4c3f0e4))
+- **ui:** surface test videos as first-class evidence ([519b66c](https://github.com/PiwiTests/platform/commit/519b66ce61aa1a4c1031460ec2f6d19cb249d9a8), [3f11c51](https://github.com/PiwiTests/platform/commit/3f11c51c597a723a55ee8cc250470b31d16c12ad))
 
+#### AI diagnosis
+- send test screenshots to AI and embed them in the HTML export ([d4fa1fd](https://github.com/PiwiTests/platform/commit/d4fa1fddd8c0297cad1bf7e131fef3c1f33d2795), [22471d7](https://github.com/PiwiTests/platform/commit/22471d78d73799d190e0125b280db03ffda51b08))
+- compress screenshots server-side with `sharp` before sending them to AI ([3f3ed09](https://github.com/PiwiTests/platform/commit/3f3ed096857747c9b77981dc788276ff336b3fe4))
+- **diagnosis:** add a context coverage strip, and reveal a citation on the page ([67f5625](https://github.com/PiwiTests/platform/commit/67f56259b993689c72d5cc770a289e78736c2830))
+- **cluster:** add a global-view layout for the cluster diagnosis ([b5c7ba9](https://github.com/PiwiTests/platform/commit/b5c7ba9052ac757216fb5f2bef650de7ae7a062f))
+- **settings:** add an AI usage panel and per-role connection tests, and fix the settings forms ([b6419e2](https://github.com/PiwiTests/platform/commit/b6419e2c74464735962c37e444e9f8629ba0e4e8))
+
+#### Flaky tests & alerts
+- **app:** scope flaky-test analysis to a single environment ([6652de9](https://github.com/PiwiTests/platform/commit/6652de90fc6e179f879b79561e9055d5f53d5188), [812a956](https://github.com/PiwiTests/platform/commit/812a95654f91826f94816a0683b82f684da4f433))
+- **notifications:** embed failing-test context in run and cluster alerts ([6c4d8db](https://github.com/PiwiTests/platform/commit/6c4d8db9bffa42b7b182006c96b7e0c8f3e106d3), [a3777d5](https://github.com/PiwiTests/platform/commit/a3777d52d9240478410c92cf0f0008017f6122b2))
+
+#### Users, UI, demo & releases
+- **users:** replace the Global Access toggle with a radio group in the Project Access modal ([bf05f4b](https://github.com/PiwiTests/platform/commit/bf05f4bf38bbdcd85318ad45a4c15ce9a747bdce))
+- **ui:** add the `CollapsibleSectionCard` and `useFoldedState` primitives ([29bf152](https://github.com/PiwiTests/platform/commit/29bf1521fa3690375e515af9978fb3f22a05b2b2))
+- **demo:** enrich step events with hooks and fixtures, and add a wait-heavy scenario ([201f3da](https://github.com/PiwiTests/platform/commit/201f3da98b1c03cd9cff4f3fd0ac7c5ce5a24be6), [1fe644f](https://github.com/PiwiTests/platform/commit/1fe644fc029fa34bc64f5371dbc8d1859b2053cf))
+- **release:** adopt release-please for file-authoritative versioning ([#215](https://github.com/PiwiTests/platform/issues/215)) ([8e7b7cb](https://github.com/PiwiTests/platform/commit/8e7b7cb094c3abb8d990cb0fc4e79421215ad560))
 
 ### Bug Fixes
 
-* account activation, display name editing, and user creation flow ([26c59e6](https://github.com/PiwiTests/platform/commit/26c59e67bf450d24cd0d1b4647a93f5a5a124582))
-* actually register Nitro's OpenAPI route in production builds ([094ec06](https://github.com/PiwiTests/platform/commit/094ec0674d90fd5f84537918711de1c096ed332d), [b898e49](https://github.com/PiwiTests/platform/commit/b898e498d70986b47e6db71bac81cfd5e737ef9c))
-* add waitForHydration before project link clicks and increase notification assertion timeouts ([a67b612](https://github.com/PiwiTests/platform/commit/a67b61242deb73caa8d60dd34d2cbb9bc9571f7e))
-* **ai:** provider correctness + token-efficiency for model calls ([2c6a8e0](https://github.com/PiwiTests/platform/commit/2c6a8e0144210ef444b2b6675c5d37cebb98f5d6), [9e290fe](https://github.com/PiwiTests/platform/commit/9e290fe850f37698b648b30bd4f16418353fa57e))
-* **api:** validate project/user IDs before inserting into project_assignments ([34fac99](https://github.com/PiwiTests/platform/commit/34fac998a54283c28cd0262a8ed36768ad46771b))
-* **app:** avoid SSR crash on execution pages with trace links ([83e1ed9](https://github.com/PiwiTests/platform/commit/83e1ed947d9fa2a45198d0a3612061a4270cd1e8))
-* **app:** retarget fixtures help links and mention locator healing in wizard ([5264fa5](https://github.com/PiwiTests/platform/commit/5264fa5375b3aff145ac23b70c00f002c8a3436f))
-* **app:** trace viewer base-path, blob caching, dedup, and Fault0 positioning ([63b2de7](https://github.com/PiwiTests/platform/commit/63b2de70b5bc63c0aecb6ea70f4148f948d0464e))
-* **app:** update get-started wizard fixture snippets to piwiFixtures ([1cc30de](https://github.com/PiwiTests/platform/commit/1cc30ded80cf0097e67dd20fc20bb42c97100ca5))
-* **ci:** use a PAT for release-please so tags trigger publish workflows ([36e0004](https://github.com/PiwiTests/platform/commit/36e0004d74131516d6167a48b02fda41bce4472c), [00e28a8](https://github.com/PiwiTests/platform/commit/00e28a8083b81e3c3bd7573d57f7c7198249bfd3))
-* **db:** make run-duration max and startTime comparison Postgres-safe ([900a359](https://github.com/PiwiTests/platform/commit/900a3594fd511e2c7246fdc1afb0b0fecc2afa54))
-* **db:** widen test_runs_cases.started_at to bigint on Postgres ([66f9b1b](https://github.com/PiwiTests/platform/commit/66f9b1b770497d8d3e442294eaba99720abdea3d))
-* **demo:** use 0-based step event offsets, remap to absolute time in … ([78a3dc9](https://github.com/PiwiTests/platform/commit/78a3dc9a4d854f7f385c1b02c3e6c25f351ac64e))
-* **demo:** use 0-based step event offsets, remap to absolute time in workerLoop ([05a784c](https://github.com/PiwiTests/platform/commit/05a784c6b89a3c3a542c5003a8bd0e1fe1f3d4ca))
-* generate OpenAPI spec during build hook, remove broken post-build script ([afc3519](https://github.com/PiwiTests/platform/commit/afc3519ee61f56a1a873f7a2e665d42d4ee640d2))
-* **insights:** wire up demo route and add empty state explanations ([5177544](https://github.com/PiwiTests/platform/commit/5177544967a079f4dc966d17027b84c706645c8b))
-* keep 4 side blocks on same rows as summary using row-span-2 ([bd2f0fb](https://github.com/PiwiTests/platform/commit/bd2f0fb15dfa2677d14755c8edc0c9b0a8a2fa23), [ccb8bea](https://github.com/PiwiTests/platform/commit/ccb8bea653b70a878063f876407d1a2f5a0cb761))
-* make password truly optional in add user form ([ba4d5dc](https://github.com/PiwiTests/platform/commit/ba4d5dc44f307de40025c49882a29597a4fe786a), [85317e7](https://github.com/PiwiTests/platform/commit/85317e76bfa4250e7d58040cdcda2baf3e0247ec))
-* **members:** show all users in Members tab and remove avatar ([87c2b54](https://github.com/PiwiTests/platform/commit/87c2b54fe0eb7c6a99ea9fe21ba38dbbc6d94a6c))
-* prerender /_openapi.json instead of generating it from handler meta ([c965030](https://github.com/PiwiTests/platform/commit/c9650300f556e528d8332aa27e02f114e2c539b6), [67711c6](https://github.com/PiwiTests/platform/commit/67711c615237488c31e2331c2097e8ae7e541cbf))
-* publish Docker image to phenx/piwitests-server on Docker Hub ([a32637b](https://github.com/PiwiTests/platform/commit/a32637b2329a2ca56626dc7fb65f51657141269e))
-* **reporter:** read serverUrl from inline reporter config in global setup ([e511482](https://github.com/PiwiTests/platform/commit/e511482b12953778f06c0e849be3e1f921388d70))
-* **reporter:** remove trailing comma in package.json exports (invalid JSON) ([47ad757](https://github.com/PiwiTests/platform/commit/47ad75738a5018303daaa32a658430f0dfa37557))
-* **reporter:** stop capture teardown races and restore web vitals and aria capture ([d38e444](https://github.com/PiwiTests/platform/commit/d38e44439611d31adfb42c4e02ffb733feddfdea))
-* resolve test suite failures ([8d47b5c](https://github.com/PiwiTests/platform/commit/8d47b5ce1ac19a9710bda668d66537f957732c8d))
-* single-row layout for 4 blocks — summary=4col, blocks=2col each ([94cdb0f](https://github.com/PiwiTests/platform/commit/94cdb0f27802cb1d3a93f1de63121f4e877c6938))
-* stop demo simulator from double-counting totalTests ([51641e0](https://github.com/PiwiTests/platform/commit/51641e003fee86b0752452c4641e038012545dc8))
-* **tests:** handle export default when requiring reporter in runner scripts ([32b758d](https://github.com/PiwiTests/platform/commit/32b758d274fae3e68edf94f56afb6d55cc142ed6))
-* **ui:** compact run header CI/Env & Source blocks and keep them on one row ([c0638e7](https://github.com/PiwiTests/platform/commit/c0638e721a8b19da796c827e1b965e6a7631b6a7))
-* **ui:** make trace viewer links base-path aware ([cf1ae5a](https://github.com/PiwiTests/platform/commit/cf1ae5a031c6a2581f9d7e36741473455ac10004))
+#### Trace viewer & capture fixtures
+- **app:** fix the trace viewer's base path, blob caching and de-duplication, and the docs' positioning against Fault0 ([63b2de7](https://github.com/PiwiTests/platform/commit/63b2de70b5bc63c0aecb6ea70f4148f948d0464e))
+- **ui:** make trace viewer links base-path aware ([cf1ae5a](https://github.com/PiwiTests/platform/commit/cf1ae5a031c6a2581f9d7e36741473455ac10004))
+- **app:** avoid an SSR crash on execution pages with trace links ([83e1ed9](https://github.com/PiwiTests/platform/commit/83e1ed947d9fa2a45198d0a3612061a4270cd1e8))
+- **reporter:** stop capture teardown races and restore web vitals and ARIA capture ([d38e444](https://github.com/PiwiTests/platform/commit/d38e44439611d31adfb42c4e02ffb733feddfdea))
+- **app:** update the get-started wizard's fixture snippets to `piwiFixtures` ([1cc30de](https://github.com/PiwiTests/platform/commit/1cc30ded80cf0097e67dd20fc20bb42c97100ca5))
+- **app:** retarget the fixtures help links and mention locator healing in the wizard ([5264fa5](https://github.com/PiwiTests/platform/commit/5264fa5375b3aff145ac23b70c00f002c8a3436f))
 
+#### Users & access
+- fix account activation, display name editing and the user creation flow ([26c59e6](https://github.com/PiwiTests/platform/commit/26c59e67bf450d24cd0d1b4647a93f5a5a124582))
+- make the password truly optional in the add-user form ([ba4d5dc](https://github.com/PiwiTests/platform/commit/ba4d5dc44f307de40025c49882a29597a4fe786a), [85317e7](https://github.com/PiwiTests/platform/commit/85317e76bfa4250e7d58040cdcda2baf3e0247ec))
+- **members:** show all users in the Members tab and remove the avatar ([87c2b54](https://github.com/PiwiTests/platform/commit/87c2b54fe0eb7c6a99ea9fe21ba38dbbc6d94a6c))
+- **api:** validate project and user IDs before inserting into `project_assignments` ([34fac99](https://github.com/PiwiTests/platform/commit/34fac998a54283c28cd0262a8ed36768ad46771b))
+
+#### OpenAPI
+- register Nitro's OpenAPI route in production builds ([094ec06](https://github.com/PiwiTests/platform/commit/094ec0674d90fd5f84537918711de1c096ed332d), [b898e49](https://github.com/PiwiTests/platform/commit/b898e498d70986b47e6db71bac81cfd5e737ef9c))
+- generate the OpenAPI spec during a build hook, and remove the broken post-build script ([afc3519](https://github.com/PiwiTests/platform/commit/afc3519ee61f56a1a873f7a2e665d42d4ee640d2))
+- prerender `/_openapi.json` instead of generating it from handler meta ([c965030](https://github.com/PiwiTests/platform/commit/c9650300f556e528d8332aa27e02f114e2c539b6), [67711c6](https://github.com/PiwiTests/platform/commit/67711c615237488c31e2331c2097e8ae7e541cbf))
+
+#### Database, reporter & AI
+- **db:** make the run-duration max and the `startTime` comparison Postgres-safe ([900a359](https://github.com/PiwiTests/platform/commit/900a3594fd511e2c7246fdc1afb0b0fecc2afa54))
+- **db:** widen `test_runs_cases.started_at` to `bigint` on Postgres ([66f9b1b](https://github.com/PiwiTests/platform/commit/66f9b1b770497d8d3e442294eaba99720abdea3d))
+- **reporter:** read `serverUrl` from the inline reporter config in global setup ([e511482](https://github.com/PiwiTests/platform/commit/e511482b12953778f06c0e849be3e1f921388d70))
+- **reporter:** remove a trailing comma in the `package.json` exports (invalid JSON) ([47ad757](https://github.com/PiwiTests/platform/commit/47ad75738a5018303daaa32a658430f0dfa37557))
+- **ai:** fix provider correctness and token efficiency for model calls ([2c6a8e0](https://github.com/PiwiTests/platform/commit/2c6a8e0144210ef444b2b6675c5d37cebb98f5d6), [9e290fe](https://github.com/PiwiTests/platform/commit/9e290fe850f37698b648b30bd4f16418353fa57e))
+
+#### Dashboard & demo
+- keep the four side blocks on the same rows as the summary with `row-span-2` ([bd2f0fb](https://github.com/PiwiTests/platform/commit/bd2f0fb15dfa2677d14755c8edc0c9b0a8a2fa23), [ccb8bea](https://github.com/PiwiTests/platform/commit/ccb8bea653b70a878063f876407d1a2f5a0cb761))
+- lay the four blocks out on a single row: four columns for the summary, two for each block ([94cdb0f](https://github.com/PiwiTests/platform/commit/94cdb0f27802cb1d3a93f1de63121f4e877c6938))
+- **ui:** compact the run header's CI/Env and Source blocks and keep them on one row ([c0638e7](https://github.com/PiwiTests/platform/commit/c0638e721a8b19da796c827e1b965e6a7631b6a7))
+- **insights:** wire up the demo route and add empty-state explanations ([5177544](https://github.com/PiwiTests/platform/commit/5177544967a079f4dc966d17027b84c706645c8b))
+- stop the demo simulator double-counting `totalTests` ([51641e0](https://github.com/PiwiTests/platform/commit/51641e003fee86b0752452c4641e038012545dc8))
+- **demo:** use 0-based step event offsets, remapped to absolute time in `workerLoop` ([05a784c](https://github.com/PiwiTests/platform/commit/05a784c6b89a3c3a542c5003a8bd0e1fe1f3d4ca), [78a3dc9](https://github.com/PiwiTests/platform/commit/78a3dc9a4d854f7f385c1b02c3e6c25f351ac64e))
+
+#### Releases & tests
+- **ci:** use a personal access token for release-please so its tags trigger the publish workflows ([36e0004](https://github.com/PiwiTests/platform/commit/36e0004d74131516d6167a48b02fda41bce4472c), [00e28a8](https://github.com/PiwiTests/platform/commit/00e28a8083b81e3c3bd7573d57f7c7198249bfd3))
+- publish the Docker image to `phenx/piwitests-server` on Docker Hub ([a32637b](https://github.com/PiwiTests/platform/commit/a32637b2329a2ca56626dc7fb65f51657141269e))
+- add `waitForHydration` before project link clicks and increase the notification assertion timeouts ([a67b612](https://github.com/PiwiTests/platform/commit/a67b61242deb73caa8d60dd34d2cbb9bc9571f7e))
+- **tests:** handle `export default` when requiring the reporter in runner scripts ([32b758d](https://github.com/PiwiTests/platform/commit/32b758d274fae3e68edf94f56afb6d55cc142ed6))
+- resolve test suite failures ([8d47b5c](https://github.com/PiwiTests/platform/commit/8d47b5ce1ac19a9710bda668d66537f957732c8d))
 
 ### Performance Improvements
 
-* **app:** cache content-addressed trace blobs and bound resource fetches ([6bb8678](https://github.com/PiwiTests/platform/commit/6bb8678fd575a92ca9a4d0f6042a2f779b9859b4))
-
+- **app:** cache content-addressed trace blobs and bound resource fetches ([6bb8678](https://github.com/PiwiTests/platform/commit/6bb8678fd575a92ca9a4d0f6042a2f779b9859b4))
 
 ### Reverts
 
-* restore playwright.config.ts to original state ([0f39090](https://github.com/PiwiTests/platform/commit/0f39090e254be5f580171a4d4527cbca12302d42))
-
+- restore `playwright.config.ts` to its original state ([0f39090](https://github.com/PiwiTests/platform/commit/0f39090e254be5f580171a4d4527cbca12302d42))
 
 ### Code Refactoring
 
-* **reporter:** drop the deprecated dashboardFixtures aliases ([8a90bbe](https://github.com/PiwiTests/platform/commit/8a90bbe2b82378ffd4ddb1bf44c34270ff8c5028))
+- **reporter:** drop the deprecated `dashboardFixtures` aliases ([8a90bbe](https://github.com/PiwiTests/platform/commit/8a90bbe2b82378ffd4ddb1bf44c34270ff8c5028))
+
+<!-- notes:polished -->
 
 ## [0.10.0](https://github.com/PiwiTests/platform/compare/v0.9.1...v0.10.0) (2026-07-11)
 
+This version's tag was never published: its changes shipped with v0.11.0. It renames the capture fixtures to `piwiFixtures`, shows test videos as evidence, scopes flaky-test analysis to one environment, puts the failing tests' context in run and cluster alerts, and fixes the trace viewer behind a base path.
 
-### ⚠ BREAKING CHANGES
+**Full diff:** [v0.9.1…v0.10.0](https://github.com/PiwiTests/platform/compare/v0.9.1...v0.10.0)
 
-* **reporter:** dashboardFixtures / extendDashboardFixtures (exported in 0.9.1) are removed. Import piwiFixtures / extendPiwiFixtures instead.
+### ✨ Highlights
+
+- **🧩 `piwiFixtures`** — The capture fixtures are now `piwiFixtures` and `extendPiwiFixtures`, with an exported `PiwiFixtures` type; the `dashboardFixtures` aliases are removed.
+- **🎬 Videos as evidence** — Test videos are surfaced as first-class evidence.
+- **🌍 Flaky analysis per environment** — Flaky-test analysis can be scoped to a single environment.
+- **🔔 Alerts with context** — Run and cluster alerts embed the context of the failing tests.
+- **🧵 Trace viewer fixes** — Trace viewer links follow the base path, execution pages with trace links no longer crash during SSR, and content-addressed trace blobs are cached.
+
+### ⚠ Breaking changes
+
+- **reporter:** `dashboardFixtures` / `extendDashboardFixtures` (exported in 0.9.1) are removed. Import `piwiFixtures` / `extendPiwiFixtures` instead.
 
 ### Features
 
-* **app:** scope flaky-test analysis to a single environment ([6652de9](https://github.com/PiwiTests/platform/commit/6652de90fc6e179f879b79561e9055d5f53d5188), [812a956](https://github.com/PiwiTests/platform/commit/812a95654f91826f94816a0683b82f684da4f433))
-* **capture:** teardown race guard and web vitals stashing ([dd98d66](https://github.com/PiwiTests/platform/commit/dd98d662323eb0742410b6941c969310ebd0e41b))
-* **notifications:** embed failing-test context in run and cluster alerts ([6c4d8db](https://github.com/PiwiTests/platform/commit/6c4d8db9bffa42b7b182006c96b7e0c8f3e106d3), [a3777d5](https://github.com/PiwiTests/platform/commit/a3777d52d9240478410c92cf0f0008017f6122b2))
-* **reporter:** rename capture fixtures to piwiFixtures and export the PiwiFixtures type ([4e4569c](https://github.com/PiwiTests/platform/commit/4e4569c5b597034f76773146d82f53b7a0efb7be))
-* **ui:** surface test videos as first-class evidence ([519b66c](https://github.com/PiwiTests/platform/commit/519b66ce61aa1a4c1031460ec2f6d19cb249d9a8), [3f11c51](https://github.com/PiwiTests/platform/commit/3f11c51c597a723a55ee8cc250470b31d16c12ad))
+#### Capture fixtures
+- **reporter:** rename the capture fixtures to `piwiFixtures` and export the `PiwiFixtures` type ([4e4569c](https://github.com/PiwiTests/platform/commit/4e4569c5b597034f76773146d82f53b7a0efb7be))
+- **capture:** guard against teardown races and stash web vitals ([dd98d66](https://github.com/PiwiTests/platform/commit/dd98d662323eb0742410b6941c969310ebd0e41b))
 
+#### Evidence, flaky tests & alerts
+- **ui:** surface test videos as first-class evidence ([519b66c](https://github.com/PiwiTests/platform/commit/519b66ce61aa1a4c1031460ec2f6d19cb249d9a8), [3f11c51](https://github.com/PiwiTests/platform/commit/3f11c51c597a723a55ee8cc250470b31d16c12ad))
+- **app:** scope flaky-test analysis to a single environment ([6652de9](https://github.com/PiwiTests/platform/commit/6652de90fc6e179f879b79561e9055d5f53d5188), [812a956](https://github.com/PiwiTests/platform/commit/812a95654f91826f94816a0683b82f684da4f433))
+- **notifications:** embed failing-test context in run and cluster alerts ([6c4d8db](https://github.com/PiwiTests/platform/commit/6c4d8db9bffa42b7b182006c96b7e0c8f3e106d3), [a3777d5](https://github.com/PiwiTests/platform/commit/a3777d52d9240478410c92cf0f0008017f6122b2))
 
 ### Bug Fixes
 
-* **app:** avoid SSR crash on execution pages with trace links ([83e1ed9](https://github.com/PiwiTests/platform/commit/83e1ed947d9fa2a45198d0a3612061a4270cd1e8))
-* **app:** retarget fixtures help links and mention locator healing in wizard ([5264fa5](https://github.com/PiwiTests/platform/commit/5264fa5375b3aff145ac23b70c00f002c8a3436f))
-* **app:** trace viewer base-path, blob caching, dedup, and Fault0 positioning ([63b2de7](https://github.com/PiwiTests/platform/commit/63b2de70b5bc63c0aecb6ea70f4148f948d0464e))
-* **app:** update get-started wizard fixture snippets to piwiFixtures ([1cc30de](https://github.com/PiwiTests/platform/commit/1cc30ded80cf0097e67dd20fc20bb42c97100ca5))
-* **reporter:** stop capture teardown races and restore web vitals and aria capture ([d38e444](https://github.com/PiwiTests/platform/commit/d38e44439611d31adfb42c4e02ffb733feddfdea))
-* **ui:** compact run header CI/Env & Source blocks and keep them on one row ([c0638e7](https://github.com/PiwiTests/platform/commit/c0638e721a8b19da796c827e1b965e6a7631b6a7))
-* **ui:** make trace viewer links base-path aware ([cf1ae5a](https://github.com/PiwiTests/platform/commit/cf1ae5a031c6a2581f9d7e36741473455ac10004))
-
+- **app:** fix the trace viewer's base path, blob caching and de-duplication, and the docs' positioning against Fault0 ([63b2de7](https://github.com/PiwiTests/platform/commit/63b2de70b5bc63c0aecb6ea70f4148f948d0464e))
+- **ui:** make trace viewer links base-path aware ([cf1ae5a](https://github.com/PiwiTests/platform/commit/cf1ae5a031c6a2581f9d7e36741473455ac10004))
+- **app:** avoid an SSR crash on execution pages with trace links ([83e1ed9](https://github.com/PiwiTests/platform/commit/83e1ed947d9fa2a45198d0a3612061a4270cd1e8))
+- **reporter:** stop capture teardown races and restore web vitals and ARIA capture ([d38e444](https://github.com/PiwiTests/platform/commit/d38e44439611d31adfb42c4e02ffb733feddfdea))
+- **app:** update the get-started wizard's fixture snippets to `piwiFixtures` ([1cc30de](https://github.com/PiwiTests/platform/commit/1cc30ded80cf0097e67dd20fc20bb42c97100ca5))
+- **app:** retarget the fixtures help links and mention locator healing in the wizard ([5264fa5](https://github.com/PiwiTests/platform/commit/5264fa5375b3aff145ac23b70c00f002c8a3436f))
+- **ui:** compact the run header's CI/Env and Source blocks and keep them on one row ([c0638e7](https://github.com/PiwiTests/platform/commit/c0638e721a8b19da796c827e1b965e6a7631b6a7))
 
 ### Performance Improvements
 
-* **app:** cache content-addressed trace blobs and bound resource fetches ([6bb8678](https://github.com/PiwiTests/platform/commit/6bb8678fd575a92ca9a4d0f6042a2f779b9859b4))
-
+- **app:** cache content-addressed trace blobs and bound resource fetches ([6bb8678](https://github.com/PiwiTests/platform/commit/6bb8678fd575a92ca9a4d0f6042a2f779b9859b4))
 
 ### Code Refactoring
 
-* **reporter:** drop the deprecated dashboardFixtures aliases ([8a90bbe](https://github.com/PiwiTests/platform/commit/8a90bbe2b82378ffd4ddb1bf44c34270ff8c5028))
+- **reporter:** drop the deprecated `dashboardFixtures` aliases ([8a90bbe](https://github.com/PiwiTests/platform/commit/8a90bbe2b82378ffd4ddb1bf44c34270ff8c5028))
+
+<!-- notes:polished -->
 
 ## [0.9.1](https://github.com/PiwiTests/platform/compare/v0.9.0...v0.9.1) (2026-07-09)
 
+A patch release that lets the tags release-please creates trigger the publish workflows.
+
+**Full diff:** [v0.9.0…v0.9.1](https://github.com/PiwiTests/platform/compare/v0.9.0...v0.9.1)
 
 ### Bug Fixes
 
-* **ci:** use a PAT for release-please so tags trigger publish workflows ([36e0004](https://github.com/PiwiTests/platform/commit/36e0004d74131516d6167a48b02fda41bce4472c), [00e28a8](https://github.com/PiwiTests/platform/commit/00e28a8083b81e3c3bd7573d57f7c7198249bfd3))
+- **ci:** use a personal access token for release-please so its tags trigger the publish workflows ([36e0004](https://github.com/PiwiTests/platform/commit/36e0004d74131516d6167a48b02fda41bce4472c), [00e28a8](https://github.com/PiwiTests/platform/commit/00e28a8083b81e3c3bd7573d57f7c7198249bfd3))
+
+<!-- notes:polished -->
 
 ## [0.9.0](https://github.com/PiwiTests/platform/compare/v0.8.0...v0.9.0) (2026-07-09)
 
+The first release cut by release-please sends test screenshots to the AI diagnosis, previews the context a diagnosis will read, adds an AI usage panel to the settings, and fixes user management, the OpenAPI route in production builds and Postgres compatibility.
+
+**Full diff:** [v0.8.0…v0.9.0](https://github.com/PiwiTests/platform/compare/v0.8.0...v0.9.0)
+
+### ✨ Highlights
+
+- **🏷️ Versioning with release-please** — Versions and the changelog come from release-please, with the files as the source of truth; this is the first release it cut.
+- **🖼️ Screenshots for the AI** — Test screenshots are compressed server-side with `sharp` and sent to the AI model, and embedded in the HTML export.
+- **🤖 Diagnosis context you can see** — A coverage strip previews the evidence a diagnosis will send, a citation reveals what it cites on the page, and a cluster's diagnosis gets a global-view layout.
+- **⚙️ AI settings** — An AI usage panel and a connection test for each model role.
+- **👥 User management** — Account activation, display name editing and user creation work, the password is optional when adding a user, the Members tab lists every user, and project access uses a radio group for global access.
+- **📖 OpenAPI in production** — Nitro's OpenAPI route is registered in production builds, and `/_openapi.json` is prerendered.
+- **🐘 Postgres fixes** — Run-duration queries are Postgres-safe, and `test_runs_cases.started_at` is a `bigint`.
+
 ### Features
 
-* **cluster:** global-view diagnosis layout ([b5c7ba9](https://github.com/PiwiTests/platform/commit/b5c7ba9052ac757216fb5f2bef650de7ae7a062f))
-* compress screenshots server-side via sharp before sending to AI ([3f3ed09](https://github.com/PiwiTests/platform/commit/3f3ed096857747c9b77981dc788276ff336b3fe4))
-* **demo:** enrich step events with hooks/fixtures and add wait-heavy scenario ([201f3da](https://github.com/PiwiTests/platform/commit/201f3da98b1c03cd9cff4f3fd0ac7c5ce5a24be6))
-* **diagnosis:** context coverage strip and citation reveal-on-page ([67f5625](https://github.com/PiwiTests/platform/commit/67f56259b993689c72d5cc770a289e78736c2830))
-* **release:** adopt release-please for file-authoritative versioning ([#215](https://github.com/PiwiTests/platform/issues/215)) ([8e7b7cb](https://github.com/PiwiTests/platform/commit/8e7b7cb094c3abb8d990cb0fc4e79421215ad560))
-* **reporter:** respect explicit `enabled` option ([4466da3](https://github.com/PiwiTests/platform/commit/4466da3766206a865fbd48ad0b904741e4c3f0e4))
-* send test screenshots to AI and embed in HTML export ([d4fa1fd](https://github.com/PiwiTests/platform/commit/d4fa1fddd8c0297cad1bf7e131fef3c1f33d2795))
-* **settings:** AI usage panel, per-role connection tests, form fixes ([b6419e2](https://github.com/PiwiTests/platform/commit/b6419e2c74464735962c37e444e9f8629ba0e4e8))
-* **ui:** add CollapsibleSectionCard and useFoldedState primitives ([29bf152](https://github.com/PiwiTests/platform/commit/29bf1521fa3690375e515af9978fb3f22a05b2b2))
-* **users:** replace Global Access toggle with radio group in Project Access modal ([bf05f4b](https://github.com/PiwiTests/platform/commit/bf05f4bf38bbdcd85318ad45a4c15ce9a747bdce))
+#### AI diagnosis
+- send test screenshots to AI and embed them in the HTML export ([d4fa1fd](https://github.com/PiwiTests/platform/commit/d4fa1fddd8c0297cad1bf7e131fef3c1f33d2795))
+- compress screenshots server-side with `sharp` before sending them to AI ([3f3ed09](https://github.com/PiwiTests/platform/commit/3f3ed096857747c9b77981dc788276ff336b3fe4))
+- **diagnosis:** add a context coverage strip, and reveal a citation on the page ([67f5625](https://github.com/PiwiTests/platform/commit/67f56259b993689c72d5cc770a289e78736c2830))
+- **cluster:** add a global-view layout for the cluster diagnosis ([b5c7ba9](https://github.com/PiwiTests/platform/commit/b5c7ba9052ac757216fb5f2bef650de7ae7a062f))
+- **settings:** add an AI usage panel and per-role connection tests, and fix the settings forms ([b6419e2](https://github.com/PiwiTests/platform/commit/b6419e2c74464735962c37e444e9f8629ba0e4e8))
+
+#### Users, UI, demo & releases
+- **users:** replace the Global Access toggle with a radio group in the Project Access modal ([bf05f4b](https://github.com/PiwiTests/platform/commit/bf05f4bf38bbdcd85318ad45a4c15ce9a747bdce))
+- **ui:** add the `CollapsibleSectionCard` and `useFoldedState` primitives ([29bf152](https://github.com/PiwiTests/platform/commit/29bf1521fa3690375e515af9978fb3f22a05b2b2))
+- **reporter:** respect an explicit `enabled` option ([4466da3](https://github.com/PiwiTests/platform/commit/4466da3766206a865fbd48ad0b904741e4c3f0e4))
+- **demo:** enrich step events with hooks and fixtures, and add a wait-heavy scenario ([201f3da](https://github.com/PiwiTests/platform/commit/201f3da98b1c03cd9cff4f3fd0ac7c5ce5a24be6))
+- **release:** adopt release-please for file-authoritative versioning ([#215](https://github.com/PiwiTests/platform/issues/215)) ([8e7b7cb](https://github.com/PiwiTests/platform/commit/8e7b7cb094c3abb8d990cb0fc4e79421215ad560))
 
 ### Bug Fixes
 
-* account activation, display name editing, and user creation flow ([26c59e6](https://github.com/PiwiTests/platform/commit/26c59e67bf450d24cd0d1b4647a93f5a5a124582))
-* actually register Nitro's OpenAPI route in production builds ([094ec06](https://github.com/PiwiTests/platform/commit/094ec0674d90fd5f84537918711de1c096ed332d))
-* add waitForHydration before project link clicks and increase notification assertion timeouts ([a67b612](https://github.com/PiwiTests/platform/commit/a67b61242deb73caa8d60dd34d2cbb9bc9571f7e))
-* **ai:** provider correctness + token-efficiency for model calls ([2c6a8e0](https://github.com/PiwiTests/platform/commit/2c6a8e0144210ef444b2b6675c5d37cebb98f5d6))
-* **api:** validate project/user IDs before inserting into project_assignments ([34fac99](https://github.com/PiwiTests/platform/commit/34fac998a54283c28cd0262a8ed36768ad46771b))
-* **db:** make run-duration max and startTime comparison Postgres-safe ([900a359](https://github.com/PiwiTests/platform/commit/900a3594fd511e2c7246fdc1afb0b0fecc2afa54))
-* **db:** widen test_runs_cases.started_at to bigint on Postgres ([66f9b1b](https://github.com/PiwiTests/platform/commit/66f9b1b770497d8d3e442294eaba99720abdea3d))
-* **demo:** use 0-based step event offsets, remap to absolute time in workerLoop ([05a784c](https://github.com/PiwiTests/platform/commit/05a784c6b89a3c3a542c5003a8bd0e1fe1f3d4ca))
-* generate OpenAPI spec during build hook, remove broken post-build script ([afc3519](https://github.com/PiwiTests/platform/commit/afc3519ee61f56a1a873f7a2e665d42d4ee640d2))
-* **insights:** wire up demo route and add empty state explanations ([5177544](https://github.com/PiwiTests/platform/commit/5177544967a079f4dc966d17027b84c706645c8b))
-* keep 4 side blocks on same rows as summary using row-span-2 ([bd2f0fb](https://github.com/PiwiTests/platform/commit/bd2f0fb15dfa2677d14755c8edc0c9b0a8a2fa23))
-* make password truly optional in add user form ([ba4d5dc](https://github.com/PiwiTests/platform/commit/ba4d5dc44f307de40025c49882a29597a4fe786a))
-* **members:** show all users in Members tab and remove avatar ([87c2b54](https://github.com/PiwiTests/platform/commit/87c2b54fe0eb7c6a99ea9fe21ba38dbbc6d94a6c))
-* prerender /_openapi.json instead of generating it from handler meta ([c965030](https://github.com/PiwiTests/platform/commit/c9650300f556e528d8332aa27e02f114e2c539b6))
-* publish Docker image to phenx/piwitests-server on Docker Hub ([a32637b](https://github.com/PiwiTests/platform/commit/a32637b2329a2ca56626dc7fb65f51657141269e))
-* **reporter:** read serverUrl from inline reporter config in global setup ([e511482](https://github.com/PiwiTests/platform/commit/e511482b12953778f06c0e849be3e1f921388d70))
-* **reporter:** remove trailing comma in package.json exports (invalid JSON) ([47ad757](https://github.com/PiwiTests/platform/commit/47ad75738a5018303daaa32a658430f0dfa37557))
-* resolve test suite failures ([8d47b5c](https://github.com/PiwiTests/platform/commit/8d47b5ce1ac19a9710bda668d66537f957732c8d))
-* single-row layout for 4 blocks — summary=4col, blocks=2col each ([94cdb0f](https://github.com/PiwiTests/platform/commit/94cdb0f27802cb1d3a93f1de63121f4e877c6938))
-* stop demo simulator from double-counting totalTests ([51641e0](https://github.com/PiwiTests/platform/commit/51641e003fee86b0752452c4641e038012545dc8))
-* **tests:** handle export default when requiring reporter in runner scripts ([32b758d](https://github.com/PiwiTests/platform/commit/32b758d274fae3e68edf94f56afb6d55cc142ed6))
+#### Users & access
+- fix account activation, display name editing and the user creation flow ([26c59e6](https://github.com/PiwiTests/platform/commit/26c59e67bf450d24cd0d1b4647a93f5a5a124582))
+- make the password truly optional in the add-user form ([ba4d5dc](https://github.com/PiwiTests/platform/commit/ba4d5dc44f307de40025c49882a29597a4fe786a))
+- **members:** show all users in the Members tab and remove the avatar ([87c2b54](https://github.com/PiwiTests/platform/commit/87c2b54fe0eb7c6a99ea9fe21ba38dbbc6d94a6c))
+- **api:** validate project and user IDs before inserting into `project_assignments` ([34fac99](https://github.com/PiwiTests/platform/commit/34fac998a54283c28cd0262a8ed36768ad46771b))
+
+#### OpenAPI
+- register Nitro's OpenAPI route in production builds ([094ec06](https://github.com/PiwiTests/platform/commit/094ec0674d90fd5f84537918711de1c096ed332d))
+- generate the OpenAPI spec during a build hook, and remove the broken post-build script ([afc3519](https://github.com/PiwiTests/platform/commit/afc3519ee61f56a1a873f7a2e665d42d4ee640d2))
+- prerender `/_openapi.json` instead of generating it from handler meta ([c965030](https://github.com/PiwiTests/platform/commit/c9650300f556e528d8332aa27e02f114e2c539b6))
+
+#### Database, reporter & AI
+- **db:** make the run-duration max and the `startTime` comparison Postgres-safe ([900a359](https://github.com/PiwiTests/platform/commit/900a3594fd511e2c7246fdc1afb0b0fecc2afa54))
+- **db:** widen `test_runs_cases.started_at` to `bigint` on Postgres ([66f9b1b](https://github.com/PiwiTests/platform/commit/66f9b1b770497d8d3e442294eaba99720abdea3d))
+- **reporter:** read `serverUrl` from the inline reporter config in global setup ([e511482](https://github.com/PiwiTests/platform/commit/e511482b12953778f06c0e849be3e1f921388d70))
+- **reporter:** remove a trailing comma in the `package.json` exports (invalid JSON) ([47ad757](https://github.com/PiwiTests/platform/commit/47ad75738a5018303daaa32a658430f0dfa37557))
+- **ai:** fix provider correctness and token efficiency for model calls ([2c6a8e0](https://github.com/PiwiTests/platform/commit/2c6a8e0144210ef444b2b6675c5d37cebb98f5d6))
+
+#### Dashboard & demo
+- keep the four side blocks on the same rows as the summary with `row-span-2` ([bd2f0fb](https://github.com/PiwiTests/platform/commit/bd2f0fb15dfa2677d14755c8edc0c9b0a8a2fa23))
+- lay the four blocks out on a single row: four columns for the summary, two for each block ([94cdb0f](https://github.com/PiwiTests/platform/commit/94cdb0f27802cb1d3a93f1de63121f4e877c6938))
+- **insights:** wire up the demo route and add empty-state explanations ([5177544](https://github.com/PiwiTests/platform/commit/5177544967a079f4dc966d17027b84c706645c8b))
+- stop the demo simulator double-counting `totalTests` ([51641e0](https://github.com/PiwiTests/platform/commit/51641e003fee86b0752452c4641e038012545dc8))
+- **demo:** use 0-based step event offsets, remapped to absolute time in `workerLoop` ([05a784c](https://github.com/PiwiTests/platform/commit/05a784c6b89a3c3a542c5003a8bd0e1fe1f3d4ca))
+
+#### Release & tests
+- publish the Docker image to `phenx/piwitests-server` on Docker Hub ([a32637b](https://github.com/PiwiTests/platform/commit/a32637b2329a2ca56626dc7fb65f51657141269e))
+- add `waitForHydration` before project link clicks and increase the notification assertion timeouts ([a67b612](https://github.com/PiwiTests/platform/commit/a67b61242deb73caa8d60dd34d2cbb9bc9571f7e))
+- **tests:** handle `export default` when requiring the reporter in runner scripts ([32b758d](https://github.com/PiwiTests/platform/commit/32b758d274fae3e68edf94f56afb6d55cc142ed6))
+- resolve test suite failures ([8d47b5c](https://github.com/PiwiTests/platform/commit/8d47b5ce1ac19a9710bda668d66537f957732c8d))
 
 ### Reverts
 
-* restore playwright.config.ts to original state ([0f39090](https://github.com/PiwiTests/platform/commit/0f39090e254be5f580171a4d4527cbca12302d42))
+- restore `playwright.config.ts` to its original state ([0f39090](https://github.com/PiwiTests/platform/commit/0f39090e254be5f580171a4d4527cbca12302d42))
+
+<!-- notes:polished -->
 
 ## [0.8.0](https://github.com/PiwiTests/platform/compare/v0.7.0...v0.8.0) (2026-07-09)
 
