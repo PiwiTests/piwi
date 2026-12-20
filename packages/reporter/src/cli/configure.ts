@@ -115,10 +115,38 @@ function withoutComments(src: string): string {
       i = end - 1;
       continue;
     }
+    if (c === '/' && startsRegex(out)) {
+      const end = regexEnd(src, i);
+      if (end !== -1) {
+        out += src.slice(i, end);
+        i = end - 1;
+        continue;
+      }
+    }
     if (c === '"' || c === "'" || c === '`') quoteChar = c;
     out += c;
   }
   return out;
+}
+
+/** Whether a `/` that opens no comment, after `before`, opens a regex literal rather than a division. */
+function startsRegex(before: string): boolean {
+  const trimmed = before.trimEnd();
+  return trimmed === '' || '(,=:[!&|?{};+-*%<>~^'.includes(trimmed[trimmed.length - 1]!);
+}
+
+/** The index just past the regex literal that opens at `start`, or -1 when it does not close on its line. */
+function regexEnd(src: string, start: number): number {
+  let inClass = false;
+  for (let i = start + 1; i < src.length; i++) {
+    const c = src[i]!;
+    if (c === '\n') return -1;
+    if (c === '\\') i++;
+    else if (c === '[') inClass = true;
+    else if (c === ']') inClass = false;
+    else if (c === '/' && !inClass) return i + 1;
+  }
+  return -1;
 }
 
 /**
@@ -138,13 +166,14 @@ function optionsLiteral(opts: WrapOptions): string {
  * Add the `wrapConfig` import next to the file's existing imports — after the
  * last complete single-line `import ... from '...'` (or side-effect import), so
  * the two land together. Falls back to prepending when the head has no import
- * the insertion can safely anchor to (e.g. only multi-line imports).
+ * the insertion can safely anchor to (e.g. only multi-line imports). `code` is
+ * `head` with its comments blanked, so an import inside a comment is no anchor.
  */
-function withReporterImport(head: string): string {
+function withReporterImport(head: string, code: string): string {
   const importLine = /^import\b.*$/gm;
   let insertAt = -1;
   let match: RegExpExecArray | null;
-  while ((match = importLine.exec(head))) {
+  while ((match = importLine.exec(code))) {
     const line = match[0];
     const complete = /from\s*['"][^'"]+['"]\s*;?\s*$/.test(line) || /^import\s+['"][^'"]+['"]\s*;?\s*$/.test(line);
     if (complete) insertAt = match.index + line.length;
@@ -174,7 +203,7 @@ export function wrapPlaywrightConfig(source: string, opts: WrapOptions): ConfigE
   if (closeParen === -1 || callStart === -1) return { text: source, status: 'manual', detail: manualHint(opts) };
 
   const callExpr = source.slice(callStart, closeParen + 1);
-  let before = withReporterImport(source.slice(0, match.index));
+  let before = withReporterImport(source.slice(0, match.index), code.slice(0, match.index));
   const after = source.slice(closeParen + 1);
   if (before.length && !before.endsWith('\n')) before += '\n';
 

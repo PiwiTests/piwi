@@ -114,6 +114,36 @@ export default defineConfig({
     expect(edit.text).toContain("export default wrapConfig(\n  defineConfig({ testDir: './tests'");
   });
 
+  it('adds the import outside a block comment that holds an older config', () => {
+    const config = [
+      "import { defineConfig } from '@playwright/test';",
+      '/*',
+      "import { devices } from '@playwright/test';",
+      "export default defineConfig({ projects: [devices['Desktop Chrome']] });",
+      '*/',
+      "export default defineConfig({ testDir: './tests' });",
+      '',
+    ].join('\n');
+    const edit = wrapPlaywrightConfig(config, { projectName: 'checkout' });
+    expect(edit.status).toBe('updated');
+    expect(edit.text.startsWith("import { defineConfig } from '@playwright/test';\nimport { wrapConfig }")).toBe(true);
+    expect(edit.text).toContain("*/\nexport default wrapConfig(\n  defineConfig({ testDir: './tests' })");
+  });
+
+  it('reads a quote inside a regex literal as no string, so later comments stay comments', () => {
+    const config = [
+      "import { defineConfig } from '@playwright/test';",
+      "const baseURL = process.env.BASE_URL?.replace(/^['\"]|['\"]$/g, '');",
+      "// export default defineConfig({ testDir: './old' });",
+      "export default defineConfig({ testDir: './tests', use: { baseURL } });",
+      '',
+    ].join('\n');
+    const edit = wrapPlaywrightConfig(config, { projectName: 'checkout' });
+    expect(edit.status).toBe('updated');
+    expect(edit.text).toContain("// export default defineConfig({ testDir: './old' });");
+    expect(edit.text).toContain("export default wrapConfig(\n  defineConfig({ testDir: './tests', use: { baseURL } })");
+  });
+
   it('escapes a quote in the project name so the literal stays valid', () => {
     const edit = wrapPlaywrightConfig(CLEAN_CONFIG, { projectName: "o'brien" });
     expect(edit.text).toContain("projectName: 'o\\'brien',");
