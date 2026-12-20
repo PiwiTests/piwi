@@ -39,6 +39,15 @@ if (!process.env.HOST && !process.env.NITRO_HOST) process.env.HOST = '127.0.0.1'
 const host = process.env.NITRO_HOST || process.env.HOST
 const port = process.env.PORT || process.env.NITRO_PORT || '3000'
 console.log(`Starting Piwi on http://${host === '127.0.0.1' ? 'localhost' : host}:${port}`)
+const loopback = ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(host.toLowerCase())
+const signInOn = process.env.PIWI_AUTH_ENABLED === 'true' || process.env.NUXT_AUTH_ENABLED === 'true'
+if (!loopback && !signInOn) {
+  console.warn(
+    `[piwi-server] WARNING: listening on ${host} with sign-in off. Anyone who reaches port ${port} is an ` +
+      'administrator of this Piwi: they can read every run and change every setting. Set PIWI_AUTH_ENABLED=true ' +
+      '(with PIWI_AUTH_SECRET), or leave HOST unset to listen on this machine only.',
+  )
+}
 console.log(`Data (SQLite database + file storage) will be stored in ${resolve(process.cwd(), '.data')}`)
 
 // import() takes a URL, not a path: a Windows path (C:\...) reads as a `c:` scheme.
