@@ -14,6 +14,8 @@ import {
 } from '../src/internal/support/ci-output.js';
 import type { FailureLink } from '../src/internal/support/failure-links.js';
 import { Logger } from '../src/internal/support/logger.js';
+import { PiwiDashboardReporter } from '../src/public/reporter.js';
+import { fakeConfig, fakeSuite } from './_helpers.js';
 
 const OUTPUT: RunOutput = {
   runUrl: 'https://dash.example.com/test-runs/42',
@@ -95,6 +97,15 @@ describe('emitRunOutputs — universal output file', () => {
     fs.mkdirSync(folder);
     clearOutputFile(folder, silentLogger);
     expect(fs.existsSync(folder)).toBe(true);
+  });
+
+  it('is cleared by the reporter as a run begins, before any dashboard answers', () => {
+    const file = path.join(tmpDir, 'piwi-run.json');
+    emitRunOutputs(OUTPUT, silentLogger, file, {});
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const reporter = new PiwiDashboardReporter({ enabled: false, outputFile: file });
+    reporter.onBegin(fakeConfig(), fakeSuite());
+    expect(fs.existsSync(file)).toBe(false);
   });
 });
 

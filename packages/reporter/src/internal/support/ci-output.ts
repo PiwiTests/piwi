@@ -145,7 +145,6 @@ function workflowCommandValue(value: string): string {
   return value.replace(/%/g, '%25').replace(/\r/g, '%0D').replace(/\n/g, '%0A');
 }
 
-/** Portable machine-readable output: a JSON file readable by any CI system. */
 /**
  * Remove the `outputFile` an earlier run left, as a run begins: a step that reads it after a run that wrote none (the
  * dashboard did not answer, the reporter was off) finds no file, never the earlier run's id.
@@ -154,13 +153,18 @@ export function clearOutputFile(file: string | undefined, logger: Logger): void 
   if (!file) return;
   try {
     if (!fs.lstatSync(file).isFile()) return;
+  } catch {
+    return;
+  }
+  try {
     fs.rmSync(file);
     logger.debug(`Removed the ${file} an earlier run wrote.`);
-  } catch {
-    // No file to remove, or one this run cannot remove: writing it reports the problem.
+  } catch (error) {
+    logger.warn(`Could not remove the ${file} an earlier run wrote (${errorMessage(error)}): it names that run.`);
   }
 }
 
+/** Portable machine-readable output: a JSON file readable by any CI system. */
 function writeOutputFile(file: string, output: RunOutput, logger: Logger): void {
   try {
     const dir = path.dirname(file);

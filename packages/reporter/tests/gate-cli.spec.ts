@@ -152,10 +152,21 @@ describe('parseGateArgs', () => {
     expect(() => parseGateArgs([...base, '0'], EMPTY_ENV)).toThrow('unexpected argument "0"');
   });
 
+  it('refuses an option given twice, and skips an empty argument', () => {
+    const base = ['--server-url', 'https://x.example.com', '--run-id', '1'];
+    expect(() => parseGateArgs([...base, '--max-failed', '0', '--max-failed=50'], EMPTY_ENV)).toThrow(
+      '--max-failed is given twice',
+    );
+    expect(() => parseGateArgs([...base, '--require-tag', 'smoke', '--require-tag', 'critical'], EMPTY_ENV)).toThrow(
+      /--require-tag is given twice: list the tags once/,
+    );
+    expect(parseGateArgs([...base, '--max-failed', '0', ''], EMPTY_ENV).policy.maxFailed).toBe(0);
+  });
+
   it('refuses a --run-id that is not a run id, rather than reading the output file', () => {
     const file = writeOutputFile({ runId: 42 });
     const env = { PIWI_OUTPUT_FILE: file } as NodeJS.ProcessEnv;
-    for (const id of ['abc', '0', '1.5', '-3']) {
+    for (const id of ['abc', '0', '1.5', '-3', '99999999999999999999']) {
       expect(() => parseGateArgs(['--server-url', 'https://x.example.com', `--run-id=${id}`], env)).toThrow(
         /--run-id expects a run id/,
       );

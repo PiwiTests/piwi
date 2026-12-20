@@ -107,7 +107,13 @@ interface ReadArgs {
   flags: Set<string>;
 }
 
-/** Read `--option value`, `--option=value` and the flags; an unknown option, or one missing its value, throws. */
+/** The options whose value is a comma-separated list. */
+const LIST_OPTIONS = new Set(['--require-tag', '--require-executed']);
+
+/**
+ * Read `--option value`, `--option=value` and the flags, skipping an empty argument; an unknown option, one missing
+ * its value or one given twice throws.
+ */
 function readArgs(argv: string[]): ReadArgs {
   const values = new Map<string, string>();
   const flags = new Set<string>();
@@ -120,9 +126,16 @@ function readArgs(argv: string[]): ReadArgs {
       if (value === undefined || value.trim() === '' || (eq < 0 && value.startsWith('--'))) {
         throw new Error(`${name} expects a value`);
       }
+      if (values.has(name)) {
+        throw new Error(
+          `${name} is given twice${LIST_OPTIONS.has(name) ? ': list the tags once, comma-separated' : ''}`,
+        );
+      }
       values.set(name, value);
     } else if (FLAGS.has(arg)) {
       flags.add(arg);
+    } else if (arg === '') {
+      continue;
     } else if (arg.startsWith('-')) {
       throw new Error(`unknown option ${arg}`);
     } else {
@@ -193,7 +206,7 @@ export function parseGateArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: stri
     throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
 
   const given = args.values.get('--run-id')?.trim();
-  if (given !== undefined && !/^[1-9]\d*$/.test(given)) {
+  if (given !== undefined && (!/^[1-9]\d*$/.test(given) || !Number.isSafeInteger(Number(given)))) {
     throw new Error(`--run-id expects a run id, a whole number above 0, got "${given}"`);
   }
   const fromFile = args.values.get('--from-file');
