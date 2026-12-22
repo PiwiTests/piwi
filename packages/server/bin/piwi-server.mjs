@@ -20,7 +20,7 @@ if (process.argv[2] === 'runs') {
     process.exit(await runs({ cwd: process.cwd(), args: process.argv.slice(3) }))
   } catch (error) {
     console.error(`[piwi runs] ${error.message}`)
-    process.exit(1)
+    process.exit(2)
   }
 }
 const entry = resolve(here, '../.output/server/index.mjs')
