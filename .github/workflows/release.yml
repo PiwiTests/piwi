@@ -1,9 +1,10 @@
 name: Release
 
 # Publishes a release from its tag: the npm packages, the container image, the NuGet packages, the desktop app's and
-# Piwi Runner's installers, and the VS Code, JetBrains and browser extensions. Each target is a reusable workflow, so one failing holds back none of the others and
-# "Re-run failed jobs" retries only the failed ones. The npm server package and the desktop installers ship one
-# node-server build; Runner builds its own host and window.
+# Piwi Runner's installers, and the VS Code, JetBrains and browser extensions. Each target is a reusable workflow, so
+# one failing holds back none of the others and "Re-run failed jobs" retries only the failed ones. The npm server
+# package and the desktop installers ship one node-server build, and wait for it alone; Runner builds its own host and
+# window.
 #
 # - Pushed tag: release-please creates it with RELEASE_PLEASE_TOKEN (see release-please.yml); a tag pushed with the
 #   default GITHUB_TOKEN would start no workflow.
@@ -97,6 +98,16 @@ jobs:
 
   npm:
     name: npm
+    if: github.event_name != 'workflow_dispatch' || inputs.npm
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/reusable-publish-npm.yml
+    secrets:
+      NPM_TOKEN: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.NPM_TOKEN || '' }}
+
+  npm-server:
+    name: npm server
     needs: build-server
     if: github.event_name != 'workflow_dispatch' || inputs.npm
     permissions:
@@ -194,7 +205,7 @@ jobs:
   # the stores whose step failed, and the installers the GitHub release lacks.
   result:
     name: Release result
-    needs: [build-server, npm, container, nuget, desktop, runner, vscode, jetbrains, extension]
+    needs: [build-server, npm, npm-server, container, nuget, desktop, runner, vscode, jetbrains, extension]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -20,7 +20,7 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 | `workflows/docs.yml`                       | pushes to `main` that change them, on demand | builds the docs and the demo and deploys them to GitHub Pages                                                       |
 | `workflows/release-please.yml`             | pushes to `main`                             | the release PR, and the tag once it merges; the previous release stays GitHub's latest                              |
 | `workflows/release.yml`                    | release tags, on demand, PRs                 | every publication, through the `reusable-publish-*.yml` below; a PR run publishes none                              |
-| `workflows/reusable-publish-npm.yml` | called by `release.yml` | `@piwitests/reporter`, `@piwitests/server` (from the shared build), `@piwitests/turbo`, `@piwitests/instrumentation-nitro` |
+| `workflows/reusable-publish-npm.yml`       | called by `release.yml`, twice               | the npm packages: the server from the shared build, the others without waiting for it                               |
 | `workflows/reusable-publish-container.yml` | called by `release.yml`, `edge.yml`          | the multi-arch server image (see [The container image](#the-container-image))                                       |
 | `workflows/reusable-publish-nuget.yml`     | called by `release.yml`                      | the instrumentation NuGet packages                                                                                  |
 | `workflows/reusable-publish-desktop.yml`   | called by `release.yml`                      | the desktop installers, from the shared build, attached to the GitHub release, which then becomes the latest        |
