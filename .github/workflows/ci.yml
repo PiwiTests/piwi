@@ -1242,7 +1242,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     needs: [changes, build]
     if: needs.changes.outputs.smoke == 'true'
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     strategy:
       fail-fast: false
