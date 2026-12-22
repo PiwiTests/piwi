@@ -258,9 +258,13 @@ and `--data-dir`, a folder for the database and the files wherever you start it 
 To keep an instance, pin its version, and [back up](./backup-restore) before you change it: a new version
 [migrates the database](./upgrading) for good as it starts.
 
+<!-- x-release-please-start-version -->
+
 ```bash
 npx @piwitests/server@0.86.0 --port 8080 --data-dir ./piwi-data
 ```
+
+<!-- x-release-please-end -->
 
 It listens on `127.0.0.1` only: with authentication off, the default, anyone who reaches the port is an administrator.
 To serve other machines, turn [authentication](./authentication) on, set `HOST=0.0.0.0` and put

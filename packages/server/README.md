@@ -44,9 +44,13 @@ such as on a port another program has.
 `npx @piwitests/server` can fetch a newer release than the one your data comes from. A new version migrates the
 database as it starts, and an older one does not run on it afterwards, so name the version:
 
+<!-- x-release-please-start-version -->
+
 ```bash
 npx @piwitests/server@0.86.0
 ```
+
+<!-- x-release-please-end -->
 
 or install it as a dependency, pinned by your lockfile, and add a script:
 
