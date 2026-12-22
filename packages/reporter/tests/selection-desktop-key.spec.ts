@@ -89,9 +89,12 @@ describe('resolveSelection with the desktop app key', () => {
   it('does not ask again in a worker for a selection the run could not resolve', async () => {
     const env: NodeJS.ProcessEnv = { ...run(), PIWI_DESKTOP_KEY: undefined, PIWI_DASHBOARD_URL: 'http://127.0.0.1:1' };
     expect(await resolveSelection({ env })).toBeUndefined();
+    // What has the reporter run the whole suite in a shard.
+    expect(env.PIWI_SELECTION_UNREAD).toBe('smoke');
     env.PIWI_DASHBOARD_URL = run().PIWI_DASHBOARD_URL;
     expect(await resolveSelection({ env: { ...env, TEST_WORKER_INDEX: '0' } })).toBeUndefined();
     expect(seen).toEqual([]);
     expect((await resolveSelection({ env }))?.grep).toBe('smoke');
+    expect(env.PIWI_SELECTION_UNREAD).toBeUndefined();
   });
 });

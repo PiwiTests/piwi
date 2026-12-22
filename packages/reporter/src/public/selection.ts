@@ -11,7 +11,7 @@
  * failure falls back to the full suite rather than breaking the run.
  */
 import { readCommandConnection } from '../internal/config/command-connection.js';
-import { PIWI_ENV_KEYS, PIWI_SELECTION_ENV } from '../internal/config/env.js';
+import { PIWI_ENV_KEYS, PIWI_SELECTION_ENV, PIWI_SELECTION_UNREAD_ENV } from '../internal/config/env.js';
 import { resolveCliConnection } from '../internal/support/connection.js';
 import { fetchResolution, resolveProjectId } from '../internal/support/selection-client.js';
 
@@ -45,7 +45,8 @@ const PIWI_SELECTION_UNRESOLVED_ENV = 'PIWI_SELECTION_UNRESOLVED';
 /**
  * Resolve the configured selection. Returns `undefined` when no selection is
  * named or (in non-strict mode) when the dashboard cannot be reached, so the
- * config runs the full suite. On success it also writes `PIWI_SELECTION_*` so
+ * config runs the full suite, all of it in a shard, which the reporter sees to
+ * with Playwright 1.62 or later. On success it also writes `PIWI_SELECTION_*` so
  * the reporter stamps the run with the resolved selection.
  */
 export async function resolveSelection(
@@ -95,6 +96,7 @@ export async function resolveSelection(
       return undefined;
     }
 
+    delete env[PIWI_SELECTION_UNREAD_ENV];
     env[PIWI_SELECTION_ENV.key] = resolution.key ?? key;
     env[PIWI_SELECTION_ENV.version] = String(resolution.version ?? 0);
     env[PIWI_SELECTION_ENV.hash] = resolution.resolvedHash;
@@ -113,6 +115,7 @@ export async function resolveSelection(
   } catch (e) {
     if (options.strict) throw e;
     env[PIWI_SELECTION_UNRESOLVED_ENV] = key;
+    env[PIWI_SELECTION_UNREAD_ENV] = key;
     console.warn(
       `[Piwi Dashboard] selection "${key}" could not be resolved — running the full suite (${(e as Error).message})`,
     );

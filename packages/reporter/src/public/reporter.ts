@@ -21,6 +21,7 @@ import {
   ignoredEnvValues,
   PIWI_DEFAULTED_CAPTURE_ENV,
   PIWI_ENV_KEYS,
+  PIWI_SELECTION_UNREAD_ENV,
   PIWI_SHARE_LIVE_ENV,
   readBool,
   PIWI_RESOURCES_RESULTS_ENV,
@@ -578,19 +579,22 @@ export class PiwiDashboardReporter {
   }
 
   /**
-   * Skip the tests of the pass reuse plan `PIWI_PLAN` names when `PIWI_PLAN_SKIP` asks (`skipReusedTests`), then
+   * Take sharding from Playwright in a shard whose config could not read its selection (`runWithoutSelection`), then
+   * skip the tests of the pass reuse plan `PIWI_PLAN` names when `PIWI_PLAN_SKIP` asks (`skipReusedTests`), then
    * balance a sharded run's shards when `balanceShards` is on (`balanceShards`), from the timings file `shardTimings`
    * names, else asking the dashboard, within one deadline (`PREPROCESS_DEADLINE_MS`). A run that asks neither makes no
    * request, nor does a `--list` run.
    */
   private async editRun(config: FullConfig, suite: Suite, testRun: PreprocessTestRun): Promise<void> {
     const planId = typeof testRun.skip === 'function' ? planToSkip(process.env) : null;
-    const shard = config.shard && config.shard.total > 1 ? config.shard : null;
+    let shard = config.shard && config.shard.total > 1 ? config.shard : null;
     const argv = runnerArgv(config);
     if (isListMode(argv)) return;
     const strict = this.options.balanceShards === 'strict';
-    const wantsBalance = (this.options.balanceShards === true || strict) && shard !== null;
     if (shard) this.shardSplit = { kind: 'playwright', reason: 'balanceShards is off' };
+    const unread = process.env[PIWI_SELECTION_UNREAD_ENV];
+    if (shard && unread && this.runWithoutSelection(unread, testRun, shard, strict)) shard = null;
+    const wantsBalance = (this.options.balanceShards === true || strict) && shard !== null;
     if (planId === null && !wantsBalance) return;
     // A selection that differs per machine is never balanced, strict or not.
     const refusal = wantsBalance ? balancedShardsRefusal(testRun, argv) : null;
@@ -700,6 +704,25 @@ export class PiwiDashboardReporter {
     this.logger.info(
       `Pass reuse plan ${planId}: skipping ${skipped.length} test${skipped.length === 1 ? '' : 's'} whose code has not changed since an earlier run passed them; the dashboard records them as reused.`,
     );
+    return true;
+  }
+
+  /**
+   * Have a shard whose config could not read selection `key` run the whole suite, since the other shards may be running
+   * their part of the selection; false when Playwright keeps the sharding.
+   */
+  private runWithoutSelection(key: string, testRun: PreprocessTestRun, shard: ShardInfo, strict: boolean): boolean {
+    const reason = `selection "${key}" unread`;
+    if (strict) {
+      throw new StrictShardsError(
+        `Could not read selection "${key}", so the shards cannot be balanced, and balanceShards is 'strict'.`,
+      );
+    }
+    if (typeof testRun.skipSharding !== 'function') return false;
+    testRun.skipSharding();
+    this.shardingTaken = true;
+    this.shardSplit = { kind: 'whole', reason };
+    this.logger.warn(`${reason}: the whole suite runs in this shard (${shard.current}/${shard.total}).`);
     return true;
   }
 

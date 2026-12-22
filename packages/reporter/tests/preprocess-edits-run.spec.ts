@@ -11,7 +11,8 @@ import { PLAYWRIGHT_VERSION, playwrightAtLeast, startServer, withoutCi, type Fak
  * makes to the run (Playwright 1.62 and later): the shards `balanceShards` splits by the dashboard's answer, which
  * every shard reads alike, a serial describe and a file that is not fully parallel kept in one shard, the setup
  * project left to Playwright; the fallback to Playwright's own split; and the tests a pass reuse plan reuses, skipped
- * with the run whose pass stands in for each, sent to the dashboard as none of the run's.
+ * with the run whose pass stands in for each, sent to the dashboard as none of the run's; and the whole suite in a
+ * shard whose plan or selection cannot be read.
  */
 
 const pkgRoot = path.join(import.meta.dirname, '..');
@@ -193,6 +194,16 @@ export default defineConfig({
 });
 `,
     );
+    write(
+      'selection.config.mts',
+      `import { createRequire } from 'node:module';
+import * as loaded from './playwright.config';
+const base = loaded.default.default ?? loaded.default;
+const { resolveSelection } = createRequire(import.meta.url)(${JSON.stringify(dist)});
+const selection = await resolveSelection({ serverUrl: ${JSON.stringify(server.url)}, apiKey: 'pd_test', project: 'shop' });
+export default { ...base, grep: selection?.grep ? new RegExp(selection.grep) : undefined };
+`,
+    );
   }, 30_000);
 
   afterAll(async () => {
@@ -332,5 +343,17 @@ export default defineConfig({
     expect(output).toContain('Could not read pass reuse plan 10');
     expect(output).toContain('the whole suite in this shard (1/2)');
     expect(ran(tests)).toEqual([...CHROMIUM].sort());
+  }, 120_000);
+
+  it('runs the whole suite in a shard whose config cannot read its selection, and fails a strict one', async () => {
+    const args = ['--config', 'selection.config.mts', '--shard=1/2'];
+    const [shard, strict] = await Promise.all([
+      run(args, { PIWI_SELECTION: 'smoke' }),
+      run(args, { PIWI_SELECTION: 'smoke', BALANCE: 'strict' }),
+    ]);
+    expect(shard.output).toContain('selection "smoke" unread: the whole suite runs in this shard (1/2)');
+    expect(ran(shard.tests)).toEqual([...CHROMIUM].sort());
+    expect(strict.output).toContain('Could not read selection "smoke"');
+    expect(ran(strict.tests)).toEqual([]);
   }, 120_000);
 });

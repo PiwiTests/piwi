@@ -210,6 +210,12 @@ export function originEnv(kind: string, ref?: string | number): Record<string, s
 export const PIWI_SHARD_ENV = 'PIWI_SHARD';
 
 /**
+ * The key of a selection `resolveSelection` could not read from the dashboard, left by the config for the reporter: a
+ * shard of the run then runs the whole suite. Not an option.
+ */
+export const PIWI_SELECTION_UNREAD_ENV = 'PIWI_SELECTION_UNREAD';
+
+/**
  * The pass reuse plan a run executes, set by `piwi run --plan` / `--reuse` on
  * the Playwright process: the reporter records it as `metadata.piwiPlan`, and
  * the dashboard records the tests the plan skipped as the run's reused results.
