@@ -40,5 +40,8 @@ tsup to `dist/`, and its benchmark in `bench/` (repository only: plain `.mjs` sc
 - **The warm daemon (`--warm`) answers only requests that carry its token**, kept with its address in a file only its
   user can read; a runner takes a command only when what it read as it loaded, its terminal included, is the caller's
   (`refusal` in `src/warm-daemon.ts`), else the command runs cold. `tests/e2e/cli.spec.ts` checks both.
+- **A command given to the warm daemon ends as it would without it**: a signal reaches its run, or ends the command
+  when it has none yet, and only the command's own caller interrupts it: a daemon that stops lets its runs end. A
+  daemon the contact file does not name stops by itself, so two of them never last.
 - `npm run turbo:test` runs the unit tests (Vitest), `npm run turbo:test:e2e` builds the package and runs the hooks'
   compatibility suite and the command's tests.

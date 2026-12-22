@@ -171,15 +171,19 @@ next `test` commands go to it, one runner each, and it readies another after eac
 it loaded for the caller's terminal (its width, height and colors, or none), folder and `PIWI_TURBO_*` variables, and
 for the variables it read or Node reads at start; otherwise the command runs in its own process, as without `--warm`,
 and the next runner loads for it. Watch mode and Node options on the command (`node --inspect`) always run that way.
-Ctrl+C reaches the run. The process exits after ten minutes with no run and no request, and
-`npx piwi-turbo --warm-stop` stops it once its runs have stopped.
+Ctrl+C reaches the run, and the command ends as its run does: with its exit code, or by the signal that ended it.
+
+The process exits after ten minutes with no run and no request. `npx piwi-turbo --warm-stop` stops the one of the
+current folder's Playwright, and `npx piwi-turbo --warm-stop --all` every one of yours. It takes no command from there
+on, and the ones it runs, in other terminals for instance, end first: the command says how many it waits for.
 
 A request carries a token that the process writes, with its address, to a file only you can read, in a folder only you
-can write to; on Windows it listens on a pipe with a name no one can guess, and relies on the temporary folder being
-yours alone, as it is by default. On a run of one test, after a pause as when you edit between runs (median of 8, run
-with `node` rather than `npx`): 539 ms without `--warm` and 212 ms with it, and 773 ms and 431 ms for a test that
-opens a page. The runner's spare launches its early browser while the runner waits for a command: on another machine,
-the test that opens a page took 307 ms in place of 352 ms.
+can write to: `piwi-turbo-<uid>` in the temporary folder, or in `/tmp` when the temporary folder's path is too long for
+a socket. On Windows it listens on a pipe with a name no one can guess, and relies on the temporary folder being yours
+alone, as it is by default. On a run of one test, after a pause as when you edit between runs (median of 8, run with
+`node` rather than `npx`): 539 ms without `--warm` and 212 ms with it, and 773 ms and 431 ms for a test that opens a
+page. The runner's spare launches its early browser while the runner waits for a command: on another machine, the test
+that opens a page took 307 ms in place of 352 ms.
 
 ## Advanced: the levers one by one
 

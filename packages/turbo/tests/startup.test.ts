@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { cacheKey, isCachedModule } from '../src/code-cache';
 import { spareRefusal, type ForkRequest, type SpareStart } from '../src/spare';
-import { cacheRoot, privateFolder } from '../src/cache-folder';
+import { cacheRoot, privateFolder, userFolder } from '../src/cache-folder';
 import { recordReads } from '../src/env-reads';
 import { codeCacheFolder, isCodeCacheFolder, runsWorkers } from '../src/startup-env';
 
@@ -68,13 +68,13 @@ describe('spareRefusal', () => {
 describe('cacheRoot', () => {
   test('uses the nearest node_modules above the folder', () => {
     const exists = (path: string) => path === join('/repo', 'node_modules');
-    expect(cacheRoot(join('/repo', 'packages', 'app'), exists, '/tmp', '1000')).toBe(
+    expect(cacheRoot(join('/repo', 'packages', 'app'), exists)).toBe(
       join('/repo', 'node_modules', '.cache', 'piwi-turbo'),
     );
   });
 
   test("falls back to a folder of the user's own in the temporary folder", () => {
-    expect(cacheRoot(join('/repo', 'app'), () => false, '/tmp', '1000')).toBe(join('/tmp', 'piwi-turbo-1000'));
+    expect(cacheRoot(join('/repo', 'app'), () => false)).toBe(userFolder(tmpdir()));
   });
 });
 

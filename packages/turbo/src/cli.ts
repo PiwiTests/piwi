@@ -19,7 +19,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const flag = process.argv[2];
-  if (flag === '--warm-stop') return stopWarm(install, log);
+  if (flag === '--warm-stop') {
+    for (const line of await stopWarm(process.argv[3] === '--all' ? undefined : install)) console.log(line);
+    return;
+  }
   if (flag === '--warm') {
     process.argv.splice(2, 1);
     const args = process.argv.slice(2);

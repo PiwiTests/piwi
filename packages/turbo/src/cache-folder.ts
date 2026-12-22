@@ -4,23 +4,23 @@ import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 
-/**
- * The cache folder of a run from `cwd`: `.cache/piwi-turbo` in the nearest `node_modules`, else a folder of this user's
- * own in the temporary folder.
- */
-export function cacheRoot(cwd: string, exists: (path: string) => boolean, temporary: string, user: string): string {
+/** This user's own folder in `temporary`: the warm daemons' files, and the caches of a run without `node_modules`. */
+export function userFolder(temporary: string = tmpdir()): string {
+  return join(temporary, `piwi-turbo-${process.getuid?.() ?? userInfo().username}`);
+}
+
+/** The cache folder of a run from `cwd`: `.cache/piwi-turbo` in the nearest `node_modules`, else `userFolder()`. */
+export function cacheRoot(cwd: string, exists: (path: string) => boolean = existsSync): string {
   for (let folder = cwd; ; folder = dirname(folder)) {
     if (exists(join(folder, 'node_modules'))) return join(folder, 'node_modules', '.cache', 'piwi-turbo');
-    if (dirname(folder) === folder) return join(temporary, `piwi-turbo-${user}`);
+    if (dirname(folder) === folder) return userFolder();
   }
 }
 
 /** This run's cache folder: `PIWI_TURBO_CACHE_DIR`, else the one `cacheRoot` finds from the working folder. */
 export function defaultCacheRoot(): string {
   const set = process.env.PIWI_TURBO_CACHE_DIR;
-  if (set !== undefined) return resolve(set);
-  const user = String(process.getuid?.() ?? userInfo().username);
-  return resolve(cacheRoot(process.cwd(), existsSync, tmpdir(), user));
+  return resolve(set ?? cacheRoot(process.cwd()));
 }
 
 /**

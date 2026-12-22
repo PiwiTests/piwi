@@ -47,9 +47,15 @@ const reads = recordReads(() => {
 process.send({ type: 'ready', envRead: [...reads.env], cwdRead: reads.cwd } satisfies RunnerMessage);
 
 let started = false;
+/** What Ctrl+C does: Playwright's handler runs, or the process ends when it has none. */
+const interrupt = () => {
+  if (!process.emit('SIGINT')) process.exit(130);
+};
+// The daemon is gone: nobody has a command for this runner, or reads what its run prints.
+process.on('disconnect', () => (started ? interrupt() : process.exit(0)));
 process.on('message', (message: RunnerMessage) => {
-  // Ctrl+C, passed on as a message where a signal would end the process at once.
-  if (message.type === 'interrupt') process.emit('SIGINT');
+  // Passed on as a message where a signal would end the process at once.
+  if (message.type === 'interrupt') interrupt();
   if (message.type !== 'run' || started || !program) return;
   started = true;
   process.chdir(message.cwd);

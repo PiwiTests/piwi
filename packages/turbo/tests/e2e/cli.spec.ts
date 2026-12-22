@@ -1,11 +1,19 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { connect } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { findPlaywright } from '../../src/start';
-import { warmAddress } from '../../src/warm-protocol';
-import { version as packageVersion } from '../../package.json';
+import type { WarmContact } from '../../src/warm-protocol';
 
 const cli = join(__dirname, '..', '..', 'dist', 'cli.js');
 const project = join(__dirname, 'cli-project');
@@ -77,7 +85,7 @@ test('runs the tests in the spare worker, with the environment Playwright gives 
 
   const warm = run(['test'], cache);
   expect(warm.status, warm.output).toBe(0);
-  expect(warm.output).toContain('2 passed');
+  expect(warm.output).toContain('3 passed');
   const handedOff = warm.output.match(/spare worker (\d+) handed off/)?.[1];
   expect(handedOff, warm.output).toBeDefined();
   expect(warm.output).toContain(`worker pid ${handedOff}`);
@@ -89,7 +97,7 @@ test('forks a worker as usual when the config changes a variable the spare read 
   const result = run(['test'], cache, { CLI_PROJECT_CHANGE: 'CI' });
   expect(result.status, result.output).toBe(0);
   expect(result.output).toMatch(/spare worker \d+ not used: CI changed/);
-  expect(result.output).toContain('2 passed');
+  expect(result.output).toContain('3 passed');
 });
 
 test("the first worker takes the browser the last run's first worker launched", () => {
@@ -202,60 +210,169 @@ test('prints no warning of its own in an ES module project', () => {
 });
 
 test.describe('with --warm', () => {
+  // A temporary folder for each test: its daemons are in no other test's reach, nor in the machine's own.
+  let temporary: string;
+  let env: NodeJS.ProcessEnv;
+  let cache: string;
+  test.beforeEach(() => {
+    temporary = mkdtempSync(join(tmpdir(), 'pt-'));
+    env = { TMPDIR: temporary, TEMP: temporary, TMP: temporary };
+    cache = test.info().outputPath('cache');
+  });
+  test.afterEach(async () => {
+    run(['--warm-stop', '--all'], cache, env);
+    await expect.poll(contacts).toEqual([]);
+    rmSync(temporary, { recursive: true, force: true });
+  });
+
+  /** The files that name a daemon. */
+  function contacts(): string[] {
+    const folder = readdirSync(temporary).find((name) => name.startsWith('piwi-turbo-'));
+    if (!folder) return [];
+    return readdirSync(join(temporary, folder))
+      .filter((name) => /^warm-.*\.json$/.test(name))
+      .map((name) => join(temporary, folder, name));
+  }
+  const contact = () => JSON.parse(readFileSync(contacts()[0], 'utf8')) as Required<WarmContact>;
+
   /** Runs `--warm` commands until one goes to a warm runner, as the daemon the first one started gets ready. */
-  async function warmRun(args: string[], cache: string, env: NodeJS.ProcessEnv = {}) {
+  async function warmRun(args: string[], more: NodeJS.ProcessEnv = {}) {
     for (let attempt = 0; attempt < 20; attempt++) {
-      const result = run(['--warm', ...args], cache, env);
+      const result = run(['--warm', ...args], cache, { ...env, ...more });
       if (/warm runner \d+ runs the command/.test(result.output)) return result;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     throw new Error('no command went to a warm runner');
   }
 
-  test.afterEach(() => {
-    run(['--warm-stop'], test.info().outputPath('cache'));
-  });
+  /** Starts `--warm test`, to act on while it runs. */
+  function start(more: NodeJS.ProcessEnv = {}) {
+    const child = spawn(process.execPath, [cli, '--warm', 'test'], {
+      cwd: project,
+      env: runEnv(cache, { ...env, ...more }),
+    });
+    const started = { child, output: '', ended: new Promise<unknown>((resolve) => child.once('close', resolve)) };
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => (started.output += chunk));
+    return started;
+  }
+
+  /** Sends lines to the daemon; resolves to what it answers, once it closes the connection. */
+  function answer(...lines: string[]): Promise<string> {
+    return new Promise((resolve) => {
+      const socket = connect(contact().address);
+      let received = '';
+      socket.on('data', (chunk) => (received += chunk));
+      socket.on('error', () => {});
+      socket.on('close', () => resolve(received));
+      socket.on('connect', () => socket.write(lines.map((line) => `${line}\n`).join('')));
+    });
+  }
 
   test("runs a test command in a warm runner, with the caller's environment and exit code", async () => {
-    const cache = test.info().outputPath('cache');
-    await warmRun(['test'], cache, { CLI_PROJECT_CALLER: 'the first caller' });
-    const passed = await warmRun(['test'], cache, { CLI_PROJECT_CALLER: 'the second caller' });
+    await warmRun(['test'], { CLI_PROJECT_CALLER: 'the first caller' });
+    const passed = await warmRun(['test'], { CLI_PROJECT_CALLER: 'the second caller' });
     expect(passed.status, passed.output).toBe(0);
-    expect(passed.output).toContain('2 passed');
+    expect(passed.output).toContain('3 passed');
     expect(passed.output).toContain('caller: the second caller');
-    const none = await warmRun(['test', '--grep', 'no test has this title'], cache);
+    const none = await warmRun(['test', '--grep', 'no test has this title']);
     expect(none.status, none.output).toBe(1);
     expect(none.output).toContain('No tests found');
   });
 
   test('runs the command in its own process when a variable the runner read as it loaded changed', async () => {
-    const cache = test.info().outputPath('cache');
-    await warmRun(['test'], cache, { CI: 'one value' });
-    const result = run(['--warm', 'test'], cache, { CI: 'another value' });
+    await warmRun(['test'], { CI: 'one value' });
+    const result = run(['--warm', 'test'], cache, { ...env, CI: 'another value' });
     expect(result.status, result.output).toBe(0);
     expect(result.output).toContain('no warm runner: CI changed');
-    expect(result.output).toContain('2 passed');
+    expect(result.output).toContain('3 passed');
   });
 
-  test('answers no request without the token, and stops when asked', async () => {
-    const cache = test.info().outputPath('cache');
-    await warmRun(['test'], cache);
-    const install = findPlaywright(project)!;
-    const address = warmAddress(install, cache, packageVersion);
-    const contact = JSON.parse(readFileSync(address.contactFile, 'utf8')) as { address: string };
-    const replies = await new Promise<string>((resolve) => {
-      const socket = connect(contact.address);
-      let received = '';
-      socket.on('data', (chunk) => (received += chunk));
-      socket.on('close', () => resolve(received));
-      socket.on('connect', () =>
-        socket.write(
-          `${JSON.stringify({ type: 'run', token: 'not the token', args: ['test'], env: {}, cwd: project })}\n`,
-        ),
-      );
-    });
-    expect(replies).toBe('');
-    run(['--warm-stop'], cache);
-    await expect.poll(() => existsSync(address.contactFile)).toBe(false);
+  test('answers no request without the token, and outlives lines that are no request', async () => {
+    await warmRun(['test']);
+    const { pid, token } = contact();
+    const request = { type: 'run', token, args: ['test'], env: {}, cwd: project };
+    expect(await answer(JSON.stringify({ ...request, token: 'not the token' }))).toBe('');
+    for (const line of ['null', '[]', '7', 'not JSON', '{}', '{"type":"run"}', '{"type":"signal","signal":"SIGNONE"}'])
+      expect(await answer(line, JSON.stringify({ type: 'other', token }))).toBe('');
+    for (const bad of [request, { ...request, env: null }, { ...request, args: 'test' }])
+      expect(await answer(JSON.stringify(bad))).toBe('');
+    expect(await answer(JSON.stringify({ type: 'status', token }))).toBe('{"type":"runs","count":0}\n');
+    expect(running(pid)).toBe(true);
+  });
+
+  test('ends a command interrupted while its runner loads, and runs no test', async () => {
+    test.skip(process.platform === 'win32', 'no signal reaches a process there but the end of it');
+    const slow = { NODE_OPTIONS: `--require ${join(project, 'slow-runner.cjs')}` };
+    run(['--warm', 'test'], cache, { ...env, ...slow });
+    await expect.poll(contacts).toHaveLength(1);
+    const command = start(slow);
+    await expect.poll(() => answer(JSON.stringify({ type: 'status', token: contact().token }))).toContain('"count":1');
+    command.child.kill('SIGINT');
+    await command.ended;
+    expect(command.child.signalCode, command.output).toBe('SIGINT');
+    expect(command.output).not.toContain('Running');
+  });
+
+  test('ends as its run ended, when a signal ended it', async () => {
+    test.skip(process.platform === 'win32', 'processes there end with a code alone');
+    await warmRun(['test']);
+    await expect
+      .poll(
+        async () => {
+          const command = start({ CLI_PROJECT_KILL_RUNNER: '1' });
+          await command.ended;
+          return [/warm runner \d+ runs the command/.test(command.output), command.child.signalCode];
+        },
+        { timeout: 20_000 },
+      )
+      .toEqual([true, 'SIGKILL']);
+  });
+
+  test('stops once the command another terminal runs has ended, and says so', async () => {
+    await warmRun(['test']);
+    const { pid } = contact();
+    const command = start({ CLI_PROJECT_HOLD: '4000' });
+    await expect.poll(() => command.output, { timeout: 20_000 }).toContain('the run holds');
+    const stopped = run(['--warm-stop'], cache, env);
+    expect(stopped.output).toContain(`warm runner ${pid} stops once the command it runs ends`);
+    expect(run(['--warm-stop'], cache, env).output).toContain('no warm runner to stop');
+    await command.ended;
+    expect(command.output).toContain('3 passed');
+    expect(command.child.exitCode).toBe(0);
+    await expect.poll(() => running(pid)).toBe(false);
+  });
+
+  test('stops when the file that names it names another daemon, and leaves the file', async () => {
+    await warmRun(['test']);
+    const { pid } = contact();
+    const [file] = contacts();
+    const other = JSON.stringify({ address: join(temporary, 'none.sock'), token: 'of another daemon' });
+    writeFileSync(file, other);
+    await expect.poll(() => running(pid), { timeout: 15_000 }).toBe(false);
+    expect(readFileSync(file, 'utf8')).toBe(other);
+  });
+
+  test('leaves no runner behind when the daemon is killed', async () => {
+    test.skip(process.platform !== 'linux', 'reads /proc');
+    await warmRun(['test']);
+    const { pid } = contact();
+    const children = () => readFileSync(`/proc/${pid}/task/${pid}/children`, 'utf8').split(' ').filter(Boolean);
+    await expect.poll(children).toHaveLength(1);
+    const [runner] = children().map(Number);
+    process.kill(pid, 'SIGKILL');
+    await expect.poll(() => running(runner)).toBe(false);
+    // The next command finds nobody at the address, and starts a daemon.
+    expect(run(['--warm', 'test'], cache, env).output).toContain('starting one for the next command');
+    await expect.poll(() => contact().pid).not.toBe(pid);
+  });
+
+  test('works from a temporary folder too deep for a socket', async () => {
+    test.skip(process.platform === 'win32', 'pipes there are in no folder');
+    const deep = join(temporary, 'a-folder-of-forty-characters-in-its-name'.repeat(3));
+    mkdirSync(deep);
+    env = { ...env, TMPDIR: deep, TEMP: deep, TMP: deep };
+    const result = await warmRun(['test']);
+    expect(result.status, result.output).toBe(0);
+    expect(run(['--warm-stop'], cache, env).output).toMatch(/warm runner \d+ stopped/);
   });
 });
