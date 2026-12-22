@@ -919,7 +919,9 @@ What the package does to a user's run, process by process.
   all of them, `run_start` to the editor whose workspace holds the spec, any other call to the host of its run. An
   editor is a host only while its run channel is a socket of this user's (`stillServing`, as for a terminal's run).
   Each request to the desktop app's `/mcp` follows a proof of its own (`RouterHost.proves`), and the agent's
-  `notifications/cancelled` aborts the host's request; `tests/mcp-router.spec.ts`.
+  `notifications/cancelled` aborts the host's request; `tests/mcp-router.spec.ts`. `serveMcp` ends with the agent's
+  standard input, a call under way cancelled at its host after a second, and `--verbose` says on stderr which hosts
+  are found and which fail; `tests/mcp-cli.spec.ts`.
 
 ## Two processes, two paths
 

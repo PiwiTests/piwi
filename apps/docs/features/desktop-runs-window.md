@@ -106,13 +106,13 @@ CI, with `PIWI_EDITOR=off`, `--debug` or `--ui`, the command opens a window of i
 
 ## Without the desktop app
 
-`npx @piwitests/reporter runs` opens the same window on a suite, in a project that installs nothing of Piwi
-(`npx piwi runs` once the reporter is a dependency). It starts a server of its own on this machine, runs
+`npx @piwitests/reporter runs` opens the same window on a suite, in a project that installs nothing of Piwi. It starts a server of its own on this machine, runs
 `playwright test` once with its workers attached to it, and shows the run in an app window of the project's
 Playwright Chromium: its tiles, its timeline and each worker's cost. The run is the terminal's, so Ctrl+C there
 stops it. The window has no Tests panel, the server keeps its data in a folder of its own, whatever `PIWI_*` settings
 the shell holds, and deletes it as the command ends, and the specs get the capture fixtures for the length of the
-command. The [CLI reference](/reference/cli#runs) lists its flags.
+command. The window needs a display, and closes with the run in CI. The [CLI reference](/reference/cli#runs) lists its
+flags.
 
 ## Limits
 
