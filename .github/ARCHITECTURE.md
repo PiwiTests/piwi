@@ -41,6 +41,9 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 
 - The `changes` job reads which areas a change touches (`dorny/paths-filter`), and each job runs for the areas it
   covers. A change to `.github/workflows/`, `.github/actions/` or `.node-version` runs them all.
+- On `main`, one run goes at a time. A push that lands meanwhile waits, and gives way to a later one. `changes` then
+  reads what changed since the last commit whose run went to its end, passed or failed, so the run that goes checks
+  the pushes that gave way too.
 - A change to a JavaScript workspace (`js`) runs the six check jobs at once:
   - `Format, lint and typecheck`: oxfmt, oxlint and the type check of every workspace, then knip;
   - `Dashboard unit tests`, on the docs reference pages it generates first, with the coverage comment;

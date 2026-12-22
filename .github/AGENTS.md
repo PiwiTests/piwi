@@ -94,8 +94,11 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **Readable.** A `name` on every step, and a `name:` on every workflow that says what it does.
 - **Superseded pull-request runs cancelled.** A workflow that runs on pull requests has
   `concurrency: { group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}, cancel-in-progress: true }`
-  (`release.yml` cancels its pull-request runs only, never a tag's). A reusable workflow has none: there
-  `github.workflow` is the caller's name, so its group would collide with the caller's and cancel the run.
+  (`release.yml` and `ci.yml` cancel their pull-request runs only, never a tag's or `main`'s). A reusable workflow has
+  none: there `github.workflow` is the caller's name, so its group would collide with the caller's and cancel the run.
+- **A run of `ci.yml` on `main` answers for every push since the last one checked**: pushes that land during a run give
+  way to the latest, so `changes` compares with the last commit whose run went to its end, never with the commit before
+  the push.
 - **Artifacts expire.** An explicit `retention-days` on every artifact: 1 day for the ones jobs hand to each other, 3
   for `release.yml`'s server bundle, which **Re-run failed jobs** needs in the following days, and for `ci.yml`'s blob
   reports, 7 for the packages a maintainer uploads to a store by hand when its publish fails (the packages and

@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a pull request cancels the run of the one before. On main a run goes to its end: a push that lands
+# meanwhile waits for it, and a later push takes its place, whose run covers both (`base` in the `changes` job).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Every file release-please stamps carries the release version. The release PR runs it with npm ci, which fails when
@@ -52,7 +54,7 @@ jobs:
       contents: read
       # Lists the files of the pull request.
       pull-requests: read
-      # Finds the shard timings each E2E backend saved on main.
+      # Finds the last commit of main that was checked, and the shard timings each E2E backend saved there.
       actions: read
 
     outputs:
@@ -90,6 +92,23 @@ jobs:
             echo "only=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # On main, the areas are read from everything that changed since the last commit whose run went to its end, so a push
+      # whose run gave way to a later one is checked with it. With none found, the filter compares with the commit before
+      # the push.
+      - name: Find the last commit of main that was checked
+        id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          checked='.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | select(.run_number < (env.GITHUB_RUN_NUMBER | tonumber))'
+          sha=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f branch=main -f event=push \
+            -f status=completed -f per_page=100 --jq "[$checked][0].head_sha // \"\"" 2>/dev/null || true)
+          # Anything but a commit (an error's body, no answer) reads as none.
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || sha=''
+          echo "Last commit checked: ${sha:-none found}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       # `app` is what the dashboard's build, E2E, package smoke and demo jobs depend on: the server bundles the docs
       # pages and the changelog for its MCP tools. `js` is every workspace the six check jobs (`lint`, `app-unit`,
       # `reporter`, `reporter-floor`, `reporter-latest`, `packages`) format, lint and test, and what knip reads besides
@@ -101,6 +120,7 @@ jobs:
         if: steps.release.outputs.only != 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          base: ${{ steps.base.outputs.sha }}
           filters: |
             ci:
               - '.github/workflows/**'
@@ -1348,7 +1368,7 @@ jobs:
       build-artifact: build-output
 
   # The base commit's build the performance job measures against. The build job cached it by its sha when that commit
-  # ran on main; when it did not (main's change left the build alone, or a later push cancelled its run), it is built
+  # ran on main; when it did not (main's change left the build alone, or its run gave way to a later push's), it is built
   # here, alongside this pull request's own build, and cached for this pull request's runs only. Either way it reaches
   # the performance job as this run's artifact, kept a day as `build-output` is: a cache can be evicted between two
   # jobs.
