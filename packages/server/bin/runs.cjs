@@ -59,6 +59,12 @@ function log(message) {
   console.log(`[piwi runs] ${message}`)
 }
 
+/** Says what the person at the terminal must do, on the output that goes there. */
+function tell(message) {
+  if (process.stdout.isTTY) log(message)
+  else console.error(`[piwi runs] ${message}`)
+}
+
 /**
  * The arguments of `piwi runs`: the config (`-c`, `--config`), the reporter's entry file (`--reporter-entry`, from
  * `piwi-server runs`), `--no-desktop` (a window of its own even while the desktop app runs), and the rest, passed to
@@ -678,7 +684,7 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
     if (!signals.signal && context.pages().length > 0) {
       if (unattended) log(`the run ended, and its window closes, nobody attending the command (${unattended})`)
       else {
-        log('the run ended: close the Runs window, or press Ctrl+C, to finish')
+        tell('the run ended: close the Runs window, or press Ctrl+C, to finish')
         await Promise.race([windowClosed(context), signals.heard])
       }
     }

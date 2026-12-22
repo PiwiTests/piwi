@@ -651,7 +651,7 @@ the config written beside it for the length of the command. The copy loads the r
 path, so nothing goes in `package.json`. The window is an app window of the project's Playwright Chromium (install it
 with `npx playwright install chromium`), and needs a display: on a machine without one, run the command under
 `xvfb-run`. It stays open after the run until you close it or press Ctrl+C. When nobody attends the command, under CI
-or with its output going to a file or another program, no failure waits and the window closes with the run;
+or with neither its output nor its errors going to a terminal, no failure waits and the window closes with the run;
 `PIWI_EDITOR=on` attends it outside CI.
 
 While the [desktop app](/features/desktop) runs, the run goes to the app instead: its Runs window opens as the run

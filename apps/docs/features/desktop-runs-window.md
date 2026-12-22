@@ -98,21 +98,21 @@ and are kept for the next runs. A reporter older than the app sends its moving f
 
 ## From `npx @piwitests/reporter runs`
 
-While the desktop app runs, `npx @piwitests/reporter runs` (`npx piwi runs` once the reporter is a dependency of the
-project) hands its run to the app: the Runs window opens as the run begins, whatever the setting that opens it on each
-run says, and shows it as a run started in a terminal, which Ctrl+C there stops. A run whose output goes to a file
-or another program is one nobody attends: its failures and pauses go on. Without the app, with `--no-desktop`, under
-CI, with `PIWI_EDITOR=off`, `--debug` or `--ui`, the command opens a window of its own.
+While the desktop app runs, `npx @piwitests/reporter runs` hands its run to the app: the Runs window opens as the run
+begins, whatever the setting that opens it on each run says, and shows it as a run started in a terminal, which Ctrl+C
+there stops. A run whose output goes to no terminal is one nobody attends: its failures and pauses go on. Without the
+app, with `--no-desktop`, under CI, with `PIWI_EDITOR=off`, `--debug` or `--ui`, the command opens a window of its
+own.
 
 ## Without the desktop app
 
-`npx @piwitests/reporter runs` opens the same window on a suite, in a project that installs nothing of Piwi. It starts a server of its own on this machine, runs
-`playwright test` once with its workers attached to it, and shows the run in an app window of the project's
-Playwright Chromium: its tiles, its timeline and each worker's cost. The run is the terminal's, so Ctrl+C there
-stops it. The window has no Tests panel, the server keeps its data in a folder of its own, whatever `PIWI_*` settings
-the shell holds, and deletes it as the command ends, and the specs get the capture fixtures for the length of the
-command. The window needs a display, and closes with the run in CI. The [CLI reference](/reference/cli#runs) lists its
-flags.
+`npx @piwitests/reporter runs` opens the same window on a suite, in a project that installs nothing of Piwi. It starts
+a server of its own on this machine, runs `playwright test` once with its workers attached to it, and shows the run in
+an app window of the project's Playwright Chromium: its tiles, its timeline and each worker's cost. The run is the
+terminal's, so Ctrl+C there stops it. The window has no Tests panel, the server keeps its data in a folder of its own,
+whatever `PIWI_*` settings the shell holds, and deletes it as the command ends, and the specs get the capture fixtures
+for the length of the command. The window needs a display, and closes with the run in CI. The
+[CLI reference](/reference/cli#runs) lists its flags.
 
 ## Limits
 

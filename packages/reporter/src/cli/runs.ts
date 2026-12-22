@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { wantsHelp } from '../internal/support/cli-args.js';
 import { errorMessage } from '../internal/support/errors.js';
-import { waitForChild } from '../internal/support/playwright-spawn.js';
+import { childExitCode, waitForChild } from '../internal/support/playwright-spawn.js';
 import { findTemplatesDir, readTemplatesVersion } from './skills.js';
 
 /** The version of `@piwitests/server/runs`'s API this command calls. */
@@ -32,7 +32,7 @@ Usage:
 Runs \`playwright test\` once on a copy of the config that loads the Piwi
 reporter, and opens the Runs window: every worker live, the run's timeline and
 each worker's CPU and memory. The window stays open after the run until you
-close it; under CI, or with the output going to a file or another program, it
+close it; under CI, or with neither output nor errors going to a terminal, it
 closes with the run (PIWI_EDITOR=on keeps it open outside CI). Nothing is
 written to package.json; the copy is removed as the command ends. While the
 Piwi desktop app runs, the run shows in the app's own Runs window instead,
@@ -128,10 +128,14 @@ export function npxScript(
   return candidates.find((file): file is string => !!file && exists(file)) ?? null;
 }
 
-/** The answer to a yes or no question, yes by default; no when the question is left with Ctrl+C or Ctrl+D. */
-function ask(question: string): Promise<boolean> {
+/** The answer to a yes or no question, yes by default and no at Ctrl+D; null when Ctrl+C ends it. */
+function ask(question: string): Promise<boolean | null> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
+    rl.once('SIGINT', () => {
+      resolve(null);
+      rl.close();
+    });
     rl.once('close', () => resolve(false));
     rl.question(question, (answer) => {
       resolve(/^(y|yes)?$/i.test(answer.trim()));
@@ -182,7 +186,9 @@ export async function runRuns(argv: string[]): Promise<number> {
     console.log(`Fetch it and open the window with:\n\n  ${command}\n`);
     return RAN_NOTHING;
   }
-  if (!(await ask(`Fetch it with npx and open the window? (${command}) [Y/n] `))) return RAN_NOTHING;
+  const answer = await ask(`Fetch it with npx and open the window? (${command}) [Y/n] `);
+  if (answer === null) return childExitCode(null, 'SIGINT');
+  if (!answer) return RAN_NOTHING;
   const ran = runNpx(npxArgs);
   if (ran) return ran;
   console.log(`npx is not beside this Node: open the window with\n\n  ${command}\n`);
