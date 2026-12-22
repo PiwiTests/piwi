@@ -92,7 +92,7 @@ export function parseBugArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: strin
     mode: args.has('--run-mode') ? 'run' : 'commit',
     serverUrl: connection.serverUrl,
     apiKey: connection.apiKey,
-    runEnv: flagsEnv(flags, connection, dirs, 'piwi bug'),
+    runEnv: flagsEnv(flags, connection),
   };
 }
 

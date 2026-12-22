@@ -18,6 +18,9 @@ responsibilities.
    - a requested run's `PIWI_REQUEST_INSTANCE` and `PIWI_REQUEST_TOKEN_FILE`, which beat every other server and
      credential, in the reporter and in each worker's environment (`applyRequestedRunEnv`, written last), and skip
      every rung but `/finish` ([`ARCHITECTURE.md`](ARCHITECTURE.md#side-effects), `tests/requested-run.spec.ts`);
+   - `PIWI_COMMAND_CONNECTION` (`internal/config/command-connection.ts`), the dashboard and the project the flags of
+     the `piwi` command that started the run name, over the config's options, the environment and every `.env`; its URL
+     never goes with a key from elsewhere (`applyRunOverrides`, written last; `tests/command-connection.spec.ts`);
    - `PIWI_*` env vars (`internal/config/env.ts`; `PIWI_DASHBOARD_URL`, `PIWI_API_KEY` and `PIWI_PROJECT_NAME` also from
      the `.env` in the Playwright config's folder, below the environment), and the ones `onBegin` sets for the workers:
      the boolean ones as `true` or `false` (`normalizeBoolEnv`); for a run started in a terminal or by an editor's

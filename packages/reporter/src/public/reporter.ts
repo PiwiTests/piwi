@@ -28,7 +28,7 @@ import {
   type DotEnvUse,
   type IgnoredEnvValue,
 } from '../internal/config/env.js';
-import { applyRequestedRunEnv, namesRequestedRun } from '../internal/config/requested-run.js';
+import { applyRunOverrides } from '../internal/config/command-connection.js';
 import { PIWI_EDITOR_ENV, followHub, runInteractive, type FollowedHub } from '../internal/config/hub.js';
 import type { PiwiDashboardOptions, ShardInfo } from './options.js';
 import { HttpClient, refusedAsReadOnly, serverUrlProblem } from '../internal/transport/http-client.js';
@@ -898,8 +898,9 @@ export class PiwiDashboardReporter {
     normalizeBoolEnv(process.env);
     // A failure-time overlay waits for the test's last attempt, which its own retry rules decide.
     if (!this.mergingReports && failureOverlayArmed(process.env)) this.writeTestRetries(tests);
-    // A requested run's workers reach neither the config's server nor its credentials.
-    if (namesRequestedRun(process.env)) applyRequestedRunEnv(process.env);
+    // The workers of a requested run, or of one whose command names a dashboard, reach neither the config's server nor
+    // its credentials.
+    applyRunOverrides(process.env);
     // A run started in a terminal attaches to its hub, the editor whose workspace holds it, else the desktop app whose
     // linked folder does: its workers, which start after this hook, inherit the hub's run channel.
     const dirs = [configDirFromConfig(config), process.cwd()];

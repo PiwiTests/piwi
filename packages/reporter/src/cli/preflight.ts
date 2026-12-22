@@ -591,7 +591,7 @@ export async function runPreflight(
     }
     const runCode = await spawnPlaywrightForRun('npx', [...runArgs, ...args.extra], {
       ...env,
-      ...flagsEnv(args, connection, folders, 'piwi preflight'),
+      ...flagsEnv(args, connection),
       ...originEnv('preflight'),
     });
     if (runCode !== 0) code = EXIT_BREAKS;

@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { resolvePiwiConnection, type PiwiConnection } from '@piwitests/core/dotenv';
 import { proveDesktopServer, shareInFlight, type DesktopProof } from '@piwitests/core/desktop-proof';
 import { WIRE_HEADER } from '@piwitests/core/wire-version';
+import { PIWI_COMMAND_CONNECTION_ENV, type CommandConnection } from '../config/command-connection.js';
 import { defaultDesktopConfigPath, readDesktopConfig, readDesktopToken } from '../config/desktop.js';
 import { readDotEnv } from '../config/dotenv.js';
 import { PIWI_DESKTOP_CONFIG_ENV, PIWI_ENV_KEYS, desktopAppMode } from '../config/env.js';
@@ -129,30 +130,34 @@ export function resolveCliConnection(
 }
 
 /**
- * The variables a run a command starts takes from the command's own flags, so its reporter reports to the dashboard and
- * the project the command names: the URL with the key that goes with it, and a project named by its name. Nothing the
- * flags do not name is set: the reporter reads it where the command did. A URL given with no key is held back, and said
- * so, when a `.env` of `dirs` holds a key, which the reporter would send there.
+ * What a run a command starts takes from the command's own flags, so it reports to the dashboard and the project the
+ * command names: the URL with the key that goes with it, or none, and a project named by its name. The reporter reads
+ * it from `PIWI_COMMAND_CONNECTION_ENV`, and a config that looks at the plain variables finds the same there. Nothing
+ * the flags do not name is set: the reporter reads it where the command did.
  */
 export function flagsEnv(
   flags: { serverUrl?: string; apiKey?: string; project?: string },
   connection: Pick<PiwiConnection, 'serverUrl' | 'apiKey'>,
-  dirs: string[],
-  command: string,
 ): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  if (flags.serverUrl && !connection.apiKey && readDotEnvConnection(dirs).anyKey) {
-    console.error(
-      `${command}: the run does not report to ${connection.serverUrl}: the API key of the .env file would go with it. Pass --api-key with --server-url.`,
-    );
-  } else if (flags.serverUrl) {
-    env[PIWI_ENV_KEYS.serverUrl] = connection.serverUrl;
-    if (connection.apiKey) env[PIWI_ENV_KEYS.apiKey] = connection.apiKey;
-  } else if (flags.apiKey && flags.apiKey === connection.apiKey) {
-    env[PIWI_ENV_KEYS.apiKey] = flags.apiKey;
+  const named: CommandConnection = {};
+  if (flags.serverUrl || (flags.apiKey && flags.apiKey === connection.apiKey)) {
+    named.serverUrl = connection.serverUrl;
+    named.apiKey = connection.apiKey;
   }
-  if (flags.project && !/^\d+$/.test(flags.project)) env[PIWI_ENV_KEYS.projectName] = flags.project;
-  return env;
+  if (flags.project && !/^\d+$/.test(flags.project)) named.project = flags.project;
+  if (Object.keys(named).length === 0) return {};
+  return {
+    [PIWI_COMMAND_CONNECTION_ENV]: JSON.stringify(named),
+    ...(named.serverUrl
+      ? {
+          [PIWI_ENV_KEYS.serverUrl]: named.serverUrl,
+          [PIWI_ENV_KEYS.apiKey]: named.apiKey ?? undefined,
+          [PIWI_ENV_KEYS.username]: undefined,
+          [PIWI_ENV_KEYS.password]: undefined,
+        }
+      : {}),
+    ...(named.project ? { [PIWI_ENV_KEYS.projectName]: named.project } : {}),
+  };
 }
 
 /** The desktop app's keys the commands resolved, each with the server it belongs to. */

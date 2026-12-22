@@ -535,8 +535,7 @@ async function loadPlan(args: FlakeArgs, commit: string | null): Promise<LoadedP
   }
   if (!args.test) throw new FlakeError('name the test: a test case id or file:line');
   const command = args.verify ? 'piwi flake verify' : 'piwi flake';
-  const dirs = [process.cwd()];
-  const connection = resolveCliConnection(args, process.env, dirs, command);
+  const connection = resolveCliConnection(args, process.env, [process.cwd()], command);
   if (!connection) {
     throw new FlakeError(
       'no dashboard to read the plan from: pass --server-url or set PIWI_DASHBOARD_URL (or run it offline with --plan <file>)',
@@ -552,7 +551,7 @@ async function loadPlan(args: FlakeArgs, commit: string | null): Promise<LoadedP
   if (commit) params.set('commit', commit);
   if (args.runs) params.set('runs', String(args.runs));
   const plan = await dashboardJson<LabPlan>(connection, `/api/test-cases/${testCaseId}/flake-plan?${params}`);
-  return { plan, dashboard: connection, runEnv: args.upload ? flagsEnv(args, connection, dirs, command) : {} };
+  return { plan, dashboard: connection, runEnv: args.upload ? flagsEnv(args, connection) : {} };
 }
 
 function withRuns(plan: LabPlan, runs: number): LabPlan {

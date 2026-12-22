@@ -3,7 +3,8 @@ import type { PiwiDashboardOptions } from '../../public/options.js';
 import { defaultDesktopConfigPath, readDesktopConfig, readDesktopToken } from './desktop.js';
 import { readDotEnv } from './dotenv.js';
 import { detectCi } from '../support/ci.js';
-import { applyRequestedRunEnv, namesRequestedRun, readRequestedRun } from './requested-run.js';
+import { applyRunOverrides, readCommandConnection } from './command-connection.js';
+import { readRequestedRun } from './requested-run.js';
 import { RUN_VARIABLE_NAMES_VARIABLE } from '@piwitests/core/run-variables';
 
 /**
@@ -506,11 +507,22 @@ export function usedDotEnv(): DotEnvUse | null {
  * same connection; without it, no `.env` file is read.
  *
  * `PIWI_VERBOSE` and `PIWI_DESKTOP_APP` win over both the default *and* an
- * explicit user option.
+ * explicit user option. The dashboard and the project the flags of the `piwi`
+ * command that started the run name win over all of them.
  */
 export function resolveOptions(raw: Record<string, any>, configDir?: string): PiwiDashboardOptions {
   const env = process.env;
   const mergedRaw: Record<string, any> = { ...raw };
+
+  const requested = readRequestedRun(env);
+  const command = requested ? null : readCommandConnection(env);
+  if (command?.serverUrl) {
+    mergedRaw.serverUrl = command.serverUrl;
+    mergedRaw.apiKey = command.apiKey ?? null;
+    mergedRaw.username = null;
+    mergedRaw.password = null;
+  }
+  if (command?.project) mergedRaw.projectName = command.project;
 
   ignoredEnv = [];
   for (const spec of ENV_FALLBACK_SPECS) {
@@ -558,10 +570,10 @@ export function resolveOptions(raw: Record<string, any>, configDir?: string): Pi
   desktopTokenHeld = false;
   desktopReplacedServerUrl = null;
   // Over everything else: a run a team instance asked for goes to that instance, with its request token alone.
-  const requested = readRequestedRun(env);
   requestedRunInstance = requested && 'instance' in requested ? requested.instance : null;
   requestedRunError = requested && 'problem' in requested ? requested.problem : null;
-  const mode = requested ? 'off' : desktopAppMode(mergedRaw.desktopApp, env[PIWI_ENV_KEYS.desktopApp]);
+  const mode =
+    requested || command?.serverUrl ? 'off' : desktopAppMode(mergedRaw.desktopApp, env[PIWI_ENV_KEYS.desktopApp]);
   mergedRaw.desktopApp = mode;
   const serverUrlUnset = mergedRaw.serverUrl === undefined;
   const apiKeyUnset = mergedRaw.apiKey === undefined || mergedRaw.apiKey === null;
@@ -740,6 +752,6 @@ export function applyOptionsToEnv(options: PiwiDashboardOptions): void {
     env[PIWI_ENV_KEYS.aiResponseWaitTimeout] = String(options.ai.responseWaitTimeout);
   if (options.ai?.screenshotFallback !== undefined)
     env[PIWI_ENV_KEYS.aiScreenshotFallback] = String(options.ai.screenshotFallback);
-  // Each worker loads the config again, so a requested run's overrides go last, over what the config bridged.
-  if (namesRequestedRun(env)) applyRequestedRunEnv(env);
+  // Each worker loads the config again, so what goes over the config's connection goes last.
+  applyRunOverrides(env);
 }

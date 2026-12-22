@@ -53,6 +53,11 @@ What the package does to a user's run, process by process.
   token) turns the reporter off for the run. Its workers get the same: `applyRequestedRunEnv` writes their
   variables last, in `applyOptionsToEnv` (each worker loads the config again) and in `onBegin`, and takes the
   config's server and credentials out of their environment (`tests/requested-run.spec.ts`).
+- A run a `piwi` command starts (`run`, `probe`, `flake`, `preflight --run`, `bug`) with `--server-url`, `--api-key` or
+  `--project` (`internal/config/command-connection.ts`): `flagsEnv` hands it `PIWI_COMMAND_CONNECTION`, as JSON the URL
+  with the key that goes with it or `null`, and the project's name. `resolveOptions` takes them over the config's
+  options, the environment, the `.env` and the desktop app, `applyRunOverrides` writes them last for the global setup
+  and the workers, and `resolveSelection` reads them too (`tests/command-connection.spec.ts`).
 - The capture fixtures for a spec that does not take them (`internal/capture/live-fixtures.ts`): in a worker of a run a
   hub follows (`runChannelRef`: the desktop app, an editor, `npx piwi runs`), `wrapConfig` gives the tests made from
   `test` of `@playwright/test` the capture fixtures as the worker loads the config, before any spec, unless

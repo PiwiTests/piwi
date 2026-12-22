@@ -93,7 +93,7 @@ function parseProbeArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[]):
     dashboard: { serverUrl: connection.serverUrl, apiKey: connection.apiKey },
     project: connection.project,
     budget: budget === undefined ? null : Number(budget),
-    runEnv: flagsEnv(flags, connection, dirs, 'piwi probe'),
+    runEnv: flagsEnv(flags, connection),
     extra: args.extra,
   };
 }
