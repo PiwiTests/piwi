@@ -602,6 +602,10 @@ describe('resolveScmBranch — branch fallback chain', () => {
     expect(resolveScmBranch(env, 'HEAD')).toBe('bb-branch');
   });
 
+  it('Buildkite reads BUILDKITE_BRANCH', () => {
+    expect(resolveScmBranch({ BUILDKITE: 'true', BUILDKITE_BRANCH: 'feature/x' }, 'HEAD')).toBe('feature/x');
+  });
+
   it('follows the same provider precedence as CI detection (Jenkins wins over GitHub)', () => {
     const env = { JENKINS_URL: 'x', BRANCH_NAME: 'jenkins-branch', GITHUB_ACTIONS: 'true', GITHUB_REF_NAME: 'gh' };
     expect(resolveScmBranch(env, 'HEAD')).toBe('jenkins-branch');
@@ -638,6 +642,38 @@ describe('resolveScmPrNumber — pull-request number capture', () => {
     expect(resolveScmPrNumber({ CHANGE_ID: '55' })).toBe('55');
   });
 
+  it('reads the pull request of a Buildkite build, and none from its "false"', () => {
+    expect(resolveScmPrNumber({ BUILDKITE: 'true', BUILDKITE_PULL_REQUEST: '42' })).toBe('42');
+    expect(resolveScmPrNumber({ BUILDKITE: 'true', BUILDKITE_PULL_REQUEST: 'false' })).toBeUndefined();
+  });
+
+  it("reads the number at the end of CircleCI's pull request address", () => {
+    expect(resolveScmPrNumber({ CIRCLECI: 'true', CIRCLE_PULL_REQUEST: 'https://github.com/acme/shop/pull/57' })).toBe(
+      '57',
+    );
+  });
+
+  it("reads a pull_request_target job's from its event, but of a pull request that is closed", () => {
+    const env = {
+      GITHUB_ACTIONS: 'true',
+      GITHUB_EVENT_NAME: 'pull_request_target',
+      GITHUB_REF: 'refs/heads/main',
+      GITHUB_EVENT_PATH: '/tmp/event.json',
+    };
+    const event = (body: unknown) => () => JSON.stringify(body);
+    expect(resolveScmPrNumber(env, event({ action: 'synchronize', pull_request: { number: 12 } }))).toBe('12');
+    expect(resolveScmPrNumber(env, event({ action: 'closed', pull_request: { number: 12 } }))).toBeUndefined();
+    expect(resolveScmPrNumber(env, event({}))).toBeUndefined();
+    expect(resolveScmPrNumber({ ...env, GITHUB_EVENT_NAME: 'push' }, event({ pull_request: { number: 12 } }))).toBe(
+      undefined,
+    );
+  });
+
+  it("reads a merge queue's from its branch", () => {
+    const ref = `refs/heads/gh-readonly-queue/release/2.0/pr-77-${'a'.repeat(40)}`;
+    expect(resolveScmPrNumber({ GITHUB_ACTIONS: 'true', GITHUB_REF: ref })).toBe('77');
+  });
+
   it('rejects non-numeric PR values', () => {
     expect(resolveScmPrNumber({ CHANGE_ID: 'not-a-number' })).toBeUndefined();
   });
@@ -659,6 +695,20 @@ describe('resolveScmBaseBranch — pull-request target branch capture', () => {
 
   it('GitHub Actions reads GITHUB_BASE_REF', () => {
     expect(resolveScmBaseBranch({ GITHUB_ACTIONS: 'true', GITHUB_BASE_REF: 'develop' })).toBe('develop');
+  });
+
+  it('GitHub Actions reads the branch a merge queue merges into from the event', () => {
+    const env = { GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'merge_group', GITHUB_EVENT_PATH: '/tmp/event.json' };
+    expect(resolveScmBaseBranch(env, () => '{"merge_group":{"base_ref":"refs/heads/main"}}')).toBe('main');
+    expect(resolveScmBaseBranch(env, () => 'not json')).toBeUndefined();
+    expect(
+      resolveScmBaseBranch({ ...env, GITHUB_EVENT_NAME: 'push' }, () => '{"merge_group":{"base_ref":"main"}}'),
+    ).toBeUndefined();
+  });
+
+  it("Buildkite reads the pull request's base branch", () => {
+    expect(resolveScmBaseBranch({ BUILDKITE: 'true', BUILDKITE_PULL_REQUEST_BASE_BRANCH: 'main' })).toBe('main');
+    expect(resolveScmBaseBranch({ BUILDKITE: 'true', BUILDKITE_PULL_REQUEST_BASE_BRANCH: '' })).toBeUndefined();
   });
 
   it('GitLab reads the merge-request target branch', () => {
@@ -899,6 +949,27 @@ describe('repositoryRootPath', () => {
   it('is undefined for a folder outside the repository', () => {
     expect(repositoryRootPath('/repo', '/elsewhere')).toBeUndefined();
     expect(repositoryRootPath('/repo/apps', '/repo')).toBeUndefined();
+  });
+});
+
+describe('collectCiMetadata on Buildkite', () => {
+  it('records the build, its page and the job', () => {
+    expect(
+      collectCiMetadata({
+        BUILDKITE: 'true',
+        CI: 'true',
+        BUILDKITE_BUILD_NUMBER: '12',
+        BUILDKITE_BUILD_URL: 'https://buildkite.com/acme/shop/builds/12',
+        BUILDKITE_JOB_ID: 'j',
+        BUILDKITE_LABEL: 'e2e',
+      }),
+    ).toEqual({
+      provider: 'Buildkite',
+      buildNumber: '12',
+      buildUrl: 'https://buildkite.com/acme/shop/builds/12',
+      jobId: 'j',
+      jobName: 'e2e',
+    });
   });
 });
 

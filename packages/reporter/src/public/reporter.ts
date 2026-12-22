@@ -62,7 +62,7 @@ import {
   readSourceSnippet,
   sourceLineReader,
 } from '../internal/support/source-snippet.js';
-import { detectCi, resolveRunLabel } from '../internal/support/ci.js';
+import { detectCi, detectCiPipeline, resolveRunLabel } from '../internal/support/ci.js';
 import { TEST_RETRIES_PREFIX, failureOverlayArmed, testRetryRules } from '../internal/capture/inspect-on-failure.js';
 import { parallelIndexOf, workerIndexOf } from '../internal/support/worker-index.js';
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
@@ -95,7 +95,6 @@ import {
 import { loadShardsPackage, readTimingsJson, SHARDS_PACKAGE } from '../internal/support/shard-timings.js';
 import {
   recordedOutcome,
-  shardRecordCi,
   writeShardRecord,
   SHARD_RECORD_VERSION,
   type ShardRecordTest,
@@ -1992,7 +1991,7 @@ export class PiwiDashboardReporter {
         shardIndex: record.shard.current,
         shardTotal: record.shard.total,
         split: this.shardSplit,
-        ci: shardRecordCi(process.env),
+        ci: detectCiPipeline(process.env),
         startedAt: record.startedAt.toISOString(),
         endedAt: new Date().toISOString(),
         status: result?.status ?? 'unknown',
