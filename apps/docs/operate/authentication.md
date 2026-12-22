@@ -33,8 +33,8 @@ A Member's rights inside a project come from the **project roles** granted to th
 
    <<< @/snippets/secret.sh{bash}
 
-2. Restart the server. It refuses to start with authentication on and no `PIWI_AUTH_SECRET`, or one shorter than 32
-   characters.
+2. Restart the server. It refuses to start when `PIWI_AUTH_ENABLED` is `1` or `yes` (only `true` turns it on), or
+   `PIWI_AUTH_SECRET` is under 32 characters.
 
 ## Initial setup
 
