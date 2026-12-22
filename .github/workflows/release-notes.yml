@@ -22,19 +22,22 @@ permissions:
 
 jobs:
   tidy:
+    name: Tidy the release notes
     permissions:
       # Edits the release body.
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - name: Set up Node
+        uses: ./.github/actions/setup-workspace
         with:
-          node-version: 24
+          install: 'false'
 
       - name: Tidy the release body
         env:

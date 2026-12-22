@@ -9,8 +9,16 @@ on:
 permissions:
   contents: read
 
+# One at a time, none cancelled on its way: two at once would write the same release PR, and one stopped as it creates a
+# release would leave that release the latest with no installer. A waiting run gives way to the latest push, which reads
+# everything on `main`.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
 jobs:
   release-please:
+    name: Release PR and tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
