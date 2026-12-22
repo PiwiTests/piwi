@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { globSync, readFileSync } from 'node:fs';
 import { matchesGlob } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { blocks, jobKey, jobSteps, stepCommands, workflowJobs, workflowText } from './ci-workflow-files';
@@ -110,4 +110,15 @@ describe('the workspaces', () => {
       workspaces.filter((workspace) => !paths.some((path) => matchesGlob(`${workspace}/package.json`, path))),
     ).toEqual([]);
   });
+});
+
+test('a change to what the editor service takes from the extension runs the dashboard jobs, whose server bundles it', () => {
+  const imported = globSync('packages/editor/src/**/*.ts', { cwd: REPOSITORY }).flatMap((file) =>
+    [...readFileSync(`${REPOSITORY}${file}`, 'utf8').matchAll(/from '[./]+(apps\/extension\/.+)\.js'/g)].map(
+      (m) => `${m[1]}.ts`,
+    ),
+  );
+  expect(imported.length).toBeGreaterThan(0);
+  const paths = areaPaths('app');
+  expect(imported.filter((file) => !paths.some((path) => matchesGlob(file, path)))).toEqual([]);
 });

@@ -136,9 +136,12 @@ jobs:
               - '*.md'
               - 'release-please-config.json'
               - 'apps/desktop/README.md'
+            # What the server and the demo are built from: the editor service, which the server bundles, takes its mock
+            # generator from the extension.
             app:
               - 'apps/application/**'
               - 'apps/docs/**'
+              - 'apps/extension/src/shared/mock-code.ts'
               - 'packages/core/**'
               - 'packages/editor/**'
               - 'packages/picker-dom/**'
@@ -180,9 +183,12 @@ jobs:
               - '.husky/**'
               - '.editorconfig'
               - '.claude/skills/playwright-cli/**'
+            # The Runs window's specs run against the editor service's hub, started from its source.
             extension:
               - 'apps/extension/**'
               - 'packages/core/**'
+              - 'packages/editor/src/**'
+              - 'packages/editor/tests/run-fixtures.ts'
               - 'packages/picker-dom/**'
               - 'packages/locator-engine/**'
               - 'packages/run-model/**'
@@ -228,6 +234,7 @@ jobs:
               - 'packages/run-model/**'
               - 'packages/editor/**'
               - 'packages/core/**'
+              - 'packages/picker-dom/**'
               - 'shared/i18n-catalogs.ts'
               - 'shared/ui-text-scan.ts'
               - 'package.json'
@@ -257,9 +264,13 @@ jobs:
               - 'packages/reporter/src/internal/probe/**'
               - 'package.json'
               - 'package-lock.json'
+            # The packages the smoke test installs, what they bundle from the repository's own, and their dependencies.
             smoke:
               - 'packages/server/**'
               - 'packages/reporter/**'
+              - 'packages/core/**'
+              - 'packages/picker-dom/**'
+              - 'packages/shards/**'
               - 'scripts/package-smoke.mjs'
               - 'scripts/playwright-floor.mjs'
               - 'apps/application/package.json'

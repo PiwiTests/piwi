@@ -5,11 +5,13 @@ on:
     branches:
       - main
     # What the site and the demo are built from: apps/docs/scripts read the reporter's options and env vars, the
-    # dashboard's shared registries and the changelog; the demo bundles the dashboard and the packages it inlines.
+    # dashboard's shared registries and the changelog; the demo bundles the dashboard, the packages it inlines and what
+    # the root lockfile installs.
     paths:
       - 'apps/docs/**'
       - 'apps/application/**'
       - 'packages/core/**'
+      - 'packages/editor/**'
       - 'packages/picker-dom/**'
       - 'packages/locator-engine/**'
       - 'packages/run-ui/**'
@@ -18,6 +20,9 @@ on:
       - 'packages/reporter/src/public/options.ts'
       - 'packages/reporter/src/internal/config/env.ts'
       - 'CHANGELOG.md'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.node-version'
       - '.github/workflows/docs.yml'
       - '.github/actions/**'
   workflow_dispatch:
@@ -85,7 +90,7 @@ jobs:
 
       # ── Combine into a single deploy directory ────────────────────────────
       - name: Copy demo into docs output at /demo/
-        run: cp -r apps/application/.output/public apps/docs/.vitepress/dist/demo
+        run: cp -R apps/application/.output/public apps/docs/.vitepress/dist/demo
 
       # ── Deploy to piwitests.github.io (org-level Pages) ───────────────────
       - name: Deploy to piwitests.github.io
