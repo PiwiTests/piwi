@@ -70,6 +70,7 @@ import {
 } from '#shared/pr-feedback';
 import { computeRunChangeCoverage, type RunChangeCoverage } from './change-coverage';
 import {
+  hasLaterPostOnCommit,
   hasNewerPostOnPullRequest,
   previousPostedOutcome,
   recordedCommentIds,
@@ -485,11 +486,14 @@ export async function postRunPrFeedback(
   fixedClusters: VerifiedFix[] = [],
   changeCoverage: PrChangeCoverage | null = null,
   locatorBreaks: PrLocatorBreaks | null = null,
+  /** The run posted before, and posts again: a run of its commit that ended later keeps the last word. */
+  refresh = false,
 ): Promise<FeedbackResult> {
   const pending = await pendingStatuses.stop(runId);
   const final: FinalPosts = {};
   try {
-    return await postFinishedRunFeedback(db, runId, fixedClusters, changeCoverage, locatorBreaks, pending, final);
+    const change = { coverage: changeCoverage, locatorBreaks };
+    return await postFinishedRunFeedback(db, runId, fixedClusters, change, pending, final, refresh);
   } finally {
     if (pending) {
       await closeUnreplaced(db, runId, pending, final).catch((e) =>
@@ -570,10 +574,13 @@ async function postFinishedRunFeedback(
   db: DbClient,
   runId: number,
   fixedClusters: VerifiedFix[],
-  changeCoverage: PrChangeCoverage | null,
-  locatorBreaks: PrLocatorBreaks | null,
+  {
+    coverage: changeCoverage,
+    locatorBreaks,
+  }: { coverage: PrChangeCoverage | null; locatorBreaks: PrLocatorBreaks | null },
   pending: StatusTarget | null,
   final: FinalPosts,
+  refresh: boolean,
 ): Promise<FeedbackResult> {
   const none = (reason: string) => ({ posted: false, comment: false, status: false, reason });
 
@@ -619,26 +626,32 @@ async function postFinishedRunFeedback(
 
   let commentPosted = false;
   let prNumber = runPrNumber(run.metadata);
+  const overtaken = async () =>
+    refresh && (await hasLaterPostOnCommit(db, { projectId: run.projectId, runId, repositoryUrl, prNumber, suite }));
   let commentId: string | null = null;
   if (settings.comment) {
     const named = ciNamesRepository(meta?.ci?.repository, repositoryUrl) ? prNumber : null;
     const pullRequestNumber = await findRunPullRequestNumber(provider, named, branch);
     if (pullRequestNumber != null) {
       prNumber = pullRequestNumber;
-      const comment = await pullRequestCommentLock(`${run.projectId}:${pullRequestNumber}`, () =>
-        postSummaryComment(
-          db,
-          provider,
-          { projectId: run.projectId, runId, repositoryUrl, prNumber: pullRequestNumber, suite },
-          settings,
-          summary,
-          previousPost?.commentId ?? null,
-        ),
+      const comment = await pullRequestCommentLock(`${run.projectId}:${pullRequestNumber}`, async () =>
+        (await overtaken())
+          ? null
+          : postSummaryComment(
+              db,
+              provider,
+              { projectId: run.projectId, runId, repositoryUrl, prNumber: pullRequestNumber, suite },
+              settings,
+              summary,
+              previousPost?.commentId ?? null,
+            ),
       );
       commentPosted = comment !== null;
       commentId = comment?.id ?? null;
     }
   }
+
+  if (await overtaken()) return none('a run of the commit that ended later has the last word');
 
   // A commit status is a state rather than a message, so it is set whatever the comment rule says.
   let statusPosted = false;
@@ -825,24 +838,25 @@ const REFRESHED_RUNS_SCANNED = 20;
 /**
  * Post a run's feedback again with its change coverage recomputed, keeping the
  * fixes its comment reported: a coverage upload or a run coverage of its
- * commit changes the patch coverage and the files a suite ran. Only the
- * newest posted run of its pull request is refreshed, so an older commit
- * never overwrites the comment a later push wrote. A failure is logged.
+ * commit changes the patch coverage and the files a suite ran. Only the run
+ * that has the last word on its pull request and its commit is refreshed, so
+ * neither an older commit nor a run that ended before another overwrites what
+ * a later one posted. A failure is logged.
  */
 export async function refreshRunPrFeedback(db: DbClient, runId: number): Promise<void> {
   try {
     const post = await readPrFeedbackPost(db, runId);
     if (!post) return;
-    if (await hasNewerPostOnPullRequest(db, post)) return;
+    if ((await hasNewerPostOnPullRequest(db, post)) || (await hasLaterPostOnCommit(db, post))) return;
     const change = await computeRunChangeCoverage(db, runId);
-    await postRunPrFeedback(db, runId, post.fixes, change?.pr ?? null, change?.locatorBreaks ?? null);
+    await postRunPrFeedback(db, runId, post.fixes, change?.pr ?? null, change?.locatorBreaks ?? null, true);
   } catch (e) {
     console.error(`[pr-feedback] could not refresh the feedback of run #${runId}`, e);
   }
 }
 
 /**
- * Refresh the feedback of a commit's newest posted run of each suite, once its
+ * Refresh the feedback of the run of each suite that posted last on a commit, once its
  * coverage changed. A run whose feedback is still being posted is refreshed
  * when it is.
  */
@@ -874,15 +888,13 @@ export async function refreshCommitPrFeedback(db: DbClient, projectId: number, c
           runs.map((r) => r.id),
         ),
       ),
-    );
-  const suiteOf = new Map(posts.map((post) => [post.runId, post.suite ?? '']));
-  // `runs` is newest first, by start time then id: the first posted run of a suite is its newest.
+    )
+    .orderBy(desc(prFeedbackPosts.id));
   const refreshed = new Set<string>();
-  for (const run of runs) {
-    const suite = suiteOf.get(run.id);
-    if (suite === undefined || refreshed.has(suite)) continue;
-    refreshed.add(suite);
-    await refreshRunPrFeedback(db, run.id);
+  for (const { runId, suite } of posts) {
+    if (refreshed.has(suite ?? '')) continue;
+    refreshed.add(suite ?? '');
+    await refreshRunPrFeedback(db, runId);
   }
 }
 

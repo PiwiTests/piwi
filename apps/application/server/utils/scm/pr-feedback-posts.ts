@@ -189,6 +189,42 @@ export async function hasNewerPostOnPullRequest(
 }
 
 /**
+ * Whether another run of the commit, project and suite of `post` first posted its verdict after this run did: it ended
+ * later, so the commit's status and the comment are its to set. False for a run that has posted nothing.
+ */
+export async function hasLaterPostOnCommit(
+  db: DbClient,
+  post: Omit<PullRequestRun, 'prNumber'> & { prNumber: number | null },
+): Promise<boolean> {
+  const run = { commit: testRuns.commit, metadata: testRuns.metadata };
+  const [own] = await db
+    .select({ id: prFeedbackPosts.id, ...run })
+    .from(prFeedbackPosts)
+    .innerJoin(testRuns, eq(testRuns.id, prFeedbackPosts.runId))
+    .where(eq(prFeedbackPosts.runId, post.runId));
+  if (!own?.commit) return false;
+  const head = runHeadCommit(own.metadata) ?? own.commit;
+  const later = await db
+    .select({ repositoryUrl: prFeedbackPosts.repositoryUrl, suite: prFeedbackPosts.suite, ...run })
+    .from(prFeedbackPosts)
+    .innerJoin(testRuns, eq(testRuns.id, prFeedbackPosts.runId))
+    .where(
+      and(
+        eq(prFeedbackPosts.projectId, post.projectId),
+        post.prNumber == null ? eq(testRuns.commit, own.commit) : eq(prFeedbackPosts.prNumber, post.prNumber),
+        or(isNotNull(prFeedbackPosts.commentId), isNotNull(prFeedbackPosts.outcome)),
+        gt(prFeedbackPosts.id, own.id),
+      ),
+    );
+  return later.some(
+    (row) =>
+      (row.suite ?? null) === post.suite &&
+      (runHeadCommit(row.metadata) ?? row.commit) === head &&
+      sameRepository(row.repositoryUrl, post.repositoryUrl),
+  );
+}
+
+/**
  * Record what was posted for a run, merged into its existing record: the
  * status contexts add up, and a pull request or comment id already known is
  * kept when this post names none.

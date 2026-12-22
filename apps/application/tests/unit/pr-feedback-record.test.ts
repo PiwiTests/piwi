@@ -27,7 +27,8 @@ vi.mock('../../server/utils/scm/index', async (importOriginal) => ({
   createFeedbackProvider: async () => provider,
 }));
 
-const { postRunPrFeedback } = await import('../../server/utils/scm/pr-feedback');
+const { postRunPrFeedback, refreshCommitPrFeedback, refreshRunPrFeedback } =
+  await import('../../server/utils/scm/pr-feedback');
 const { readPrFeedbackPost, recordedCommentIds } = await import('../../server/utils/scm/pr-feedback-posts');
 const { pendingStatuses } = await import('../../server/utils/scm/pending-status');
 
@@ -129,6 +130,23 @@ describe('two runs on one pull request', () => {
     await feedback(61);
     await feedback(60);
     expect(commented()).toEqual([61, 60]);
+  });
+
+  test('on one commit, new coverage refreshes the run that ended last, and no other', async () => {
+    await insertRun(66, 21, 0, 'failed');
+    await insertRun(67, 21, 5, 'passed', 66);
+    await feedback(67);
+    await feedback(66);
+    vi.clearAllMocks();
+    await refreshCommitPrFeedback(opened.db as never, 1, (66).toString(16).padStart(40, '0'));
+    expect(commented()).toEqual([66]);
+    expect(provider.postCommitStatus.mock.calls.map(([, status]) => status.state)).toEqual(['failure']);
+    vi.clearAllMocks();
+    // The other one was still posting when the coverage changed.
+    await refreshRunPrFeedback(opened.db as never, 67);
+    await postRunPrFeedback(opened.db as never, 67, [], null, null, true);
+    expect(commented()).toEqual([]);
+    expect(provider.postCommitStatus).not.toHaveBeenCalled();
   });
 
   test('a failure is posted when the run that passed on its commit stayed quiet', async () => {

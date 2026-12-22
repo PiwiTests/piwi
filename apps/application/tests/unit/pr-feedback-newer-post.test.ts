@@ -21,12 +21,12 @@ afterAll(() => close());
 describe('a later post on the pull request of a run, on SQLite', () => {
   newerPostCases(() => ({
     db: db as never,
-    insertRuns: async (ids) => {
+    insertRuns: async (ids, commit) => {
       const projectId = nextProject++;
       await db.insert(schema.projects).values({ id: projectId, name: `newer-post-${projectId}` });
       await db
         .insert(schema.testRuns)
-        .values(ids.map((id) => ({ id, projectId, status: 'passed', startTime: new Date(), isFullRun: 1 })));
+        .values(ids.map((id) => ({ id, projectId, commit, status: 'passed', startTime: new Date(), isFullRun: 1 })));
       return projectId;
     },
   }));
