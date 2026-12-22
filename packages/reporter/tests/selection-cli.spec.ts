@@ -252,16 +252,25 @@ describe('runRun', () => {
     expect(lastSpawn().args).toEqual(['a.spec.ts:3', 'b.spec.ts:9']);
   });
 
-  it('keeps a shard, a format and a budget apart', async () => {
+  it('keeps a budget apart', async () => {
     dashboard(true);
-    await runRun(['smoke', '--project', 'web', '--shard', '1/2'], env);
-
+    await runRun(['smoke', '--project', 'web'], env);
     dashboard(false);
-    await runRun(['smoke', '--project', 'web', '--shard', '2/2'], env);
-    // Nothing kept for this shard: the whole suite, not a part of it, since the other shard runs its part of the selection.
+    await runRun(['smoke', '--project', 'web', '--budget', '5m'], env);
     expect(lastSpawn().args).toEqual([]);
-    await runRun(['smoke', '--project', 'web', '--shard', '1/2'], env);
+    await runRun(['smoke', '--project', 'web'], env);
     expect(lastSpawn().args).toEqual(['a.spec.ts:3', 'b.spec.ts:9']);
+  });
+
+  it('runs all of the suite in a shard without a dashboard, kept resolutions or not, and still reports the shard', async () => {
+    dashboard(true);
+    await runRun(['smoke', '--project', 'web'], env);
+    await runRun(['smoke', '--project', 'web', '--shard', '1/2'], env);
+    dashboard(false);
+    // The other shard may have a newer split than one kept here.
+    await runRun(['smoke', '--project', 'web', '--shard', '1/2'], env);
+    expect(lastSpawn().args).toEqual([]);
+    expect(lastSpawn().env.PIWI_SHARD).toBe('1/2');
   });
 
   it('stops with exit 2 under --strict, cache or not', async () => {
@@ -303,14 +312,6 @@ describe('runRun', () => {
     const { args, env: childEnv } = lastSpawn();
     expect(childEnv.PIWI_SHARD).toBe('2/4');
     expect(args.some((arg) => arg.startsWith('--shard'))).toBe(false);
-  });
-
-  it('tells the reporter the shard of a cached selection too', async () => {
-    dashboard(true);
-    await runRun(['smoke', '--project', 'web', '--shard', '2/4'], env);
-    dashboard(false);
-    await runRun(['smoke', '--project', 'web', '--shard', '2/4'], env);
-    expect(lastSpawn().env.PIWI_SHARD).toBe('2/4');
   });
 
   it('sets no shard for a run that is not sharded', async () => {
@@ -430,6 +431,7 @@ describe('runRun', () => {
     const argv = ['impact', '--base', 'origin/main', '--project', 'web', '--shard', '2/3'];
     expect(await runRun(argv, env)).toBe(0);
     expect(lastSpawn().args).toEqual([]);
+    expect(lastSpawn().env.PIWI_SHARD).toBe('2/3');
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('running the full suite (all of it, not shard 2/3'));
     expect(await runRun([...argv, '--strict'], env)).toBe(2);
     expect(vi.mocked(spawn)).toHaveBeenCalledTimes(1);

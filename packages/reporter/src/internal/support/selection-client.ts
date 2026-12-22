@@ -55,6 +55,17 @@ export async function resolveProjectId(dashboard: Dashboard, project: string): P
   return match.id;
 }
 
+/** Whether the dashboard lists a project, given by its name or its id, to this key; true when it does not say. */
+export async function hasProject(dashboard: Dashboard, project: string): Promise<boolean> {
+  try {
+    const body = await dashboardJson<{ items?: Array<{ id: number; name: string }> }>(dashboard, '/api/projects/menu');
+    if (!body.items) return true;
+    return body.items.some((p) => String(p.id) === project || p.name.toLowerCase() === project.toLowerCase());
+  } catch {
+    return true;
+  }
+}
+
 /** The options a selection's arguments hold, each followed by its pattern. */
 const PATTERN_OPTIONS = new Set(['--grep', '-g', '--grep-invert']);
 

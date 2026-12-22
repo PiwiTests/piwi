@@ -198,13 +198,16 @@ const CACHE_FILE = 'selection-cache.json';
  * without asking the dashboard for its id. An id and a name are separate entries.
  */
 function cacheKey(args: SelectArgs): string {
-  return `${args.project.toLowerCase()}:${args.key}:${args.format}:${args.budgetMs ?? 0}:${args.shard ?? ''}:${args.order ?? ''}`;
+  return `${args.project.toLowerCase()}:${args.key}:${args.format}:${args.budgetMs ?? 0}:${args.order ?? ''}`;
 }
 
-/** Resolve the project and the selection from the dashboard, keeping the answer. */
+/**
+ * Resolve the project and the selection from the dashboard, keeping the answer. A shard's is not kept: the split moves
+ * with the recorded durations, and shards of two splits leave tests out.
+ */
 async function resolveAndKeep(args: SelectArgs): Promise<Resolution> {
   const resolution = await fetchResolution(args, await resolveProjectId(args, args.project), args);
-  keep(process.cwd(), CACHE_FILE, cacheKey(args), resolution);
+  if (!args.shard) keep(process.cwd(), CACHE_FILE, cacheKey(args), resolution);
   return resolution;
 }
 
@@ -380,19 +383,19 @@ export function spawnPlaywrightForRun(
   return spawnPlaywright([...decision.args, ...playwrightArgs], env, { runner: pkgRunner, command: 'piwi run' });
 }
 
-/** The shard the resolved tests belong to, for the reporter to report — none when the run is not sharded. */
-function shardEnv(args: SelectArgs): NodeJS.ProcessEnv {
+/** The shard the run is, for the reporter to report: none when the run is not sharded. */
+export function shardEnv(args: { shard: string | null }): NodeJS.ProcessEnv {
   return args.shard ? { [PIWI_SHARD_ENV]: args.shard } : {};
 }
 
 /**
  * Run the whole suite, for `why`: all of it in a shard too, whose neighbors may run their part of the selection, which
- * lines up with no part of the suite.
+ * lines up with no part of the suite. The run still reports the shard, so it joins its neighbors'.
  */
 function runWholeSuite(args: SelectArgs, env: NodeJS.ProcessEnv, why: string): Promise<number> {
   const all = args.shard ? ` (all of it, not shard ${args.shard}: --strict fails instead)` : '';
   console.error(`piwi run: ${why} — running the full suite${all}`);
-  return spawnPlaywrightForRun(args.pkgRunner, args.extra, env);
+  return spawnPlaywrightForRun(args.pkgRunner, args.extra, { ...env, ...shardEnv(args) });
 }
 
 async function runRunImpact(args: SelectArgs, base: string, env: NodeJS.ProcessEnv): Promise<number> {
@@ -470,6 +473,7 @@ export async function runRun(argv: string[], env: NodeJS.ProcessEnv = process.en
       console.error(`piwi run: ${(e as Error).message}`);
       return EXIT_ERROR;
     }
+    if (args.shard) return runWholeSuite(args, childEnv, (e as Error).message);
     const kept = keptResolution(args);
     if (!kept) return runWholeSuite(args, childEnv, `${(e as Error).message}, and no resolution is kept here`);
     console.error(`piwi run: ${(e as Error).message} — using the last resolution kept here`);

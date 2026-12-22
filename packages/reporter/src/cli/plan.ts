@@ -21,6 +21,7 @@ import {
   createPlan,
   fetchPlan,
   fetchPlanSources,
+  hasProject,
   resolveProjectId,
   type CreatedPlan,
   type PlanDiff,
@@ -44,7 +45,7 @@ import { readShardOption } from '../internal/support/shard-info.js';
 import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
 import { readInstalledPlaywrightVersion } from './add-reporter.js';
-import { MAX_CHANGED_FILES, RUN_SPEC, git, gitChange, runRun, spawnPlaywrightForRun } from './select.js';
+import { MAX_CHANGED_FILES, RUN_SPEC, git, gitChange, runRun, shardEnv, spawnPlaywrightForRun } from './select.js';
 import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
@@ -411,34 +412,35 @@ export async function runPlannedRun(argv: string[], env: NodeJS.ProcessEnv = pro
       planId = plan.id;
     }
   } catch (e) {
-    if (args.strict || refusesKey(e)) {
-      console.error(`piwi run: ${(e as Error).message}`);
-      return EXIT_ERROR;
-    }
-    return fallBack(args, argv, env, (e as Error).message);
+    return withoutPlan(args, argv, env, e);
   }
 
   try {
     return await runStoredPlan(args, projectId, planId, env, args.planId === null);
   } catch (e) {
-    if (args.strict || refusesKey(e)) {
-      console.error(`piwi run: ${(e as Error).message}`);
-      return EXIT_ERROR;
-    }
-    return fallBack(args, argv, env, (e as Error).message);
+    return withoutPlan(args, argv, env, e);
   }
 }
 
-/** Whether the dashboard took no key of this run: it would take none of its results either. */
-function refusesKey(error: unknown): boolean {
-  return error instanceof DashboardError && error.status === 401;
+/**
+ * End a run whose plan `error` keeps from it under `--strict`, or when the dashboard refuses its key or its project,
+ * whose results it would not take either; else run it without the plan.
+ */
+async function withoutPlan(args: PlanArgs, argv: string[], env: NodeJS.ProcessEnv, error: unknown): Promise<number> {
+  const { message } = error as Error;
+  const status = error instanceof DashboardError ? error.status : null;
+  const unknownProject = (status === 403 || status === 404) && !(await hasProject(args, args.project));
+  if (!args.strict && status !== 401 && !unknownProject) return fallBack(args, argv, env, message);
+  console.error(`piwi run: ${message}${unknownProject ? ` (no project ${args.project} on this dashboard)` : ''}`);
+  return EXIT_ERROR;
 }
 
 /**
  * The run when no plan can be used: the selection without reuse for `--reuse`,
  * else the whole suite. A shard of a matrix runs the whole suite, not a
  * Playwright shard of it: the other shards may be filtering the plan, whose
- * shards do not line up with the unfiltered suite's.
+ * shards do not line up with the unfiltered suite's. It still reports the
+ * shard, so it joins the others' run.
  */
 function fallBack(args: PlanArgs, argv: string[], env: NodeJS.ProcessEnv, reason: string): Promise<number> {
   if (args.reuse && args.key && args.key !== 'full') {
@@ -448,5 +450,5 @@ function fallBack(args: PlanArgs, argv: string[], env: NodeJS.ProcessEnv, reason
   console.error(
     `piwi run: ${reason} — running the full suite${args.shard ? ` (all of it, not shard ${args.shard})` : ''}`,
   );
-  return spawnPlaywrightForRun(args.pkgRunner, args.extra, runEnv(args, env));
+  return spawnPlaywrightForRun(args.pkgRunner, args.extra, { ...runEnv(args, env), ...shardEnv(args) });
 }
