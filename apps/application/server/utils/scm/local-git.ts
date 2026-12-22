@@ -22,6 +22,7 @@ import type {
   ScmFileEdit,
   ScmPullRequest,
   CreatePullRequestInput,
+  ScmCommentTarget,
   ScmPostedComment,
 } from './ScmProvider';
 import { isValidGitRef } from './refs';
@@ -614,9 +615,9 @@ export class LocalGitProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
-    adopt?: string,
+    target?: ScmCommentTarget,
   ): Promise<ScmPostedComment | null> {
-    return this.hosted.postPullRequestComment(prNumber, marker, body, adopt);
+    return this.hosted.postPullRequestComment(prNumber, marker, body, target);
   }
 
   override postCommitStatus(sha: string, status: ScmCommitStatus): Promise<boolean> {

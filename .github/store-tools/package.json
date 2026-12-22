@@ -1,0 +1,10 @@
+{
+  "name": "piwi-store-tools",
+  "private": true,
+  "description": "The command-line tools reusable-publish-extension.yml submits Piwi Picker to the browser stores with.",
+  "license": "FSL-1.1-MIT",
+  "dependencies": {
+    "chrome-webstore-upload-cli": "4.0.1",
+    "web-ext": "10.7.0"
+  }
+}

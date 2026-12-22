@@ -136,13 +136,13 @@ Submission steps (web form):
 Every store re-reviews **every version bump**, not just the first. release-please bumps `apps/extension/manifest.json`'s version repo-wide, and each release tag runs `.github/workflows/reusable-publish-extension.yml` (**Publish browser extension**, called by `release.yml`), which:
 
 1. runs `npm run extension:zip` and keeps the four files of §1 as the run's artifacts, each one downloading as the file itself rather than inside another zip. These are the files to upload by hand;
-2. submits the package to every store whose secrets are configured (repository **Settings → Secrets and variables → Actions**), and skips the others:
+2. on a tag, in a second job that builds nothing, submits the package to every store whose secrets are configured (repository **Settings → Secrets and variables → Actions**), and skips the others:
 
 | Store | Secrets | What the step does |
 |---|---|---|
 | Chrome Web Store | `CHROME_PUBLISHER_ID`, `CHROME_CLIENT_ID`, `CHROME_CLIENT_SECRET`, `CHROME_REFRESH_TOKEN` | Uploads `piwi-picker-v<version>.zip` and submits it for review, with [`chrome-webstore-upload-cli`](https://github.com/fregante/chrome-webstore-upload-cli) (Chrome Web Store API v2). The store publishes it once approved |
 | Edge Add-ons | `EDGE_PRODUCT_ID`, `EDGE_CLIENT_ID`, `EDGE_API_KEY` | Uploads the same zip and submits it, with [`wdzeng/edge-addon`](https://github.com/wdzeng/edge-addon) (Edge Add-ons API v1.1) |
-| Firefox AMO | `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` | Runs `web-ext sign --channel listed` (§4) on `dist-firefox/` with the source zip, without waiting for the review |
+| Firefox AMO | `AMO_JWT_ISSUER`, `AMO_JWT_SECRET` | Runs `web-ext sign --channel listed` (§4) on the files of the Firefox package with the source zip, without waiting for the review |
 
 Where each credential comes from:
 

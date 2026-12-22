@@ -238,6 +238,7 @@ describe('the gate commit status', () => {
       runId,
       runMetadata: run!.metadata,
       runUrl: `https://piwi.example/test-runs/${runId}`,
+      policy: { maxNewRegressions: 0 },
       result,
     });
   }

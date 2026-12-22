@@ -19,6 +19,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { classifyInstalledSkill, readSkillStamp, stampSkill } from '@piwitests/core/skill-stamp';
 import type { StepResult } from './report.js';
+import { printJson } from '../internal/support/terminal.js';
 
 /** The setup skill drives this very command; the rest act on a run's results. */
 export const SETUP_SKILL = 'setup-piwi';
@@ -218,7 +219,7 @@ export function runSkills(argv: string[], templatesDir: string, cwd: string = pr
   if (sub === 'list') {
     const infos = listSkills(templatesDir);
     if (rest.includes('--json')) {
-      console.log(JSON.stringify(infos, null, 2));
+      printJson(infos);
     } else {
       console.log('Available Piwi skills:\n');
       for (const info of infos) console.log(`  ${info.slug}\n    ${info.description}\n`);
@@ -245,7 +246,7 @@ export function runSkills(argv: string[], templatesDir: string, cwd: string = pr
     });
 
     if (rest.includes('--json')) {
-      console.log(JSON.stringify(results, null, 2));
+      printJson(results);
     } else {
       for (const result of results)
         console.log(`  [${result.status}] ${result.file ?? result.step} — ${result.detail}`);

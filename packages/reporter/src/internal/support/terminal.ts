@@ -1,3 +1,5 @@
+import * as fs from 'node:fs';
+import { stripAnsi } from '@piwitests/core/error-parse';
 import { PIWI_TERMINAL_PROGRESS_ENV } from '../config/env.js';
 import { detectCi } from './ci.js';
 
@@ -39,6 +41,67 @@ export function terminalLink(url: string, text: string = url): string {
   const plain = text.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
   if (CONTROL.test(url) || plain !== text) return plain;
   return `${OSC}8;;${url}${ST}${text}${OSC}8;;${ST}`;
+}
+
+// eslint-disable-next-line no-control-regex -- matches the control characters a terminal would act on
+const NOT_PRINTED = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
+
+/**
+ * Text that holds names from a test suite or a dashboard, as a command prints it: without the characters a terminal
+ * acts on (tabs and line feeds stay), and, in the log of a CI that takes commands from it, with no line it would run
+ * as one (`::set-output …` and `##[…]` on GitHub Actions, `##vso[…]` on Azure Pipelines, `##teamcity[…]` on TeamCity).
+ */
+export function printable(text: string, env: NodeJS.ProcessEnv = process.env): string {
+  const plain = stripAnsi(text).replace(NOT_PRINTED, '');
+  if (env.GITHUB_ACTIONS) return plain.replace(/^([^\S\n]*:)(?=:)/gm, '$1 ').replace(/##(?=\[)/g, '# #');
+  if (env.TF_BUILD) return plain.replace(/##(?=vso\[|\[)/gi, '# #');
+  if (env.TEAMCITY_VERSION) return plain.replace(/##(?=teamcity\[)/gi, '# #');
+  return plain;
+}
+
+/** Print every string `target`'s methods are given through `printable`. */
+export function printThroughFilter(target: Pick<Console, 'log' | 'info' | 'warn' | 'error'> = console): void {
+  for (const level of ['log', 'info', 'warn', 'error'] as const) {
+    const print = target[level].bind(target);
+    target[level] = (...args: unknown[]) =>
+      print(...args.map((value) => (typeof value === 'string' ? printable(value) : value)));
+  }
+}
+
+/**
+ * Serialized JSON with what `printable` would change written as escapes: the same data to whatever parses it, and
+ * nothing a terminal or a CI's log acts on.
+ */
+export function printableJson(json: string): string {
+  return json
+    .replace(/[\u007f-\u009f]/g, (char) => `\\u00${char.charCodeAt(0).toString(16)}`)
+    .replace(/#(?=#(?:vso|teamcity)?\[)/gi, '\\u0023');
+}
+
+/** Print a command's `--json` answer. */
+export function printJson(value: unknown): void {
+  console.log(printableJson(JSON.stringify(value, null, 2)));
+}
+
+/** A command's standard output: a stream, and the descriptor it writes to. */
+type Output = NodeJS.WriteStream & { fd?: number };
+
+/** Whether a stream writes to a regular file, which neither a terminal nor a CI's log shows. */
+function isFile(output: Output): boolean {
+  try {
+    return output.fd !== undefined && fs.fstatSync(output.fd).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Write a command's data to its standard output: through `printable` to a terminal, and in a CI that takes commands from
+ * its log; as it is to a file, and to a pipe anywhere else.
+ */
+export function writeData(text: string, output: Output = process.stdout, env: NodeJS.ProcessEnv = process.env): void {
+  const inLog = Boolean(env.GITHUB_ACTIONS || env.TF_BUILD || env.TEAMCITY_VERSION) && !isFile(output);
+  output.write(output.isTTY || inLog ? printable(text, env) : text);
 }
 
 /**

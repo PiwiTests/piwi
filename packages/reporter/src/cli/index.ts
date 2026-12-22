@@ -27,6 +27,7 @@ import { runRerun } from './rerun.js';
 import { runRuns } from './runs.js';
 import { runShards } from './shards.js';
 import { findTemplatesDir, runSkills } from './skills.js';
+import { printThroughFilter } from '../internal/support/terminal.js';
 
 const USAGE = `
 piwi — companion commands for the Piwi reporter
@@ -112,6 +113,7 @@ async function main(): Promise<number> {
   }
 }
 
+printThroughFilter();
 main()
   .then((code) => {
     process.exitCode = code;

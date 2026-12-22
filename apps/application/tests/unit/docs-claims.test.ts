@@ -647,7 +647,13 @@ describe('the privacy page lists every destination', () => {
     'server/utils/scm/GitLabProvider.ts': 'Your git host',
     'server/utils/unfurl/GenericUnfurlProvider.ts': 'A URL you attach as a link',
   };
-  const HELPERS = ['server/utils/safe-fetch.ts', 'server/utils/connection-fetch.ts', 'server/utils/public-image.ts'];
+  const HELPERS = [
+    'server/utils/safe-fetch.ts',
+    'server/utils/connection-fetch.ts',
+    'server/utils/public-image.ts',
+    // The account read of the three git host clients above, at the address each one names.
+    'server/utils/scm/ScmProvider.ts',
+  ];
 
   const callers = (function walk(dir: string): string[] {
     return readdirSync(join(repoRoot, 'apps/application', dir), { withFileTypes: true }).flatMap((entry) => {

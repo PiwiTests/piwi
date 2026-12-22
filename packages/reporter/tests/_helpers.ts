@@ -1,5 +1,6 @@
 ﻿import * as http from 'node:http';
 import { createRequire } from 'node:module';
+import * as net from 'node:net';
 import { detectCi } from '../src/internal/support/ci.js';
 import { playwrightVersionAtLeast } from '../src/internal/support/playwright-version.js';
 import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
@@ -70,6 +71,22 @@ export function startServer(handler: RouteHandler): Promise<FakeServer> {
 
 /** The ports the tests that start their own servers on fixed ports may use. */
 const TEST_PORTS = { first: 5320, last: 5329 };
+
+/** The ports `closedPortUrl` picks from: below every range a system takes a free port from. */
+const CLOSED_PORTS = { first: 20_000, count: 10_000 };
+
+/** An address nothing listens on, and that no server started on a free port takes meanwhile. */
+export async function closedPortUrl(): Promise<string> {
+  for (;;) {
+    const port = CLOSED_PORTS.first + Math.floor(Math.random() * CLOSED_PORTS.count);
+    const listener = net.createServer();
+    const free = await new Promise<boolean>((resolve) => {
+      listener.once('error', () => resolve(false));
+      listener.listen(port, '127.0.0.1', () => listener.close(() => resolve(true)));
+    });
+    if (free) return `http://127.0.0.1:${port}`;
+  }
+}
 
 /**
  * Like `startServer`, listening on the first free port from 5320 to 5329, with

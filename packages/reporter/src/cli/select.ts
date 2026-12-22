@@ -28,8 +28,10 @@ import { PIWI_SHARD_ENV } from '../internal/config/env.js';
 import { parseUnifiedDiff } from '@piwitests/core/diff-anchors';
 import { diffImpactInput, type BaseLineChange } from '@piwitests/core/suspect-lines';
 import { computeAddReporterArgs } from './add-reporter.js';
+import { readBaseRef } from '../internal/support/base-ref.js';
 import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
 import { resolveCliConnection } from '../internal/support/connection.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_ERROR = 2;
@@ -187,6 +189,7 @@ export function parseSelectArgs(
     throw new Error(`--shard expects an "i/n" spec like 2/4, got "${shard}"`);
   }
 
+  const base = readOption(own, '--base');
   return {
     serverUrl: connection.serverUrl,
     apiKey: connection.apiKey,
@@ -196,7 +199,7 @@ export function parseSelectArgs(
     budgetMs,
     shard,
     order: own.includes('--fail-fast') ? 'failureLikelihood' : null,
-    base: readOption(own, '--base') ?? null,
+    base: base === undefined ? null : readBaseRef(base),
     strict: own.includes('--strict'),
     pkgRunner: readOption(own, '--pkg-runner') ?? 'npx',
     json: own.includes('--json'),
@@ -343,7 +346,7 @@ async function runSelectImpact(args: SelectArgs): Promise<number> {
     `piwi select: ${impact.impact.changedFiles} changed file(s) → ${impact.estimate.count} impacted test(s)${impact.impact.widened ? ' (widened to full suite)' : lineLevelNote(impact)}`,
   );
   if (args.json) {
-    console.log(JSON.stringify(impact, null, 2));
+    printJson(impact);
     return EXIT_OK;
   }
   // Widened = run everything, which is the empty (no-filter) arg list.
@@ -393,7 +396,7 @@ export async function runSelect(argv: string[], env: NodeJS.ProcessEnv = process
     return EXIT_ERROR;
   }
 
-  if (args.json) console.log(JSON.stringify(resolution, null, 2));
+  if (args.json) printJson(resolution);
   else console.log(resolution.materialization.args.join(' '));
   return EXIT_OK;
 }

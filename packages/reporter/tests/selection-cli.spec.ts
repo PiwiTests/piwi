@@ -87,6 +87,7 @@ describe('parseSelectArgs', () => {
     expect(args.key).toBe('impact');
     expect(args.base).toBe('origin/main');
     expect(parseSelectArgs(['smoke'], env).base).toBeNull();
+    expect(() => parseSelectArgs(['impact', '--base=--output=x'], env)).toThrow(/--base must name a git ref/);
   });
 
   it('maps --fail-fast to a failure-first order', () => {

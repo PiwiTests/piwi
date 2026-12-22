@@ -21,6 +21,7 @@
 import * as fs from 'node:fs';
 import { formatGateResult, type GatePolicy, type GateResult } from '@piwitests/core/gate';
 import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_VIOLATED = 1;
@@ -298,7 +299,7 @@ export async function runGate(
   }
 
   if (argv.includes('--json')) {
-    console.log(JSON.stringify(result, null, 2));
+    printJson(result);
   } else {
     // A dashboard that does not know its own address (no PIWI_SITE_URL) links the run by its path: the summary prints
     // it on the dashboard URL this command called, so the CI log can open it.

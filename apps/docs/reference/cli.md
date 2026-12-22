@@ -44,13 +44,17 @@ The commands that talk to a dashboard, all but `ai resolve`, find it in their fl
 
 The desktop app's token is held to a proof: the first request that carries it waits for the server at the address to prove it holds the token, and a command whose server does not stops with one line instead of sending it. A command the app starts marks the key it exports with `PIWI_DESKTOP_KEY=1`; a key you set yourself is sent as before.
 
+Text from the dashboard or from a test suite is printed without the control characters a terminal acts on, and on GitHub Actions, Azure Pipelines and TeamCity in a form the CI does not read as a command. `--json` output holds the same data everywhere. The code or the report `bug`, `codegen` and `report` print reaches a file as it is.
+
+A key given as `--api-key` shows in the shell history and in the machine's process list: prefer `PIWI_API_KEY`, or the `.env`, on a machine others use.
+
 An API key goes only to the URL it came with: a key exported in the environment is never sent to a URL the `.env` names, and an `--api-key` flag is never sent to a URL that comes from a `.env` or the desktop app. The command then says so in one line on stderr; pass `--server-url` with the key to name the instance it is for. Nor does a key follow a redirect to another origin (only to the same one, or from `http://` to `https://` on the same host): the request goes on without it, and one line on stderr names the origin to point the dashboard URL at. A key sent in plain `http://` to another machine is told on stderr too, once per dashboard.
 
 ## `init`
 
 Wire a Playwright project up to a dashboard. It installs the reporter as a dev dependency, wraps `export default defineConfig(...)` with [`wrapConfig(...)`](/guide/reporter#installing-via-wrapconfig), creates the [capture-fixtures](/guide/capture-fixtures) file, records `PIWI_*` connection settings in `.env` / `.env.example` (and `.gitignore`), and installs the [agent skills](/features/agent-skills). **Every step is idempotent** — safe to re-run — and a config shape it will not rewrite is reported as `manual` with the exact change to make. See the [one-command setup](/guide/getting-started#fast-path-one-command) in Getting started.
 
-The `.env` it writes sits next to the Playwright config, where `npx playwright test` reads it: the reporter takes `PIWI_DASHBOARD_URL`, `PIWI_API_KEY` and `PIWI_PROJECT_NAME` from it for whatever the config and the environment leave unset, so the config needs no dotenv loading ([Values from `.env`](/reference/reporter-options#values-from-env)). The file stays out of git; in CI, set the same variables as secrets.
+The `.env` it writes sits next to the Playwright config, where `npx playwright test` reads it: the reporter takes `PIWI_DASHBOARD_URL`, `PIWI_API_KEY` and `PIWI_PROJECT_NAME` from it for whatever the config and the environment leave unset, so the config needs no dotenv loading ([Values from `.env`](/reference/reporter-options#values-from-env)). `init` creates it readable by you alone. The file stays out of git; in CI, set the same variables as secrets.
 
 When git already tracks that `.env`, adding it to `.gitignore` would not untrack it, so `init` writes no API key into it: the `env` step is reported as `manual`, and the rest of the setup goes on. Set `PIWI_API_KEY` in the environment (in CI, as a secret), or untrack the file with `git rm --cached .env` and run `init` again. The same goes for a `.env` in a repository git gives no answer about (git missing, or refusing a repository another user owns): make `git ls-files .env` work there, or set the key in the environment. Nor does `init` write the key through a `.env` that is a link (symbolic or hard) to another file: put a file of its own in its place. With `PIWI_API_KEY` set in the environment and no `--api-key`, such a `.env` needs no key, and `init` reports the step as done.
 
@@ -66,7 +70,7 @@ npx @piwitests/reporter init --server-url http://localhost:3000 --project my-pro
 
 | Flag | Description |
 |---|---|
-| `--server-url <url>` | Dashboard URL to write into the config (env `PIWI_DASHBOARD_URL`, default `http://localhost:3000`) |
+| `--server-url <url>` | Dashboard URL to write into the config (env `PIWI_DASHBOARD_URL`, default `http://localhost:3000`). A URL holding a user or a password is refused, since the config is committed |
 | `--no-server-url` | Write no URL into the config: the reporter finds the [desktop app](/features/desktop) running on the machine, or reads `PIWI_DASHBOARD_URL` |
 | `--project <name>` | Project name to report under (default: your package/folder name) |
 | `--desktop-app <mode>` | Write [`desktopApp`](/guide/reporter#local-runs-to-the-desktop-app-ci-to-a-team-server) into the config: `prefer` sends local runs to the desktop app while it runs, and CI runs to `--server-url`; `fallback` or `off` |
@@ -226,7 +230,7 @@ Playwright (`run` only; `143` for `SIGTERM`) · `2` could not resolve, or Playwr
 | `--budget <duration>` | Cap total time, e.g. `5m`, `90s`, `300000` (ms) |
 | `--shard <i/n>` | Keep only shard *i* of *n* (up to 1,000 shards), balanced by summed test duration and lock-aware: every holder of a [lock](/reference/test-metadata#test-locks) stays in one shard, which Playwright's own `--shard` would split, so a resolution whose tests share a lock carries a `split-lock` warning. `run` reports the shard to the dashboard (`PIWI_SHARD`), so the shards merge into one run |
 | `--fail-fast` | Order the least-reliable tests first. It reorders and never drops, so a `--require-selection` gate still sees the whole set |
-| `--base <ref>` | For `impact`: the ref to diff the working tree against |
+| `--base <ref>` | For `impact`: the ref to diff the working tree against (at most 5,000 changed files) |
 | `--strict` | Fail (exit 2) instead of falling back when unreachable |
 | `--pkg-runner <cmd>` | Package runner for the printed command (default `npx`) |
 | `--json` | Print the full resolution as JSON (`select` only) |
@@ -585,7 +589,7 @@ in the answer. See [Run control for agents](/features/agent-run-control).
 A relative `file` of `run_start` is read against the agent's working directory, else against each editor's workspace
 folders and the desktop app's linked folders, and a spec reached through a link goes to the editor under its own folder. Each host is named with its first
 folder (`Visual Studio Code (shop)`), and an agent's cancel of a call reaches its host. `@latest` runs the newest
-reporter, whichever version a repository installs.
+reporter, whichever version a repository installs; name a version in its place to run that one alone.
 
 ::: code-group
 

@@ -1,11 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, test, expect } from 'vitest';
+import type { GatePolicy } from '@piwitests/core/gate';
 import {
   buildChangeCoverageStatus,
   changeCoverageStatusUrl,
   buildCommitStatus,
   buildGateStatus,
+  gatePolicyRules,
   buildPrComment,
   isQuietRun,
   DEFAULT_PR_FEEDBACK,
@@ -98,6 +100,14 @@ describe('resolvePrFeedbackSettings', () => {
 });
 
 describe('buildPrComment', () => {
+  test('links the CI run only at an http(s) address', () => {
+    const comment = (ciBuildUrl: string) => buildPrComment(summary({ ciBuildUrl }));
+    expect(comment('https://ci.example.com/job/1')).toContain('[CI run](https://ci.example.com/job/1)');
+    for (const url of ['javascript:alert(1)', 'data:text/html,x', '//ci.example.com', 'ci/job/1']) {
+      expect(comment(url)).not.toContain('CI run');
+    }
+  });
+
   test('tells the reader to remove test.fail() from the spec of a bug that looks fixed', () => {
     const body = buildPrComment(
       summary({
@@ -526,18 +536,63 @@ describe('isQuietRun', () => {
 describe('buildGateStatus', () => {
   const url = 'https://piwi.example.com/test-runs/42';
 
-  test('is a success when the policy passed', () => {
-    expect(buildGateStatus({ verdict: 'passed', violations: [] }, url, 'piwi/tests/gate')).toEqual({
+  test('is a success naming the rules that passed', () => {
+    const policy = { maxFailed: 0, failOnFlaky: true, requireTags: ['@critical'], requireSelection: 'smoke' };
+    expect(buildGateStatus({ verdict: 'passed', violations: [], policy }, url, 'piwi/tests/gate')).toEqual({
       state: 'success',
-      description: 'Gate policy satisfied',
+      description: 'Gate policy satisfied: require-selection smoke, require-tag @critical, max-failed 0, fail-on-flaky',
       targetUrl: url,
       context: 'piwi/tests/gate',
     });
   });
 
+  test('names every rule a policy can hold', () => {
+    const policy: Required<GatePolicy> = {
+      requireTags: ['@a', '@b'],
+      maxFailed: 1,
+      maxNewRegressions: 2,
+      maxNewFlaky: 3,
+      failOnNewCluster: true,
+      maxQuarantined: 4,
+      failOnFlaky: true,
+      requireSelection: 'smoke',
+      maxLeaks: 5,
+      maxNewLeaks: 6,
+      maxReused: 7,
+      maxReusedPercent: 8,
+      requireExecuted: ['@c'],
+    };
+    expect(gatePolicyRules(policy).join(', ')).toBe(
+      'require-selection smoke, require-tag @a, require-tag @b, require-executed @c, max-failed 1, ' +
+        'max-new-regressions 2, max-new-flaky 3, max-quarantined 4, max-leaks 5, max-new-leaks 6, max-reused 7, ' +
+        'max-reused 8%, fail-on-new-cluster, fail-on-flaky',
+    );
+  });
+
+  test('counts the rules a status has no room for, and never cuts one short', () => {
+    const passed = (policy: GatePolicy) =>
+      buildGateStatus({ verdict: 'passed', violations: [], policy }, url, 'g').description;
+    const policy = {
+      maxFailed: 0,
+      maxNewRegressions: 0,
+      maxNewFlaky: 0,
+      maxQuarantined: 10,
+      failOnNewCluster: true,
+      failOnFlaky: true,
+      requireTags: ['@critical'],
+      requireSelection: 'smoke',
+    };
+    expect(passed(policy)).toBe(
+      'Gate policy satisfied: require-selection smoke, require-tag @critical, max-failed 0, max-new-regressions 0, ' +
+        'max-new-flaky 0 and 3 more',
+    );
+    expect(passed({ ...policy, failOnFlaky: false })).toContain('and 2 more');
+    expect(passed({ requireSelection: 'x'.repeat(200), maxFailed: 0 })).toBe('Gate policy satisfied: 2 rules');
+  });
+
   test('is a failure naming the first violation and how many there are', () => {
     const status = buildGateStatus(
-      { verdict: 'failed', violations: [{ message: '2 failed (limit 0)' }, { message: '1 new cluster' }] },
+      { verdict: 'failed', violations: [{ message: '2 failed (limit 0)' }, { message: '1 new cluster' }], policy: {} },
       url,
       'piwi/tests/gate',
     );
@@ -545,7 +600,11 @@ describe('buildGateStatus', () => {
   });
 
   test('caps the description at what GitHub accepts', () => {
-    const status = buildGateStatus({ verdict: 'failed', violations: [{ message: 'x'.repeat(500) }] }, url, 'g');
+    const status = buildGateStatus(
+      { verdict: 'failed', violations: [{ message: 'x'.repeat(500) }], policy: {} },
+      url,
+      'g',
+    );
     expect(status.description.length).toBeLessThanOrEqual(140);
   });
 });

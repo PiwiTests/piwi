@@ -531,6 +531,8 @@ export const PIWI_ENV_VARS = {
     category: 'auth',
     type: 'boolean',
     default: 'false',
+    notes:
+      'Only the exact value `true` turns sign-in on. The server refuses to start on a value that neither does nor plainly turns it off, such as `1` or `yes`.',
   },
   PIWI_AUTH_SECRET: {
     description:

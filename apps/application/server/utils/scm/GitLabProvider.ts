@@ -23,6 +23,8 @@ import type {
   ScmCommitStatus,
   ScmFileEdit,
   CreatePullRequestInput,
+  ScmCommentTarget,
+  ScmListedComment,
   ScmPostedComment,
 } from './ScmProvider';
 import { TtlCache } from '../ttl-cache';
@@ -492,7 +494,7 @@ export class GitLabProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
-    adopt?: string,
+    target: ScmCommentTarget,
   ): Promise<ScmPostedComment | null> {
     if (!this.token) return null;
     try {
@@ -507,10 +509,18 @@ export class GitLabProvider extends ScmProvider {
 
       let existingId: number | null = null;
       if (listRes.ok) {
-        const notes = (await listRes.json()) as Array<{ id?: number; body?: string; system?: boolean }>;
-        const carrying = (m: string) =>
-          notes.find((n) => !n.system && typeof n.body === 'string' && n.body.includes(m))?.id ?? null;
-        existingId = carrying(marker) ?? (adopt ? carrying(adopt) : null);
+        const notes = (await listRes.json()) as Array<{
+          id?: number;
+          body?: string;
+          system?: boolean;
+          author?: { id?: number } | null;
+        }>;
+        const listed = notes.flatMap((n): ScmListedComment[] =>
+          !n.system && typeof n.id === 'number' && typeof n.body === 'string'
+            ? [{ id: n.id, body: n.body, author: n.author?.id != null ? String(n.author.id) : null }]
+            : [],
+        );
+        existingId = await this.ownComment(listed, marker, target);
       }
 
       const res = await fetch(existingId ? `${base}/${existingId}` : base, {
@@ -526,6 +536,15 @@ export class GitLabProvider extends ScmProvider {
     } catch {
       return null;
     }
+  }
+
+  override get accountUrl(): string {
+    return `https://${this.hostname}/api/v4/user`;
+  }
+
+  protected override async fetchOwnAccount(): Promise<string | null> {
+    const id = (await this.accountAnswer<{ id?: number }>(this.makeHeaders()))?.id;
+    return id != null ? String(id) : null;
   }
 
   protected override async doPostCommitStatus(sha: string, status: ScmCommitStatus): Promise<boolean> {

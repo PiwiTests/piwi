@@ -110,8 +110,11 @@ Turn it on in **Settings → Pull requests** (off by default). It needs:
 - Pull-request feedback posts on GitHub, GitLab and Bitbucket Cloud, not on Bitbucket Server or Data Center. On
   Bitbucket the commit status is a build status keyed by the status context, shown on the pull request of the run's
   branch, and the comment's marker is a link reference definition, which Markdown does not render.
-- Piwi only ever edits a comment it wrote itself (identified by a hidden marker naming its project and suite), so a
-  human comment is never overwritten. On GitHub it looks through the pull request's first 1,000 comments.
+- Piwi only ever edits a comment it wrote itself: one carrying a hidden marker that names its project and suite, and
+  either recorded as Piwi's or written by the account of the token it posts with. A comment by anybody else is never
+  edited, whatever it holds. A token that cannot name its account (a Bitbucket access token, or a credential kept to one
+  repository's URLs) edits only the comments recorded: once the runs that posted one are deleted, Piwi writes another.
+  On GitHub it looks through the pull request's first 1,000 comments.
 - The settings are the instance's: every project posts with the same rules.
 - Everything here is best-effort: the run is already stored by the time it runs, and a missing token or an unreachable
   host is logged rather than failing your pipeline.

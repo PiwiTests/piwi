@@ -13,6 +13,7 @@
 import * as fs from 'node:fs';
 import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
+import { printableJson, writeData } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_VERDICT = 1;
@@ -194,7 +195,10 @@ export async function runQualityReport(argv: string[]): Promise<number> {
     const res = await fetchReport(args, reportQuery(args, projectIds, args.format));
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (args.output) fs.writeFileSync(args.output, bytes);
-    else process.stdout.write(bytes);
+    else {
+      const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+      writeData(args.format === 'json' ? printableJson(text) : text);
+    }
 
     if (!args.failOn) return EXIT_OK;
     const tone = verdictTone(res, bytes, args.format);

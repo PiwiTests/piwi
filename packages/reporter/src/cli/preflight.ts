@@ -34,6 +34,7 @@ import {
 import { buildLiteralEdit } from '@piwitests/core/locator-edit';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { diffImpactInput } from '@piwitests/core/suspect-lines';
+import { readBaseRef } from '../internal/support/base-ref.js';
 import { isInsideFolder } from '../internal/support/inside-folder.js';
 import { findPlaywrightRoot, resolveCliConnection } from '../internal/support/connection.js';
 import {
@@ -45,6 +46,7 @@ import {
 } from '../internal/support/selection-client.js';
 import { spawnPlaywrightForRun } from './select.js';
 import { originEnv } from '../internal/config/env.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_BREAKS = 1;
@@ -134,7 +136,7 @@ export function parsePreflightArgs(argv: string[]): PreflightArgs {
     if (!['--fix', '--run', '--strict', '--json'].includes(tok)) throw new Error(`unknown argument "${tok}"`);
   }
   return {
-    base: readOption(own, '--base') ?? 'HEAD',
+    base: readBaseRef(readOption(own, '--base') ?? 'HEAD'),
     branch: readOption(own, '--branch') ?? null,
     testRoot: readOption(own, '--test-root') ?? null,
     locale: readOption(own, '--locale') ?? 'en',
@@ -617,7 +619,7 @@ export async function runPreflight(
     edited,
   };
 
-  if (args.json) console.log(JSON.stringify(result, null, 2));
+  if (args.json) printJson(result);
   else {
     const rel = (file: string) => {
       const abs = path.isAbsolute(file) ? file : path.resolve(testRoot, file);

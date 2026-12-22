@@ -188,6 +188,27 @@ describe('the page’s text of a lane', () => {
     expect(takes).toEqual([false, true]);
     texts.close();
   });
+
+  it('sends a text the trace wrote again for the same call only to someone who asks', () => {
+    const texts = new LaneTexts(async () => undefined);
+    const text = (call: string, body: string): LaneText => ({
+      call,
+      source: 'trace',
+      text: body,
+      cut: false,
+      at: Date.now(),
+    });
+    expect(texts.goes(text('call@1', '- button "Pay" [disabled]'), false)).toBe(true);
+    expect(texts.goes(text('call@1', '- button "Pay"'), false)).toBe(true);
+    expect(texts.goes(text('call@1', '- button "Pay"'), false)).toBe(false);
+    expect(texts.goes(text('call@1', '- button "Pay"'), true)).toBe(true);
+    expect(texts.goes(text('call@1', '- button "Pay"'), false)).toBe(false);
+    expect(texts.goes(text('call@2', '- button "Pay"'), false)).toBe(true);
+    // A refusal took the text's place in the view.
+    expect(texts.goes({ refused: 'unread' }, false)).toBe(true);
+    expect(texts.goes(text('call@2', '- button "Pay"'), false)).toBe(true);
+    texts.close();
+  });
 });
 
 describe('the running attempt’s trace file', () => {

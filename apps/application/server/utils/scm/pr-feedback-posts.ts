@@ -6,7 +6,7 @@
  * `postRunPrFeedback` and by the gate's commit status; Setup reads it to mark
  * pull-request feedback active.
  */
-import { and, desc, eq, gt, lt, sql, type AnyColumn } from 'drizzle-orm';
+import { and, desc, eq, gt, isNotNull, lt, sql, type AnyColumn } from 'drizzle-orm';
 import { prFeedbackPosts } from '../../database/schema';
 import { detectScmHost } from '#shared/scm-urls';
 import type { DbClient } from '../../database';
@@ -72,6 +72,18 @@ export async function readPrFeedbackPost(db: DbClient, runId: number): Promise<P
     outcome: row.outcome === 'success' || row.outcome === 'failure' ? row.outcome : null,
     checkRunId: row.checkRunId ?? null,
   };
+}
+
+/** The host's ids of the comments recorded on a pull request by any run of the instance, whichever its project. */
+export async function recordedCommentIds(
+  db: DbClient,
+  input: { repositoryUrl: string; prNumber: number },
+): Promise<string[]> {
+  const rows = await db
+    .selectDistinct({ repositoryUrl: prFeedbackPosts.repositoryUrl, commentId: prFeedbackPosts.commentId })
+    .from(prFeedbackPosts)
+    .where(and(eq(prFeedbackPosts.prNumber, input.prNumber), isNotNull(prFeedbackPosts.commentId)));
+  return rows.filter((row) => sameRepository(row.repositoryUrl, input.repositoryUrl)).map((row) => row.commentId!);
 }
 
 /**

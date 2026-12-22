@@ -1,9 +1,11 @@
 name: Publish npm packages
 
-# @piwitests/reporter, @piwitests/server, @piwitests/turbo, @piwitests/shards and @piwitests/instrumentation-nitro, one
-# job each, so one failing holds back none of the others. release.yml calls it. On a release tag it publishes with provenance; anywhere else it builds the
-# packages and runs `npm pack --dry-run`, without the token: npm publish checks the version against the registry once
-# it is logged in, and the version on a branch is the one already published.
+# @piwitests/reporter, @piwitests/server, @piwitests/turbo, @piwitests/shards and @piwitests/instrumentation-nitro.
+# `pack` installs the workspace, builds each package and packs it, with no credential in reach; `publish` runs none of
+# the project's code, and publishes the packed file from a release tag, with provenance. One leg each, so one failing
+# holds back none of the others. release.yml calls it. Anywhere but on a release tag, `publish` stops at listing the
+# packed file, without the token: npm publish checks the version against the registry once it is logged in, and the
+# version on a branch is the one already published.
 on:
   workflow_call:
     inputs:
@@ -18,210 +20,136 @@ on:
 permissions:
   contents: read
 
-env:
-  TAG_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') }}
-
 jobs:
-  reporter:
-    name: '@piwitests/reporter'
+  pack:
+    name: Pack ${{ matrix.package }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
-      # npm publish --provenance
-      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: reporter
+            directory: packages/reporter
+            build: npm run reporter:build
+          # The package's `prepack` step (scripts/copy-output.mjs) copies in the node-server output the calling run built.
+          - package: server
+            directory: packages/server
+          - package: instrumentation-nitro
+            directory: integrations/nitro
+            build: npm run build
+          - package: turbo
+            directory: packages/turbo
+            build: npm run turbo:build
+          # The workspace's package.json serves the monorepo; `shards:build` writes the one npm publishes into dist/.
+          - package: shards
+            directory: packages/shards
+            build: npm run shards:build
+            source: ./dist
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
         with:
-          registry-url: https://registry.npmjs.org
-
-      - name: Build reporter
-        working-directory: packages/reporter
-        run: npm run reporter:build
-
-      - name: Publish to npm
-        if: env.TAG_BUILD == 'true'
-        working-directory: packages/reporter
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
-
-      - name: Pack
-        if: env.TAG_BUILD != 'true'
-        working-directory: packages/reporter
-        run: npm pack --dry-run
-
-      - name: Summary
-        if: env.TAG_BUILD == 'true'
-        run: |
-          cat >> "$GITHUB_STEP_SUMMARY" <<EOF
-          ## NPM Package Published :package:
-
-          - **Package**: \`@piwitests/reporter\`
-          - **Version**: \`${GITHUB_REF_NAME#v}\`
-
-          ### Install
-          \`\`\`bash
-          npm install @piwitests/reporter
-          \`\`\`
-          EOF
-
-  # The dashboard server as an npm package (npx @piwitests/server). The package's `prepack` step
-  # (scripts/copy-output.mjs) copies in the node-server output the calling run built.
-  server:
-    name: '@piwitests/server'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
-      # npm publish --provenance
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up the workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          ignore-scripts: 'true'
-          registry-url: https://registry.npmjs.org
+          ignore-scripts: ${{ matrix.package == 'server' }}
 
       - name: Download the server bundle
+        if: matrix.package == 'server'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.server-artifact }}
           path: apps/application/.output
 
-      - name: Publish to npm
-        if: env.TAG_BUILD == 'true'
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --workspace @piwitests/server --access public --provenance
+      - name: Build
+        if: matrix.build != ''
+        working-directory: ${{ matrix.directory }}
+        run: ${{ matrix.build }}
 
       - name: Pack
-        if: env.TAG_BUILD != 'true'
-        run: npm pack --workspace @piwitests/server --dry-run
+        working-directory: ${{ matrix.directory }}
+        env:
+          SOURCE: ${{ matrix.source || '.' }}
+        run: |
+          mkdir "$RUNNER_TEMP/package"
+          npm pack "$SOURCE" --pack-destination "$RUNNER_TEMP/package"
+
+      - name: Upload the package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-${{ matrix.package }}
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+          # Long enough for "Re-run failed jobs" the next days.
+          retention-days: 3
+
+  publish:
+    name: '@piwitests/${{ matrix.package }}'
+    needs: pack
+    # A package whose `pack` failed has no artifact to download, and fails alone.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
+    permissions:
+      contents: read
+      # npm publish --provenance
+      id-token: write
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [reporter, server, instrumentation-nitro, turbo, shards]
+    env:
+      TAG_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Node alone: nothing is installed where the token is.
+      - name: Set up Node
+        uses: ./.github/actions/setup-workspace
+        with:
+          install: 'false'
+          registry-url: https://registry.npmjs.org
+
+      - name: Download the package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-${{ matrix.package }}
+          path: ${{ runner.temp }}/package
+
+      - name: List the package
+        working-directory: ${{ runner.temp }}/package
+        run: npm pack ./*.tgz --dry-run --ignore-scripts
+
+      - name: Publish to npm
+        if: env.TAG_BUILD == 'true'
+        working-directory: ${{ runner.temp }}/package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PACKAGE: '@piwitests/${{ matrix.package }}'
+        # Re-running a failed `pack` leg runs every `publish` leg again: a version npm already has is skipped.
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if [ "$(npm view "$PACKAGE@$version" version 2>/dev/null)" = "$version" ]; then
+            echo "$PACKAGE@$version is already on npm"
+            exit 0
+          fi
+          npm publish ./*.tgz --access public --provenance --ignore-scripts
 
       - name: Summary
         if: env.TAG_BUILD == 'true'
+        env:
+          PACKAGE: '@piwitests/${{ matrix.package }}'
         run: |
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ## NPM Package Published :package:
 
-          - **Package**: \`@piwitests/server\`
+          - **Package**: \`$PACKAGE\`
           - **Version**: \`${GITHUB_REF_NAME#v}\`
-
-          ### Run
-          \`\`\`bash
-          npx @piwitests/server
-          \`\`\`
           EOF
-
-  instrumentation:
-    name: '@piwitests/instrumentation-nitro'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
-      # npm publish --provenance
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up the workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          registry-url: https://registry.npmjs.org
-
-      - name: Build the instrumentation
-        working-directory: integrations/nitro
-        run: npm run build
-
-      - name: Publish to npm
-        if: env.TAG_BUILD == 'true'
-        working-directory: integrations/nitro
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
-
-      - name: Pack
-        if: env.TAG_BUILD != 'true'
-        working-directory: integrations/nitro
-        run: npm pack --dry-run
-
-  turbo:
-    name: '@piwitests/turbo'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
-      # npm publish --provenance
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up the workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          registry-url: https://registry.npmjs.org
-
-      - name: Build turbo
-        working-directory: packages/turbo
-        run: npm run turbo:build
-
-      - name: Publish to npm
-        if: env.TAG_BUILD == 'true'
-        working-directory: packages/turbo
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish --access public --provenance
-
-      - name: Pack
-        if: env.TAG_BUILD != 'true'
-        working-directory: packages/turbo
-        run: npm pack --dry-run
-
-  # The workspace's package.json serves the monorepo; `shards:build` writes the one npm publishes into dist/.
-  shards:
-    name: '@piwitests/shards'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
-      # npm publish --provenance
-      id-token: write
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up the workspace
-        uses: ./.github/actions/setup-workspace
-        with:
-          registry-url: https://registry.npmjs.org
-
-      - name: Build shards
-        working-directory: packages/shards
-        run: npm run shards:build
-
-      - name: Publish to npm
-        if: env.TAG_BUILD == 'true'
-        working-directory: packages/shards
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish ./dist --access public --provenance
-
-      - name: Pack
-        if: env.TAG_BUILD != 'true'
-        working-directory: packages/shards
-        run: npm pack ./dist --dry-run

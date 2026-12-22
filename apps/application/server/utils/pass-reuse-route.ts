@@ -5,7 +5,7 @@
 import { isOptInCapabilityOn } from '#shared/handlers/capabilities';
 import type { DrizzleDB } from '#shared/handlers/db';
 import { apiError } from './api-error';
-import { parseImpactChanges } from './selection-impact';
+import { MAX_CHANGED_FILES, parseImpactChanges } from './selection-impact';
 import {
   MAX_SOURCE_COMMITS,
   planFingerprint,
@@ -15,8 +15,6 @@ import {
 } from './pass-reuse';
 
 const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
-/** Changed files one diff carries at most, as impact takes them. */
-const MAX_CHANGED_FILES = 5000;
 
 /** 403 unless an administrator turned pass reuse on and the project did not decline it. */
 export async function requirePassReuseOn(db: DrizzleDB, projectId: number): Promise<void> {

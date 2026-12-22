@@ -28,7 +28,6 @@ credential.
    | Commit statuses | read and write |
    | Pull requests | read and write |
    | Issues | read and write (pull-request comments are issue comments) |
-   | Contents | read |
    | Metadata | read |
 
 2. Generate a private key for it (**Private keys → Generate a private key**), which downloads a `.pem` file.
@@ -43,10 +42,10 @@ credential.
 ## How Piwi uses it
 
 For each run, Piwi signs a short-lived token as the App, asks GitHub for the App's installation on the run's
-repository, and gets an installation token narrowed to that one repository. It keeps the token until five minutes
-before it expires, so a busy pull request does not ask for one on every run. The repository is the project's
-[pinned repository](./source-control#which-repository) only, as for an SCM credential: a run whose remote names
-another one gets nothing.
+repository, and gets an installation token narrowed to that one repository and to the permissions above, whatever else
+the App was granted. It keeps the token until five minutes before it expires, so a busy pull request does not ask for
+one on every run. The repository is the project's [pinned repository](./source-control#which-repository) only, as for
+an SCM credential: a run whose remote names another one gets nothing.
 
 A repository the App is not installed on keeps posting with the project's SCM credential, without a check run, and the
 server logs it once. A refused installation is asked again after five minutes.

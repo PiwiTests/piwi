@@ -4,6 +4,21 @@ import { envTwoFactorRequirement } from '../utils/two-factor-requirement';
 /** The shortest session secret the cookie sealing accepts (iron's minimum password length). */
 const MIN_AUTH_SECRET_LENGTH = 32;
 
+/** The spellings of `PIWI_AUTH_ENABLED` that leave sign-in off. */
+const AUTH_OFF = new Set(['', 'false', '0', 'no', 'off']);
+
+/**
+ * Why `PIWI_AUTH_ENABLED` cannot be read, or null. Only `true` turns sign-in on, so any other value that does not
+ * plainly turn it off (`1`, `yes`, `TRUE`, a quoted `"true"`) is refused instead of serving everyone without sign-in.
+ */
+export function authEnabledProblem(value: string | undefined): string | null {
+  if (value === undefined || value === 'true' || AUTH_OFF.has(value.trim().toLowerCase())) return null;
+  return (
+    `PIWI_AUTH_ENABLED is set to ${JSON.stringify(value)}, which does not turn sign-in on. ` +
+    'Set it to exactly true to require sign-in, or to false to run without it.'
+  );
+}
+
 // Fail closed at startup when authentication is enabled without a secure secret, or with a two-factor requirement
 // nobody could meet.
 //
@@ -15,6 +30,8 @@ const MIN_AUTH_SECRET_LENGTH = 32;
 // and server-side enforcement in `utils/auth.ts` reads the same env.
 export default defineNitroPlugin(() => {
   const config = useRuntimeConfig();
+  const problem = authEnabledProblem(process.env.PIWI_AUTH_ENABLED);
+  if (problem) throw new Error(problem);
   // A two-factor requirement it cannot read is refused, with sign-in on or off.
   const requirement = envTwoFactorRequirement();
   const authEnabled = process.env.PIWI_AUTH_ENABLED === 'true' || String(config.authEnabled) === 'true';

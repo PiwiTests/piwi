@@ -1114,13 +1114,14 @@ function applyLayers(again: ReadonlySet<LaneLayer>): void {
 
 /**
  * Send the page's text now: the trace's latest, else with `snapshot` an ARIA snapshot taken now; nothing once the lane
- * view, its test or its takes (`texts`) changed.
+ * view, its test or its takes (`texts`) changed, nor a text sent already as the trace is followed (`goes`).
  */
 async function sendLaneText(texts: LaneTexts, snapshot: boolean): Promise<void> {
   const generation = laneGeneration;
   const { test } = laneAt();
   const text = await takeLaneText(lanePageNow(), [], snapshot);
   if (!text || generation !== laneGeneration || layerRuns.text?.texts !== texts) return;
+  if (!texts.goes(text, snapshot)) return;
   tellLayer('refused' in text ? { layer: 'text', refused: text.refused } : { layer: 'text', text }, test);
 }
 

@@ -36,6 +36,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The site serves the showcase's videos, Git LFS files (.gitattributes), never their pointers. A deploy fetches the
       # site's LFS files alone, from the cache while their objects stay the same.

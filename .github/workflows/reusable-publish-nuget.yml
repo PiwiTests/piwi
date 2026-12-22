@@ -2,8 +2,9 @@ name: Publish NuGet packages
 
 # Packs every packable project of the instrumentation solution (the test project
 # is not) at the one version release-please stamps on all of them, and keeps the
-# packages as the run's artifact. On a release tag it pushes them to nuget.org;
-# a run against a tag skips the packages already there. release.yml calls it.
+# packages as the run's artifact. On a release tag a second job, which builds
+# nothing, pushes them to nuget.org; a run against a tag skips the packages
+# already there. release.yml calls it.
 on:
   workflow_call:
     secrets:
@@ -13,20 +14,16 @@ on:
 permissions:
   contents: read
 
-env:
-  TAG_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') }}
-
 jobs:
-  publish:
-    name: NuGet
+  pack:
+    name: Pack
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -44,8 +41,26 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  publish:
+    name: NuGet
+    needs: pack
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    steps:
+      - name: Install .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: '10.x'
+
+      - name: Download the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nupkg
+          path: nupkg
+
       - name: Push to nuget.org
-        if: env.TAG_BUILD == 'true'
         env:
           NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: dotnet nuget push ./nupkg/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

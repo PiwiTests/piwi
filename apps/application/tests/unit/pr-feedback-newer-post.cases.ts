@@ -3,6 +3,7 @@ import { normalizeGitUrl } from '../../server/utils/scm/git-url';
 import {
   hasNewerPostOnPullRequest,
   readPrFeedbackPost,
+  recordedCommentIds,
   recordPrFeedbackPost,
 } from '../../server/utils/scm/pr-feedback-posts';
 import type { DbClient } from '../../server/database';
@@ -55,6 +56,19 @@ export function newerPostCases(setup: () => { db: DbClient; insertRuns: (ids: nu
     await recordPrFeedbackPost(setup().db, { projectId, runId: 501, repositoryUrl: 'https://github.com/acme/shop' });
     await post(projectId, 502, 'https://github.com/acme/shop', 11);
     expect(await hasNewer(501)).toBe(false);
+  });
+
+  test('the comments recorded on a pull request are listed for its repository alone', async () => {
+    const projectId = await setup().insertRuns([601, 602, 603, 604, 605]);
+    const record = (runId: number, repositoryUrl: string, prNumber: number, commentId?: string) =>
+      recordPrFeedbackPost(setup().db, { projectId, runId, repositoryUrl, prNumber, commentId });
+    await record(601, 'https://github.com/acme/shop', 12, '71');
+    await record(602, normalizeGitUrl('git@github.com:Acme/Shop.git')!, 12, '71');
+    await record(603, 'https://github.com/acme/shop', 12);
+    await record(604, 'https://github.com/acme/billing', 12, '72');
+    await record(605, 'https://github.com/acme/shop', 13, '73');
+    const ids = await recordedCommentIds(setup().db, { repositoryUrl: 'https://github.com/acme/shop', prNumber: 12 });
+    expect(new Set(ids)).toEqual(new Set(['71']));
   });
 
   test('two posts racing for a run’s first record keep what either names', async () => {

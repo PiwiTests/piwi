@@ -178,6 +178,8 @@ describe('parsePreflightArgs', () => {
   it('refuses an unknown flag and a flag missing its value', () => {
     expect(() => parsePreflightArgs(['--fixx'])).toThrow(/unknown argument/);
     expect(() => parsePreflightArgs(['--base'])).toThrow(/--base needs a value/);
+    expect(() => parsePreflightArgs(['--base=--output=x'])).toThrow(/--base must name a git ref/);
+    expect(() => parsePreflightArgs(['--base', '-O'])).toThrow(/--base must name a git ref/);
   });
 });
 

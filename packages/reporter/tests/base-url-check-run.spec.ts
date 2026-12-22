@@ -1,10 +1,17 @@
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
-import * as net from 'node:net';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PLAYWRIGHT_VERSION, jsonRes, playwrightAtLeast, startServer, withoutCi, type FakeServer } from './_helpers.js';
+import {
+  PLAYWRIGHT_VERSION,
+  closedPortUrl,
+  jsonRes,
+  playwrightAtLeast,
+  startServer,
+  withoutCi,
+  type FakeServer,
+} from './_helpers.js';
 
 /**
  * Real Playwright runs through the built package with `checkBaseUrl`, on the projects of a setup project, its teardown,
@@ -34,14 +41,6 @@ let apiDownUrl = '';
 let e2eDownUrl = '';
 /** The base URL of the `local` project (`OWN_SERVER`), served by its own `webServer` once Playwright starts it. */
 let localUrl = '';
-
-async function closedPortUrl(): Promise<string> {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
-  const { port } = listener.address() as net.AddressInfo;
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
-  return `http://127.0.0.1:${port}/`;
-}
 
 function write(file: string, text: string): void {
   fs.mkdirSync(path.dirname(path.join(project, file)), { recursive: true });
@@ -96,10 +95,10 @@ const STOPPED = '[Piwi Dashboard] The app under test did not answer, so no test 
 describe(`the base URL check of a real run (${PLAYWRIGHT_VERSION})`, () => {
   beforeAll(async () => {
     if (!fs.existsSync(dist)) throw new Error(`${dist} is missing: run \`npm run reporter:build\` before this spec`);
-    adminUrl = await closedPortUrl();
-    apiDownUrl = await closedPortUrl();
-    e2eDownUrl = await closedPortUrl();
-    localUrl = await closedPortUrl();
+    adminUrl = `${await closedPortUrl()}/`;
+    apiDownUrl = `${await closedPortUrl()}/`;
+    e2eDownUrl = `${await closedPortUrl()}/`;
+    localUrl = `${await closedPortUrl()}/`;
     server = await startServer((req, res) => {
       if (req.url === '/api/test-runs/setup') return jsonRes(res, 200, { runId: 1, setupToken: 't' });
       if (req.url === '/api/test-runs/1/begin') return jsonRes(res, 200, { runId: 1, streamToken: 's' });

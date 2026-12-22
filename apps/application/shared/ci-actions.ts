@@ -350,6 +350,15 @@ export function resolveCiActionsSettings(raw: unknown): CiActionsSettings {
   return { enabled: raw.enabled === true, actions, defaults: resolveDefaults(raw.defaults, actions) };
 }
 
+/**
+ * A project's CI actions as a caller without `project:manage` on it reads them: whether they are on, never the actions,
+ * whose targets, request templates and fixed input values only the settings form edits. Takes the stored value or the
+ * resolved one; null when the project has none.
+ */
+export function readerCiActionsSettings(raw: unknown): CiActionsSettings | null {
+  return raw == null ? null : { enabled: resolveCiActionsSettings(raw).enabled, actions: [], defaults: {} };
+}
+
 /** Why one posted input cannot be saved, or null: a name the target accepts, a value and options within the limits. */
 function inputProblem(raw: unknown, taken: Set<string>, target: CiActionTarget): string | null {
   if (!isRecord(raw)) return 'An input is not an object.';

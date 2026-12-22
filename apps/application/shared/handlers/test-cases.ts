@@ -65,6 +65,7 @@ import { diffAttempts, type AttemptCallLogs, type AttemptDiffEntry, type Attempt
 import { getLocatorHealing } from '../../server/utils/locator-healing';
 import { getEnvironmentDiff } from '../../server/utils/environment-diff';
 import { getPageDiff } from '../../server/utils/page-diff';
+import { readerCiActionsSettings } from '../ci-actions';
 import type { PageStateLike } from '../page-state';
 import type { TestStepEvent } from '../types';
 import type { TestMetadata } from '@piwitests/core/test-meta';
@@ -400,7 +401,7 @@ export async function getTestRunCase(
     const [projectResult] = await db.select().from(projects).where(eq(projects.id, testRun.projectId));
     if (projectResult) {
       const { scmToken: _scmToken, ciServerToken: _ciServerToken, ...projectPublic } = projectResult;
-      project = projectPublic;
+      project = { ...projectPublic, ciRerun: readerCiActionsSettings(projectPublic.ciRerun) };
     }
   }
 

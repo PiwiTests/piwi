@@ -23,6 +23,8 @@ import type {
   ScmCommitStatus,
   ScmFileEdit,
   CreatePullRequestInput,
+  ScmCommentTarget,
+  ScmListedComment,
   ScmPostedComment,
 } from './ScmProvider';
 import { TtlCache } from '../ttl-cache';
@@ -151,13 +153,17 @@ export class GitHubProvider extends ScmProvider {
   /** When the GitHub App's token this provider carries is due for renewal (`github-app.ts`), in epoch milliseconds. */
   appRenewAt = Number.POSITIVE_INFINITY;
 
+  /** The App's URL-friendly name, which its bot account is named after; null when the host did not say. */
+  private appSlug: string | null = null;
+
   /**
    * Mark the provider as carrying a GitHub App's installation token (`github-app.ts`), due for renewal at `renewAt`:
-   * it can publish check runs.
+   * it can publish check runs, and its comments are by the bot account of the App named `slug`.
    */
-  asApp(renewAt = Number.POSITIVE_INFINITY): this {
+  asApp(renewAt = Number.POSITIVE_INFINITY, slug: string | null = null): this {
     this.app = true;
     this.appRenewAt = renewAt;
+    this.appSlug = slug;
     return this;
   }
 
@@ -516,19 +522,18 @@ export class GitHubProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
-    adopt?: string,
+    target: ScmCommentTarget,
   ): Promise<ScmPostedComment | null> {
     if (!this.token) return null;
     try {
-      // A PR comment is an issue comment. Only a comment carrying the marker (or the one to adopt) is ever edited, so
-      // a human comment can never be overwritten.
-      const existingId = await this.findMarkedComment(prNumber, marker, adopt);
+      // A PR comment is an issue comment.
+      const existingId = await this.ownComment(await this.listComments(prNumber), marker, target);
 
-      const target = existingId
+      const url = existingId
         ? `${this.api}/repos/${this.repoPath}/issues/comments/${existingId}`
         : `${this.api}/repos/${this.repoPath}/issues/${prNumber}/comments`;
 
-      const res = await fetch(target, {
+      const res = await fetch(url, {
         method: existingId ? 'PATCH' : 'POST',
         headers: { ...this.makeHeaders(), 'Content-Type': 'application/json' },
         body: JSON.stringify({ body }),
@@ -543,13 +548,9 @@ export class GitHubProvider extends ScmProvider {
     }
   }
 
-  /**
-   * The id of the pull request's comment that carries `marker`, else of the
-   * one that carries `adopt`, reading at most {@link MAX_COMMENT_PAGES} pages;
-   * null when none does.
-   */
-  private async findMarkedComment(prNumber: number, marker: string, adopt?: string): Promise<number | null> {
-    let adopted: number | null = null;
+  /** The pull request's comments, oldest first, from at most {@link MAX_COMMENT_PAGES} pages. */
+  private async listComments(prNumber: number): Promise<ScmListedComment[]> {
+    const listed: ScmListedComment[] = [];
     for (let page = 1; page <= MAX_COMMENT_PAGES; page++) {
       const listUrl = new URL(`${this.api}/repos/${this.repoPath}/issues/${prNumber}/comments`);
       listUrl.searchParams.set('per_page', String(HOST_MAX_PAGE_SIZE));
@@ -559,15 +560,28 @@ export class GitHubProvider extends ScmProvider {
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!listRes.ok) break;
-      const comments = (await listRes.json()) as Array<{ id?: number; body?: string }>;
+      const comments = (await listRes.json()) as Array<{
+        id?: number;
+        body?: string;
+        user?: { login?: string } | null;
+      }>;
       for (const c of comments) {
         if (typeof c.id !== 'number' || typeof c.body !== 'string') continue;
-        if (c.body.includes(marker)) return c.id;
-        if (adopt && adopted === null && c.body.includes(adopt)) adopted = c.id;
+        listed.push({ id: c.id, body: c.body, author: c.user?.login?.toLowerCase() ?? null });
       }
       if (comments.length < HOST_MAX_PAGE_SIZE) break;
     }
-    return adopted;
+    return listed;
+  }
+
+  override get accountUrl(): string {
+    return `${this.api}/user`;
+  }
+
+  /** The login the token posts as: `<app>[bot]` for a GitHub App's, whose token cannot read `/user`. */
+  protected override async fetchOwnAccount(): Promise<string | null> {
+    if (this.app) return this.appSlug ? `${this.appSlug.toLowerCase()}[bot]` : null;
+    return (await this.accountAnswer<{ login?: string }>(this.makeHeaders()))?.login?.toLowerCase() ?? null;
   }
 
   protected override async doPostCommitStatus(sha: string, status: ScmCommitStatus): Promise<boolean> {

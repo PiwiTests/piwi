@@ -7,6 +7,7 @@
  * talk to GitHub / GitLab live in `server/utils/scm/`.
  */
 
+import type { GatePolicy } from '@piwitests/core/gate';
 import type { WireResourceFinding } from '#shared/types';
 import { findingView } from '#shared/resource-copy';
 import { lineRangesText, unreachedLinesText, type ChangedLines, type PatchCoverage } from '#shared/patch-coverage';
@@ -14,6 +15,7 @@ import type { ChangeReach, NotCountedChanges } from '#shared/handlers/change-cov
 import { coveragePercent } from '#shared/coverage-combine';
 import { durationShort } from '#shared/relative-time';
 import { literalMarkdown, markdownLinkTarget } from '#shared/markdown-text';
+import { safeHttpUrl } from '#shared/utils/safe-url';
 
 /** `app_settings` key holding the resolved `PrFeedbackSettings`. */
 export const PR_FEEDBACK_KEY = 'pr_feedback';
@@ -869,10 +871,11 @@ export function buildPrComment(input: PrSummaryInput, marker: string | null = PR
     sections.push('No failures. 🎉');
   }
 
+  const ciBuildUrl = safeHttpUrl(input.ciBuildUrl);
   const origin = [
     input.commit ? `Commit ${codeSpan(shortSha(input.commit))}` : null,
-    input.ciBuildUrl
-      ? `[CI run](${markdownLinkTarget(input.ciBuildUrl)})${input.ciAttempt && input.ciAttempt > 1 ? ` (attempt ${input.ciAttempt})` : ''}`
+    ciBuildUrl
+      ? `[CI run](${markdownLinkTarget(ciBuildUrl)})${input.ciAttempt && input.ciAttempt > 1 ? ` (attempt ${input.ciAttempt})` : ''}`
       : null,
   ].filter(Boolean);
   if (origin.length > 0) sections.push(`<sub>${origin.join(' · ')}</sub>`);
@@ -1210,19 +1213,61 @@ export function buildChangeCoverageStatus(cc: PrChangeCoverage, targetUrl: strin
   };
 }
 
-/** The gate verdict and violations `buildGateStatus` reads. */
+/** The gate verdict, violations and policy `buildGateStatus` reads. */
 export interface GateStatusInput {
   verdict: 'passed' | 'failed';
   violations: Array<{ message: string }>;
+  policy: GatePolicy;
+}
+
+/**
+ * A policy's rules as the `piwi gate` flags that ask for them, without their dashes (`max-failed 0`), the ones that
+ * name what must have run first.
+ */
+export function gatePolicyRules(policy: GatePolicy): string[] {
+  const counts: Array<[flag: string, value: number | undefined, unit?: string]> = [
+    ['max-failed', policy.maxFailed],
+    ['max-new-regressions', policy.maxNewRegressions],
+    ['max-new-flaky', policy.maxNewFlaky],
+    ['max-quarantined', policy.maxQuarantined],
+    ['max-leaks', policy.maxLeaks],
+    ['max-new-leaks', policy.maxNewLeaks],
+    ['max-reused', policy.maxReused],
+    ['max-reused', policy.maxReusedPercent, '%'],
+  ];
+  return [
+    ...(policy.requireSelection ? [`require-selection ${policy.requireSelection}`] : []),
+    ...(policy.requireTags ?? []).map((tag) => `require-tag ${tag}`),
+    ...(policy.requireExecuted ?? []).map((tag) => `require-executed ${tag}`),
+    ...counts.flatMap(([flag, value, unit = '']) => (value == null ? [] : [`${flag} ${value}${unit}`])),
+    ...(policy.failOnNewCluster ? ['fail-on-new-cluster'] : []),
+    ...(policy.failOnFlaky ? ['fail-on-flaky'] : []),
+  ];
+}
+
+/** `lead` and the rules after it, whole ones only, within `max` characters: the rest are counted (`and 3 more`). */
+function rulesWithin(lead: string, rules: string[], max: number): string {
+  for (let kept = rules.length; kept > 0; kept--) {
+    const more = kept < rules.length ? ` and ${rules.length - kept} more` : '';
+    const text = `${lead}${rules.slice(0, kept).join(', ')}${more}`;
+    if (text.length <= max) return text;
+  }
+  return `${lead}${rules.length} rules`;
 }
 
 /**
  * Build the `<statusContext>/gate` commit status for a gate evaluation: green
- * when the policy passed, red with the first violation when it failed.
+ * with the policy that passed, which the pipeline sent and a pull request can
+ * change, red with the first violation when it failed.
  */
 export function buildGateStatus(input: GateStatusInput, targetUrl: string, context: string): CommitStatusInput {
   if (input.verdict === 'passed') {
-    return { state: 'success', description: 'Gate policy satisfied', targetUrl, context };
+    return {
+      state: 'success',
+      description: rulesWithin('Gate policy satisfied: ', gatePolicyRules(input.policy), 140),
+      targetUrl,
+      context,
+    };
   }
   const count = input.violations.length;
   const first = input.violations[0]?.message ?? 'policy violated';

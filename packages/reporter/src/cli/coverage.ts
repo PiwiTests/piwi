@@ -34,6 +34,7 @@ import {
 } from '../internal/coverage-upload/report-files.js';
 import { errorMessage } from '../internal/support/errors.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_NOTHING = 1;
@@ -433,7 +434,7 @@ export async function runCoverage(
   }
   try {
     const { summary, code } = await uploadCoverage(args, env, cwd);
-    if (args.json) console.log(JSON.stringify(summary, null, 2));
+    if (args.json) printJson(summary);
     else if (summary.reports.length === 0) console.error('piwi coverage upload: no report matched the files named');
     else if (summary.files === 0) {
       console.error(

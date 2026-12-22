@@ -25,14 +25,16 @@ export function defaultCacheRoot(): string {
 
 /**
  * Creates `folder` for this user alone if needed; whether it is a folder of this user's that no other user can write
- * to, and not a link. On Windows, where folders carry no such modes, the temporary folder is the user's own.
+ * to, and not a link. On Windows, where folders carry no such modes, only a link is refused: the temporary folder is
+ * the user's own.
  */
 export function privateFolder(folder: string): boolean {
   try {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    if (!process.getuid) return true;
     const stats = lstatSync(folder);
-    return stats.isDirectory() && stats.uid === process.getuid() && (stats.mode & 0o022) === 0;
+    if (!stats.isDirectory()) return false;
+    if (!process.getuid) return true;
+    return stats.uid === process.getuid() && (stats.mode & 0o022) === 0;
   } catch {
     return false;
   }

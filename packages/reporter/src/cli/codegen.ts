@@ -17,6 +17,7 @@ import { canonicalLocator } from '@piwitests/core/locator-chain';
 import { parseSteps, sessionFromSteps, type PiwiSteps } from '@piwitests/core/steps';
 import { cliFetch, connectionFolders, failedAnswerText, resolveCliConnection } from '../internal/support/connection.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
+import { writeData } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_ERROR = 2;
@@ -292,7 +293,7 @@ export async function runCodegen(
   }
 
   if (!args.out) {
-    process.stdout.write(result.code);
+    writeData(result.code);
     return EXIT_OK;
   }
   try {

@@ -5,10 +5,17 @@
 import { execFile } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
+import * as http from 'node:http';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
+import {
+  DESKTOP_CHALLENGE_HEADER,
+  DESKTOP_PROOF_HEADER,
+  desktopTokenProof,
+  newDesktopChallenge,
+} from '@piwitests/core/desktop-proof';
 import { RUNS_WINDOW_REF_PREFIX, isUnattendedRef, runsWindowAskedAt } from '@piwitests/core/run-channel';
 
 const requireHere = createRequire(import.meta.url);
@@ -28,6 +35,8 @@ const runsModule = requireHere('../../../../packages/server/bin/runs.cjs') as {
   configCopy(config: string, reporterEntry: string): { file: string; text: string };
   findConfig(cwd: string, named: string | null): string;
   serverEnv(dataDir: string, port: number, token: string, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
+  tokenProof(token: string, port: number, challenge: string): string;
+  waitForServer(origin: string, server: unknown, token: string): Promise<void>;
 };
 const reporter = path.resolve(import.meta.dirname, '../../../../packages/reporter/dist/index.js');
 const playwrightCli = requireHere.resolve('@playwright/test/cli');
@@ -237,6 +246,52 @@ describe('serverEnv', () => {
       'NUXT_AI_PROVIDER',
     ]) {
       expect(env[name]).toBeUndefined();
+    }
+  });
+});
+
+describe('waitForServer', () => {
+  const child = { exitCode: null, signalCode: null };
+
+  /** A program on a loopback port that answers `/api/health` with the headers `answer` gives a challenge. */
+  async function listen(answer: (challenge: string, port: number) => Promise<Record<string, string>>) {
+    const server = http.createServer(async (request, response) => {
+      const { port } = server.address() as net.AddressInfo;
+      const challenge = String(request.headers[DESKTOP_CHALLENGE_HEADER]);
+      response.writeHead(200, await answer(challenge, port)).end('{}');
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as net.AddressInfo;
+    return { origin: `http://127.0.0.1:${port}`, close: () => server.close() };
+  }
+
+  it('makes the proof the desktop app makes', async () => {
+    const challenge = newDesktopChallenge();
+    expect(runsModule.tokenProof('pd_token', 4321, challenge)).toBe(
+      await desktopTokenProof('pd_token', 4321, challenge),
+    );
+  });
+
+  it('takes the server that proves it holds the token', async () => {
+    const server = await listen(async (challenge, port) => ({
+      [DESKTOP_PROOF_HEADER]: await desktopTokenProof('pd_token', port, challenge),
+    }));
+    await runsModule.waitForServer(server.origin, { child, output: () => '' }, 'pd_token');
+    server.close();
+  });
+
+  it('refuses another program on the port, one that holds another token included', async () => {
+    for (const headers of [
+      async () => ({}),
+      async (challenge: string, port: number) => ({
+        [DESKTOP_PROOF_HEADER]: await desktopTokenProof('pd_other', port, challenge),
+      }),
+    ]) {
+      const server = await listen(headers);
+      await expect(runsModule.waitForServer(server.origin, { child, output: () => '' }, 'pd_token')).rejects.toThrow(
+        /another program answers at/,
+      );
+      server.close();
     }
   });
 });

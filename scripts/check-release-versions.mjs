@@ -4,7 +4,8 @@
 // release-please-config.json, read the way release-please writes it (a `jsonpath` in a
 // JSON file, a `[[package]]` entry picked by name in Cargo.lock, the
 // `x-release-please-version` markers in any other file). CI runs it on
-// every pull request, and it is the only check the release PR gets.
+// every pull request, and it is the only check of a release PR that holds a release alone
+// (check-release-diff.mjs).
 //
 // Usage:
 //   node scripts/check-release-versions.mjs

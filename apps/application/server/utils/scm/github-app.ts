@@ -27,6 +27,28 @@ export interface GithubAppConfig {
   host: string;
 }
 
+/** What pull-request feedback does with an installation token, by GitHub permission. */
+const FEEDBACK_PERMISSIONS = {
+  metadata: 'read',
+  checks: 'write',
+  statuses: 'write',
+  pull_requests: 'write',
+  issues: 'write',
+} as const;
+
+/**
+ * The permissions an installation token is asked for: those of {@link FEEDBACK_PERMISSIONS} the installation grants,
+ * since GitHub refuses a token with one it does not. Undefined when GitHub did not list what it grants.
+ */
+function tokenPermissions(granted: Record<string, string> | undefined): Record<string, string> | undefined {
+  if (!granted) return undefined;
+  return Object.fromEntries(
+    Object.entries(FEEDBACK_PERMISSIONS)
+      .filter(([name]) => granted[name])
+      .map(([name, access]) => [name, granted[name] === 'read' ? 'read' : access]),
+  );
+}
+
 const warned = new Set<string>();
 function warnOnce(key: string, message: string): void {
   if (warned.has(key)) return;
@@ -70,7 +92,9 @@ export function githubAppJwt(appId: string, privateKey: string, nowMs: number = 
   return `${header}.${payload}.${base64Url(signature)}`;
 }
 
-type CachedToken = { token: string; renewAt: number } | { token: null; renewAt: number; reason: string };
+type CachedToken =
+  | { token: string; renewAt: number; appSlug: string | null }
+  | { token: null; renewAt: number; reason: string };
 
 /** Installation tokens by host and repository, and the repositories the App is not installed on. */
 const tokens = new Map<string, CachedToken>();
@@ -83,8 +107,8 @@ export function clearGithubAppTokens(): void {
 }
 
 /**
- * An installation token for `repoPath` (`owner/name`), narrowed to it, or
- * null with the reason when the App is not installed there or the host
+ * An installation token for `repoPath` (`owner/name`), narrowed to it and to
+ * the permissions pull-request feedback uses, with the App's name, or null with the reason when the App is not installed there or the host
  * refused. Kept until five minutes before it expires; a refusal is kept five
  * minutes.
  */
@@ -93,7 +117,7 @@ export async function githubAppInstallationToken(
   repoPath: string,
   fetchImpl: typeof fetch = fetch,
   now: () => number = Date.now,
-): Promise<{ token: string; renewAt: number } | { token: null; reason: string }> {
+): Promise<{ token: string; renewAt: number; appSlug: string | null } | { token: null; reason: string }> {
   const key = `${config.host}/${repoPath.toLowerCase()}`;
   const cached = tokens.get(key);
   if (cached && cached.renewAt > now()) return cached;
@@ -138,20 +162,24 @@ async function requestInstallationToken(
     });
     if (installation.status === 404) return refused(`the GitHub App is not installed on ${repoPath}`);
     if (!installation.ok) return refused(`GitHub answered ${installation.status} for the App's installation`);
-    const { id } = (await installation.json()) as { id?: number };
+    const {
+      id,
+      app_slug: appSlug,
+      permissions: granted,
+    } = (await installation.json()) as { id?: number; app_slug?: string; permissions?: Record<string, string> };
     if (typeof id !== 'number') return refused('GitHub named no installation for the App');
     const name = repoPath.split('/')[1] ?? '';
     const res = await fetchImpl(`${api}/app/installations/${id}/access_tokens`, {
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ repositories: [name] }),
+      body: JSON.stringify({ repositories: [name], permissions: tokenPermissions(granted) }),
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
     if (!res.ok) return refused(`GitHub answered ${res.status} for the App's installation token`);
     const body = (await res.json()) as { token?: string; expires_at?: string };
     const expiresAt = Date.parse(body.expires_at ?? '');
     if (!body.token || !Number.isFinite(expiresAt)) return refused('GitHub returned no installation token');
-    return { token: body.token, renewAt: expiresAt - RENEW_BEFORE_MS };
+    return { token: body.token, renewAt: expiresAt - RENEW_BEFORE_MS, appSlug: appSlug ?? null };
   } catch {
     return refused('GitHub could not be reached for the App');
   }
@@ -183,7 +211,7 @@ export async function githubAppProvider(repositoryUrl: string): Promise<GitHubPr
     );
     return null;
   }
-  return new GitHubProvider(repoPath, result.token, host).asApp(result.renewAt);
+  return new GitHubProvider(repoPath, result.token, host).asApp(result.renewAt, result.appSlug);
 }
 
 /**
@@ -198,7 +226,7 @@ export async function renewedAppProvider<P>(provider: P, now: () => number = Dat
   if (!config || config.host !== app.host) return provider;
   const result = await githubAppInstallationToken(config, app.repoPath, fetch, now);
   if (result.token === null) return provider;
-  return new GitHubProvider(app.repoPath, result.token, app.host).asApp(result.renewAt);
+  return new GitHubProvider(app.repoPath, result.token, app.host).asApp(result.renewAt, result.appSlug);
 }
 
 /** The provider as a check run publisher: a GitHub provider carrying a GitHub App's token, else null. */
