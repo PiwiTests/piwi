@@ -33,6 +33,10 @@ if (!existsSync(entry)) {
   process.exit(1)
 }
 
+// The database, the storage and the logs hold what the suite saw and the instance's secrets: what this process
+// creates is its own user's alone.
+process.umask(process.umask() | 0o077)
+
 // Loopback unless HOST or NITRO_HOST names another address: with authentication off,
 // the default, anyone who reaches the port is an administrator.
 if (!process.env.HOST && !process.env.NITRO_HOST) process.env.HOST = '127.0.0.1'

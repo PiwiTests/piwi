@@ -255,9 +255,9 @@ npx @piwitests/server
 
 The dashboard will be available at `http://localhost:3000`.
 
-The server creates the same `.data/` layout **in the current working directory**, so run the command from the
-same directory each time to keep your data. It reads the same environment variables as the Docker image; for
-example, to change the port:
+The server creates the same `.data/` layout, readable by your account alone, **in the current working directory**: run
+the command from the same one each time to keep your data. It reads the Docker image's environment variables; to change
+the port:
 
 ::: code-group
 

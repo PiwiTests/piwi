@@ -11,7 +11,7 @@
 'use strict'
 
 const { spawn } = require('node:child_process')
-const { randomBytes } = require('node:crypto')
+const { createHmac, randomBytes } = require('node:crypto')
 const fs = require('node:fs')
 const http = require('node:http')
 const { createRequire } = require('node:module')
@@ -380,6 +380,15 @@ function startServer(dataDir, port, token) {
   return { child, output: () => output }
 }
 
+/** The headers of the challenge a server that holds the token answers with its proof (`@piwitests/core/desktop-proof`). */
+const CHALLENGE_HEADER = 'x-piwi-desktop-challenge'
+const PROOF_HEADER = 'x-piwi-desktop-proof'
+
+/** The proof that a server answering on `port` holds `token`, for one challenge. */
+function tokenProof(token, port, challenge) {
+  return createHmac('sha256', token).update(`piwi-desktop-proof:${port}:${challenge}`).digest('hex')
+}
+
 /**
  * A GET to this machine's server with `node:http`, which sends no `Sec-Fetch-*` header: the server refuses the run
  * channel to a request a browser sends, and `fetch` sends them.
@@ -390,21 +399,26 @@ function get(url, headers = {}) {
       let body = ''
       response.setEncoding('utf8')
       response.on('data', (chunk) => (body += chunk))
-      response.on('end', () => resolve({ status: response.statusCode ?? 0, body }))
+      response.on('end', () => resolve({ status: response.statusCode ?? 0, headers: response.headers, body }))
     })
     request.on('error', reject)
     request.setTimeout(10_000, () => request.destroy(new Error('no answer')))
   })
 }
 
-async function waitForServer(origin, server) {
+/**
+ * Resolves once the server started here answers at `origin`, having proved it holds `token`: the token goes to that
+ * address only after. Throws when another program answers there, or none does in time.
+ */
+async function waitForServer(origin, server, token) {
   const deadline = Date.now() + SERVER_START_MS
   while (Date.now() < deadline) {
     if (!running(server.child)) break
-    try {
-      if ((await get(`${origin}/api/health`)).status === 200) return
-    } catch {
-      // Not listening yet.
+    const challenge = randomBytes(32).toString('hex')
+    const health = await get(`${origin}/api/health`, { [CHALLENGE_HEADER]: challenge }).catch(() => null)
+    if (health?.status === 200) {
+      if (health.headers[PROOF_HEADER] === tokenProof(token, Number(new URL(origin).port), challenge)) return
+      throw new Error(`another program answers at ${origin}: run the command again`)
     }
     await new Promise((resolve) => setTimeout(resolve, 250))
   }
@@ -549,7 +563,7 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
   try {
     log('starting the server')
     server = startServer(dataDir, port, token)
-    await waitForServer(origin, server)
+    await waitForServer(origin, server, token)
     const runChannel = await runChannelOf(origin, token)
     if (interrupted) return 130
     context = await openWindow(playwright.load(), path.join(dataDir, 'window'), origin, token)
@@ -604,4 +618,6 @@ module.exports = {
   findConfig,
   moduleKind,
   serverEnv,
+  tokenProof,
+  waitForServer,
 }
