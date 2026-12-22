@@ -73,7 +73,10 @@ function list(path, items) {
     encoding: 'utf8',
     maxBuffer: 1 << 28,
   });
-  return lines.split('\n').filter(Boolean).map((line) => JSON.parse(line));
+  return lines
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

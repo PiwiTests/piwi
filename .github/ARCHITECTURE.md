@@ -74,7 +74,11 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
     `s3 + postgres`), all four on `main`;
   - the package smoke test: Linux on a pull request, plus Windows, macOS, Linux on Node 26, two Linux legs on the
     reporter's Playwright floor and on the latest Playwright release, and a Linux leg that runs the suite on Bun
-    (`--runtime bun`) when it changes the packages or their dependencies, and all seven on `main`.
+    (`--runtime bun`) when it changes the packages or their dependencies, and all seven on `main`. Each installs the
+    packed server, reporter, shards and turbo, and runs the reporter's CLI (`gate`, `report`, `shards merge`) and
+    `piwi-turbo` too.
+- The `nitro` job also builds and starts a Nitro server on the packed `@piwitests/instrumentation-nitro`
+  (`scripts/nitro-smoke.mjs`).
 - A change to Piwi Runner's host or window, the shared `packages/run-ui` layer, the run model, the editor service,
   core or the catalog and text checks of `shared/` (`runner`) runs the `Piwi Runner` job: the layer's and the app's
   unit tests, the host's bundle and the window's static build, then the built window in French and German

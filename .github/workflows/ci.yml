@@ -70,6 +70,7 @@ jobs:
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || steps.filter.outputs.ci == 'true' }}
       nitro: ${{ steps.filter.outputs.nitro == 'true' || steps.filter.outputs.ci == 'true' }}
       turbo: ${{ steps.filter.outputs.turbo == 'true' || steps.filter.outputs.ci == 'true' }}
+      smoke: ${{ steps.filter.outputs.app == 'true' || steps.filter.outputs.smoke == 'true' || steps.filter.outputs.ci == 'true' }}
       container: ${{ steps.filter.outputs.app == 'true' || steps.filter.outputs.container == 'true' || steps.filter.outputs.ci == 'true' }}
       e2e_matrix: ${{ steps.matrices.outputs.e2e }}
       timings_matrix: ${{ steps.matrices.outputs.timings }}
@@ -263,6 +264,7 @@ jobs:
               - 'integrations/nitro/**'
               - 'examples/sample-app/backends/nitro/**'
               - 'packages/reporter/src/internal/probe/**'
+              - 'scripts/nitro-smoke.mjs'
               - 'package.json'
               - 'package-lock.json'
             turbo:
@@ -275,6 +277,7 @@ jobs:
               - 'packages/core/**'
               - 'packages/picker-dom/**'
               - 'packages/shards/**'
+              - 'packages/turbo/**'
               - 'scripts/package-smoke.mjs'
               - 'scripts/playwright-floor.mjs'
               - 'apps/application/package.json'
@@ -326,7 +329,7 @@ jobs:
   build:
     name: Build
     needs: changes
-    if: needs.changes.outputs.app == 'true' || (needs.changes.outputs.desktop == 'true' && github.event_name == 'pull_request')
+    if: needs.changes.outputs.smoke == 'true' || (needs.changes.outputs.desktop == 'true' && github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -392,7 +395,9 @@ jobs:
       - name: Pack npm packages
         run: |
           mkdir -p npm-packages
-          npm pack --workspace @piwitests/server --workspace @piwitests/reporter --pack-destination npm-packages
+          npm run turbo:build --workspace @piwitests/turbo
+          npm pack --workspace @piwitests/server --workspace @piwitests/reporter --workspace @piwitests/turbo --pack-destination npm-packages
+          npm pack ./packages/shards/dist --pack-destination npm-packages
 
       - name: Upload npm packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1224,9 +1229,10 @@ jobs:
         working-directory: apps/application
         run: npm run app:measure -- --build .output --check
 
-  # Installs the packed @piwitests/server and @piwitests/reporter into a new project,
-  # starts the server with `npx @piwitests/server` and runs a suite through the reporter
-  # (scripts/package-smoke.mjs). Windows and macOS catch what breaks only on their paths
+  # Installs the packed @piwitests/server, reporter, shards and turbo into a new project,
+  # starts the server with `npx @piwitests/server`, runs a suite through the reporter,
+  # gates and reports on it with the reporter's CLI, then runs one in balanced shards and
+  # one through `piwi-turbo` (scripts/package-smoke.mjs). Windows and macOS catch what breaks only on their paths
   # or native binaries; the Linux legs run the server package's Node 22 floor and Node 26,
   # the Node of Playwright's own images, the `playwright` legs the reporter's Playwright
   # floor and the latest release (scripts/playwright-floor.mjs), and the `bun` leg the suite
@@ -1235,7 +1241,7 @@ jobs:
     name: Package smoke (${{ matrix.os }}, Node ${{ matrix.node }}${{ matrix.playwright && format(', Playwright {0}', matrix.playwright) || '' }}${{ matrix.bun && format(', Bun {0}', matrix.bun) || '' }})
     runs-on: ${{ matrix.os }}
     needs: [changes, build]
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.smoke == 'true'
     timeout-minutes: 10
 
     strategy:
@@ -1364,6 +1370,15 @@ jobs:
       - name: Test
         working-directory: integrations/nitro
         run: npm test
+
+      - name: Build
+        working-directory: integrations/nitro
+        run: npm run build
+
+      - name: Build and start a server on the packed package
+        run: |
+          npm pack --workspace @piwitests/instrumentation-nitro --pack-destination "$RUNNER_TEMP"
+          node scripts/nitro-smoke.mjs "$RUNNER_TEMP"
 
   # The server image as the release publishes it, for linux/amd64: built, started on an empty data folder and asked
   # for /api/health. On main and on a release tag, the publish workflow runs the same check before any tag moves.
