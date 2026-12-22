@@ -16,6 +16,7 @@ import {
   runSuite,
   withSuite,
 } from '#shared/pr-feedback';
+import { publicSiteUrl } from '#shared/site-url';
 
 /**
  * A CI run's pending commit status while it runs: under the context Piwi posts the run's final status with
@@ -160,7 +161,7 @@ export class PendingStatuses {
 async function statusTarget(db: DbClient, runId: number, ciOnly: boolean): Promise<StatusTarget | null> {
   const settings = await getPrFeedbackSettings(db);
   if (!settings.enabled || (!settings.status && !settings.checkRun)) return null;
-  const siteUrl = process.env.PIWI_SITE_URL?.trim().replace(/\/$/, '');
+  const siteUrl = publicSiteUrl();
   if (!siteUrl) return null;
   const [run] = await db
     .select({ projectId: testRuns.projectId, metadata: testRuns.metadata })

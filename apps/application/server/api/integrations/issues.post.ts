@@ -7,6 +7,7 @@ import { createIssue, filedByName } from '../../utils/integrations/create';
 import { MAX_ISSUE_COMMENT_LENGTH } from '#shared/integrations/run-issue';
 import type { CreateIssueResponse } from '#shared/integrations/types';
 import { normalizeFieldValues } from '#shared/integrations/fields';
+import { publicSiteUrl } from '#shared/site-url';
 
 defineRouteMeta({
   openAPI: {
@@ -87,7 +88,7 @@ export default eventHandler(async (event): Promise<CreateIssueResponse> => {
     include,
     fields: normalizeFieldValues(input.fields),
     requestedBy: user.id || null,
-    siteUrl: process.env.PIWI_SITE_URL ?? null,
+    siteUrl: publicSiteUrl(),
     comment: input.comment ?? null,
     filedBy: filedByName(user),
     submissionId: input.submissionId ?? null,

@@ -52,6 +52,7 @@ import { readTestManagementBinding } from './test-management/binding';
 import { prepareRunSync } from './test-management/sync';
 import { resolveOwners } from '../scm/ownership';
 import { resolveDefaultBranch } from '../scm/default-branch';
+import { publicSiteUrl } from '#shared/site-url';
 
 /** An open issue already carrying the cluster's or its fingerprint's label, else null. */
 async function openLabeledIssue(
@@ -200,7 +201,7 @@ export async function runTrackerAutomation(db: DbClient, runId: number): Promise
       locale,
       include: binding.include,
       requestedBy: null,
-      siteUrl: process.env.PIWI_SITE_URL ?? null,
+      siteUrl: publicSiteUrl(),
       automatic: automaticFiling(decision.progress),
     }).catch((e) => {
       console.error(`[integrations] automatic creation for cluster ${clusterId} failed`, e);

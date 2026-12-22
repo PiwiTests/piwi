@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3';
 import { resolvePublicBaseUrl } from './oauth-helpers';
+import { publicSiteUrl } from '#shared/site-url';
 
 /**
  * The public base URL of this instance, without a trailing slash:
@@ -15,5 +16,5 @@ export function publicBaseUrl(event: H3Event): string {
 /** `PIWI_SITE_URL` from the environment, else from the runtime config; null when it is unset. */
 export function configuredSiteUrl(event: H3Event): string | null {
   const fromConfig = (useRuntimeConfig(event).public as { siteUrl?: string })?.siteUrl;
-  return process.env.PIWI_SITE_URL?.trim() || fromConfig?.trim() || null;
+  return publicSiteUrl() ?? (fromConfig?.trim() || null);
 }

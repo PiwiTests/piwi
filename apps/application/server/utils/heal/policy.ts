@@ -20,7 +20,7 @@ import { resolveOwners } from '../scm/ownership';
 import { resolveDefaultBranch } from '../scm/default-branch';
 import { resolveRunBranch } from '../run-branch';
 import { normalizeGitUrl } from '../scm/git-url';
-import { getAutoHealSettings, resolveHealSiteUrl } from './settings';
+import { getAutoHealSettings } from './settings';
 import { refreshOpenHealActions } from './pr-state';
 import { listOutcomes } from '../outcomes';
 import { recordHealBranchRun } from './branch-runs';
@@ -41,6 +41,7 @@ import {
 import type { LocatorHealingResult } from '#shared/locator-healing.types';
 import type { RunMetadata } from '../run-json-types';
 import type { DbClient } from '../../database';
+import { publicSiteUrl } from '#shared/site-url';
 
 const FAIL_STATUSES = ['failed', 'timedOut', 'timedout'];
 
@@ -224,7 +225,7 @@ export async function maybeEnqueueHealAction(db: DbClient, runId: number): Promi
   const settings: AutoHealSettings = await getAutoHealSettings(db);
   if (!settings.enabled) return skip('disabled');
 
-  const siteUrl = resolveHealSiteUrl();
+  const siteUrl = publicSiteUrl();
   if (!siteUrl) return skip('PIWI_SITE_URL is not set');
 
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, runId));

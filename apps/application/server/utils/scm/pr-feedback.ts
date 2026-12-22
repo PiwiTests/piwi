@@ -92,6 +92,7 @@ import { caseHeadline } from '#shared/failure-verdict';
 import { locksHeldAcrossShards } from '#shared/lock-overlap';
 import { runClosedFindings, runFindingsNovelty } from '#shared/handlers/resource-findings';
 import { isLeak } from '#shared/resource-fingerprint.mjs';
+import { publicSiteUrl } from '#shared/site-url';
 
 const FAIL_STATUSES = ['failed', 'timedOut', 'timedout'];
 
@@ -100,13 +101,6 @@ const ANNOTATION_ERROR_MAX = 2000;
 
 /** Recent default-branch runs scanned to decide whether a failure is already flaky there. */
 const DEFAULT_BRANCH_FLAKY_RUNS = 50;
-
-/** What the dashboard is reachable at, for the links inside the comment. */
-function resolveSiteUrl(): string | null {
-  const configured = process.env.PIWI_SITE_URL?.trim();
-  if (!configured) return null;
-  return configured.replace(/\/$/, '');
-}
 
 interface CaseRow {
   id: number;
@@ -586,7 +580,7 @@ async function postFinishedRunFeedback(
   const settings = await getPrFeedbackSettings(db);
   if (!settings.enabled) return none('disabled');
 
-  const siteUrl = resolveSiteUrl();
+  const siteUrl = publicSiteUrl();
   if (!siteUrl) return none('PIWI_SITE_URL is not set, so comment links would be unusable');
 
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, runId));

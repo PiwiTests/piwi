@@ -6,6 +6,7 @@ import { requireAuth } from '../../../../utils/auth';
 import { getConnectionRow, setWebhookToken } from '../../../../utils/integrations/connections';
 import { providerHasCapability } from '#shared/integrations/registry';
 import { requireRouteId } from '../../../../utils/project-access';
+import { publicSiteUrl } from '#shared/site-url';
 
 defineRouteMeta({
   openAPI: {
@@ -33,7 +34,6 @@ export default eventHandler(async (event) => {
   if (!token) throw apiError({ statusCode: 404, message: 'Connection not found' });
   await recordAuditEvent(db, requestAuditActor(event, user), connectionAuditEvent('connection.webhook-token-set', row));
 
-  const base = process.env.PIWI_SITE_URL?.trim().replace(/\/$/, '') ?? '';
   const path = `/api/integrations/jira/webhook/${token}`;
-  return { token, url: base ? `${base}${path}` : path };
+  return { token, url: `${publicSiteUrl() ?? ''}${path}` };
 });

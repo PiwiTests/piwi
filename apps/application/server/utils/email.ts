@@ -13,6 +13,7 @@ import {
   type DigestItem,
   type RenderedEmail,
 } from '#shared/notifications/render-email';
+import { publicSiteUrl } from '#shared/site-url';
 
 export interface SmtpConfig {
   host: string;
@@ -98,7 +99,7 @@ export async function sendEmail(opts: SendEmailOptions): Promise<void> {
     console.warn('[email] SMTP not configured — skipping send to', opts.to);
     return;
   }
-  if (!process.env.PIWI_SITE_URL && !_warnedMissingSiteUrl) {
+  if (!publicSiteUrl() && !_warnedMissingSiteUrl) {
     _warnedMissingSiteUrl = true;
     console.warn(
       `[email] PIWI_SITE_URL is not set — links in outgoing emails will point at ${DEFAULT_SITE_URL}. ` +

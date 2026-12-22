@@ -10,6 +10,7 @@ import { readProjectIntegration } from './binding';
 import { getConnectionRow, listTrackerConnections } from './connections';
 import { createIssue, type CreateIssueOutcome } from './create';
 import { enqueueBugLooksFixedPolicies } from './policies';
+import { publicSiteUrl } from '#shared/site-url';
 
 /** What a send to a project will do with the tracker, for the extension's preview. */
 export interface BugReportIntake {
@@ -86,7 +87,7 @@ export async function fileBugReportIssue(
     assignee: binding.assignee,
     locale: binding.locale,
     requestedBy: input.requestedBy,
-    siteUrl: process.env.PIWI_SITE_URL ?? null,
+    siteUrl: publicSiteUrl(),
   });
 }
 

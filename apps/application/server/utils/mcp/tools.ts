@@ -260,6 +260,7 @@ import { parseUnifiedDiff } from '@piwitests/core/diff-anchors';
 import { diffImpactInput } from '@piwitests/core/suspect-lines';
 import { loadRunEnvironments } from '#shared/handlers/environment-snapshots';
 import { BROWSER_FIELDS, RUNNER_FIELDS, SERVER_FIELDS, type EnvironmentField } from '#shared/environment-snapshots';
+import { publicSiteUrl } from '#shared/site-url';
 
 // ── Token-optimization helpers ───────────────────────────────────────────────
 
@@ -2294,7 +2295,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       includeDiagnosis: params.includeDiagnosis === undefined ? undefined : Boolean(params.includeDiagnosis),
       includePatch: params.includePatch === undefined ? undefined : Boolean(params.includePatch),
     };
-    const siteUrl = process.env.PIWI_SITE_URL ?? null;
+    const siteUrl = publicSiteUrl();
     const locale = toIssueLocale(params.locale);
 
     const filedBy = ctx.user ? filedByName(ctx.user) : null;
@@ -3544,7 +3545,7 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
       scope,
       access: ctx.scope,
       language: lang,
-      baseUrl: process.env.PIWI_SITE_URL ?? null,
+      baseUrl: publicSiteUrl(),
     });
   },
 

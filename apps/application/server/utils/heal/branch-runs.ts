@@ -13,7 +13,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { healActions, testRuns, testRunsCases } from '../../database/schema';
 import { createScmProvider } from '../scm';
 import { resolveRunBranch } from '../run-branch';
-import { getAutoHealSettings, resolveHealSiteUrl } from './settings';
+import { getAutoHealSettings } from './settings';
 import { isEligibleRun } from '#shared/run-eligibility';
 import {
   healDedupeKey,
@@ -23,6 +23,7 @@ import {
   type HealBranchRun,
 } from '#shared/auto-heal';
 import { buildHealBranchVerifiedComment, HEAL_BRANCH_VERIFIED_MARKER } from '#shared/heal-pr';
+import { publicSiteUrl } from '#shared/site-url';
 import type { RunMetadata } from '../run-json-types';
 import type { DbClient } from '../../database';
 
@@ -100,7 +101,7 @@ export async function recordHealBranchRun(db: DbClient, runId: number): Promise<
             runId,
             commit: branchRun.commit,
             testCount: healedCaseIds.length,
-            siteUrl: resolveHealSiteUrl(),
+            siteUrl: publicSiteUrl(),
             draft: payload.draft,
           }),
         )) ?? false;

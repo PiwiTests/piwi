@@ -7,9 +7,3 @@ export async function getAutoHealSettings(db: DbClient): Promise<AutoHealSetting
   const stored = await getAppSetting<Partial<AutoHealSettings>>(db, AUTO_HEAL_KEY);
   return stored ? resolveAutoHealSettings(stored) : { ...DEFAULT_AUTO_HEAL };
 }
-
-/** The dashboard's public URL (for links in the PR body), or null when unset. */
-export function resolveHealSiteUrl(): string | null {
-  const configured = process.env.PIWI_SITE_URL?.trim();
-  return configured ? configured.replace(/\/$/, '') : null;
-}

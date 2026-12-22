@@ -12,6 +12,7 @@ import {
   resolvePrFeedbackSettings,
   type StoredPrFeedbackSettings,
 } from '#shared/pr-feedback';
+import { publicSiteUrl } from '#shared/site-url';
 
 defineRouteMeta({
   openAPI: {
@@ -44,7 +45,7 @@ export default eventHandler(async (event) => {
   return {
     settings,
     defaults: DEFAULT_PR_FEEDBACK,
-    siteUrlConfigured: Boolean(process.env.PIWI_SITE_URL?.trim()),
+    siteUrlConfigured: publicSiteUrl() !== null,
     githubApp: githubAppStatus(),
   };
 });
