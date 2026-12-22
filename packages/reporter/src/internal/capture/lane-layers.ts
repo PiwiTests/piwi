@@ -542,8 +542,22 @@ export class LaneTexts {
   private last = -Infinity;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
+  private sent: LaneText | null = null;
 
   constructor(private readonly take: (snapshot: boolean) => Promise<void>) {}
+
+  /**
+   * Whether what a take read is sent, asked as one that can go: always when someone asked for the text (`snapshot`);
+   * as the trace is followed, unless the text sent last is the same, of the same call. The trace writes the page before
+   * a call and after it.
+   */
+  goes(taken: LaneText | { refused: string }, snapshot: boolean): boolean {
+    const text = 'refused' in taken ? null : taken;
+    const { sent } = this;
+    if (!snapshot && text?.call && text.call === sent?.call && text.text === sent.text) return false;
+    this.sent = text;
+    return true;
+  }
 
   /** Take the page's text as soon as the pace allows: the trace's latest, or a snapshot with `snapshot`. */
   ask(snapshot: boolean): void {

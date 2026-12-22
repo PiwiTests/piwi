@@ -1205,7 +1205,8 @@ function sendText(own: Link): void {
 
 /**
  * Take the page's text and post it: the trace's latest, else, with `snapshot` (the instance asked, or the layer was
- * asked anew), an ARIA snapshot of the page now; nothing once the view, its test or its takes (`texts`) changed.
+ * asked anew), an ARIA snapshot of the page now; nothing once the view, its test or its takes (`texts`) changed, nor a
+ * text sent already as the trace is followed (`goes`).
  */
 async function postText(own: Link, texts: LaneTexts, snapshot: boolean): Promise<void> {
   const generation = textGeneration;
@@ -1213,6 +1214,7 @@ async function postText(own: Link, texts: LaneTexts, snapshot: boolean): Promise
   const text = await takeLaneText(view?.page ?? null, own.masks, snapshot);
   if (!text || generation !== textGeneration || layerRuns.texts !== texts) return;
   if (link !== own || !view || !active(own) || !layerAsked(own, 'text')) return;
+  if (!texts.goes(text, snapshot)) return;
   await post(
     own,
     'refused' in text
