@@ -23,17 +23,16 @@ function areaPaths(area: string): string[] {
   return [...filter!.text.matchAll(/^ {14}- '(.+)'$/gm)].map((m) => m[1]!);
 }
 
-describe('CI result', () => {
-  test('waits for every other job of ci.yml', () => {
-    const needs = /^ {4}needs: \[(.+)\]$/m.exec(ciResult.text)![1]!.split(', ');
-    expect(needs.toSorted()).toEqual(
-      ciJobs
-        .map(jobKey)
-        .filter((key) => key !== 'ci-result')
-        .toSorted(),
-    );
-  });
+test.each([
+  ['ci.yml', 'ci-result'],
+  ['release.yml', 'result'],
+])('the job that sums %s up waits for every other', (workflow, last) => {
+  const jobs = workflowJobs(workflow);
+  const needs = /^ {4}needs: \[(.+)\]$/m.exec(jobs.find((job) => jobKey(job) === last)!.text)![1]!.split(', ');
+  expect([...needs, last].toSorted()).toEqual(jobs.map(jobKey).toSorted());
+});
 
+describe('CI result', () => {
   // `bash` and `jq`, which the runner images carry: a machine without them leaves the script to CI.
   test.skipIf(spawnSync('bash', ['-c', 'command -v jq']).status !== 0)(
     'passes only when every job passed or was skipped',

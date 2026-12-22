@@ -104,6 +104,16 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 - The linux/amd64 image is started on an empty data folder and must answer `/api/health` (`container-health`) before
   any tag moves.
 
+## The result of a release
+
+- The `result` job of `release.yml` runs `scripts/release-result.mjs` once every target has ended, in a pull request's
+  dry run too. It reads the run's jobs and, on a tag, the files of the GitHub release, and lists in the job summary each
+  store whose step failed, each job GitHub found no machine for, and each installer of
+  `apps/application/shared/app-downloads.mjs` the release lacks. Any of them fails it.
+- A store skipped because its secrets are not set is named without failing.
+- The `manifest` job of `reusable-publish-runner.yml` fails when `latest-runner.json` has no entry for one of the three
+  systems, once it has published the entries there are.
+
 ## Editor extension changelogs
 
 `scripts/ide-changelog.mjs` keeps the `ide` entries of the root `CHANGELOG.md`, under their version and section:

@@ -189,3 +189,31 @@ jobs:
       EDGE_API_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.EDGE_API_KEY || '' }}
       AMO_JWT_ISSUER: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.AMO_JWT_ISSUER || '' }}
       AMO_JWT_SECRET: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.AMO_JWT_SECRET || '' }}
+
+  # Names what the run left undone (scripts/release-result.mjs): the jobs that failed or that GitHub found no machine for,
+  # the stores whose step failed, and the installers the GitHub release lacks.
+  result:
+    name: Release result
+    needs: [build-server, npm, container, nuget, desktop, runner, vscode, jetbrains, extension]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Lists the jobs of this run.
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: ./.github/actions/setup-workspace
+        with:
+          install: 'false'
+
+      - name: Say what the run left undone
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-result.mjs

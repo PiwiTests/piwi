@@ -70,6 +70,9 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   Piwi Runner's legs (`reusable-publish-runner.yml`) and its `latest-runner.json` hold nothing back: a failed Runner leg
   leaves the latest release without that package until it is re-run. tauri-action gets the release's id, never its
   tag: given a tag, it rewrites the release's name and empties its body.
+- **A publishing step is named `Publish to <store>`, and a new target of `release.yml` joins the `needs` of its `result`
+  job**: `scripts/release-result.mjs` tells a store that failed, or that was skipped for want of its secrets, by them
+  (`ci-workflows.test.ts` checks the `needs`).
 - **The bundled server fits Windows' MAX_PATH.** The installers fail on a file whose installed path is longer than 259
   characters, so `ci.yml`'s `build` job runs `apps/desktop/scripts/check-path-lengths.mjs` on the server it builds. The
   usual cause is a dependency installed in two versions, one nested under the other.

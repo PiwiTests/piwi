@@ -224,8 +224,9 @@ jobs:
           retention-days: 7
 
   # latest-runner.json, from the signed packages the legs uploaded (apps/runner/scripts/update-manifest.mjs): one entry
-  # per kind of install. Written once every leg has ended, and from the legs that passed when one failed: a rerun of
-  # that leg runs this job again. A release built without the signing key has no signature, and gets no manifest.
+  # per kind of install. Written once every leg has ended, and from the legs that passed when one failed or never ran:
+  # the job then fails, naming the systems whose installs find no update, and a rerun of that leg runs it again. A
+  # release built without the signing key has no signature, and gets no manifest.
   manifest:
     name: Runner update manifest
     needs: runner
@@ -279,3 +280,5 @@ jobs:
               owner, repo, release_id: release.data.id, name, data: JSON.stringify(manifest, null, 2),
             });
             core.info(`Published ${name}: ${Object.keys(manifest.platforms).join(', ')}`);
+            const missing = ['windows-x86_64', 'darwin-aarch64', 'linux-x86_64'].filter((os) => !manifest.platforms[os]);
+            if (missing.length > 0) core.setFailed(`${name} has no ${missing.join(', ')}: re-run the leg that builds it`);
