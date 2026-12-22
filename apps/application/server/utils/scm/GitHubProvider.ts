@@ -23,6 +23,7 @@ import type {
   ScmCommitStatus,
   ScmFileEdit,
   CreatePullRequestInput,
+  ScmCommentList,
   ScmCommentTarget,
   ScmListedComment,
   ScmPostedComment,
@@ -549,7 +550,7 @@ export class GitHubProvider extends ScmProvider {
   }
 
   /** The pull request's comments, oldest first, from at most {@link MAX_COMMENT_PAGES} pages. */
-  private async listComments(prNumber: number): Promise<ScmListedComment[]> {
+  private async listComments(prNumber: number): Promise<ScmCommentList> {
     const listed: ScmListedComment[] = [];
     for (let page = 1; page <= MAX_COMMENT_PAGES; page++) {
       const listUrl = new URL(`${this.api}/repos/${this.repoPath}/issues/${prNumber}/comments`);
@@ -559,7 +560,7 @@ export class GitHubProvider extends ScmProvider {
         headers: this.makeHeaders(),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (!listRes.ok) break;
+      if (!listRes.ok) return { comments: listed, complete: false };
       const comments = (await listRes.json()) as Array<{
         id?: number;
         body?: string;
@@ -569,9 +570,9 @@ export class GitHubProvider extends ScmProvider {
         if (typeof c.id !== 'number' || typeof c.body !== 'string') continue;
         listed.push({ id: c.id, body: c.body, author: c.user?.login?.toLowerCase() ?? null });
       }
-      if (comments.length < HOST_MAX_PAGE_SIZE) break;
+      if (comments.length < HOST_MAX_PAGE_SIZE) return { comments: listed, complete: true };
     }
-    return listed;
+    return { comments: listed, complete: false };
   }
 
   override get accountUrl(): string {

@@ -23,6 +23,7 @@ import type {
   ScmCommitStatus,
   ScmFileEdit,
   CreatePullRequestInput,
+  ScmCommentList,
   ScmCommentTarget,
   ScmListedComment,
   ScmPostedComment,
@@ -80,6 +81,9 @@ function changedFileOf(f: GitLabDiff): ChangedFile {
 function commitOf(id: string, message: string): ScmCommit {
   return { sha: id.slice(0, 7), message: (message.split('\n')[0] ?? '').trim(), fullMessage: message };
 }
+
+/** The most pages of a merge request's notes read to find Piwi's own. */
+const MAX_NOTE_PAGES = 10;
 
 /** Files read per page of a commit's diff. */
 const COMMIT_DIFF_PAGE_SIZE = HOST_MAX_PAGE_SIZE;
@@ -500,28 +504,7 @@ export class GitLabProvider extends ScmProvider {
     try {
       const base = `https://${this.hostname}/api/v4/projects/${this.projectPath()}/merge_requests/${prNumber}/notes`;
 
-      const listUrl = new URL(base);
-      listUrl.searchParams.set('per_page', '100');
-      const listRes = await fetch(listUrl.toString(), {
-        headers: this.makeHeaders(),
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-
-      let existingId: number | null = null;
-      if (listRes.ok) {
-        const notes = (await listRes.json()) as Array<{
-          id?: number;
-          body?: string;
-          system?: boolean;
-          author?: { id?: number } | null;
-        }>;
-        const listed = notes.flatMap((n): ScmListedComment[] =>
-          !n.system && typeof n.id === 'number' && typeof n.body === 'string'
-            ? [{ id: n.id, body: n.body, author: n.author?.id != null ? String(n.author.id) : null }]
-            : [],
-        );
-        existingId = await this.ownComment(listed, marker, target);
-      }
+      const existingId = await this.ownComment(await this.listNotes(base), marker, target);
 
       const res = await fetch(existingId ? `${base}/${existingId}` : base, {
         method: existingId ? 'PUT' : 'POST',
@@ -536,6 +519,38 @@ export class GitLabProvider extends ScmProvider {
     } catch {
       return null;
     }
+  }
+
+  /** The merge request's notes by people and bots, oldest first, from at most {@link MAX_NOTE_PAGES} pages. */
+  private async listNotes(notesUrl: string): Promise<ScmCommentList> {
+    const listed: ScmListedComment[] = [];
+    for (let page = 1; page <= MAX_NOTE_PAGES; page++) {
+      const url = new URL(notesUrl);
+      url.searchParams.set('order_by', 'created_at');
+      url.searchParams.set('sort', 'asc');
+      url.searchParams.set('per_page', String(HOST_MAX_PAGE_SIZE));
+      url.searchParams.set('page', String(page));
+      const res = await fetch(url.toString(), {
+        headers: this.makeHeaders(),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) return { comments: listed, complete: false };
+      const notes = (await res.json()) as Array<{
+        id?: number;
+        body?: string;
+        system?: boolean;
+        author?: { id?: number } | null;
+      }>;
+      for (const n of notes) {
+        if (n.system || typeof n.id !== 'number' || typeof n.body !== 'string') continue;
+        listed.push({ id: n.id, body: n.body, author: n.author?.id != null ? String(n.author.id) : null });
+      }
+      // GitLab leaves the notes the token cannot see out of a page, so a short page may not be the last: the header says.
+      const nextPage = res.headers.get('x-next-page');
+      const more = nextPage !== null ? nextPage.trim() !== '' : notes.length === HOST_MAX_PAGE_SIZE;
+      if (!more) return { comments: listed, complete: true };
+    }
+    return { comments: listed, complete: false };
   }
 
   override get accountUrl(): string {

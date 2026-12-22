@@ -20,6 +20,7 @@ import type {
   ScmPullRequest,
   ScmFileEdit,
   ScmCommitStatus,
+  ScmCommentList,
   ScmCommentTarget,
   ScmListedComment,
   ScmPostedComment,
@@ -539,10 +540,7 @@ export class BitbucketProvider extends ScmProvider {
     if (!this.token || !Number.isSafeInteger(prNumber) || prNumber <= 0) return null;
     const hidden = bitbucketCommentMarker(marker);
     try {
-      // Comments that could not all be read may hold Piwi's: posting another would duplicate it.
-      const listed = await this.listComments(prNumber);
-      if (!listed) return null;
-      const existingId = await this.ownComment(listed, hidden, {
+      const existingId = await this.ownComment(await this.listComments(prNumber), hidden, {
         ...target,
         adopt: target.adopt && bitbucketCommentMarker(target.adopt),
       });
@@ -562,17 +560,14 @@ export class BitbucketProvider extends ScmProvider {
     }
   }
 
-  /**
-   * The pull request's top-level comments, or null when they could not all be
-   * read (an error, or more than {@link MAX_COMMENT_PAGES} pages).
-   */
-  private async listComments(prNumber: number): Promise<ScmListedComment[] | null> {
+  /** The pull request's top-level comments, from at most {@link MAX_COMMENT_PAGES} pages. */
+  private async listComments(prNumber: number): Promise<ScmCommentList> {
     const listed: ScmListedComment[] = [];
     let url: string | null = `${this.base}/pullrequests/${prNumber}/comments?pagelen=${HOST_MAX_PAGE_SIZE}`;
     for (let page = 0; url; page++) {
-      if (page === MAX_COMMENT_PAGES) return null;
+      if (page === MAX_COMMENT_PAGES) return { comments: listed, complete: false };
       const res = await fetch(url, { headers: this.makeHeaders(), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      if (!res.ok) return null;
+      if (!res.ok) return { comments: listed, complete: false };
       const data = (await res.json()) as {
         values?: Array<{
           id?: unknown;
@@ -591,9 +586,9 @@ export class BitbucketProvider extends ScmProvider {
       }
       if (data.next === undefined || data.next === null) break;
       url = this.ownApiUrl(data.next);
-      if (!url) return null;
+      if (!url) return { comments: listed, complete: false };
     }
-    return listed;
+    return { comments: listed, complete: true };
   }
 
   override get accountUrl(): string {

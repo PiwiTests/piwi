@@ -179,6 +179,13 @@ export interface ScmListedComment {
   author: string | null;
 }
 
+/** A pull request's comments, as far as the host gave them. */
+export interface ScmCommentList {
+  comments: ScmListedComment[];
+  /** False when some were not read: a page failed, or the thread runs past the pages read. */
+  complete: boolean;
+}
+
 /** A commit status (GitHub "status", GitLab "commit status", Bitbucket "build status"). */
 export interface ScmCommitStatus {
   state: 'success' | 'failure' | 'error' | 'pending';
@@ -437,10 +444,11 @@ export abstract class ScmProvider {
    * The id of the comment a post edits: among those that carry `marker`, else among those that carry `adopt`, one
    * recorded as Piwi's, else the first the token's own account wrote; null when there is none. Anybody can write a
    * marker in a comment, so one by another account, or by an author the host does not name, is never edited. Throws
-   * when the account could not be read: the comment may be Piwi's, and posting another would duplicate it.
+   * when posting another could duplicate Piwi's: the account could not be read, or none was found in a list that is
+   * not complete, where a comment that carries `adopt` is not taken over either.
    */
   protected async ownComment(
-    comments: readonly ScmListedComment[],
+    { comments, complete }: ScmCommentList,
     marker: string,
     { adopt, recorded = [] }: ScmCommentTarget,
   ): Promise<number | null> {
@@ -450,7 +458,7 @@ export abstract class ScmProvider {
       account ??= this.accountGate ? this.accountGate(read) : read();
       return account;
     };
-    for (const wanted of adopt ? [marker, adopt] : [marker]) {
+    for (const wanted of adopt && complete ? [marker, adopt] : [marker]) {
       const carrying = comments.filter((c) => c.body.includes(wanted));
       const known = carrying.find((c) => recorded.includes(String(c.id)));
       if (known) return known.id;
@@ -459,6 +467,7 @@ export abstract class ScmProvider {
       const mine = self === null ? undefined : carrying.find((c) => c.author === self);
       if (mine) return mine.id;
     }
+    if (!complete) throw new Error("the pull request's comments could not all be read");
     return null;
   }
 

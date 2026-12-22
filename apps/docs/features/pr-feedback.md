@@ -114,7 +114,8 @@ Turn it on in **Settings → Pull requests** (off by default). It needs:
   either recorded as Piwi's or written by the account of the token it posts with. A comment by anybody else is never
   edited, whatever it holds. A token that cannot name its account (a Bitbucket access token, or a credential kept to one
   repository's URLs) edits only the comments recorded: once the runs that posted one are deleted, Piwi writes another.
-  On GitHub it looks through the pull request's first 1,000 comments.
+  It looks through a pull request's first 1,000 comments (500 on Bitbucket). When it could not read them all and did not
+  find its own, it posts nothing rather than a second one.
 - The settings are the instance's: every project posts with the same rules.
 - Everything here is best-effort: the run is already stored by the time it runs, and a missing token or an unreachable
   host is logged rather than failing your pipeline.
