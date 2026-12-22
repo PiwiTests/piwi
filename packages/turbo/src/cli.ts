@@ -3,7 +3,15 @@
 // compile cache, a code cache of Playwright's modules for this process and the Node processes it starts, and for
 // `test`, a spare worker that loads Playwright while the runner does. With `--warm` first, a `test` command goes to a
 // runner a daemon loaded ahead. The command's own options come first; anything else is Playwright's.
-import { cacheSizes, cachesOff, clearCaches, defaultCacheRoot, folderProblem } from './cache-folder';
+import {
+  cacheProblems,
+  cacheSizes,
+  cachesOff,
+  clearCaches,
+  defaultCacheRoot,
+  folderProblem,
+  type CacheName,
+} from './cache-folder';
 import { notice, NOTICES } from './notice';
 import { startSpareWorker } from './spare';
 import { findPlaywright, setUpCaches, type PlaywrightInstall } from './start';
@@ -30,7 +38,7 @@ Options, before the command:
 Environment variables:
   PIWI_TURBO=0                 turn turbo off: this command, the config's optimizations but signIn, the fixtures
   PIWI_TURBO_CACHE=0           keep no cache
-  PIWI_TURBO_CACHE_DIR=<folder>keep the caches there
+  PIWI_TURBO_CACHE_DIR=<path>  keep the caches in this folder
   PIWI_TURBO_SPARE_WORKER=0    start no spare worker, nor its early browser
   PIWI_TURBO_EARLY_BROWSER=0   start no early browser
   PIWI_TURBO_DEBUG=1           say what was used, and why something was not
@@ -62,7 +70,9 @@ async function printStatus(install: PlaywrightInstall | undefined): Promise<void
   else if (problem) console.log(`Caches: off, ${problem}`);
   else {
     console.log(`Caches in ${root}:`);
-    for (const [name, size] of Object.entries(cacheSizes(root))) console.log(`  ${name}: ${sizeOf(size)}`);
+    const problems = cacheProblems(root);
+    for (const [name, size] of Object.entries(cacheSizes(root)) as Array<[CacheName, number]>)
+      console.log(`  ${name}: ${problems[name] ? `off, ${problems[name]}` : sizeOf(size)}`);
   }
   const daemons = await warmStatus();
   console.log(daemons.length ? 'Warm runners:' : 'Warm runners: none');
@@ -82,7 +92,11 @@ function clearCache(): void {
     return;
   }
   const freed = problem ? 0 : clearCaches(root);
-  console.log(freed ? `Deleted ${sizeOf(freed)} of caches in ${root}` : `No caches in ${root}`);
+  const left = problem ? [] : Object.values(cacheProblems(root));
+  if (freed || !left.length)
+    console.log(freed ? `Deleted ${sizeOf(freed)} of caches in ${root}` : `No caches in ${root}`);
+  for (const why of left) console.error(`piwi-turbo leaves a cache as it is: ${why}`);
+  if (left.length) process.exitCode = 1;
 }
 
 /** Answers the command's own options; whether there was one. */

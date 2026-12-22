@@ -19,11 +19,15 @@ export function cacheRoot(cwd: string, exists: (path: string) => boolean = exist
   }
 }
 
-/** This run's cache folder: `PIWI_TURBO_CACHE_DIR`, else the one `cacheRoot` finds from the working folder. */
+/**
+ * This run's cache folder: `PIWI_TURBO_CACHE_DIR`, else, unset or empty, the one `cacheRoot` finds from the working
+ * folder.
+ */
 export function defaultCacheRoot(): string {
-  const set = process.env.PIWI_TURBO_CACHE_DIR;
-  return resolve(set ?? cacheRoot(process.cwd()));
+  return resolve(process.env.PIWI_TURBO_CACHE_DIR || cacheRoot(process.cwd()));
 }
+
+const writableByOthers = (folder: string) => `other users can write to ${folder}`;
 
 /**
  * Why turbo keeps nothing in `folder`, or `undefined` when it is a folder of this user's that no other user can write
@@ -36,7 +40,7 @@ export function folderProblem(folder: string): string | undefined {
     if (!stats.isDirectory()) return `${folder} is ${stats.isSymbolicLink() ? 'a link' : 'not a folder'}`;
     if (!process.getuid) return undefined;
     if (stats.uid !== process.getuid()) return `${folder} belongs to another user`;
-    return stats.mode & 0o022 ? `other users can write to ${folder}` : undefined;
+    return stats.mode & 0o022 ? writableByOthers(folder) : undefined;
   } catch (error) {
     return `${folder} cannot be read (${(error as NodeJS.ErrnoException).code})`;
   }
@@ -51,6 +55,18 @@ export function prepareFolder(folder: string): string | undefined {
     if (!existsSync(folder)) return `${folder} cannot be created (${(error as NodeJS.ErrnoException).code})`;
   }
   return folderProblem(folder);
+}
+
+/** Whether no other user can enter `folder`: what the modes below it allow them does not matter then. */
+function isPrivate(folder: string): boolean {
+  return process.getuid !== undefined && (lstatSync(folder).mode & 0o077) === 0;
+}
+
+/** Why turbo keeps nothing in `name` of `root`, a folder with no problem of its own, or `undefined` when it can. */
+function cacheProblem(root: string, name: string): string | undefined {
+  const folder = join(root, name);
+  const problem = folderProblem(folder);
+  return problem === writableByOthers(folder) && isPrivate(root) ? undefined : problem;
 }
 
 /** The caches, each a folder of the cache folder, and the names turbo and Node give what they keep there. */
@@ -73,7 +89,8 @@ export function cacheFolder(name: CacheName, root?: string): string | undefined 
   if (cachesOff()) return undefined;
   const parent = root ?? defaultCacheRoot();
   const folder = join(parent, name);
-  const problem = prepareFolder(parent) ?? prepareFolder(folder);
+  let problem = prepareFolder(parent);
+  if (!problem && prepareFolder(folder)) problem = cacheProblem(parent, name);
   if (!problem) return folder;
   notice('caches', `runs without its caches: ${problem}`);
   return undefined;
@@ -83,9 +100,15 @@ export function cacheFolder(name: CacheName, root?: string): string | undefined 
 function* cacheEntries(root: string): Generator<{ cache: CacheName; path: string }> {
   for (const [cache, isEntry] of Object.entries(CACHES) as Array<[CacheName, (name: string) => boolean]>) {
     const folder = join(root, cache);
-    if (folderProblem(folder)) continue;
+    if (cacheProblem(root, cache)) continue;
     for (const name of readdirSync(folder)) if (isEntry(name)) yield { cache, path: join(folder, name) };
   }
+}
+
+/** Why the caches of `root` that turbo keeps nothing in are off; one no run has made yet is not. */
+export function cacheProblems(root: string): Partial<Record<CacheName, string>> {
+  const problems = (Object.keys(CACHES) as CacheName[]).map((name) => [name, cacheProblem(root, name)] as const);
+  return Object.fromEntries(problems.filter(([, problem]) => problem && !problem.endsWith('(ENOENT)')));
 }
 
 /** The files of a cache's entry, with their size and when they were written. */

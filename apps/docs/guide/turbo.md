@@ -69,7 +69,7 @@ export { expect };
 
 | Preset | Turns on |
 |---|---|
-| `safe` | Nothing a test observes changes: traces the config records are kept for failures (on the first retry when it retries), no screenshot is taken of a passing test, video on the first retry. Node's compile cache shortens the start of each test worker. |
+| `safe` | Nothing a test observes changes: traces the config records are kept for failures (on the first retry when it retries), no screenshot is taken of the pages of a passing test's `context`, video on the first retry. Node's compile cache shortens the start of each test worker. |
 | `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests. |
 | `max` | `fast`, plus the [experimental hooks](#experimental-hooks) but `failFast`, `keepStaticCache` and `skipStabilityWait`. |
 
@@ -119,7 +119,7 @@ Every preset is a set of these options; name one to override it.
 | `lightTraces` | Keeps each action's DOM snapshot and leaves out the ARIA and screenshot snapshots and the screencast; `'actions'` leaves out the DOM snapshots too. |
 | `failureScreenshots` | Playwright's `only-on-failure` screenshots, without those it takes as each passing test ends, to delete them. A failure after the test's context closed, in another fixture's teardown, has none. |
 | `videoOnRetry` | With retries, records video on the first retry instead of `retain-on-failure`, which records every test. A project with `retries: 0` keeps that. |
-| `reducedMotion` | Emulates `prefers-reduced-motion: reduce`, unless a project's `contextOptions` set the preference. Leave it off for tests of animations. |
+| `reducedMotion` | Emulates `prefers-reduced-motion: reduce`, unless the config's or a project's `contextOptions` set the preference. Leave it off for tests of animations. |
 | `instantAnimations` | Chromium runs CSS and Web Animations 1000 times faster, whether or not the app honors reduced motion. |
 | `reuseContext` | One browser context per worker, reset between tests. |
 | `compileCache` | Node's compile cache for the test workers, in `node_modules/.cache/piwi-turbo/compile` (else `piwi-turbo-<uid>` in the temporary folder), unless other users can write to it, or the folder given. The runner loads Playwright before the config: [`piwi-turbo`](./piwi-turbo) caches its start too. Skipped when coverage is collected or a compile cache is already set. |

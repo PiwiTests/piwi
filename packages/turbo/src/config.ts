@@ -261,11 +261,17 @@ export function withOptimizations<T extends AnyConfig>(config: T, named: Optimiz
     project.use = { ...kept, ...project.use };
   }
   if (options.reducedMotion) {
-    // A project's contextOptions stand in for the config's. A config or project that sets the preference keeps it.
-    use.contextOptions = { reducedMotion: 'reduce', ...use.contextOptions };
+    // A project's contextOptions stand in for the config's. A config or project that sets the preference keeps it, and
+    // the config's holds in its projects.
+    const preference: { reducedMotion?: 'reduce' | 'no-preference' | null } = {
+      reducedMotion: 'reduce',
+      ...config.use?.contextOptions,
+    };
+    use.contextOptions = { ...preference };
+    const { reducedMotion } = preference;
     for (const project of result.projects ?? []) {
       const own = project.use?.contextOptions;
-      if (own) project.use = { ...project.use, contextOptions: { reducedMotion: 'reduce', ...own } };
+      if (own) project.use = { ...project.use, contextOptions: { reducedMotion, ...own } };
     }
   }
   if (options.blockRequests?.length) use.blockRequests = options.blockRequests;

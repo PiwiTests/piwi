@@ -42,6 +42,24 @@ describe('withOptimizations', () => {
     ]);
   });
 
+  test("keeps the config's preference in a project with contextOptions of its own", () => {
+    const { use, projects } = withOptimizations<PlaywrightTestConfig>(
+      {
+        use: { contextOptions: { reducedMotion: 'no-preference' } },
+        projects: [
+          { name: 'french', use: { contextOptions: { locale: 'fr-FR' } } },
+          { name: 'still', use: { contextOptions: { reducedMotion: 'reduce' } } },
+        ],
+      },
+      { preset: 'fast' },
+    );
+    expect(use?.contextOptions).toEqual({ reducedMotion: 'no-preference' });
+    expect(projects!.map((project) => project.use?.contextOptions)).toEqual([
+      { locale: 'fr-FR', reducedMotion: 'no-preference' },
+      { reducedMotion: 'reduce' },
+    ]);
+  });
+
   test('keeps the setup files out of a project that ignores files of its own', () => {
     const result = withOptimizations<PlaywrightTestConfig>(
       {

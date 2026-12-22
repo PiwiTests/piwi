@@ -6,9 +6,11 @@ import { cacheKey, isCachedModule } from '../src/code-cache';
 import { spareRefusal, type ForkRequest, type SpareStart } from '../src/spare';
 import {
   cacheFolder,
+  cacheProblems,
   cacheRoot,
   cacheSizes,
   clearCaches,
+  defaultCacheRoot,
   evictOldCaches,
   prepareFolder,
   userFolder,
@@ -167,6 +169,31 @@ describe('the caches', () => {
     vi.stubEnv('PIWI_TURBO_CACHE', '0');
     for (const name of ['compile', 'code', 'early-browser', 'screenshot-matches'] as const)
       expect(cacheFolder(name)).toBeUndefined();
+  });
+
+  test('take a folder others may write to only where no other user can enter the one above', () => {
+    if (!process.getuid) return;
+    vi.stubEnv('PIWI_TURBO_NOTICES', undefined);
+    chmodSync(join(root, 'code'), 0o775);
+    expect(cacheFolder('code')).toBe(join(root, 'code'));
+    expect(cacheProblems(root)).toEqual({});
+
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      chmodSync(root, 0o755);
+      const why = `other users can write to ${join(root, 'code')}`;
+      expect(cacheFolder('code')).toBeUndefined();
+      expect(cacheProblems(root)).toEqual({ code: why });
+      expect(clearCaches(root)).toBe(12);
+      expect(left()).toContain(own[1]);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  test('are kept in the folder of an empty PIWI_TURBO_CACHE_DIR as in that of an unset one', () => {
+    vi.stubEnv('PIWI_TURBO_CACHE_DIR', '');
+    expect(defaultCacheRoot()).toBe(cacheRoot(process.cwd()));
   });
 
   test('say once in a run that another user could write to their folder', () => {
