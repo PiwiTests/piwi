@@ -14,7 +14,7 @@ import type { DbClient } from '../../server/database';
  */
 export function newerPostCases(setup: () => { db: DbClient; insertRuns: (ids: number[]) => Promise<number> }) {
   async function post(projectId: number, runId: number, repositoryUrl: string, prNumber: number) {
-    await recordPrFeedbackPost(setup().db, { projectId, runId, repositoryUrl, prNumber });
+    await recordPrFeedbackPost(setup().db, { projectId, runId, repositoryUrl, prNumber, outcome: 'success' });
   }
   async function hasNewer(runId: number) {
     const stored = await readPrFeedbackPost(setup().db, runId);
@@ -49,6 +49,22 @@ export function newerPostCases(setup: () => { db: DbClient; insertRuns: (ids: nu
     await post(projectId, 402, 'https://github.com/acme/shop', 8);
     await post(projectId, 403, 'https://github.com/acme/shop', 9);
     expect(await hasNewer(402)).toBe(false);
+  });
+
+  test('a gate’s status posted for a later run says nothing of the comment', async () => {
+    const projectId = await setup().insertRuns([451, 452]);
+    const repositoryUrl = 'https://github.com/acme/shop';
+    await post(projectId, 451, repositoryUrl, 10);
+    await recordPrFeedbackPost(setup().db, {
+      projectId,
+      runId: 452,
+      repositoryUrl,
+      prNumber: 10,
+      statuses: ['piwi/tests/gate'],
+    });
+    expect(await hasNewer(451)).toBe(false);
+    await recordPrFeedbackPost(setup().db, { projectId, runId: 452, repositoryUrl, commentId: '61' });
+    expect(await hasNewer(451)).toBe(true);
   });
 
   test('a post that names no pull request has none later', async () => {

@@ -21,7 +21,7 @@ one flagged as an [environment incident](./environment-incidents):
 - **A summary comment** on the run's open pull request (the one its CI names when the CI runs in the repository Piwi
   posts to, a pull request from a fork included, else the one open on its branch): one per project and
   [suite](#several-suites-on-one-pull-request), edited on each later run rather than appended. It stays the comment of
-  the run that started last: one that started earlier and ends after it leaves it as it is. **When to comment**
+  the run that started last, or on one commit that ended last. **When to comment**
   decides which runs post it: **on every run** (the default); **when a run fails**, a green run posting only when it
   fixed a failure cluster, left or closed a leak, or left a changed file no test reached; or **when the verdict
   changes** from the last one its project and suite posted, so the first failure and the fix comment, and a first green

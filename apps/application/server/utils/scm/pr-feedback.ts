@@ -533,7 +533,7 @@ const pullRequestCommentLock = createKeyedLock<string>();
 
 /**
  * Create or edit the run's summary comment on its pull request and record it, or null when none was posted: the
- * comment there is of a run that started later, the settings keep this run quiet, or the host refused it.
+ * comment there is left to a later run (`hasNewerPostOnPullRequest`), the settings keep this run quiet, or the host refused it.
  */
 async function postSummaryComment(
   db: DbClient,

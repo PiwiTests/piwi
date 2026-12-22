@@ -146,12 +146,15 @@ export class BitbucketProvider extends ScmProvider {
     let url: string | null =
       `${this.base}/refs/branches?sort=-target.date&pagelen=${Math.min(limit, HOST_MAX_PAGE_SIZE)}`;
     while (url && result.length < limit) {
-      const res: Response = await fetch(url, {
+      const res: Response | null = await fetch(url, {
         headers: this.makeHeaders(),
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      }).catch((e) => {
+        if (result.length === 0) throw e;
+        return null;
       });
       // An answer read in part is returned but not cached.
-      if (!res.ok) return result;
+      if (!res?.ok) return result;
       const data = (await res.json()) as { values?: Array<{ name: string }>; next?: unknown };
       result.push(...(data.values ?? []).map((b) => b.name));
       url = this.ownApiUrl(data.next);

@@ -33,9 +33,9 @@ const { pendingStatuses } = await import('../../server/utils/scm/pending-status'
 
 let opened: Awaited<ReturnType<typeof openTempDb>>;
 
-/** A finished run on the pull request `pr`, started `minute` minutes into the day. */
-async function insertRun(id: number, pr: number, minute: number, status = 'passed') {
-  const commit = id.toString(16).padStart(40, '0');
+/** A finished run on the pull request `pr`, started `minute` minutes into the day, on a commit of its own unless named. */
+async function insertRun(id: number, pr: number, minute: number, status = 'passed', commitOf = id) {
+  const commit = commitOf.toString(16).padStart(40, '0');
   await opened.db.insert(schema.testRuns).values({
     id,
     projectId: 1,
@@ -48,6 +48,8 @@ async function insertRun(id: number, pr: number, minute: number, status = 'passe
   });
 }
 
+const setCommentWhen = (commentWhen: string) =>
+  opened.db.update(schema.appSettings).set({ value: { enabled: true, commentWhen } });
 const feedback = (runId: number) => postRunPrFeedback(opened.db as never, runId);
 /** The runs whose comment was written, in order. */
 const commented = () =>
@@ -61,7 +63,10 @@ beforeAll(async () => {
     .values({ key: 'pr_feedback', value: { enabled: true, commentWhen: 'always' } });
 });
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(async () => {
+  vi.clearAllMocks();
+  await setCommentWhen('always');
+});
 
 afterAll(async () => {
   vi.unstubAllEnvs();
@@ -97,16 +102,52 @@ describe('two runs on one pull request', () => {
     expect(commented()).toEqual([30]);
   });
 
-  test('the later one edits what the earlier one posted, when both end at once', async () => {
+  test('the later one waits for the comment the earlier one is posting, and edits it', async () => {
     await insertRun(40, 15, 0);
     await insertRun(41, 15, 5);
-    await Promise.all([feedback(40), feedback(41)]);
-    expect(commented().at(-1)).toBe(41);
-    const recorded = provider.postPullRequestComment.mock.calls.map(
-      (call) => (call[3] as { recorded: string[] }).recorded,
-    );
-    // Whichever goes first posts alone: the second one, when it posts, knows the comment.
-    expect(recorded).toEqual(recorded.length === 1 ? [[]] : [[], ['9']]);
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    provider.postPullRequestComment.mockImplementationOnce(async () => {
+      await answered;
+      return { id: '9' };
+    });
+    const first = feedback(40);
+    await vi.waitFor(() => expect(commented()).toEqual([40]));
+    const second = feedback(41);
+    // Time for the second one to reach the comment, were it not waiting.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(commented()).toEqual([40]);
+    answer();
+    await Promise.all([first, second]);
+    expect(commented()).toEqual([40, 41]);
+    expect((provider.postPullRequestComment.mock.calls[1]![3] as { recorded: string[] }).recorded).toEqual(['9']);
+  });
+
+  test('on one commit, the comment is the one of the run that ended last, as the commit’s status is', async () => {
+    await insertRun(60, 18, 0, 'failed');
+    await insertRun(61, 18, 5, 'passed', 60);
+    await feedback(61);
+    await feedback(60);
+    expect(commented()).toEqual([61, 60]);
+  });
+
+  test('a failure is posted when the run that passed on its commit stayed quiet', async () => {
+    await setCommentWhen('failure');
+    await insertRun(62, 19, 0, 'failed');
+    await insertRun(63, 19, 5, 'passed', 62);
+    await feedback(63);
+    expect(commented()).toEqual([]);
+    await feedback(62);
+    expect(commented()).toEqual([62]);
+  });
+
+  test('a failure of an older commit is not posted once a newer commit passed', async () => {
+    await setCommentWhen('failure');
+    await insertRun(64, 20, 0, 'failed');
+    await insertRun(65, 20, 5);
+    await feedback(65);
+    await feedback(64);
+    expect(commented()).toEqual([]);
   });
 });
 

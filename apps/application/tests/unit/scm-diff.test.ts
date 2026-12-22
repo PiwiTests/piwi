@@ -466,4 +466,19 @@ describe('the branch lists', () => {
     expect(await github.listBranches()).toHaveLength(100);
     expect(asked).toHaveLength(4);
   });
+
+  test('answer what was read when a later page gets no answer', async () => {
+    stubFetch((u) => {
+      if (u.searchParams.has('page') && u.searchParams.get('page') !== '1') throw new TypeError('fetch failed');
+      const rows = names(0, 100);
+      return json(u.host.includes('bitbucket') ? { values: rows, next: `${u.origin}${u.pathname}?page=2` } : rows);
+    });
+    for (const provider of [
+      new GitHubProvider('acme/cut', 'tok'),
+      new GitLabProvider('gitlab.com', 'acme/cut', 'tok'),
+      new BitbucketProvider('acme', 'cut', 'tok'),
+    ]) {
+      expect(await provider.listBranches()).toHaveLength(100);
+    }
+  });
 });
