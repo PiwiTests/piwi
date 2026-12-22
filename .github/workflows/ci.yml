@@ -1423,8 +1423,9 @@ jobs:
     if: needs.changes.outputs.app == 'true' && github.event_name == 'pull_request'
     uses: ./.github/workflows/reusable-perf.yml
 
-  # The one check branch protection requires: it fails when any job above failed or was cancelled, the run itself
-  # cancelled included, and passes when each one passed or was skipped because the change does not touch its area.
+  # The one check branch protection requires: it passes when each job above passed, or was skipped because the change does
+  # not touch its area. Any other result fails it, whatever GitHub calls it: `failure`, `cancelled` (the run itself
+  # cancelled included), or `abandoned`, a job with a leg GitHub found no machine for.
   ci-result:
     name: CI result
     if: ${{ always() }}
@@ -1433,10 +1434,13 @@ jobs:
     timeout-minutes: 2
 
     steps:
-      - name: Fail when a job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      - name: Fail unless every job passed or was skipped
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          exit 1
+          short=$(jq -r '[to_entries[] | select(.value.result | IN("success", "skipped") | not) | .key] | join(", ")' <<< "$NEEDS")
+          if [ -n "$short" ]; then
+            echo "::error::Neither passed nor skipped: $short"
+            exit 1
+          fi

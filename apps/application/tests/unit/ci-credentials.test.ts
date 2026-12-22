@@ -1,39 +1,12 @@
 import { describe, expect, test } from 'vitest';
-import { readdirSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { jobSteps, workflowJobs } from './ci-workflow-files';
 
 /**
  * What a CI job leaves within reach of the code it runs: a checkout keeps no token in the clone, and a job that holds a
  * publishing credential (the `release` environment, or an OIDC token) installs no dependency with its install scripts.
  */
-const WORKFLOWS = fileURLToPath(new URL('../../../../.github/workflows/', import.meta.url));
-
-interface Block {
-  at: string;
-  text: string;
-}
-
-/** The blocks of `text` that start at a line `start` matches and go on over the lines indented deeper. */
-function blocks(at: string, text: string, start: RegExp): Block[] {
-  const lines = text.split('\n');
-  return lines.flatMap((line, i) => {
-    if (!start.test(line)) return [];
-    const indent = line.search(/\S/);
-    const rest = lines.slice(i + 1);
-    const end = rest.findIndex((next) => next.trim() !== '' && next.search(/\S/) <= indent);
-    return [{ at: `${at}:${i + 1}`, text: [line, ...(end < 0 ? rest : rest.slice(0, end))].join('\n') }];
-  });
-}
-
-const files = readdirSync(WORKFLOWS)
-  .filter((name) => /\.ya?ml$/.test(name))
-  .map((name) => ({ name, text: readFileSync(`${WORKFLOWS}${name}`, 'utf8') }));
-const jobs = files.flatMap(({ name, text }) => {
-  const at = text.search(/^jobs:$/m);
-  const head = text.slice(0, at).split('\n').length - 1;
-  return blocks(name, '\n'.repeat(head) + text.slice(at), /^ {2}[\w-]+:$/);
-});
-const steps = jobs.flatMap((job) => blocks(job.at, job.text, /^ {6}- /));
+const jobs = workflowJobs();
+const steps = jobs.flatMap(jobSteps);
 
 describe('the credentials of CI jobs', () => {
   test('no checkout keeps its token in the clone', () => {
@@ -58,7 +31,7 @@ describe('the credentials of CI jobs', () => {
     ]);
     for (const { at, text } of publishers) {
       expect(text, at).not.toMatch(/\bnpm (ci|install|run)\b|\bdotnet (build|pack)\b|\bnpx --yes\b/);
-      for (const install of blocks(at, text, /^ {6}- /).filter((step) => step.text.includes('setup-workspace'))) {
+      for (const install of jobSteps({ at, text }).filter((step) => step.text.includes('setup-workspace'))) {
         expect(install.text, at).toMatch(/ignore-scripts: 'true'|install: 'false'/);
       }
     }

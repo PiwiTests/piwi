@@ -9,6 +9,9 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **One required check.** A new check is a job of `ci.yml` (or a reusable workflow it calls) listed in the `needs` of
   `CI result`, never a separate required check. A job skipped by its `if` counts as passed, but a workflow its `paths`
   filter never started stays pending: gate jobs on `needs.changes.outputs.*`, not workflows on `paths`.
+- **`CI result` names the results it accepts, `success` and `skipped`, never the ones it refuses**: GitHub has more of
+  them than it documents, such as `abandoned`, a job with a leg it found no machine for
+  (`apps/application/tests/unit/ci-workflows.test.ts`).
 - **A job that runs on some events and not others is never a required check of the same name** in another run on the
   same commit: branch protection reads the latest run of a check. `pr-lint.yml` runs every job on every event for this
   reason.
