@@ -266,7 +266,11 @@ describe('piwi preflight', () => {
     expect(spawn).toHaveBeenCalledWith('npx', ['tests/checkout.spec.ts:3', '--headed'], {
       ...ENV,
       PIWI_DASHBOARD_URL: url,
+      PIWI_API_KEY: undefined,
+      PIWI_USERNAME: undefined,
+      PIWI_PASSWORD: undefined,
       PIWI_PROJECT_NAME: 'Acme Mugs',
+      PIWI_COMMAND_CONNECTION: JSON.stringify({ serverUrl: url, apiKey: null, project: 'Acme Mugs' }),
       PIWI_ORIGIN: 'preflight',
     });
     spawn.mockResolvedValueOnce(1);
