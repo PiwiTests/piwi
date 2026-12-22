@@ -1,14 +1,24 @@
 version: 2
+# `cooldown`: a version is proposed once it has been out for a week, time enough for a compromised release to be found
+# and withdrawn. Security updates do not wait.
 updates:
   # The root lockfile covers the npm workspaces (apps/*, packages/*, integrations/nitro); the desktop shell and the
-  # docs site install from lockfiles of their own.
+  # docs site install from lockfiles of their own, and so do the tools that submit the extension to the stores.
   - package-ecosystem: npm
     directories:
       - "/"
       - "/apps/desktop"
       - "/apps/docs"
+      - "/.github/store-tools"
     schedule:
       interval: weekly
+    # A Playwright release needs its fixes in the reporter early, so it does not wait.
+    cooldown:
+      default-days: 7
+      exclude:
+        - "@playwright/test"
+        - "playwright"
+        - "playwright-core"
     commit-message:
       prefix: "chore(deps)"
     open-pull-requests-limit: 5
@@ -64,6 +74,8 @@ updates:
     directory: "/apps/desktop/src-tauri"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(deps)"
     open-pull-requests-limit: 5
@@ -78,6 +90,8 @@ updates:
     directory: "/apps/jetbrains"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(deps)"
     open-pull-requests-limit: 5
@@ -101,6 +115,8 @@ updates:
       - "/examples/sample-app/backends/*"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "chore(deps)"
     open-pull-requests-limit: 5
@@ -122,6 +138,8 @@ updates:
       - "/.github/actions/*"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "ci"
     groups:
@@ -135,6 +153,8 @@ updates:
     directory: "/"
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "build"
     ignore:

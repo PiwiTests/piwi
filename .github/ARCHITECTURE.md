@@ -33,6 +33,7 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 | `workflows/nightly-vscode.yml`             | every night, on demand                       | the VS Code extension in the real VS Code (`apps/vscode/tests/e2e`), at the pinned release                          |
 | `workflows/nightly-showcase.yml`           | every night, on demand                       | the showcase's story in check mode (`apps/showcase`); with `film`, filmed and cut, the cut uploaded                 |
 | `workflows/playwright-next.yml`            | every week, on demand                        | the reporter's suite and integration runs on Playwright's next release (`@playwright/test@next`)                    |
+| `store-tools/package.json`                 | `reusable-publish-extension.yml`             | the locked command-line tools that submit the browser extension to its stores                                       |
 | `actions/setup-workspace/action.yml`       | the workflows above                          | Node, the npm cache, `npm ci`, and Playwright's Chromium when asked                                                 |
 | `actions/container-health/action.yml`      | `ci.yml`, `reusable-publish-container.yml`   | starts a server image on an empty data folder and waits for `/api/health`                                           |
 
@@ -58,8 +59,9 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
   every unit test; a change that touches only guides (`AGENTS.md`, `ARCHITECTURE.md`, `CLAUDE.md`), `adr/`,
   `proposals/` or a file the guides link to outside the `js` paths (the root Markdown files,
   `release-please-config.json`, `apps/desktop/README.md`) runs it alone in the `Agent guides` job.
-- The release PR (a `release-please--` branch) runs the `Versions` job alone. The other jobs run on `main` once it
-  merges.
+- The release PR (a `release-please--` branch of this repository) runs the `Versions` job alone while its diff holds
+  the changelog and the moved version numbers and nothing else (`scripts/check-release-diff.mjs`, the base branch's
+  copy). The other jobs run on `main` once it merges. Any other line in it makes it an ordinary pull request.
 - `changes` also picks two matrices:
   - the dashboard E2E suite, five shards per backend: two backends on a pull request (`local + sqlite` on Node 22, and
     `s3 + postgres`), all four on `main`;
@@ -110,10 +112,11 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 
 ## Dependabot
 
-`dependabot.yml` checks every week for updates to:
+`dependabot.yml` checks every week for updates to the list below. A version waits a week after its release before it
+is proposed (`cooldown`), Playwright's and security updates excepted:
 
 - the actions of the workflows and of `.github/actions/*`: the commit SHA and the version comment together;
-- the npm lockfiles: the root's (every workspace), `apps/desktop`'s and `apps/docs`'s. A range in a `package.json`
+- the npm lockfiles: the root's (every workspace), `apps/desktop`'s, `apps/docs`'s and `.github/store-tools`'s. A range in a `package.json`
   moves only when it no longer admits the new version (`increase-if-necessary`), so the reporter's peer range on
   `@playwright/test` stays its floor. Playwright's packages arrive in a pull request of their own (the `playwright`
   group), apart from the weekly minor and patch updates;

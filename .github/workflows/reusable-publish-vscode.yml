@@ -1,10 +1,10 @@
 name: Publish VS Code extension
 
 # Packages apps/vscode on each release tag and keeps the .vsix as a workflow
-# artifact, to publish or install by hand. A tag build then publishes it to the
-# Visual Studio Marketplace, through Trusted Publishing (OIDC), and to Open VSX
-# (OVSX_PAT), for Cursor and VSCodium; Open VSX is skipped when its token is not
-# configured. The Marketplace publisher's Trusted Publishing policy names this
+# artifact, to publish or install by hand. On a tag, a second job, which builds
+# nothing and runs no install script, publishes it to the Visual Studio
+# Marketplace, through Trusted Publishing (OIDC), and to Open VSX (OVSX_PAT),
+# for Cursor and VSCodium; Open VSX is skipped when its token is not configured. The Marketplace publisher's Trusted Publishing policy names this
 # repository, the release.yml workflow and the release environment.
 # release.yml calls it: from a release tag it publishes; from anywhere else it
 # only builds the artifact.
@@ -18,23 +18,15 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    name: VS Code extension
+  package:
+    name: Package
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
-      # vsce publish --oidc
-      id-token: write
-    env:
-      TAG_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') }}
-      # Whether Open VSX is configured. The token itself reaches only the step
-      # that publishes there.
-      OVSX_CONFIGURED: ${{ secrets.OVSX_PAT != '' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -47,7 +39,6 @@ jobs:
         run: node scripts/ide-changelog.mjs --format md --all > apps/vscode/CHANGELOG.md
 
       - name: Package
-        id: package
         working-directory: ./apps/vscode
         run: |
           npm run vscode:package
@@ -64,18 +55,62 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # The same file for the job that publishes it.
+      - name: Hand the package over
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vscode-package
+          path: apps/vscode/dist/piwi.vsix
+          if-no-files-found: error
+          # Long enough for "Re-run failed jobs" the next days.
+          retention-days: 3
+
+  publish:
+    name: VS Code extension
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: read
+      # vsce publish --oidc
+      id-token: write
+    env:
+      # Whether Open VSX is configured. The token itself reaches only the step
+      # that publishes there.
+      OVSX_CONFIGURED: ${{ secrets.OVSX_PAT != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # vsce and ovsx, from the lockfile.
+      - name: Set up the workspace
+        uses: ./.github/actions/setup-workspace
+        with:
+          ignore-scripts: 'true'
+
+      - name: Download the package
+        id: package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vscode-package
+          path: apps/vscode/dist
+
       # Each marketplace's step runs whether or not the one before it failed,
       # so one failure fails the job without holding back the other. A version a
       # marketplace already has is skipped, so "Re-run failed jobs" retries only
       # the one that failed.
       - name: Publish to the Visual Studio Marketplace
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && env.TAG_BUILD == 'true' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
         working-directory: ./apps/vscode
-        run: npx vsce publish --oidc --skip-duplicate --packagePath dist/piwi.vsix
+        run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath dist/piwi.vsix
 
       - name: Publish to Open VSX
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && env.TAG_BUILD == 'true' && env.OVSX_CONFIGURED == 'true' }}
+        if: ${{ !cancelled() && steps.package.outcome == 'success' && env.OVSX_CONFIGURED == 'true' }}
         working-directory: ./apps/vscode
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx ovsx publish dist/piwi.vsix --skip-duplicate
+        run: npx --no-install ovsx publish dist/piwi.vsix --skip-duplicate

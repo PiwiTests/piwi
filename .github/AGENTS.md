@@ -40,6 +40,14 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   JetBrains `signPlugin`, the Tauri updater key) runs on a tag only. The publishing jobs of a tag run in the `release`
   environment (`environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}`), whose protection rules
   and secrets are set in the repository settings.
+- **The npm, NuGet, VS Code and browser extension jobs that publish build nothing.** A first job installs, builds and
+  packs with no credential; the one in the `release` environment takes its artifact and installs, with no install
+  script, only the tools it publishes with (`.github/store-tools` for the browser stores).
+  `apps/application/tests/unit/ci-credentials.test.ts` checks them.
+- **A checkout keeps no token**: `persist-credentials: false` on every `actions/checkout` (same test). A step that needs
+  the token gets it in its own `env`.
+- **A release PR skips the checks only while it is a release alone.** `changes` in `ci.yml` runs the base branch's
+  `scripts/check-release-diff.mjs` on it: never decide it from the branch name, which anyone who can push chooses.
 - **The Visual Studio Marketplace trusts `release.yml` in the `release` environment.** `reusable-publish-vscode.yml`
   publishes with `vsce publish --oidc` and no token, so renaming either workflow file or the environment means updating
   the publisher's Trusted Publishing policy. Every run of `release.yml` can mint an OIDC token: the policy's

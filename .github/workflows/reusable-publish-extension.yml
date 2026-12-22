@@ -2,8 +2,10 @@ name: Publish browser extension
 
 # Packages apps/extension (Piwi Picker) on each release tag with `npm run
 # extension:zip` and keeps each file as a workflow artifact, to upload to a
-# store by hand (apps/extension/PUBLISHING.md). A tag build then submits the
-# package to each store whose secrets are configured, and skips the others:
+# store by hand (apps/extension/PUBLISHING.md). On a tag, a second job, which
+# builds nothing and installs the store tools alone (.github/store-tools),
+# submits the package to each store whose secrets are configured, and skips the
+# others:
 #
 # - Chrome Web Store: CHROME_PUBLISHER_ID, CHROME_CLIENT_ID,
 #   CHROME_CLIENT_SECRET and CHROME_REFRESH_TOKEN.
@@ -38,23 +40,17 @@ permissions:
   contents: read
 
 jobs:
-  publish:
-    name: Browser extension
+  package:
+    name: Package
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || '' }}
-    permissions:
-      contents: read
-    env:
-      TAG_BUILD: ${{ startsWith(github.ref, 'refs/tags/v') }}
-      # Whether each store is configured. The secrets themselves reach only the
-      # step that submits to that store.
-      CHROME_CONFIGURED: ${{ secrets.CHROME_REFRESH_TOKEN != '' }}
-      EDGE_CONFIGURED: ${{ secrets.EDGE_API_KEY != '' }}
-      FIREFOX_CONFIGURED: ${{ secrets.AMO_JWT_SECRET != '' }}
+    outputs:
+      version: ${{ steps.package.outputs.version }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -66,7 +62,9 @@ jobs:
         working-directory: ./apps/extension
         run: |
           npm run extension:zip
-          echo "VERSION=$(node -p "require('./manifest.json').version")" >> "$GITHUB_ENV"
+          version=$(node -p "require('./manifest.json').version")
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # One artifact per file, uploaded as is: each downloads as the file its
       # store takes, not inside another zip.
@@ -102,39 +100,82 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # The same files, for the job that submits them.
+      - name: Hand the packages over
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: store-packages
+          path: apps/extension/piwi-picker-v${{ env.VERSION }}*
+          if-no-files-found: error
+          # Long enough for "Re-run failed jobs" the next days.
+          retention-days: 3
+
+  publish:
+    name: Browser extension
+    needs: package
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: release
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      # Whether each store is configured. The secrets themselves reach only the
+      # step that submits to that store.
+      CHROME_CONFIGURED: ${{ secrets.CHROME_REFRESH_TOKEN != '' }}
+      EDGE_CONFIGURED: ${{ secrets.EDGE_API_KEY != '' }}
+      FIREFOX_CONFIGURED: ${{ secrets.AMO_JWT_SECRET != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the store tools
+        uses: ./.github/actions/setup-workspace
+        with:
+          directory: .github/store-tools
+          ignore-scripts: 'true'
+
+      - name: Download the packages
+        id: packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: store-packages
+          path: store-packages
+
       # Each store's step runs whether or not the one before it failed, so one
       # store's failure fails the job without holding back the others.
       #
       # Chrome takes the package and submits it for review, and publishes it
       # once approved.
       - name: Publish to the Chrome Web Store
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && env.TAG_BUILD == 'true' && env.CHROME_CONFIGURED == 'true' }}
-        working-directory: ./apps/extension
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' && env.CHROME_CONFIGURED == 'true' }}
+        working-directory: store-packages
         env:
           EXTENSION_ID: pakhnokpjboejcghgcmkjlpnogfjihhe
           PUBLISHER_ID: ${{ secrets.CHROME_PUBLISHER_ID }}
           CLIENT_ID: ${{ secrets.CHROME_CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CHROME_CLIENT_SECRET }}
           REFRESH_TOKEN: ${{ secrets.CHROME_REFRESH_TOKEN }}
-        run: npx --yes chrome-webstore-upload-cli@4.0.1 --source "piwi-picker-v$VERSION.zip"
+        run: ../.github/store-tools/node_modules/.bin/chrome-webstore-upload --source "piwi-picker-v$VERSION.zip"
 
       - name: Publish to Edge Add-ons
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && env.TAG_BUILD == 'true' && env.EDGE_CONFIGURED == 'true' }}
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' && env.EDGE_CONFIGURED == 'true' }}
         uses: wdzeng/edge-addon@9881f57720358040d079eaa06a4596dc9c273eb6 # v2.1.1
         with:
           product-id: ${{ secrets.EDGE_PRODUCT_ID }}
           client-id: ${{ secrets.EDGE_CLIENT_ID }}
           api-key: ${{ secrets.EDGE_API_KEY }}
-          zip-path: apps/extension/piwi-picker-v${{ env.VERSION }}.zip
+          zip-path: store-packages/piwi-picker-v${{ env.VERSION }}.zip
 
-      # Submits dist-firefox/ (the files of the Firefox package) with the source
-      # package, without waiting for the review. Until the add-on is public on
-      # AMO, the whole listing goes with it; after that the listing is edited on
-      # AMO, and only the version's own fields (license, compatibility, notes
-      # to the reviewer) go.
+      # Submits the files of the Firefox package with the source package,
+      # without waiting for the review. Until the add-on is public on AMO, the
+      # whole listing goes with it; after that the listing is edited on AMO, and
+      # only the version's own fields (license, compatibility, notes to the
+      # reviewer) go.
       - name: Publish to Firefox Add-ons
-        if: ${{ !cancelled() && steps.package.outcome == 'success' && env.TAG_BUILD == 'true' && env.FIREFOX_CONFIGURED == 'true' }}
-        working-directory: ./apps/extension
+        if: ${{ !cancelled() && steps.packages.outcome == 'success' && env.FIREFOX_CONFIGURED == 'true' }}
+        working-directory: store-packages
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
@@ -144,7 +185,8 @@ jobs:
             jq '{version}' "$metadata" > "$RUNNER_TEMP/amo-version-metadata.json"
             metadata="$RUNNER_TEMP/amo-version-metadata.json"
           fi
-          npx --yes web-ext@10.7.0 sign --channel listed --source-dir dist-firefox \
+          unzip -q "piwi-picker-v$VERSION-firefox.zip" -d dist-firefox
+          ../.github/store-tools/node_modules/.bin/web-ext sign --channel listed --source-dir dist-firefox \
             --amo-metadata "$metadata" \
             --upload-source-code "piwi-picker-v$VERSION-source.zip" \
             --approval-timeout 0
