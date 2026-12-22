@@ -17,7 +17,8 @@ tsup to `dist/`, and its benchmark in `bench/` (repository only: plain `.mjs` sc
   that changed since the last poll is not idle. A new way for a page to change itself gets a case in the `fail fast`
   tests of `tests/e2e/hooks.spec.ts`; a hook that can change a test's result stays out of `max`.
 - **The experimental hooks fail loudly** (`src/hooks.ts`): a Playwright version outside `TESTED_VERSIONS`, an internal
-  with another shape, or a browser outside the worker throws; never add a silent fallback.
+  with another shape, or a browser outside the worker throws; never add a silent fallback. A shape check reads the
+  internal through `sourceOf`, which leaves out the numbers a bundler adds to a name.
 - **A Playwright version joins `TESTED_VERSIONS` by hand**, once `npm run turbo:test:e2e` and the benchmark pass on it
   with `PIWI_TURBO_ALLOW_UNTESTED=1`. CI runs the e2e suite that way, so a Playwright update shows whether the hooks
   still work.

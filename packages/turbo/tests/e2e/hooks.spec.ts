@@ -158,6 +158,29 @@ test.describe('screenshot matches', () => {
       expect(state.counters.screenshotMatches).toBe(screenshotMatches + 2);
     });
 
+    test('remember no capture that did not match, when assertions overlap on a page', async ({ page }) => {
+      await page.setContent(STATIC_PAGE);
+      const name = await baseline(page, 'static.png');
+      await page.evaluate(() => {
+        const clock = document.body.appendChild(document.createElement('h1'));
+        clock.style.cssText = 'position: fixed; top: 0; background: white; font-size: 80px';
+        const tick = () => (clock.textContent = String(performance.now()));
+        const timer = setInterval(tick, 10);
+        tick();
+        Object.assign(globalThis, { stopClock: () => (clearInterval(timer), clock.remove()) });
+      });
+      const { rememberedScreenshots } = state.counters;
+      // The first assertion passes once the clock is gone; the second one starts and ends while it waits.
+      const passes = expect(page).toHaveScreenshot(name, { timeout: 20_000 });
+      const fails = await expect(page)
+        .toHaveScreenshot(name, { timeout: 1000 })
+        .catch((error: Error) => error);
+      expect(fails).toBeInstanceOf(Error);
+      await page.evaluate(() => (globalThis as unknown as { stopClock(): void }).stopClock());
+      await passes;
+      expect(state.counters.rememberedScreenshots).toBe(rememberedScreenshots);
+    });
+
     test('keep a remembered capture to the options it matched with', async ({ page }) => {
       await page.setContent(STATIC_PAGE);
       const name = await baseline(page, 'static.png');
