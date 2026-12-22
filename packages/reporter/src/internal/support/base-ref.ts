@@ -29,10 +29,13 @@ export function commitExists(ref: string, cwd: string = process.cwd()): boolean 
   return gitOutput(cwd, ['cat-file', '-e', `${ref}^{commit}`]) !== null;
 }
 
+function isShallow(cwd: string): boolean {
+  return gitOutput(cwd, ['rev-parse', '--is-shallow-repository']) === 'true';
+}
+
 /** Fetch what `refspec` names from `remote`, at the depth of one commit into a shallow clone. */
 function fetchFrom(cwd: string, remote: string, refspec: string): boolean {
-  const shallow = gitOutput(cwd, ['rev-parse', '--is-shallow-repository']) === 'true';
-  const args = ['fetch', '--quiet', '--no-tags', ...(shallow ? ['--depth=1'] : []), remote, refspec];
+  const args = ['fetch', '--quiet', '--no-tags', ...(isShallow(cwd) ? ['--depth=1'] : []), remote, refspec];
   return gitOutput(cwd, args, FETCH_TIMEOUT_MS) !== null;
 }
 
@@ -40,6 +43,17 @@ function fetchFrom(cwd: string, remote: string, refspec: string): boolean {
 export function ensureCommit(commit: string, cwd: string = process.cwd()): boolean {
   if (commitExists(commit, cwd)) return true;
   return fetchFrom(cwd, 'origin', commit) && commitExists(commit, cwd);
+}
+
+/**
+ * The commit `branch` is at on `remote` when a shallow clone holds it, else null. Fetching it there at the depth of one
+ * commit would cut the clone's history at it.
+ */
+function heldBranchCommit(cwd: string, remote: string, branch: string): string | null {
+  if (!isShallow(cwd)) return null;
+  const listed = gitOutput(cwd, ['ls-remote', '--', remote, `refs/heads/${branch}`], FETCH_TIMEOUT_MS);
+  const commit = listed?.split(/\s/, 1)[0];
+  return commit && COMMIT_ID.test(commit) && commitExists(commit, cwd) ? commit : null;
 }
 
 /**
@@ -52,16 +66,17 @@ export function ensureBase(base: string, cwd: string = process.cwd()): string {
   if (COMMIT_ID.test(base) && ensureCommit(base, cwd)) return base;
   const remotes = (gitOutput(cwd, ['remote']) ?? '').split('\n').filter(Boolean);
   const remote = remotes.find((name) => base.startsWith(`${name}/`));
+  const branch = remote ? base.slice(remote.length + 1) : base;
+  const held = remotes.length > 0 ? heldBranchCommit(cwd, remote ?? 'origin', branch) : null;
+  if (held) return held;
   if (remote) {
-    const branch = base.slice(remote.length + 1);
     fetchFrom(cwd, remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`);
     if (commitExists(base, cwd)) return base;
   } else if (remotes.includes('origin') && fetchFrom(cwd, 'origin', base)) {
     const fetched = gitOutput(cwd, ['rev-parse', '--verify', '--quiet', 'FETCH_HEAD^{commit}']);
     if (fetched) return fetched;
   }
-  const shallow = gitOutput(cwd, ['rev-parse', '--is-shallow-repository']) === 'true';
   throw new Error(
-    `the base "${base}" is not in this clone, and git could not fetch it${shallow ? ': the clone is shallow, so check out more history (fetch-depth: 0 on GitHub Actions)' : ''}`,
+    `the base "${base}" is not in this clone, and git could not fetch it${isShallow(cwd) ? ': the clone is shallow, so check out more history (fetch-depth: 0 on GitHub Actions)' : ''}`,
   );
 }

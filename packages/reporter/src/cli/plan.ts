@@ -12,7 +12,8 @@
  *
  * As `piwi run` does, a planning problem never breaks the test run: when the
  * dashboard cannot plan, the run executes every test it would have without
- * reuse. `--strict` makes it exit 2 instead.
+ * reuse. `--strict` makes it exit 2 instead, and so does a key or a project the
+ * dashboard does not know.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -29,6 +30,7 @@ import { privateTempDir, writePrivateFile } from '../internal/support/private-fi
 import { PIWI_ENV_KEYS, PIWI_PLAN_ENV, PIWI_PLAN_SKIP_ENV } from '../internal/config/env.js';
 import { playwrightVersionAtLeast } from '../internal/support/playwright-version.js';
 import { ensureCommit } from '../internal/support/base-ref.js';
+import { DashboardError, isUnavailable } from '../internal/support/dashboard-request.js';
 import {
   NO_DASHBOARD,
   PROJECT_OPTIONS,
@@ -138,7 +140,7 @@ function parsePlanArgs(argv: string[], env: NodeJS.ProcessEnv, command: 'piwi pl
     json: args.has('--json'),
     pkgRunner: args.value('--pkg-runner') ?? 'npx',
     extra: args.extra,
-    runEnv: command === 'piwi run' ? flagsEnv(flags, connection, [process.cwd()], command) : {},
+    runEnv: command === 'piwi run' ? flagsEnv(flags, connection) : {},
   };
 }
 
@@ -394,6 +396,14 @@ export async function runPlannedRun(argv: string[], env: NodeJS.ProcessEnv = pro
   let planId: number;
   try {
     projectId = await projectIdOf(args);
+  } catch (e) {
+    if (args.strict || !isUnavailable(e)) {
+      console.error(`piwi run: ${(e as Error).message}`);
+      return EXIT_ERROR;
+    }
+    return fallBack(args, argv, env, (e as Error).message);
+  }
+  try {
     if (args.planId !== null) planId = args.planId;
     else {
       const plan = await makePlan(args, projectId, args.key!);
@@ -401,7 +411,7 @@ export async function runPlannedRun(argv: string[], env: NodeJS.ProcessEnv = pro
       planId = plan.id;
     }
   } catch (e) {
-    if (args.strict) {
+    if (args.strict || refusesKey(e)) {
       console.error(`piwi run: ${(e as Error).message}`);
       return EXIT_ERROR;
     }
@@ -411,12 +421,17 @@ export async function runPlannedRun(argv: string[], env: NodeJS.ProcessEnv = pro
   try {
     return await runStoredPlan(args, projectId, planId, env, args.planId === null);
   } catch (e) {
-    if (args.strict) {
+    if (args.strict || refusesKey(e)) {
       console.error(`piwi run: ${(e as Error).message}`);
       return EXIT_ERROR;
     }
     return fallBack(args, argv, env, (e as Error).message);
   }
+}
+
+/** Whether the dashboard took no key of this run: it would take none of its results either. */
+function refusesKey(error: unknown): boolean {
+  return error instanceof DashboardError && error.status === 401;
 }
 
 /**

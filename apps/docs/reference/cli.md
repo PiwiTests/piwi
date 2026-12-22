@@ -251,27 +251,33 @@ Playwright (`run` only; `143` for `SIGTERM`) · `2` could not resolve, or Playwr
 Pass extra Playwright arguments after `--`: `piwi run smoke -- --headed --workers=1`.
 
 When the dashboard cannot answer (unreachable, too slow, a rate limit or an error of its own), `run` reuses the last
-good resolution from `.piwi/selection-cache.json`, a folder that keeps itself out of git. An entry is
-keyed by the `--project` value as written, the selection key and the flags that shape the resolution, so a project given
-by name is found offline, and a name and an id for the same project are separate entries. With nothing cached, `run`
-runs the full suite, and so does `run impact` when it cannot have the base; a run with `--shard` then runs that shard of
-the suite, as Playwright splits it. Under `--strict`, each of these exits `2` instead. A dashboard that answers and
-refuses is never a reason to fall back: a selection or a project it does not have, or a key it does not take, exits `2`.
+good resolution from `.piwi/selection-cache.json`, a folder that keeps itself out of git. An entry is keyed by the
+`--project` value as written, the selection key and the flags that shape the resolution, so a project given by name is
+found offline, and a name and an id for the same project are separate entries. With nothing cached, `run` runs the full
+suite, and so does `run impact` when it cannot have the base. A run with `--shard` then runs all of the suite too, not
+a shard of it, since the other shards may be running their part of the selection; only an impact that widens, as it
+does for every shard, runs the shard Playwright cuts. Under `--strict`, each of these exits `2` instead of falling
+back. A dashboard that answers and refuses is never a reason to fall back: a selection or a project it does not have,
+or a key it does not take, exits `2`.
 
 `select` prints one line, with an argument that holds a space or a shell character between double quotes. A shell does
-not read quotes in a `$(…)`, so hand the line to a program that does:
+not read quotes in a `$(…)`, so hand the line to a program that does, once `select` has succeeded: no argument at all
+runs the whole suite.
 
 ::: code-group
 
 ```bash [Linux / macOS]
-npx @piwitests/reporter select smoke --format grep | xargs npx playwright test
+args=$(npx @piwitests/reporter select smoke --format grep) && echo "$args" | xargs npx playwright test
 ```
 
 ```powershell [Windows (PowerShell)]
-Invoke-Expression "npx playwright test $(npx @piwitests/reporter select smoke --format grep)"
+$line = npx @piwitests/reporter select smoke --format grep; if ($LASTEXITCODE -eq 0) { Invoke-Expression "npx playwright test $line" }
 ```
 
 :::
+
+An impact that widens prints an empty line, on which the `xargs` of macOS starts nothing: `run impact` runs the suite
+everywhere.
 
 `run --shard` sets `PIWI_SHARD=<i/n>` for the Playwright process, which the reporter reports as the run's shard, so the
 shard jobs of one pipeline merge into one [run](/guide/ci#sharding) and do not cancel each other's runs. Playwright gets
@@ -333,7 +339,9 @@ plan and skips each reused test itself, naming the run whose pass stands in for 
 choose no tests also passes `--pass-with-no-tests`, so a plan whose tests were all renamed or deleted runs none and
 passes; one that chooses its own (a file filter, `--grep`, `--grep-invert`, `--last-failed`, `--only-changed`,
 `--test-list`, `--test-list-invert`) fails as Playwright does when they match nothing. A shard that cannot use the plan
-runs the whole suite, or exits `2` under `--strict`; a shard whose reporter cannot read it runs the whole suite too.
+(expired, made at another commit, or a dashboard that does not answer) runs the whole suite, or exits `2` under
+`--strict`; a shard whose reporter cannot read it runs the whole suite too. A key or a project the dashboard does not
+know exits `2`.
 
 | Flag | Description |
 |---|---|

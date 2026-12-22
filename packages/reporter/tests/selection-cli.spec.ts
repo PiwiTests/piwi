@@ -258,8 +258,8 @@ describe('runRun', () => {
 
     dashboard(false);
     await runRun(['smoke', '--project', 'web', '--shard', '2/2'], env);
-    // Nothing kept for this shard: its part of the whole suite.
-    expect(lastSpawn().args).toEqual(['--shard=2/2']);
+    // Nothing kept for this shard: the whole suite, not a part of it, since the other shard runs its part of the selection.
+    expect(lastSpawn().args).toEqual([]);
     await runRun(['smoke', '--project', 'web', '--shard', '1/2'], env);
     expect(lastSpawn().args).toEqual(['a.spec.ts:3', 'b.spec.ts:9']);
   });
@@ -424,13 +424,13 @@ describe('runRun', () => {
     expect(read.toString().trimEnd().split('\n')).toEqual(args);
   });
 
-  it('impact runs the shard’s part of the whole suite when the base cannot be had, unless --strict', async () => {
+  it('impact runs the whole suite in a shard when the base cannot be had, unless --strict', async () => {
     execFileSync('git', ['init', '-q'], { stdio: 'pipe' });
     dashboard(true);
     const argv = ['impact', '--base', 'origin/main', '--project', 'web', '--shard', '2/3'];
     expect(await runRun(argv, env)).toBe(0);
-    expect(lastSpawn().args).toEqual(['--shard=2/3']);
-    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('running shard 2/3 of the full suite'));
+    expect(lastSpawn().args).toEqual([]);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('running the full suite (all of it, not shard 2/3'));
     expect(await runRun([...argv, '--strict'], env)).toBe(2);
     expect(vi.mocked(spawn)).toHaveBeenCalledTimes(1);
   });

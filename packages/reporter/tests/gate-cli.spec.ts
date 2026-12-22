@@ -418,6 +418,21 @@ describe('runGate --wait', () => {
     expect(error.mock.calls).toEqual([['piwi gate: waiting for run #7 to end']]);
   });
 
+  it('waits through a dashboard that stops answering for a while, and for none that never did', async () => {
+    const restarting = { status: 500, body: { message: 'The database is starting' } };
+    answering(running, restarting, restarting, { status: 200, body: gateResult(true) });
+    expect(await runGate([...PASSING_ARGS, '--wait', '10m'], EMPTY_ENV)).toBe(0);
+    expect(error).toHaveBeenCalledTimes(1);
+
+    const fetchMock = answering(restarting);
+    expect(await runGate([...PASSING_ARGS, '--wait', '10m'], EMPTY_ENV)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    answering(running, restarting);
+    expect(await runGate([...PASSING_ARGS, '--wait', '12s'], EMPTY_ENV)).toBe(2);
+    expect(String(error.mock.lastCall?.[0])).toContain('The database is starting, and --wait is over');
+  });
+
   it('exits 2 once the time is over', async () => {
     const fetchMock = answering(running);
     expect(await runGate([...PASSING_ARGS, '--wait=12s'], EMPTY_ENV)).toBe(2);

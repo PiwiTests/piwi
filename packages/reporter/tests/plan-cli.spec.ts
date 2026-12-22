@@ -292,6 +292,14 @@ describe('planned runs', () => {
     expect(spawned()[0]!.args).toEqual([]);
   });
 
+  it('exits 2 for a key or a project the dashboard does not know', async () => {
+    dashboard({ status: 401 });
+    expect(await runPlannedRun(['full', '--reuse'], env)).toBe(2);
+    dashboard();
+    expect(await runPlannedRun(['--plan', '9', '--project', 'other'], env)).toBe(2);
+    expect(spawned()).toEqual([]);
+  });
+
   it('exits 2 instead with --strict', async () => {
     dashboard({ up: false });
     expect(await runPlannedRun(['--plan', '9', '--strict'], env)).toBe(2);

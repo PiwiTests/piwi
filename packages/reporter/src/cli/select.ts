@@ -182,7 +182,7 @@ export function parseSelectArgs(
     json: args.has('--json') || format === 'json',
     extra: args.extra,
     runEnv: {
-      ...(command === 'piwi run' ? flagsEnv(flags, connection, dirs, command) : {}),
+      ...(command === 'piwi run' ? flagsEnv(flags, connection) : {}),
       ...(environment ? { [PIWI_ENV_KEYS.environment]: environment } : {}),
     },
   };
@@ -386,13 +386,13 @@ function shardEnv(args: SelectArgs): NodeJS.ProcessEnv {
 }
 
 /**
- * Run the whole suite, for `why`. A shard runs its own part of it, as Playwright splits it: the shards of a matrix that
- * all come to this run the suite once, while one alone does not line up with the shards of a selection.
+ * Run the whole suite, for `why`: all of it in a shard too, whose neighbors may run their part of the selection, which
+ * lines up with no part of the suite.
  */
 function runWholeSuite(args: SelectArgs, env: NodeJS.ProcessEnv, why: string): Promise<number> {
-  console.error(`piwi run: ${why} — running ${args.shard ? `shard ${args.shard} of ` : ''}the full suite`);
-  const shard = args.shard ? [`--shard=${args.shard}`] : [];
-  return spawnPlaywrightForRun(args.pkgRunner, [...shard, ...args.extra], env);
+  const all = args.shard ? ` (all of it, not shard ${args.shard}: --strict fails instead)` : '';
+  console.error(`piwi run: ${why} — running the full suite${all}`);
+  return spawnPlaywrightForRun(args.pkgRunner, args.extra, env);
 }
 
 async function runRunImpact(args: SelectArgs, base: string, env: NodeJS.ProcessEnv): Promise<number> {
@@ -415,11 +415,12 @@ async function runRunImpact(args: SelectArgs, base: string, env: NodeJS.ProcessE
 
   printWarnings(impact);
   if (impact.impact.widened) {
-    return runWholeSuite(
-      args,
-      env,
-      `${impact.impact.unmappedSourceFiles.length} changed file(s) not fully mapped to tests`,
+    // The dashboard widens the same change for each shard of a matrix, so together they run the suite once.
+    const shard = args.shard ? [`--shard=${args.shard}`] : [];
+    console.error(
+      `piwi run: ${impact.impact.unmappedSourceFiles.length} changed file(s) not fully mapped to tests — running ${args.shard ? `shard ${args.shard} of ` : ''}the full suite`,
     );
+    return spawnPlaywrightForRun(args.pkgRunner, [...shard, ...args.extra], env);
   }
   if (impact.estimate.count === 0) {
     console.error(`piwi run: no tests impacted by ${impact.impact.changedFiles} changed file(s) — nothing to run`);

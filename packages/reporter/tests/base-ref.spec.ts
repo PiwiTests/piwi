@@ -46,6 +46,21 @@ describe('ensureBase in a checkout of one commit', () => {
     expect(ensureBase('origin/feature', clone)).toBe('origin/feature');
   });
 
+  it('keeps the history of a clone that holds the branch’s commit without its ref', () => {
+    const clone = shallowClone('deep');
+    git(clone, 'fetch', '-q', '--deepen=1');
+    expect(git(clone, 'rev-parse', 'HEAD~1')).toBe(main);
+    git(remote, 'checkout', '-q', '-b', 'later');
+    git(remote, 'commit', '-q', '--allow-empty', '-m', 'three');
+    git(clone, 'fetch', '-q', '--depth=2', 'origin', 'later');
+    git(clone, 'checkout', '-q', 'FETCH_HEAD');
+    const feature = git(clone, 'rev-parse', 'HEAD~1');
+    git(clone, 'update-ref', '-d', 'refs/remotes/origin/feature');
+    expect(ensureBase('origin/feature', clone)).toBe(feature);
+    expect(ensureBase('feature', clone)).toBe('feature');
+    expect(git(clone, 'rev-list', '--count', 'HEAD')).toBe('2');
+  });
+
   it('fetches a remote-tracking branch, a branch by its name and a commit', () => {
     const tracking = shallowClone('tracking');
     expect(commitExists('origin/main', tracking)).toBe(false);

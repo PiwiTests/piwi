@@ -32,7 +32,7 @@ import {
   type CliArgs,
 } from '../internal/support/cli-args.js';
 import { resolveCliConnection } from '../internal/support/connection.js';
-import { DashboardError, dashboardJson } from '../internal/support/dashboard-request.js';
+import { DashboardError, dashboardJson, isUnavailable } from '../internal/support/dashboard-request.js';
 import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
@@ -245,9 +245,12 @@ async function evaluateGate(args: GateArgs): Promise<GateResult> {
     try {
       return await requestGate(args);
     } catch (e) {
-      if (!(e instanceof DashboardError) || e.status !== 409 || e.errorCode === READ_ONLY_CODE) throw e;
-      if (args.waitMs === 0) throw new Error(`${e.message}. Pass --wait <duration> to wait for it`);
-      if (Date.now() >= deadline) throw new Error(`${e.message}, and --wait is over`);
+      // A dashboard that answered before and no longer does, as one restarting, is waited for too.
+      const running = e instanceof DashboardError && e.status === 409 && e.errorCode !== READ_ONLY_CODE;
+      if (!running && !(told && isUnavailable(e))) throw e;
+      const { message } = e as Error;
+      if (args.waitMs === 0) throw new Error(`${message}. Pass --wait <duration> to wait for it`);
+      if (Date.now() >= deadline) throw new Error(`${message}, and --wait is over`);
       if (!told) console.error(`piwi gate: waiting for run #${args.runId} to end`);
       told = true;
       await sleep(Math.min(WAIT_POLL_MS, Math.max(0, deadline - Date.now())));
