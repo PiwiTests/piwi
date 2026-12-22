@@ -19,9 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Every file release-please stamps carries the release version. The release PR moves version numbers and the
-  # changelog only: this is the one job it runs, with npm ci, which fails when release-please left package.json and
-  # package-lock.json out of step. The other jobs run on main once it merges.
+  # Every file release-please stamps carries the release version. The release PR runs it with npm ci, which fails when
+  # release-please left package.json and package-lock.json out of step.
   versions:
     name: Versions
     runs-on: ubuntu-latest
@@ -30,6 +29,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -40,10 +41,10 @@ jobs:
       - name: Check every stamped version
         run: node scripts/check-release-versions.mjs
 
+  # The release PR moves version numbers and the changelog only. While its diff holds nothing else, this job reads no
+  # area, and the jobs that wait for one are skipped: they run on main once it merges.
   changes:
     name: Changes
-    # A release pull request is a branch of this repository: one from a fork named the same way runs every check.
-    if: ${{ !(startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -74,6 +75,20 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The pull request's merge commit and its parents: the release check compares it with the base branch.
+          fetch-depth: 2
+
+      # The base branch's copy of the script judges the change, so the change cannot carry its own.
+      - name: Read whether the change is a release alone
+        id: release
+        if: startsWith(github.head_ref, 'release-please--') && github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          script="$RUNNER_TEMP/check-release-diff.mjs"
+          if git show HEAD^1:scripts/check-release-diff.mjs > "$script" && node "$script" HEAD^1 HEAD; then
+            echo "only=true" >> "$GITHUB_OUTPUT"
+          fi
 
       # `app` is what the dashboard's build, E2E, package smoke and demo jobs depend on: the server bundles the docs
       # pages and the changelog for its MCP tools. `js` is every workspace the six check jobs (`lint`, `app-unit`,
@@ -83,6 +98,7 @@ jobs:
       # that hold the watched test at them, its spec and the checkout page object).
       - name: Read the areas the change touches
         id: filter
+        if: steps.release.outputs.only != 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
           filters: |
@@ -232,6 +248,7 @@ jobs:
       # created (`timingsKey`), which `timings-file` restores once for every attempt; with none, Playwright splits it.
       - name: Pick the E2E backends and the package smoke systems
         id: matrices
+        if: steps.release.outputs.only != 'true'
         env:
           ON_MAIN: ${{ github.event_name == 'push' }}
           PACKAGES_CHANGED: ${{ steps.filter.outputs.smoke == 'true' || steps.filter.outputs.ci == 'true' }}
@@ -274,6 +291,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -372,6 +391,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -463,6 +484,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -511,6 +534,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -567,6 +592,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -609,6 +636,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Node
         uses: ./.github/actions/setup-workspace
@@ -675,6 +704,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -753,6 +784,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -802,6 +835,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The containers boot while node and the dependencies install; the readiness
       # probes below collect them once that work is done.
@@ -994,6 +1029,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -1042,6 +1079,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -1080,6 +1119,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -1112,6 +1153,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -1151,6 +1194,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install .NET
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -1176,6 +1221,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the workspace
         uses: ./.github/actions/setup-workspace
@@ -1202,6 +1249,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -1234,6 +1283,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up the docs workspace
         uses: ./.github/actions/setup-workspace
@@ -1256,6 +1307,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       # The install runs nuxt prepare, which writes the .nuxt/ tsconfigs the dashboard's Vitest config extends.
       - name: Set up the workspace
@@ -1311,6 +1364,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 2
 
       - name: Read the base commit
@@ -1328,6 +1382,7 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ steps.base.outputs.sha }}
           path: base
 
