@@ -25,7 +25,7 @@ The dashboard is one Node process. Pick the way to run it that fits:
 |---|---|---|
 | [Desktop app](/features/desktop) | One developer running Playwright locally, with no server at all | An installer; the runtime is bundled, so no Docker and no Node. Windows x64, Apple-silicon macOS and Linux x86-64; the installers are not code-signed, so the first launch needs a click-through |
 | Docker *(below)* | A shared instance for a team, or anything long-lived | Docker; about 300 MB RAM, 1 vCPU, `linux/amd64` or `linux/arm64`, and disk for the traces ([sizing](/operate/deployment#resource-requirements)) |
-| [`npx @piwitests/server`](/operate/deployment#npm-npx-quick-local-run) | A quick local run without Docker | Node.js 22 or later; `.data/` in the current directory |
+| [`npx @piwitests/server`](/operate/deployment#npm-npx-quick-local-run) | A quick local run without Docker | Node.js 22 or later; its data goes in `.data/` of the current directory, or in the folder of `--data-dir` |
 | [One-click deploy](/operate/one-click-deploy) | A shared instance with no server of your own | An account on the host, and what it charges |
 
 With Docker:

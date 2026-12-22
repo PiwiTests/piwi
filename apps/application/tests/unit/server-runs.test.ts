@@ -1,9 +1,10 @@
 /**
  * `@piwitests/server`'s command line. `@piwitests/server/runs`, the half of `piwi runs` that is the server's: its
  * arguments, how it sees a config's module kind, the config copy it writes, run through the project's real Playwright
- * and the built reporter in each kind, and how it ends, on a stand-in for the server it starts.
+ * and the built reporter in each kind, and how it ends. And `piwi-server`, the launcher, on a stand-in for the server
+ * it bundles.
  */
-import { execFile, spawn } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as http from 'node:http';
@@ -384,6 +385,106 @@ setInterval(() => {}, 1000);
       }
     },
   );
+});
+
+describe('piwi-server', () => {
+  /** Runs the launcher in an empty folder, on a server that prints the settings it reads; what it left there. */
+  function launch(args: string[], env: NodeJS.ProcessEnv = {}) {
+    const names = ['NITRO_PORT', 'PORT', 'NITRO_HOST', 'HOST', 'PIWI_DATABASE_PATH', 'PIWI_STORAGE_PATH'];
+    const server = serverWith(
+      `console.log('settings ' + JSON.stringify(Object.fromEntries(${JSON.stringify(names)}.map((name) => [name, process.env[name]]))));`,
+    );
+    try {
+      const cwd = fs.realpathSync(server.temp);
+      const ran = spawnSync(process.execPath, [server.bin, ...args], { cwd, env: plainEnv(env), encoding: 'utf8' });
+      const settings = /^settings (.*)$/m.exec(ran.stdout)?.[1];
+      return {
+        cwd,
+        code: ran.status,
+        stdout: ran.stdout,
+        stderr: ran.stderr,
+        settings: settings ? (JSON.parse(settings) as Record<string, string>) : null,
+        files: fs.readdirSync(cwd),
+      };
+    } finally {
+      server.remove();
+    }
+  }
+  /** A port nothing listens on, and a program listening on it when `taken`. */
+  async function port(taken = false): Promise<{ port: string; free(): void }> {
+    const listener = net.createServer();
+    await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+    const { port } = listener.address() as net.AddressInfo;
+    if (!taken) await new Promise((resolve) => listener.close(resolve));
+    return { port: String(port), free: () => listener.close() };
+  }
+
+  it('prints its help or its version, starting nothing and creating nothing', () => {
+    const { version } = requireHere(path.join(serverPackage, 'package.json')) as { version: string };
+    for (const args of [['--help'], ['-h'], ['--port', '1', '--help'], ['runs', '--help']]) {
+      expect(launch(args)).toMatchObject({ code: 0, settings: null, files: [], stderr: '' });
+    }
+    for (const args of [['--version'], ['-v']]) {
+      expect(launch(args)).toMatchObject({ code: 0, settings: null, files: [], stdout: `${version}\n` });
+    }
+  });
+
+  it('exits with 2 on an option it does not know or a port that is none, naming the variable that holds it', () => {
+    const refused = (args: string[], env: NodeJS.ProcessEnv, message: string) => {
+      const ran = launch(args, env);
+      expect(ran).toMatchObject({ code: 2, settings: null, files: [], stdout: '' });
+      expect(ran.stderr).toContain(message);
+    };
+    refused(['--ports', '8080'], {}, "Unknown option '--ports'");
+    refused(['start'], {}, "Unexpected argument 'start'");
+    refused(['--data-dir='], {}, '--data-dir needs a value');
+    refused(['--port', '80a'], {}, '--port is "80a", not a port');
+    refused([], { PORT: 'abc' }, 'PORT is "abc", not a port');
+    refused([], { NITRO_PORT: '65536', PORT: '8080' }, 'NITRO_PORT is "65536", not a port');
+  });
+
+  it('listens where its options say, over the environment, and names the address the server takes', async () => {
+    const [asked, other] = [await port(), await port()];
+    const byOption = launch(['--port', asked.port, '--host=127.0.0.1'], { PORT: other.port, HOST: '0.0.0.0' });
+    expect(byOption.stdout).toContain(`Starting Piwi on http://localhost:${asked.port}\n`);
+    expect(byOption).toMatchObject({ code: 0, settings: { NITRO_PORT: asked.port, NITRO_HOST: '127.0.0.1' } });
+    expect(byOption.stderr).not.toContain('WARNING');
+    // Nitro reads NITRO_PORT before PORT.
+    const byVariable = launch([], { NITRO_PORT: asked.port, PORT: other.port });
+    expect(byVariable.stdout).toContain(`Starting Piwi on http://localhost:${asked.port}\n`);
+    expect(byVariable.settings).toMatchObject({ HOST: '127.0.0.1' });
+  });
+
+  it('exits with 1 when another program has the port', async () => {
+    const taken = await port(true);
+    const ran = launch(['--port', taken.port]);
+    taken.free();
+    expect(ran).toMatchObject({ code: 1, settings: null, files: [] });
+    expect(ran.stderr).toContain(`another program listens on port ${taken.port}`);
+  });
+
+  it('keeps its data in the folder of --data-dir, else in .data, and says where the database and the files are', () => {
+    const given = launch(['--port', '0', '--data-dir', 'kept/piwi'], { PIWI_DATABASE_PATH: '/elsewhere.db' });
+    const folder = path.join(given.cwd, 'kept', 'piwi');
+    const [database, storage] = [path.join(folder, 'piwi.db'), path.join(folder, 'storage')];
+    expect(given).toMatchObject({
+      settings: { PIWI_DATABASE_PATH: database, PIWI_STORAGE_PATH: storage },
+      files: ['kept'],
+    });
+    expect(given.stdout).toContain(`Database: ${database}\nFiles: ${storage}\n`);
+
+    const plain = launch(['--port', '0']);
+    const data = path.join(plain.cwd, '.data');
+    expect(plain.stdout).toContain(`Database: ${path.join(data, 'piwi.db')}\nFiles: ${path.join(data, 'storage')}\n`);
+
+    const elsewhere = launch(['--port', '0'], {
+      PIWI_DATABASE_URL: 'postgres://user:hidden@db/piwi',
+      PIWI_STORAGE_TYPE: 's3',
+      PIWI_S3_BUCKET: 'runs',
+    });
+    expect(elsewhere.stdout).toContain('Database: PostgreSQL (PIWI_DATABASE_URL)\nFiles: S3 bucket runs\n');
+    expect(elsewhere.stdout).not.toContain('hidden');
+  });
 });
 
 describe('moduleKind', () => {
