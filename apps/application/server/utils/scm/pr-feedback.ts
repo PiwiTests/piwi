@@ -70,6 +70,7 @@ import { computeRunChangeCoverage, type RunChangeCoverage } from './change-cover
 import {
   hasNewerPostOnPullRequest,
   previousPostedOutcome,
+  recordedCommentIds,
   readPrFeedbackPost,
   recordPrFeedbackPost,
   runPrNumber,
@@ -593,11 +594,26 @@ async function postFinishedRunFeedback(
           pullRequestNumber,
           marker,
           buildPrComment(summary, marker),
-          // A run without a suite takes over a comment whose marker names no project.
-          suite ? undefined : PR_COMMENT_MARKER,
+          {
+            // A run without a suite takes over a comment whose marker names no project.
+            adopt: suite ? undefined : PR_COMMENT_MARKER,
+            recorded: await recordedCommentIds(db, { repositoryUrl, prNumber: pullRequestNumber }).catch(() => []),
+          },
         );
         commentPosted = comment !== null;
         commentId = comment?.id ?? null;
+        // Recorded before the statuses are sent: a run that ends meanwhile finds the comment by this record when the
+        // token cannot name its account.
+        if (commentId && commentId !== previousPost?.commentId) {
+          await recordPrFeedbackPost(db, {
+            projectId: run.projectId,
+            runId,
+            repositoryUrl,
+            prNumber,
+            commentId,
+            suite,
+          }).catch((e) => console.error(`[pr-feedback] could not record the comment of run #${runId}`, e));
+        }
       }
     }
   }

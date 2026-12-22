@@ -98,6 +98,14 @@ describe('resolvePrFeedbackSettings', () => {
 });
 
 describe('buildPrComment', () => {
+  test('links the CI run only at an http(s) address', () => {
+    const comment = (ciBuildUrl: string) => buildPrComment(summary({ ciBuildUrl }));
+    expect(comment('https://ci.example.com/job/1')).toContain('[CI run](https://ci.example.com/job/1)');
+    for (const url of ['javascript:alert(1)', 'data:text/html,x', '//ci.example.com', 'ci/job/1']) {
+      expect(comment(url)).not.toContain('CI run');
+    }
+  });
+
   test('tells the reader to remove test.fail() from the spec of a bug that looks fixed', () => {
     const body = buildPrComment(
       summary({

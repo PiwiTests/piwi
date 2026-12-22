@@ -14,6 +14,7 @@ import type { ChangeReach, NotCountedChanges } from '#shared/handlers/change-cov
 import { coveragePercent } from '#shared/coverage-combine';
 import { durationShort } from '#shared/relative-time';
 import { literalMarkdown, markdownLinkTarget } from '#shared/markdown-text';
+import { safeHttpUrl } from '#shared/utils/safe-url';
 
 /** `app_settings` key holding the resolved `PrFeedbackSettings`. */
 export const PR_FEEDBACK_KEY = 'pr_feedback';
@@ -869,10 +870,11 @@ export function buildPrComment(input: PrSummaryInput, marker: string | null = PR
     sections.push('No failures. 🎉');
   }
 
+  const ciBuildUrl = safeHttpUrl(input.ciBuildUrl);
   const origin = [
     input.commit ? `Commit ${codeSpan(shortSha(input.commit))}` : null,
-    input.ciBuildUrl
-      ? `[CI run](${markdownLinkTarget(input.ciBuildUrl)})${input.ciAttempt && input.ciAttempt > 1 ? ` (attempt ${input.ciAttempt})` : ''}`
+    ciBuildUrl
+      ? `[CI run](${markdownLinkTarget(ciBuildUrl)})${input.ciAttempt && input.ciAttempt > 1 ? ` (attempt ${input.ciAttempt})` : ''}`
       : null,
   ].filter(Boolean);
   if (origin.length > 0) sections.push(`<sub>${origin.join(' · ')}</sub>`);

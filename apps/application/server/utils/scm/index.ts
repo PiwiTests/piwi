@@ -151,16 +151,27 @@ export async function openScmProvider(
     actor: options.actor ?? INSTANCE_ACTOR,
   };
   try {
-    return await withCredential(db, { ...use, feature: 'scm-read' }, async (opened) =>
-      scmProviderForUrl(repository, opened.secret)!.gateWrites((write, run, failure) =>
-        // The provider holds the token opened above: a write does not refresh it again, and a 401 the host answers
-        // marks a person's token refused, so they are asked for it again.
-        withCredential(db, { ...use, feature: write.feature, subject: write.subject }, () => run(), failure, {
-          refresh: false,
-          unauthorizedError: (message) => /\bfailed \(401\)/.test(message),
-        }),
-      ),
-    );
+    return await withCredential(db, { ...use, feature: 'scm-read' }, async (opened) => {
+      const provider = scmProviderForUrl(repository, opened.secret)!;
+      return provider
+        .gateWrites((write, run, failure) =>
+          // The provider holds the token opened above: a write does not refresh it again, and a 401 the host answers
+          // marks a person's token refused, so they are asked for it again.
+          withCredential(db, { ...use, feature: write.feature, subject: write.subject }, () => run(), failure, {
+            refresh: false,
+            unauthorizedError: (message) => /\bfailed \(401\)/.test(message),
+          }),
+        )
+        .gateAccount((read) =>
+          withCredential(db, { ...use, url: provider.accountUrl, feature: 'scm-read' }, () => read(), undefined, {
+            refresh: false,
+          }).catch((e) => {
+            // A credential kept to the repository's own URLs does not name its account.
+            if (e instanceof CredentialRefusedError) return null;
+            throw e;
+          }),
+        );
+    });
   } catch (e) {
     if (e instanceof CredentialRefusedError && !options.strict) return anonymous;
     throw e;

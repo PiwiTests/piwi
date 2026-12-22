@@ -163,6 +163,22 @@ export interface ScmPostedComment {
   id: string | null;
 }
 
+/** How a comment post finds the comment it edits. */
+export interface ScmCommentTarget {
+  /** A marker whose comment the post takes over when none carries its own: the new body then replaces it. */
+  adopt?: string;
+  /** The host's ids of the comments Piwi recorded as its own on the pull request. */
+  recorded?: readonly string[];
+}
+
+/** A pull-request comment, as the search for Piwi's own reads it. */
+export interface ScmListedComment {
+  id: number;
+  body: string;
+  /** The account that wrote it, in the form {@link ScmProvider.fetchOwnAccount} names one; null when the host did not say. */
+  author: string | null;
+}
+
 /** A commit status (GitHub "status", GitLab "commit status", Bitbucket "build status"). */
 export interface ScmCommitStatus {
   state: 'success' | 'failure' | 'error' | 'pending';
@@ -222,6 +238,7 @@ export abstract class ScmProvider {
   protected readonly keyPrefix: string;
 
   private writeGate: ScmWriteGate | null = null;
+  private accountGate: (<T>(read: () => Promise<T>) => Promise<T | null>) | null = null;
 
   constructor(token: string | null) {
     this.token = token;
@@ -236,6 +253,15 @@ export abstract class ScmProvider {
   /** Route every write of this provider through `gate`: the check and log row of the credential its token comes from. */
   gateWrites(gate: ScmWriteGate): this {
     this.writeGate = gate;
+    return this;
+  }
+
+  /**
+   * Route the read of the token's own account ({@link accountUrl}) through `gate`: that URL is outside the repository's
+   * API, so the credential's destination is checked for it too, and `gate` answers null when that refuses it.
+   */
+  gateAccount(gate: <T>(read: () => Promise<T>) => Promise<T | null>): this {
+    this.accountGate = gate;
     return this;
   }
 
@@ -346,7 +372,7 @@ export abstract class ScmProvider {
   /**
    * Create the run-summary comment on a pull request, or edit the existing one.
    * `marker` identifies Piwi's own comment; implementations must only ever edit
-   * a comment containing it. Returns true when something was posted.
+   * the comment {@link ownComment} picks. Returns true when something was posted.
    */
   async upsertPullRequestComment(_prNumber: number, _marker: string, _body: string): Promise<boolean> {
     return false;
@@ -361,13 +387,12 @@ export abstract class ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
-    /** A marker whose comment the post takes over when none carries `marker`: `body` then replaces it. */
-    adopt?: string,
+    target: ScmCommentTarget = {},
   ): Promise<ScmPostedComment | null> {
     try {
       return await this.write(
         { feature: 'scm-comment', subject: { type: 'pull-request', id: String(prNumber) } },
-        () => this.doPostPullRequestComment(prNumber, marker, body, adopt),
+        () => this.doPostPullRequestComment(prNumber, marker, body, target),
         (posted) => (posted ? null : 'The host did not accept the comment.'),
       );
     } catch {
@@ -380,9 +405,61 @@ export abstract class ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
-    _adopt?: string,
+    _target: ScmCommentTarget,
   ): Promise<ScmPostedComment | null> {
     return (await this.upsertPullRequestComment(prNumber, marker, body)) ? { id: null } : null;
+  }
+
+  /** The URL that names the account a token belongs to, or null when the host is not asked. */
+  get accountUrl(): string | null {
+    return null;
+  }
+
+  /**
+   * The account the token posts as, as a comment's `author` names it, or null when the host does not say. Throws when
+   * the host does not answer ({@link accountAnswer}).
+   */
+  protected async fetchOwnAccount(): Promise<string | null> {
+    return null;
+  }
+
+  /**
+   * The body of the host's answer about the token's account, or null when it refuses to name one. Throws on an answer
+   * that says nothing of the token (a rate limit, a server error).
+   */
+  protected async accountAnswer<T>(headers: Record<string, string>): Promise<T | null> {
+    const res = await fetch(this.accountUrl!, { headers, signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    if (res.status === 429 || res.status >= 500) throw new Error(`the account read failed (${res.status})`);
+    return res.ok ? ((await res.json()) as T) : null;
+  }
+
+  /**
+   * The id of the comment a post edits: among those that carry `marker`, else among those that carry `adopt`, one
+   * recorded as Piwi's, else the first the token's own account wrote; null when there is none. Anybody can write a
+   * marker in a comment, so one by another account, or by an author the host does not name, is never edited. Throws
+   * when the account could not be read: the comment may be Piwi's, and posting another would duplicate it.
+   */
+  protected async ownComment(
+    comments: readonly ScmListedComment[],
+    marker: string,
+    { adopt, recorded = [] }: ScmCommentTarget,
+  ): Promise<number | null> {
+    let account: Promise<string | null> | null = null;
+    const own = () => {
+      const read = () => this.fetchOwnAccount();
+      account ??= this.accountGate ? this.accountGate(read) : read();
+      return account;
+    };
+    for (const wanted of adopt ? [marker, adopt] : [marker]) {
+      const carrying = comments.filter((c) => c.body.includes(wanted));
+      const known = carrying.find((c) => recorded.includes(String(c.id)));
+      if (known) return known.id;
+      if (!carrying.some((c) => c.author !== null)) continue;
+      const self = await own();
+      const mine = self === null ? undefined : carrying.find((c) => c.author === self);
+      if (mine) return mine.id;
+    }
+    return null;
   }
 
   /** Attach a status to a commit. Returns true when it was accepted, false otherwise (the credential refused it included). */

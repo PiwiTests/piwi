@@ -20,6 +20,8 @@ import type {
   ScmPullRequest,
   ScmFileEdit,
   ScmCommitStatus,
+  ScmCommentTarget,
+  ScmListedComment,
   ScmPostedComment,
   CreatePullRequestInput,
 } from './ScmProvider';
@@ -532,17 +534,18 @@ export class BitbucketProvider extends ScmProvider {
     prNumber: number,
     marker: string,
     body: string,
-    adopt?: string,
+    target: ScmCommentTarget,
   ): Promise<ScmPostedComment | null> {
     if (!this.token || !Number.isSafeInteger(prNumber) || prNumber <= 0) return null;
     const hidden = bitbucketCommentMarker(marker);
     try {
-      // Only a comment carrying the marker (or the one to adopt) is ever edited, so a human comment is never overwritten.
-      let existingId = await this.findMarkedComment(prNumber, hidden);
-      if (existingId === null && adopt)
-        existingId = await this.findMarkedComment(prNumber, bitbucketCommentMarker(adopt));
       // Comments that could not all be read may hold Piwi's: posting another would duplicate it.
-      if (existingId === undefined) return null;
+      const listed = await this.listComments(prNumber);
+      if (!listed) return null;
+      const existingId = await this.ownComment(listed, hidden, {
+        ...target,
+        adopt: target.adopt && bitbucketCommentMarker(target.adopt),
+      });
       const comments = `${this.base}/pullrequests/${prNumber}/comments`;
       const res = await fetch(existingId != null ? `${comments}/${existingId}` : comments, {
         method: existingId != null ? 'PUT' : 'POST',
@@ -560,16 +563,16 @@ export class BitbucketProvider extends ScmProvider {
   }
 
   /**
-   * The id of the pull request's top-level comment that carries the marker,
-   * null when it has none, or undefined when its comments could not all be
+   * The pull request's top-level comments, or null when they could not all be
    * read (an error, or more than {@link MAX_COMMENT_PAGES} pages).
    */
-  private async findMarkedComment(prNumber: number, marker: string): Promise<number | null | undefined> {
+  private async listComments(prNumber: number): Promise<ScmListedComment[] | null> {
+    const listed: ScmListedComment[] = [];
     let url: string | null = `${this.base}/pullrequests/${prNumber}/comments?pagelen=${HOST_MAX_PAGE_SIZE}`;
     for (let page = 0; url; page++) {
-      if (page === MAX_COMMENT_PAGES) return undefined;
+      if (page === MAX_COMMENT_PAGES) return null;
       const res = await fetch(url, { headers: this.makeHeaders(), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      if (!res.ok) return undefined;
+      if (!res.ok) return null;
       const data = (await res.json()) as {
         values?: Array<{
           id?: unknown;
@@ -577,24 +580,28 @@ export class BitbucketProvider extends ScmProvider {
           inline?: unknown;
           parent?: unknown;
           content?: { raw?: unknown };
+          user?: { uuid?: string } | null;
         }>;
         next?: unknown;
       };
-      const mine = (data.values ?? []).find(
-        (c) =>
-          typeof c.id === 'number' &&
-          !c.deleted &&
-          !c.inline &&
-          !c.parent &&
-          typeof c.content?.raw === 'string' &&
-          c.content.raw.includes(marker),
-      );
-      if (mine) return mine.id as number;
-      if (data.next === undefined || data.next === null) return null;
+      for (const c of data.values ?? []) {
+        if (typeof c.id !== 'number' || c.deleted || c.inline || c.parent || typeof c.content?.raw !== 'string')
+          continue;
+        listed.push({ id: c.id, body: c.content.raw, author: c.user?.uuid ?? null });
+      }
+      if (data.next === undefined || data.next === null) break;
       url = this.ownApiUrl(data.next);
-      if (!url) return undefined;
+      if (!url) return null;
     }
-    return null;
+    return listed;
+  }
+
+  override get accountUrl(): string {
+    return 'https://api.bitbucket.org/2.0/user';
+  }
+
+  protected override async fetchOwnAccount(): Promise<string | null> {
+    return (await this.accountAnswer<{ uuid?: string }>(this.makeHeaders()))?.uuid ?? null;
   }
 
   /** A link the API answered with, when it stays in this repository's API; the token follows no other. */

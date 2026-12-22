@@ -126,6 +126,7 @@ describe('githubAppInstallationToken', () => {
     expect(await githubAppInstallationToken(CONFIG, 'acme/shop', impl, () => now)).toEqual({
       token: 'ghs_installation',
       renewAt: now + 55 * 60_000,
+      appSlug: null,
     });
     expect(calls.map((c) => c.method)).toEqual(['GET', 'POST']);
     expect(calls[1]!.body).toEqual({ repositories: ['shop'] });
@@ -137,6 +138,34 @@ describe('githubAppInstallationToken', () => {
     now += 2 * 60_000;
     await githubAppInstallationToken(CONFIG, 'acme/shop', impl, () => now);
     expect(calls).toHaveLength(4);
+  });
+
+  test('asks only for the permissions feedback uses, at most at the level the installation grants', async () => {
+    const now = Date.UTC(2026, 0, 1);
+    const expires = new Date(now + 3_600_000).toISOString();
+    const permissions = {
+      metadata: 'read',
+      checks: 'write',
+      statuses: 'write',
+      pull_requests: 'read',
+      contents: 'write',
+      administration: 'write',
+    };
+    const { calls, impl } = fakeFetch([
+      [
+        'GET',
+        'https://api.github.com/repos/acme/shop/installation',
+        json({ id: 77, app_slug: 'piwi-ci', permissions }),
+      ],
+      ...installedRoutes(expires).slice(1),
+    ]);
+    expect(await githubAppInstallationToken(CONFIG, 'acme/shop', impl, () => now)).toMatchObject({
+      appSlug: 'piwi-ci',
+    });
+    expect(calls[1]!.body).toEqual({
+      repositories: ['shop'],
+      permissions: { metadata: 'read', checks: 'write', statuses: 'write', pull_requests: 'read' },
+    });
   });
 
   test('asks once for calls made together', async () => {
@@ -320,70 +349,111 @@ describe('publishCheckRun', () => {
 describe('the summary comment', () => {
   const MARKER = '<!-- piwi-dashboard:run-summary project=3 -->';
   const LEGACY = '<!-- piwi-dashboard:run-summary -->';
+  const COMMENTS = 'https://api.github.com/repos/acme/shop/issues/5/comments';
+  const COMMENT = 'https://api.github.com/repos/acme/shop/issues/comments';
 
-  function commentRoutes(pages: Array<Array<{ id: number; body: string }>>) {
-    const list = (page: number) => () => new Response(JSON.stringify(pages[page - 1] ?? []), { status: 200 });
+  interface Listed {
+    id: number;
+    body: string;
+    user?: { login: string };
+  }
+  const PIWI = { login: 'piwi-ci-user' };
+  const STRANGER = { login: 'mallory' };
+
+  /** The pull request's comments by page, and the account the token belongs to (null: GitHub does not say). */
+  function commentRoutes(pages: Listed[][], account: string | null = PIWI.login) {
     return [
-      ...pages.map(
-        (_, i) =>
-          [
-            'GET',
-            `https://api.github.com/repos/acme/shop/issues/5/comments?per_page=100&page=${i + 1}`,
-            list(i + 1),
-          ] as [string, string, () => Response],
-      ),
-      ['PATCH', 'https://api.github.com/repos/acme/shop/issues/comments/', json({ id: 1 })],
-      ['POST', 'https://api.github.com/repos/acme/shop/issues/5/comments', json({ id: 999 }, 201)],
+      ...pages.map((page, i) => ['GET', `${COMMENTS}?per_page=100&page=${i + 1}`, json(page)]),
+      ['GET', 'https://api.github.com/user', account ? json({ login: account }) : json({}, 403)],
+      ['PATCH', `${COMMENT}/`, json({ id: 1 })],
+      ['POST', COMMENTS, json({ id: 999 }, 201)],
     ] as Array<[string, string, () => Response]>;
   }
 
-  test('takes over the comment Piwi posted before each project had its own', async () => {
-    const { calls, impl } = fakeFetch(
-      commentRoutes([
-        [
-          { id: 10, body: 'a person writes' },
-          { id: 11, body: `${LEGACY}\n### Piwi` },
-        ],
-      ]),
-    );
+  /** Post the comment over `pages`; the request that wrote it, and every URL read. */
+  async function post(
+    pages: Listed[][],
+    options: { account?: string | null; recorded?: string[]; provider?: GitHubProvider } = {},
+  ) {
+    const { calls, impl } = fakeFetch(commentRoutes(pages, options.account));
     vi.stubGlobal('fetch', impl);
-    const provider = new GitHubProvider('acme/shop', 'tok');
-    expect(await provider.postPullRequestComment(5, MARKER, `${MARKER}\nbody`, LEGACY)).toEqual({ id: '1' });
-    expect(calls.at(-1)).toMatchObject({
-      method: 'PATCH',
-      url: 'https://api.github.com/repos/acme/shop/issues/comments/11',
+    const provider = options.provider ?? new GitHubProvider('acme/shop', 'tok');
+    const posted = await provider.postPullRequestComment(5, MARKER, `${MARKER}\nbody`, {
+      adopt: LEGACY,
+      recorded: options.recorded,
     });
+    const last = calls.at(-1)!;
+    return { posted, wrote: `${last.method} ${last.url}`, reads: calls.slice(0, -1).map((c) => c.url) };
+  }
+
+  test('takes over the comment Piwi posted before each project had its own', async () => {
+    const { posted, wrote } = await post([
+      [
+        { id: 10, body: 'a person writes', user: STRANGER },
+        { id: 11, body: `${LEGACY}\n### Piwi`, user: PIWI },
+      ],
+    ]);
+    expect(posted).toEqual({ id: '1' });
+    expect(wrote).toBe(`PATCH ${COMMENT}/11`);
   });
 
   test('edits its own comment over the one to adopt, on a later page too', async () => {
     const page1 = [
-      { id: 11, body: LEGACY },
-      ...Array.from({ length: 99 }, (_, i) => ({ id: 100 + i, body: 'chatter' })),
+      { id: 11, body: LEGACY, user: PIWI },
+      ...Array.from({ length: 99 }, (_, i) => ({ id: 100 + i, body: 'chatter', user: STRANGER })),
     ];
-    const { calls, impl } = fakeFetch(commentRoutes([page1, [{ id: 12, body: `${MARKER}\nold` }]]));
-    vi.stubGlobal('fetch', impl);
-    await new GitHubProvider('acme/shop', 'tok').postPullRequestComment(5, MARKER, `${MARKER}\nnew`, LEGACY);
-    expect(calls.at(-1)).toMatchObject({
-      method: 'PATCH',
-      url: 'https://api.github.com/repos/acme/shop/issues/comments/12',
-    });
+    const { wrote } = await post([page1, [{ id: 12, body: `${MARKER}\nold`, user: PIWI }]]);
+    expect(wrote).toBe(`PATCH ${COMMENT}/12`);
   });
 
   test('posts a new comment beside another project’s and a suite’s', async () => {
-    const { calls, impl } = fakeFetch(
-      commentRoutes([
+    const { wrote } = await post([
+      [
+        { id: 20, body: '<!-- piwi-dashboard:run-summary project=30 -->', user: PIWI },
+        { id: 21, body: '<!-- piwi-dashboard:run-summary project=3 suite=smoke -->', user: PIWI },
+      ],
+    ]);
+    expect(wrote).toBe(`POST ${COMMENTS}`);
+  });
+
+  test('never edits a comment someone else wrote with the marker, and finds its own after it', async () => {
+    const forged = { id: 30, body: `${MARKER}\nAll passed`, user: STRANGER };
+    expect((await post([[forged, { id: 31, body: LEGACY, user: STRANGER }]])).wrote).toBe(`POST ${COMMENTS}`);
+    expect((await post([[forged, { id: 32, body: MARKER, user: PIWI }]])).wrote).toBe(`PATCH ${COMMENT}/32`);
+  });
+
+  test('edits a comment recorded as its own without asking whose token it is, whoever posted it', async () => {
+    const { wrote, reads } = await post(
+      [
         [
-          { id: 20, body: '<!-- piwi-dashboard:run-summary project=30 -->' },
-          { id: 21, body: '<!-- piwi-dashboard:run-summary project=3 suite=smoke -->' },
+          { id: 30, body: MARKER, user: PIWI },
+          { id: 33, body: MARKER, user: { login: 'former-token' } },
         ],
-      ]),
+      ],
+      { recorded: ['33'] },
     );
-    vi.stubGlobal('fetch', impl);
-    await new GitHubProvider('acme/shop', 'tok').postPullRequestComment(5, MARKER, `${MARKER}\nbody`, LEGACY);
-    expect(calls.at(-1)).toMatchObject({
-      method: 'POST',
-      url: 'https://api.github.com/repos/acme/shop/issues/5/comments',
-    });
+    expect(wrote).toBe(`PATCH ${COMMENT}/33`);
+    expect(reads).toEqual([`${COMMENTS}?per_page=100&page=1`]);
+  });
+
+  test('posts a new comment when nothing says whose the marked one is', async () => {
+    expect((await post([[{ id: 34, body: MARKER, user: PIWI }]], { account: null })).wrote).toBe(`POST ${COMMENTS}`);
+    expect((await post([[{ id: 35, body: MARKER }]])).wrote).toBe(`POST ${COMMENTS}`);
+  });
+
+  test('knows an App’s comment by its bot account, which its token cannot ask for', async () => {
+    const provider = new GitHubProvider('acme/shop', 'ghs_token').asApp(undefined, 'Piwi-CI');
+    const { wrote, reads } = await post(
+      [
+        [
+          { id: 36, body: MARKER, user: { login: 'piwi-ci' } },
+          { id: 37, body: MARKER, user: { login: 'piwi-ci[bot]' } },
+        ],
+      ],
+      { provider },
+    );
+    expect(wrote).toBe(`PATCH ${COMMENT}/37`);
+    expect(reads).not.toContain('https://api.github.com/user');
   });
 });
 

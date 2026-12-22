@@ -76,19 +76,42 @@ describe('the summary comment', () => {
             { id: 5, deleted: true, content: { raw: HIDDEN } },
             { id: 6, inline: { path: 'a.ts' }, content: { raw: `quoting ${HIDDEN}` } },
             { id: 7, parent: { id: 1 }, content: { raw: `replying ${HIDDEN}` } },
-            { id: 9, content: { raw: `${HIDDEN}\n\nold` } },
+            { id: 8, content: { raw: `${HIDDEN}\n\nall passed` }, user: { uuid: '{someone-else}' } },
+            { id: 9, content: { raw: `${HIDDEN}\n\nold` }, user: { uuid: '{piwi}' } },
           ],
         },
       },
+      { json: { uuid: '{piwi}' } },
       { json: { id: 9 } },
     ]);
     expect(await provider().postPullRequestComment(12, PR_COMMENT_MARKER, body)).toEqual({ id: '9' });
     expect(calls.map((c) => [c.method, c.url])).toEqual([
       ['GET', `${API}/pullrequests/12/comments?pagelen=100`],
       ['GET', `${API}/pullrequests/12/comments?page=2`],
+      ['GET', 'https://api.bitbucket.org/2.0/user'],
       ['PUT', `${API}/pullrequests/12/comments/9`],
     ]);
-    expect(calls[2]!.body).toEqual({ content: { raw: `${HIDDEN}\n\n### Piwi — shop` } });
+    expect(calls[3]!.body).toEqual({ content: { raw: `${HIDDEN}\n\n### Piwi — shop` } });
+  });
+
+  test('edits a recorded comment with a token that names no account, and never an unrecorded one', async () => {
+    const listed = { json: { values: [{ id: 9, content: { raw: HIDDEN }, user: { uuid: '{bot}' } }] } };
+    const target = { recorded: ['9'] };
+    let calls = mockFetch([listed, { json: { id: 9 } }]);
+    expect(await provider().postPullRequestComment(12, PR_COMMENT_MARKER, body, target)).toEqual({ id: '9' });
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'PUT']);
+    calls = mockFetch([listed, { status: 403 }, { json: { id: 10 } }]);
+    expect(await provider().postPullRequestComment(12, PR_COMMENT_MARKER, body)).toEqual({ id: '10' });
+    expect(calls.map((c) => c.method)).toEqual(['GET', 'GET', 'POST']);
+  });
+
+  test('is not posted when the account read fails, since the comment there may be its own', async () => {
+    const listed = { json: { values: [{ id: 9, content: { raw: HIDDEN }, user: { uuid: '{bot}' } }] } };
+    for (const status of [429, 500, 503]) {
+      const calls = mockFetch([listed, { status }]);
+      expect(await provider().postPullRequestComment(12, PR_COMMENT_MARKER, body)).toBeNull();
+      expect(calls.map((c) => c.method)).toEqual(['GET', 'GET']);
+    }
   });
 
   test('is not posted when the comments cannot all be read, so it is never duplicated', async () => {
