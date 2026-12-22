@@ -69,6 +69,7 @@ jobs:
       guides: ${{ steps.filter.outputs.guides == 'true' || steps.filter.outputs.ci == 'true' }}
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || steps.filter.outputs.ci == 'true' }}
       nitro: ${{ steps.filter.outputs.nitro == 'true' || steps.filter.outputs.ci == 'true' }}
+      turbo: ${{ steps.filter.outputs.turbo == 'true' || steps.filter.outputs.ci == 'true' }}
       container: ${{ steps.filter.outputs.app == 'true' || steps.filter.outputs.container == 'true' || steps.filter.outputs.ci == 'true' }}
       e2e_matrix: ${{ steps.matrices.outputs.e2e }}
       timings_matrix: ${{ steps.matrices.outputs.timings }}
@@ -264,6 +265,9 @@ jobs:
               - 'packages/reporter/src/internal/probe/**'
               - 'package.json'
               - 'package-lock.json'
+            turbo:
+              - 'packages/turbo/**'
+              - 'scripts/playwright-floor.mjs'
             # The packages the smoke test installs, what they bundle from the repository's own, and their dependencies.
             smoke:
               - 'packages/server/**'
@@ -856,6 +860,41 @@ jobs:
       - name: Test the showcase's cut
         working-directory: apps/showcase
         run: npm run showcase:test
+
+  # The `packages` job runs turbo on the locked Playwright; this one runs its compatibility suite on the other versions
+  # `TESTED_VERSIONS` promises, whose internals the experimental hooks wrap.
+  turbo:
+    name: Turbo (other tested Playwrights)
+    needs: changes
+    if: needs.changes.outputs.turbo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Test turbo on each version
+        run: |
+          locked=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+          failed=''
+          for version in $(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' packages/turbo/src/versions.ts); do
+            if [ "$version" = "$locked" ]; then continue; fi
+            echo "::group::Playwright $version"
+            node scripts/playwright-floor.mjs --install "$version"
+            npx playwright install chromium --with-deps
+            npm run turbo:test:e2e --workspace @piwitests/turbo || failed="$failed $version"
+            echo '::endgroup::'
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::turbo fails on Playwright$failed"
+            exit 1
+          fi
 
   # Piwi Runner: the shared layer's tests (it loads under the dashboard's server rendering and the window's single-page
   # build), the host's and the window's tests, both builds, and the built window in French and German. The shell's
@@ -1518,7 +1557,7 @@ jobs:
   ci-result:
     name: CI result
     if: ${{ always() }}
-    needs: [versions, changes, build, lint, app-unit, app-coverage, reporter, reporter-floor, reporter-latest, packages, e2e, measure, package-smoke, demo, aspnet, nitro, container, docs, guides, extension, vscode, jetbrains, desktop, runner, perf-base, perf, timings-file, shard-timings]
+    needs: [versions, changes, build, lint, app-unit, app-coverage, reporter, reporter-floor, reporter-latest, packages, turbo, e2e, measure, package-smoke, demo, aspnet, nitro, container, docs, guides, extension, vscode, jetbrains, desktop, runner, perf-base, perf, timings-file, shard-timings]
     runs-on: ubuntu-latest
     timeout-minutes: 2
 
