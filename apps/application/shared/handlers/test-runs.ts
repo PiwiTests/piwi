@@ -33,6 +33,7 @@ import {
 import { fetchAndFormatSuites, splitSuitePath } from '../utils/suites';
 import { isErrorRequestStatus, storedRequestRoute } from '../utils/route';
 import { percentile } from '../utils/stats';
+import { readerCiActionsSettings } from '../ci-actions';
 import { withAttemptHistory } from '../utils/test-counts';
 import { computeWastedMs, DEFAULT_WASTED_WAIT_PATTERNS } from '../utils/wasted-waits';
 import type { TestStepEvent } from '../types';
@@ -403,7 +404,12 @@ export async function getTestRun(
   let projectPublic;
   if (project) {
     const { scmToken: _scmToken, ciServerToken: _ciServerToken, ...projectRest } = project;
-    projectPublic = { ...projectRest, latestRunId, latestRunStatus };
+    projectPublic = {
+      ...projectRest,
+      ciRerun: readerCiActionsSettings(projectRest.ciRerun),
+      latestRunId,
+      latestRunStatus,
+    };
   }
 
   // Nearest timeline marker before this run's start, scoped to the run's

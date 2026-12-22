@@ -8,7 +8,7 @@
 
 import { OLDEST_WIRE_VERSION, WIRE_VERSION } from '@piwitests/core/wire-version';
 import { mergeTestCases } from '#shared/handlers/test-case-merge';
-import { resolveCiActionsSettings } from '#shared/ci-actions';
+import { readerCiActionsSettings, resolveCiActionsSettings } from '#shared/ci-actions';
 import { parseCiDispatchRequest, parseCiDispatchSource } from '#shared/ci-dispatch-request';
 import { findCiDispatch, listCiDispatches } from '#shared/handlers/ci-dispatches';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -1181,7 +1181,7 @@ const routes: RouteEntry[] = [
           ciServerToken: _ciServerToken,
           ...rest
         } = p as { scmToken?: string | null; ciServerToken?: string | null } & typeof p;
-        return rest;
+        return { ...rest, ciRerun: readerCiActionsSettings(rest.ciRerun) };
       });
       return { items };
     },
@@ -1247,7 +1247,12 @@ const routes: RouteEntry[] = [
         ciServerToken: _ciServerToken,
         ...rest
       } = project as { scmToken?: string | null; ciServerToken?: string | null } & typeof project;
-      return { ...rest, ciServerInstanceUrl: null, ciServerInstanceAllowedInputs: null };
+      return {
+        ...rest,
+        ciRerun: demoCan(ctx, 'project:manage', +m[1]!) ? rest.ciRerun : readerCiActionsSettings(rest.ciRerun),
+        ciServerInstanceUrl: null,
+        ciServerInstanceAllowedInputs: null,
+      };
     },
   },
   {
