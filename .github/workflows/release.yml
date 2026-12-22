@@ -10,9 +10,11 @@ name: Release
 #   default GITHUB_TOKEN would start no workflow.
 # - Run on demand against a tag: publishes the targets ticked, for a release whose publication failed or never ran.
 # - Pull request that changes a release workflow: builds and packs every target, and publishes nothing.
+# - Every night: the same dry run on `main`, so what breaks the installers' packaging, which nothing else runs, shows
+#   before a tag does. It leaves out the image, which edge.yml builds from every push.
 #
-# Each target receives only the secrets it names, and only for a release tag: a pull request's dry run, and a run
-# against a branch, get none. The publishing jobs of a tag run in the `release` environment.
+# Each target receives only the secrets it names, and only for a release tag: a dry run, and a run against a branch,
+# get none. The publishing jobs of a tag run in the `release` environment.
 on:
   push:
     tags: ['v*']
@@ -20,6 +22,8 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/workflows/reusable-publish-*.yml'
+  schedule:
+    - cron: '7 2 * * *'
   workflow_dispatch:
     inputs:
       npm:
@@ -121,7 +125,7 @@ jobs:
 
   container:
     name: Container image
-    if: github.event_name != 'workflow_dispatch' || inputs.container
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.container)
     permissions:
       contents: read
       packages: write

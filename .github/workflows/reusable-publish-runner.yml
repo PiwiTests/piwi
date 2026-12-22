@@ -92,6 +92,9 @@ jobs:
         with:
           workspaces: apps/desktop/src-tauri
           key: runner
+          # For the next push of a pull request. Nothing reads a cache a tag saves, and `main`'s would crowd the
+          # repository's 10 GB.
+          save-if: ${{ github.event_name == 'pull_request' }}
 
       - name: Install desktop tooling
         working-directory: apps/desktop

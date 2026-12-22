@@ -19,7 +19,7 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 | `workflows/pr-lint.yml`                    | pull requests                                | `commitlint` (every commit), `title` (the PR title) and `actionlint`                                                |
 | `workflows/docs.yml`                       | pushes to `main` that change them, on demand | builds the docs and the demo and deploys them to GitHub Pages                                                       |
 | `workflows/release-please.yml`             | pushes to `main`                             | the release PR, and the tag once it merges; the previous release stays GitHub's latest                              |
-| `workflows/release.yml`                    | release tags, on demand, PRs                 | every publication, through the `reusable-publish-*.yml` below; a PR run publishes none                              |
+| `workflows/release.yml`                    | release tags, every night, on demand, PRs    | every publication, through the `reusable-publish-*.yml` below; off a tag, a dry run that publishes none             |
 | `workflows/reusable-publish-npm.yml`       | called by `release.yml`, twice               | the npm packages: the server from the shared build, the others without waiting for it                               |
 | `workflows/reusable-publish-container.yml` | called by `release.yml`, `edge.yml`          | the multi-arch server image (see [The container image](#the-container-image))                                       |
 | `workflows/reusable-publish-nuget.yml`     | called by `release.yml`                      | the instrumentation NuGet packages                                                                                  |
@@ -114,8 +114,10 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 
 ## The result of a release
 
-- The `result` job of `release.yml` runs `scripts/release-result.mjs` once every target has ended, in a pull request's
-  dry run too. It reads the run's jobs and, on a tag, the files of the GitHub release, and lists in the job summary each
+- `release.yml` also runs every night on `main`, without publishing, so a change that breaks the packaging of an
+  installer shows before the tag that would ship it.
+- The `result` job of `release.yml` runs `scripts/release-result.mjs` once every target has ended, in a dry run too. It
+  reads the run's jobs and, on a tag, the files of the GitHub release, and lists in the job summary each
   store whose step failed, each job GitHub found no machine for, and each installer of
   `apps/application/shared/app-downloads.mjs` the release lacks. Any of them fails it.
 - A store skipped because its secrets are not set is named without failing.
