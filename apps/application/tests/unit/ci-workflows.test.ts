@@ -43,3 +43,20 @@ describe('CI result', () => {
     },
   );
 });
+
+describe('the reporter suite', () => {
+  // Its flake-run and build-output specs load the built reporter, its shard timings specs the built shards, and each
+  // fails without them.
+  test('runs after both builds, in every job that runs it', () => {
+    const suites = workflowJobs().flatMap((job) => {
+      const commands = jobSteps(job).map(stepCommands);
+      const at = commands.findIndex((run) => /npm run reporter:test(:coverage)?$/m.test(run));
+      return at < 0 ? [] : [{ job: job.at, before: commands.slice(0, at).join('\n') }];
+    });
+    expect(suites.length).toBeGreaterThan(3);
+    for (const { job, before } of suites) {
+      expect(before, job).toContain('npm run shards:build');
+      expect(before, job).toContain('npm run reporter:build');
+    }
+  });
+});
