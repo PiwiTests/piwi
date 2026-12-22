@@ -642,14 +642,19 @@ Run the suite once in the [Runs window](/features/desktop-runs-window#without-th
 live, the run's timeline and each worker's CPU and memory, in a project that installs nothing of Piwi. The window and
 its server are `@piwitests/server`'s. The command loads it from the project, and when the project does not install
 it, asks in a terminal before fetching it with `npx` at the reporter's version; outside a terminal it prints that
-command and exits with `1`. It runs `playwright test` once, with every other argument passed through, on a copy of
+command and exits with `2`. It runs `playwright test` once, with every other argument passed through, on a copy of
 the config written beside it for the length of the command. The copy loads the reporter and its capture fixtures by
 path, so nothing goes in `package.json`. The window is an app window of the project's Playwright Chromium (install it
-with `npx playwright install chromium`); it stays open after the run until you close it or press Ctrl+C. While the
-[desktop app](/features/desktop) runs, the run goes to the app instead: its Runs window opens as the run begins, the
-results go where the reporter sends them (the app, unless the project names another server or turns the desktop app
-off), and the command starts no server and no window of its own. A run under CI, with `PIWI_EDITOR=off`, Playwright's
-Inspector, `--debug` or `--ui` keeps a window of its own, as a run the reporter would not hand to the app.
+with `npx playwright install chromium`), and needs a display: on a machine without one, run the command under
+`xvfb-run`. It stays open after the run until you close it or press Ctrl+C. When nobody attends the command, under CI
+or with its output going to a file or another program, no failure waits and the window closes with the run;
+`PIWI_EDITOR=on` attends it outside CI.
+
+While the [desktop app](/features/desktop) runs, the run goes to the app instead: its Runs window opens as the run
+begins, the results go where the reporter sends them (the app, unless the project names another server or turns the
+desktop app off), and the command starts no server and no window of its own. A run the reporter would not hand to the
+app keeps a window of its own: under CI, with `PIWI_EDITOR=off`, Playwright's Inspector, `--debug` or `--ui`, or when
+another program started it with a run channel of its own.
 
 ```bash
 npx @piwitests/reporter runs --project chromium
@@ -661,8 +666,12 @@ npx @piwitests/reporter runs --project chromium
 | `--no-desktop` | Open a window of its own even while the desktop app runs |
 | `-h`, `--help` | Show help |
 
-**Exit codes:** the run's own exit code · `1` the server is not installed and no terminal could ask, or the server,
-the window or Playwright did not start.
+Ctrl+C and a termination signal end the run, its window and its server, and the prompt returns once they have. A
+command killed outright leaves no server either.
+
+**Exit codes:** the run's own exit code (`1` when tests failed) · `2` nothing ran: the server is not installed and no
+terminal could ask, or the server, the window or Playwright did not start · `130` Ctrl+C before the run, or 128 plus
+the number of another signal.
 
 ## Related
 

@@ -11,6 +11,9 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import * as readline from 'node:readline';
+import { wantsHelp } from '../internal/support/cli-args.js';
+import { errorMessage } from '../internal/support/errors.js';
+import { waitForChild } from '../internal/support/playwright-spawn.js';
 import { findTemplatesDir, readTemplatesVersion } from './skills.js';
 
 /** The version of `@piwitests/server/runs`'s API this command calls. */
@@ -29,9 +32,11 @@ Usage:
 Runs \`playwright test\` once on a copy of the config that loads the Piwi
 reporter, and opens the Runs window: every worker live, the run's timeline and
 each worker's CPU and memory. The window stays open after the run until you
-close it. Nothing is written to package.json; the copy is removed as the
-command ends. While the Piwi desktop app runs, the run shows in the app's own
-Runs window instead, which opens as the run begins.
+close it; under CI, or with the output going to a file or another program, it
+closes with the run (PIWI_EDITOR=on keeps it open outside CI). Nothing is
+written to package.json; the copy is removed as the command ends. While the
+Piwi desktop app runs, the run shows in the app's own Runs window instead,
+which opens as the run begins.
 
 The window is @piwitests/server's. When the project does not install it, the
 command fetches it with npx after asking (in a terminal), or prints the npx
@@ -41,7 +46,14 @@ Options:
   -c, --config <file>  The Playwright config, or its folder (default: playwright.config.* here)
   --no-desktop         Open a window of its own even while the desktop app runs
   -h, --help           Show this help
+
+Exit codes: the run's own; 2 when the command ran nothing (the server is not
+installed, or the server, the window or Playwright did not start); 130 when
+Ctrl+C ends it before the run.
 `.trim();
+
+/** The exit code of a command that ran no suite, apart from the 1 of a run whose tests failed. */
+const RAN_NOTHING = 2;
 
 /** The part of `@piwitests/server/runs` this command calls, at `RUNS_API`. */
 export interface RunsModule {
@@ -116,12 +128,14 @@ export function npxScript(
   return candidates.find((file): file is string => !!file && exists(file)) ?? null;
 }
 
+/** The answer to a yes or no question, yes by default; no when the question is left with Ctrl+C or Ctrl+D. */
 function ask(question: string): Promise<boolean> {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
   return new Promise((resolve) => {
+    rl.once('close', () => resolve(false));
     rl.question(question, (answer) => {
-      rl.close();
       resolve(/^(y|yes)?$/i.test(answer.trim()));
+      rl.close();
     });
   });
 }
@@ -134,18 +148,13 @@ function runNpx(args: string[]): Promise<number> | null {
       ? null
       : ['npx', args];
   if (!command) return null;
-  return new Promise((resolve) => {
-    const child = spawn(command[0], command[1], { stdio: 'inherit' });
-    child.on('error', (error) => {
-      console.error(`piwi runs: npx did not start: ${error.message}`);
-      resolve(1);
-    });
-    child.on('exit', (code, signal) => resolve(code ?? (signal ? 1 : 0)));
-  });
+  return waitForChild(spawn(command[0], command[1], { stdio: 'inherit' }), (error) =>
+    console.error(`piwi runs: npx did not start: ${error.message}`),
+  );
 }
 
 export async function runRuns(argv: string[]): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return 0;
   }
@@ -155,22 +164,27 @@ export async function runRuns(argv: string[]): Promise<number> {
     console.error(
       `piwi runs: the reporter's entry file is missing (${reporter.entry}): install @piwitests/reporter again`,
     );
-    return 1;
+    return RAN_NOTHING;
   }
 
-  const module = loadRunsModule(cwd);
-  if (module) return module.runs({ cwd, args: argv, reporter: reporter.entry });
+  try {
+    const module = loadRunsModule(cwd);
+    if (module) return await module.runs({ cwd, args: argv, reporter: reporter.entry });
+  } catch (error) {
+    console.error(`piwi runs: ${errorMessage(error)}`);
+    return RAN_NOTHING;
+  }
 
   const npxArgs = npxRunsArgs(reporter.version, reporter.entry, argv);
   const command = ['npx', ...npxArgs].map((word) => shown(word)).join(' ');
   console.log(`The Runs window is in ${RUNS_PACKAGE}, which this project does not install.`);
   if (!process.stdin.isTTY || !process.stdout.isTTY) {
     console.log(`Fetch it and open the window with:\n\n  ${command}\n`);
-    return 1;
+    return RAN_NOTHING;
   }
-  if (!(await ask(`Fetch it with npx and open the window? (${command}) [Y/n] `))) return 1;
+  if (!(await ask(`Fetch it with npx and open the window? (${command}) [Y/n] `))) return RAN_NOTHING;
   const ran = runNpx(npxArgs);
   if (ran) return ran;
   console.log(`npx is not beside this Node: open the window with\n\n  ${command}\n`);
-  return 1;
+  return RAN_NOTHING;
 }
