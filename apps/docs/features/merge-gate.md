@@ -112,9 +112,10 @@ judged. Any other reader of the project gets the verdict only: nothing is stored
   set, since the status links the run. An inconclusive verdict posts nothing, and neither does a policy of warn-only
   flags alone (`--max-uncovered-changes`, `--min-patch-coverage`), which checks nothing a status could pass.
 - **Overrides and escapes.** Every ten minutes Piwi asks the host what became of the pull requests a gate failed on.
-  One merged while its last evaluation still failed counts as an override; one fixed first, or closed, does not. When
-  a cluster that evaluation caught as a new regression fails again on an eligible default-branch run within 30 days
-  of the merge, the override also counts as an escape past the gate.
+  One merged while its last evaluation still failed counts as an override; one fixed first, or closed, does not. An
+  evaluation of warn-only rules alone is passed over: the one before it decides. When a cluster that evaluation caught
+  as a new regression fails again on an eligible default-branch run within 30 days of the merge, the override also
+  counts as an escape past the gate.
 
 The pull-request comment reports a run's failures; it never blocks a merge. The gate does.
 

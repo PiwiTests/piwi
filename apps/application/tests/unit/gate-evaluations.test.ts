@@ -123,14 +123,14 @@ async function insertRun(seed: RunSeed = {}): Promise<number> {
 async function evaluate(
   runId: number,
   result: typeof FAILED | typeof PASSED | typeof INCONCLUSIVE,
-  opts: { clusterIds?: number[]; at?: Date } = {},
+  opts: { clusterIds?: number[]; at?: Date; policy?: Record<string, unknown> } = {},
 ) {
   const [run] = await db.select().from(schema.testRuns).where(eq(schema.testRuns.id, runId));
   return recordGateEvaluation(db as never, {
     projectId: 1,
     runId,
     runMetadata: run!.metadata,
-    policy: { maxNewRegressions: 0 },
+    policy: opts.policy ?? { maxNewRegressions: 0 },
     result,
     source: 'cli',
     clusterIds: opts.clusterIds ?? [],
@@ -388,6 +388,18 @@ describe('the pull-request state sweep', () => {
 
     expect(await refreshGatePullRequests(db as never, { now })).toMatchObject({ merged: 1, overrides: 0 });
     expect((await gateOutcomes()).map((o) => o.outcome)).toEqual(['suggested']);
+  });
+
+  test('an evaluation of warn-only rules alone does not hide the failed one before it', async () => {
+    const run = await insertRun({ prNumber: 19 });
+    const failed = await evaluate(run, FAILED);
+    const later = (hours: number) => new Date(T0 + (1 + hours) * HOUR);
+    await evaluate(run, PASSED, { at: later(1), policy: { requireTags: [], maxUncoveredChanges: 0 } });
+    await evaluate(run, PASSED, { at: later(2), policy: { minPatchCoverage: 80, failOnFlaky: false } });
+    scm.prs[19] = { state: 'merged', updatedAt: new Date(T0 + 50 * HOUR).toISOString() };
+
+    expect(await refreshGatePullRequests(db as never, { now })).toMatchObject({ merged: 1, overrides: 1 });
+    expect(await evaluationRow(failed.id)).toMatchObject({ overridden: true });
   });
 
   test('an inconclusive last evaluation, on an incident run, is no override', async () => {

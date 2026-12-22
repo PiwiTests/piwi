@@ -5,8 +5,9 @@
  * evaluations that are not settled yet. A pull request merged while its last
  * evaluation before the merge failed is an override: that evaluation records
  * the `gate` hand-back as `rejected`. One merged after a later passing or
- * inconclusive evaluation, or closed, records nothing. An open one is looked at
- * again on a later pass.
+ * inconclusive evaluation, or closed, records nothing. An evaluation of
+ * warn-only rules alone decides nothing, so it is passed over. An open pull
+ * request is looked at again on a later pass.
  *
  * `detectGateEscapes` then reads, for each override of the last
  * `ESCAPE_WINDOW_DAYS`, the eligible default-branch runs started after the
@@ -27,6 +28,7 @@ import { normalizeGitUrl } from './scm/git-url';
 import { resolveDefaultBranch } from './scm/default-branch';
 import { eligibleRunSql } from '#shared/run-eligibility';
 import { DAY_MS } from '#shared/handlers/analytics/common';
+import { isEmptyPolicy, type GatePolicy } from '@piwitests/core/gate';
 import type { GateOutcomeDetails } from '#shared/handback-outcomes';
 import type { RunMetadata } from './run-json-types';
 import type { DbClient } from '../database';
@@ -140,12 +142,12 @@ export async function refreshGatePullRequests(db: DbClient, opts: SweepOptions =
       if (state !== 'merged') continue;
 
       // The last evaluation before the merge decides: a later passing one means the PR was fixed first.
-      const [last] = await db
+      const evaluations = await db
         .select()
         .from(t)
         .where(and(samePr, lte(t.evaluatedAt, settledAt)))
-        .orderBy(desc(t.evaluatedAt), desc(t.id))
-        .limit(1);
+        .orderBy(desc(t.evaluatedAt), desc(t.id));
+      const last = evaluations.find((evaluation) => !isEmptyPolicy(evaluation.policy as GatePolicy));
       if (last?.verdict !== 'failed') continue;
       await db.update(t).set({ overridden: true }).where(eq(t.id, last.id));
       await recordOutcome(db, {
