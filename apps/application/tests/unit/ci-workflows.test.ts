@@ -1,10 +1,27 @@
 import { describe, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { jobKey, jobSteps, stepCommands, workflowJobs } from './ci-workflow-files';
+import { readFileSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { blocks, jobKey, jobSteps, stepCommands, workflowJobs, workflowText } from './ci-workflow-files';
 
 /** What `ci.yml` and the workflows beside it must hold for a check to mean what it says. */
 const ciJobs = workflowJobs('ci.yml');
 const ciResult = ciJobs.find((job) => jobKey(job) === 'ci-result')!;
+
+const REPOSITORY = fileURLToPath(new URL('../../../../', import.meta.url));
+const manifest = (directory: string) =>
+  JSON.parse(readFileSync(`${REPOSITORY}${directory}/package.json`, 'utf8')) as {
+    workspaces: string[];
+    scripts?: Record<string, string>;
+  };
+const { workspaces } = manifest('.');
+
+/** The paths of an area of the `changes` job's filter. */
+function areaPaths(area: string): string[] {
+  const [filter] = blocks('ci.yml', workflowText('ci.yml'), new RegExp(`^ {12}${area}:$`));
+  return [...filter!.text.matchAll(/^ {14}- '(.+)'$/gm)].map((m) => m[1]!);
+}
 
 describe('CI result', () => {
   test('waits for every other job of ci.yml', () => {
@@ -58,5 +75,35 @@ describe('the reporter suite', () => {
       expect(before, job).toContain('npm run shards:build');
       expect(before, job).toContain('npm run reporter:build');
     }
+  });
+});
+
+describe('the workspaces', () => {
+  test('each have their format, lint and type checks run', () => {
+    const commands = ciJobs.flatMap(jobSteps).map(stepCommands).join('\n').split('\n');
+    const checks = workspaces.flatMap((workspace) =>
+      Object.keys(manifest(workspace).scripts ?? {})
+        .filter((script) => /:(format:check|lint|typecheck)$/.test(script))
+        .map((script) => ({ workspace, script })),
+    );
+    expect(checks.length).toBeGreaterThan(30);
+    const missing = checks.filter(
+      ({ workspace, script }) =>
+        !commands.some((command) => command.trim() === `npm run ${script} -w ${workspace}`) &&
+        !ciJobs
+          .flatMap(jobSteps)
+          .some(
+            (step) =>
+              step.text.includes(`working-directory: ${workspace}\n`) && stepCommands(step) === `npm run ${script}`,
+          ),
+    );
+    expect(missing).toEqual([]);
+  });
+
+  test('each run the check jobs when they change', () => {
+    const paths = areaPaths('js');
+    expect(
+      workspaces.filter((workspace) => !paths.some((path) => matchesGlob(`${workspace}/package.json`, path))),
+    ).toEqual([]);
   });
 });

@@ -160,6 +160,7 @@ jobs:
               - 'apps/docs/**'
               - 'apps/extension/**'
               - 'apps/runner/**'
+              - 'apps/runs-window/**'
               - 'apps/vscode/**'
               - 'apps/showcase/**'
               - 'examples/sample-app/tests/showcase-cue.ts'
@@ -186,23 +187,29 @@ jobs:
               - 'packages/locator-engine/**'
               - 'packages/run-model/**'
               - 'shared/i18n-catalogs.ts'
-            # Both editor clients ship the recorder's IDE bundle, which the editor service builds from the extension.
+            # Both editor clients ship what the editor service builds: the recorder's IDE bundle, from the extension, and
+            # the Runs window's page, from apps/runs-window and the layer it shares.
             vscode:
               - 'apps/vscode/**'
+              - 'apps/runs-window/**'
               - 'packages/editor/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
               - 'packages/locator-engine/**'
               - 'packages/run-model/**'
+              - 'packages/run-ui/**'
               - 'apps/extension/src/**'
               - 'apps/extension/public/_locales/**'
               - 'apps/extension/scripts/build.mjs'
             jetbrains:
               - 'apps/jetbrains/**'
+              - 'apps/runs-window/**'
               - 'packages/editor/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
               - 'packages/locator-engine/**'
+              - 'packages/run-model/**'
+              - 'packages/run-ui/**'
               - 'apps/extension/src/**'
               - 'apps/extension/public/_locales/**'
               - 'apps/extension/scripts/build.mjs'
@@ -432,6 +439,7 @@ jobs:
           npm run locator-engine:format:check -w packages/locator-engine
           npm run turbo:format:check -w packages/turbo
           npm run runner:format:check -w apps/runner
+          npm run runs-window:format:check -w apps/runs-window
           npm run reporter:format:check -w packages/reporter
           npm run showcase:format:check --prefix apps/showcase
 
@@ -448,6 +456,7 @@ jobs:
           npm run locator-engine:lint -w packages/locator-engine
           npm run turbo:lint -w packages/turbo
           npm run runner:lint -w apps/runner
+          npm run runs-window:lint -w apps/runs-window
           npm run vscode:lint -w apps/vscode
           npm run extension:lint -w apps/extension
           npm run showcase:lint --prefix apps/showcase
@@ -482,6 +491,7 @@ jobs:
           npm run locator-engine:typecheck -w packages/locator-engine
           npm run turbo:typecheck -w packages/turbo
           npm run runner:typecheck -w apps/runner
+          npm run runs-window:typecheck -w apps/runs-window
           npm run vscode:typecheck -w apps/vscode
           npm run extension:typecheck -w apps/extension
 

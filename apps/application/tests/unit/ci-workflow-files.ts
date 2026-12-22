@@ -21,12 +21,15 @@ export function blocks(at: string, text: string, start: RegExp): Block[] {
   });
 }
 
+/** The text of a workflow file. */
+export const workflowText = (name: string): string => readFileSync(`${WORKFLOWS}${name}`, 'utf8');
+
 /** Every job of every workflow, or of the one named. */
 export function workflowJobs(only?: string): Block[] {
   return readdirSync(WORKFLOWS)
     .filter((name) => (only ? name === only : /\.ya?ml$/.test(name)))
     .flatMap((name) => {
-      const text = readFileSync(`${WORKFLOWS}${name}`, 'utf8');
+      const text = workflowText(name);
       const at = text.search(/^jobs:$/m);
       const head = text.slice(0, at).split('\n').length - 1;
       return blocks(name, '\n'.repeat(head) + text.slice(at), /^ {2}[\w-]+:$/);
