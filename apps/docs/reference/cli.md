@@ -618,7 +618,8 @@ in the answer. See [Run control for agents](/features/agent-run-control).
 A relative `file` of `run_start` is read against the agent's working directory, else against each editor's workspace
 folders and the desktop app's linked folders, and a spec reached through a link goes to the editor under its own folder. Each host is named with its first
 folder (`Visual Studio Code (shop)`), and an agent's cancel of a call reaches its host. `@latest` runs the newest
-reporter, whichever version a repository installs; name a version in its place to run that one alone.
+reporter, whichever version a repository installs; name a version in its place to run that one alone. It ends as the
+agent closes its standard input: a call still under way has a second to answer, then its host hears it cancelled.
 
 ::: code-group
 
@@ -634,7 +635,10 @@ claude mcp add --scope user piwi-runs -- cmd /c npx -y @piwitests/reporter@lates
 
 | Flag | Description |
 |---|---|
+| `--verbose` | Say on stderr which hosts are found, why the desktop app is left out, and each host that does not answer or refuses a request, with the reason |
 | `-h`, `--help` | Show help |
+
+**Exit codes:** `0` the agent closed its standard input, or is gone · `2` an unknown argument.
 
 ## `runs`
 

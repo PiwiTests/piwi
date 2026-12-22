@@ -5,7 +5,8 @@
  * sent once the server proved it holds it). The router holds no run logic: it forwards the hosts' tool lists, one set
  * by name, and routes each call: `run_list` to every host, each run named with its host; `run_start` to the editor
  * whose workspace holds the file, else to the desktop app; any other tool, by its `run`, to the host that lists that run. A host that is gone,
- * refuses or does not answer is left out and named in the answer. The agent's cancel of a call reaches its host.
+ * refuses or does not answer is left out and named in the answer, and with `--verbose` on stderr. The agent's cancel of
+ * a call reaches its host, and so does the end of the agent: the command ends with its standard input.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -16,6 +17,8 @@ import { proveDesktopServer } from '@piwitests/core/desktop-proof';
 import { defaultDesktopConfigPath, readDesktopConfig, readDesktopHub, sinceBoot } from '../internal/config/desktop.js';
 import { editorsFolder, folderOnDisk, realFolder, stillServing } from '../internal/config/hub.js';
 import { PIWI_DESKTOP_CONFIG_ENV } from '../internal/config/env.js';
+import { readCliArgs, wantsHelp } from '../internal/support/cli-args.js';
+import { errorMessage } from '../internal/support/errors.js';
 import { getReporterVersion } from '../internal/support/reporter-version.js';
 import { wireHeaders } from '../internal/transport/wire-check.js';
 
@@ -28,6 +31,8 @@ const LIST_MS = 5_000;
 const CALL_MS = 150_000;
 /** How often the router looks for hosts that came or went, to tell the agent its tools changed. */
 const HOSTS_MS = 15_000;
+/** How long the calls under way have to answer once the agent closed standard input; its hosts then hear them cancelled. */
+const CLOSE_MS = 1_000;
 
 /** A host of this machine's runs, as the router reaches it. */
 export interface RouterHost {
@@ -85,6 +90,8 @@ export interface RouterOptions {
   notify?(message: RpcMessage): void;
   /** The working directory a relative `file` of `run_start` is read against. */
   cwd?: string;
+  /** Hears each host that did not answer or refused a request, and why. */
+  note?(problem: string): void;
 }
 
 /** A signal that aborts after `ms`, or as soon as `signal` does. */
@@ -181,6 +188,11 @@ export class McpRouter {
     } finally {
       if (this.inflight.get(id) === call) this.inflight.delete(id);
     }
+  }
+
+  /** Every call under way stops, at its host too. */
+  cancelAll(): void {
+    for (const call of this.inflight.values()) call.abort();
   }
 
   /** `notifications/cancelled`: the call its `requestId` names stops, at its host too. */
@@ -403,14 +415,25 @@ export class McpRouter {
     return result && Array.isArray(result.content) ? result : refusal(`${host.name} gave no answer.`);
   }
 
-  private request(
+  private async request(
     host: RouterHost,
     method: string,
     params: Record<string, unknown>,
     ms: number,
     signal?: AbortSignal,
   ): Promise<RpcMessage> {
-    return this.post(host, { jsonrpc: '2.0', id: this.nextId++, method, params }, ms, signal);
+    const asked = method === 'tools/call' ? String(params.name) : method;
+    try {
+      const answer = await this.post(host, { jsonrpc: '2.0', id: this.nextId++, method, params }, ms, signal);
+      if (answer.error) this.options.note?.(`${host.name} refused ${asked}: ${answer.error.message}`);
+      return answer;
+    } catch (problem) {
+      // `fetch` names what happened (a connection refused) in the cause of its error.
+      const { cause } = problem as { cause?: unknown };
+      const why = cause ? `${errorMessage(problem)} (${errorMessage(cause)})` : errorMessage(problem);
+      this.options.note?.(`${host.name} at ${host.url} did not answer ${asked}: ${why}`);
+      throw problem;
+    }
   }
 }
 
@@ -495,9 +518,12 @@ function editorName(editor: EditorDiscovery): string {
 /**
  * The hosts of this machine now: each editor whose discovery file names its agents' MCP server and was written since
  * the machine started, then the desktop app, once its server proved it holds the token of its discovery file, with the
- * folders it links to projects.
+ * folders it links to projects. `note` hears why a desktop app that names its server is left out.
  */
-export async function machineHosts(env: NodeJS.ProcessEnv = process.env): Promise<RouterHost[]> {
+export async function machineHosts(
+  env: NodeJS.ProcessEnv = process.env,
+  note?: (problem: string) => void,
+): Promise<RouterHost[]> {
   const editors = readLiveEditors(folderOnDisk(editorsFolder(env)))
     .filter((editor) => editor.agents && (!editor.startedAt || sinceBoot(Date.parse(editor.startedAt) || 0)))
     .filter((editor) => stillServing(editor))
@@ -511,7 +537,14 @@ export async function machineHosts(env: NodeJS.ProcessEnv = process.env): Promis
     }));
   const config = env[PIWI_DESKTOP_CONFIG_ENV] || defaultDesktopConfigPath();
   const desktop = readDesktopConfig(config);
-  if (!desktop || (await proveDesktopServer(desktop.url, desktop.token)) !== 'proven') return editors;
+  if (!desktop) return editors;
+  const proof = await proveDesktopServer(desktop.url, desktop.token);
+  if (proof !== 'proven') {
+    note?.(
+      `the desktop app is left out: its server at ${desktop.url} ${proof === 'unreachable' ? 'did not answer' : `did not prove it holds the token of ${config}`}`,
+    );
+    return editors;
+  }
   return [
     ...editors,
     {
@@ -534,24 +567,36 @@ over stdio: run_start, run_list, run_follow, run_control and the page and code t
 of its run. Add it once, at user scope, for every repository.
 
 Options:
+  --verbose    Say on stderr which hosts are found, and each one that does not
+               answer or refuses a request, and why
   -h, --help   Show help
+
+Ends with 0 as the agent closes its standard input.
 `.trim();
 
-/** Serves the router over stdio, one JSON-RPC message per line, until stdin ends. */
-export async function runMcp(argv: readonly string[] = []): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
-    console.log(USAGE);
-    return 0;
-  }
-  if (argv.length) {
-    console.error(`Unknown argument: ${argv[0]}\n\n${USAGE}`);
-    return 2;
-  }
-  const write = (message: RpcMessage) => process.stdout.write(`${JSON.stringify(message)}\n`);
-  const router = new McpRouter({ hosts: () => machineHosts(), notify: write });
+interface ServeOptions {
+  /** Where the agent's messages come from, one JSON-RPC message a line. */
+  input: NodeJS.ReadableStream;
+  /** Where the answers go, one a line. */
+  output: NodeJS.WritableStream;
+  /** What the router is asked with. */
+  router: Pick<RouterOptions, 'hosts' | 'post' | 'cwd' | 'note'>;
+  /** How long the calls under way have to answer once `input` ended (`CLOSE_MS`). */
+  closeMs?: number;
+}
+
+/**
+ * Serves the router on `input` and `output`, until `input` ends or nobody reads `output`: the calls under way then have
+ * `closeMs` to answer, and are cancelled at their hosts.
+ */
+export async function serveMcp({ input, output, router: options, closeMs = CLOSE_MS }: ServeOptions): Promise<void> {
+  const write = (message: RpcMessage | RpcMessage[]) => void output.write(`${JSON.stringify(message)}\n`);
+  const router = new McpRouter({ ...options, notify: write });
   const timer = setInterval(() => void router.checkHosts().catch(() => undefined), HOSTS_MS);
   timer.unref();
-  const lines = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  const lines = readline.createInterface({ input, crlfDelay: Infinity });
+  // A write to an agent that is gone fails (EPIPE): nobody is left to serve.
+  output.on('error', () => lines.close());
   const pending = new Set<Promise<void>>();
   for await (const line of lines) {
     if (!line.trim()) continue;
@@ -573,18 +618,60 @@ export async function runMcp(argv: readonly string[] = []): Promise<number> {
       const answers = (await Promise.all(messages.map((one) => router.handle(one)))).filter(
         (answer): answer is RpcMessage => answer !== null,
       );
-      if (Array.isArray(message)) {
-        if (answers.length) process.stdout.write(`${JSON.stringify(answers)}\n`);
-      } else if (answers[0]) {
-        write(answers[0]);
-      }
+      if (answers.length) write(Array.isArray(message) ? answers : answers[0]!);
     })().catch((problem) => {
-      process.stderr.write(`piwi mcp: ${problem instanceof Error ? problem.message : String(problem)}\n`);
+      console.error(`piwi mcp: ${errorMessage(problem)}`);
     });
     pending.add(answering);
     void answering.finally(() => pending.delete(answering));
   }
-  await Promise.all(pending);
   clearInterval(timer);
-  return 0;
+  let late: NodeJS.Timeout | undefined;
+  await Promise.race([Promise.all(pending), new Promise((resolve) => (late = setTimeout(resolve, closeMs)))]);
+  clearTimeout(late);
+  router.cancelAll();
+}
+
+/**
+ * `hosts` for `--verbose`: `note` hears which they are, and why one is left out (what `hosts` is given to tell), each
+ * time that changes.
+ */
+export function notedHosts(
+  note: (text: string) => void,
+  hosts: (left: (problem: string) => void) => Promise<RouterHost[]>,
+): () => Promise<RouterHost[]> {
+  let told = '';
+  return async () => {
+    const problems: string[] = [];
+    const found = await hosts((problem) => problems.push(problem));
+    const text = [`hosts: ${found.map((host) => host.name).join(', ') || 'none'}`, ...problems].join('; ');
+    if (text !== told) note(text);
+    told = text;
+    return found;
+  };
+}
+
+/** Serves the hosts of this machine over stdio, until the agent closes its standard input. */
+export async function runMcp(argv: readonly string[] = [], env: NodeJS.ProcessEnv = process.env): Promise<number> {
+  if (wantsHelp(argv)) {
+    console.log(USAGE);
+    return 0;
+  }
+  let verbose: boolean;
+  try {
+    verbose = readCliArgs(argv, { flags: ['--verbose'] }).has('--verbose');
+  } catch (problem) {
+    console.error(`piwi mcp: ${errorMessage(problem)}\n\n${USAGE}`);
+    return 2;
+  }
+  const note = verbose ? (text: string) => console.error(`piwi mcp: ${text}`) : undefined;
+  await serveMcp({
+    input: process.stdin,
+    output: process.stdout,
+    router: { hosts: note ? notedHosts(note, (left) => machineHosts(env, left)) : () => machineHosts(env), note },
+  });
+  // What was written reaches the agent, then the command ends: a request to a host that owes its answer still, such as
+  // a list, would hold the process.
+  await new Promise<void>((resolve) => process.stdout.write('', () => resolve()));
+  process.exit(0);
 }
