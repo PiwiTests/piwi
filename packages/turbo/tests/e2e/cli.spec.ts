@@ -370,6 +370,7 @@ test.describe('with --warm', () => {
       const command = start();
       await new Promise((resolve) => setTimeout(resolve, 1000));
       command.child.kill('SIGINT');
+      await new Promise((resolve) => setTimeout(resolve, 1200));
       command.child.kill('SIGTERM');
       await command.ended;
       expect(command.child.signalCode, command.output).toBe('SIGINT');
@@ -411,6 +412,18 @@ test.describe('with --warm', () => {
     await command.ended;
     expect(command.child.signalCode, command.output).toBe('SIGINT');
     expect(command.output).not.toContain('Running');
+  });
+
+  test('lets its run wind down after one Ctrl+C that npm passes on as well', async () => {
+    test.skip(process.platform === 'win32', 'no signal reaches a process there but the end of it');
+    await warmRun(['test']);
+    const command = start({ CLI_PROJECT_HOLD: '30000', CLI_PROJECT_TEARDOWN: '3000' });
+    await expect.poll(() => command.output, { timeout: 20_000 }).toContain('the run holds');
+    command.child.kill('SIGINT');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    command.child.kill('SIGINT');
+    await command.ended;
+    expect(command.output).toContain('the teardown ended');
   });
 
   test('ends as its run ended, when a signal ended it', async () => {

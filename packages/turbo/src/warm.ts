@@ -32,6 +32,8 @@ type Log = ((message: string) => void) | undefined;
 const FIRST_REPLY_MS = 15_000;
 /** How long the daemon may take to answer a question. */
 const ANSWER_MS = 3_000;
+/** npm passes a Ctrl+C on to a command the terminal gave it to as well: a repeat within this time is the same one. */
+const SAME_INTERRUPT_MS = 1_000;
 /** How long a run has to end once its caller interrupts it again. */
 const INTERRUPTED_AGAIN_MS = 2_000;
 
@@ -83,6 +85,7 @@ function runThrough(
     let started = false;
     let silent = false;
     let interrupted: NodeJS.Signals | undefined;
+    let interruptedAt = 0;
     let outcome: Outcome | undefined;
     const firstReply = setTimeout(() => {
       silent = true;
@@ -90,14 +93,16 @@ function runThrough(
     }, FIRST_REPLY_MS);
     const forward = (signal: NodeJS.Signals) => {
       send(socket, { type: 'signal', signal });
-      if (interrupted) {
-        const last = interrupted;
+      if (!interrupted) {
+        interrupted = signal;
+        interruptedAt = performance.now();
+      } else if (performance.now() - interruptedAt >= SAME_INTERRUPT_MS) {
+        const first = interrupted;
         setTimeout(() => {
-          outcome ??= { signal: last };
+          outcome ??= { signal: first };
           socket.destroy();
         }, INTERRUPTED_AGAIN_MS).unref();
       }
-      interrupted ??= signal;
     };
     for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
     socket.on('error', () => {});
