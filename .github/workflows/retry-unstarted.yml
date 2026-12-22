@@ -1,0 +1,55 @@
+name: Retry unstarted jobs
+
+# GitHub cancels a job it finds no machine for within about fifteen minutes ("The job was not acquired by Runner"), a
+# macOS one most often. That fails CI, or leaves a release without an installer, for nothing the commit did: this runs
+# the job again once its run has ended, twice at most, with the jobs that depend on it. A job that failed on its own is
+# left as it is, unless several found no machine: GitHub then runs every failed job again.
+#
+# It runs from the default branch, checks nothing out, and reads the run it follows from the event and the API alone.
+on:
+  workflow_run:
+    workflows: [CI, Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  retry:
+    name: Run the unstarted jobs again
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Runs the jobs again.
+      actions: write
+    steps:
+      # A run of a commit that has a newer one is left alone: its jobs would join the concurrency group of the newer run
+      # and cancel it.
+      - name: Run them again
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+          WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          EVENT: ${{ github.event.workflow_run.event }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and .runner_id == 0) | "\(.id) \(.name)"')
+          if [ -z "$jobs" ]; then
+            echo "Every job of the run started"
+            exit 0
+          fi
+          echo "$jobs"
+          newest=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW/runs" -f event="$EVENT" -f branch="$BRANCH" \
+            -f per_page=1 --jq '.workflow_runs[0].id')
+          if [ "$newest" != "$RUN" ]; then
+            echo "A newer run of the branch ($newest) checks it"
+            exit 0
+          fi
+          if [ "$(wc -l <<< "$jobs")" -eq 1 ]; then
+            gh api --method POST "repos/$REPO/actions/jobs/${jobs%% *}/rerun"
+          else
+            gh api --method POST "repos/$REPO/actions/runs/$RUN/rerun-failed-jobs"
+          fi

@@ -118,5 +118,6 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   every target builds and packs, and nothing is published.
 - **The other workflows never run on a pull request** (`docs.yml`, `edge.yml`, `release-please.yml`,
   `release-notes.yml`, `live-jira.yml`, `nightly-vscode.yml`, `nightly-showcase.yml`, `playwright-next.yml`, and
-  `perf-comment.yml`, which runs from the default branch only): actionlint is the only check a change to them gets before it merges, with
-  `perf-suite.test.ts` for `perf-comment.yml`'s marker and the workflow name it follows.
+  `perf-comment.yml` and `retry-unstarted.yml`, which run from the default branch only): actionlint is the only check a
+  change to them gets before it merges, with `perf-suite.test.ts` for `perf-comment.yml`'s marker and the workflow name
+  it follows, and `ci-workflows.test.ts` for the names `retry-unstarted.yml` follows.

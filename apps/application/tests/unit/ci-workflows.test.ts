@@ -32,6 +32,11 @@ test.each([
   expect([...needs, last].toSorted()).toEqual(jobs.map(jobKey).toSorted());
 });
 
+test('retry-unstarted.yml follows CI and the release by their names', () => {
+  const followed = /^ {4}workflows: \[(.+)\]$/m.exec(workflowText('retry-unstarted.yml'))![1]!.split(', ');
+  expect(followed).toEqual(['ci.yml', 'release.yml'].map((name) => /^name: (.+)$/m.exec(workflowText(name))![1]));
+});
+
 describe('CI result', () => {
   // `bash` and `jq`, which the runner images carry: a machine without them leaves the script to CI.
   test.skipIf(spawnSync('bash', ['-c', 'command -v jq']).status !== 0)(
