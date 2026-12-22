@@ -19,7 +19,7 @@ import { feedbackNameScope, getPrFeedbackSettings } from './scm/pr-feedback-sett
 import { readPrFeedbackPost, recordPrFeedbackPost, runPrNumber } from './scm/pr-feedback-posts';
 import { buildGateStatus, runHeadCommit, runSuite, withSuite } from '#shared/pr-feedback';
 import type { GateOutcomeDetails } from '#shared/handback-outcomes';
-import type { GateResult } from '@piwitests/core/gate';
+import type { GatePolicy, GateResult } from '@piwitests/core/gate';
 import type { RunMetadata } from './run-json-types';
 import type { DbClient } from '../database';
 
@@ -144,6 +144,7 @@ export async function postGateCommitStatus(
     runId: number;
     runMetadata: unknown;
     runUrl: string;
+    policy: GatePolicy;
     result: Pick<GateResult, 'verdict' | 'violations'>;
   },
 ): Promise<boolean> {
@@ -168,7 +169,11 @@ export async function postGateCommitStatus(
     const nameScope = await feedbackNameScope(db, input.projectId, runSuite(input.runMetadata));
     const context = withSuite(`${settings.statusContext}/gate`, nameScope);
     const posted = await provider.postCommitStatus(commit, {
-      ...buildGateStatus({ verdict: input.result.verdict, violations: input.result.violations }, input.runUrl, context),
+      ...buildGateStatus(
+        { verdict: input.result.verdict, violations: input.result.violations, policy: input.policy },
+        input.runUrl,
+        context,
+      ),
       ref: meta?.scm?.branch?.trim() || null,
     });
     if (posted) {

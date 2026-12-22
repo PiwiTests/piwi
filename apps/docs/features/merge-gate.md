@@ -106,7 +106,8 @@ judged. Any other reader of the project gets the verdict only: nothing is stored
 - **A commit status of its own.** Turn on **Gate status** under **Project → Settings → Source control**, and each
   stored verdict is also posted as your status context plus `/gate` (`piwi/tests/gate`, `piwi/tests/gate / smoke` for
   a run of a [suite](/features/pr-feedback#several-suites-on-one-pull-request)) on the pull request's head commit: green with *Gate policy
-  satisfied*, red with the first violation. A branch rule can then require the gate rather than the run. It needs
+  satisfied* and the rules it checked, red with the first violation. A branch rule can then require the gate rather
+  than the run ([what it proves](#what-the-gate-can-be-trusted-for)). It needs
   [pull-request feedback](/features/pr-feedback#turn-it-on) on, with **Set a commit status**, and `PIWI_SITE_URL`
   set, since the status links the run. An inconclusive verdict posts nothing, and neither does a policy of warn-only
   flags alone (`--max-uncovered-changes`, `--min-patch-coverage`), which checks nothing a status could pass.
@@ -116,6 +117,19 @@ judged. Any other reader of the project gets the verdict only: nothing is stored
   of the merge, the override also counts as an escape past the gate.
 
 The pull-request comment reports a run's failures; it never blocks a merge. The gate does.
+
+## What the gate can be trusted for
+
+The policy comes from the pipeline, and so do the results it judges. Whoever can change the workflow that runs the
+tests, or holds a key that uploads runs, can also loosen the policy or report other results. The gate catches
+regressions; it does not hold back someone with those rights.
+
+- **Protect the workflow.** Where a pull request can change its own pipeline, require a review of the workflow files
+  and of the Playwright config (on GitHub, a `CODEOWNERS` entry and a branch rule that requires owners' review).
+- **Read the rules in the green status.** It names them, the `require-*` ones first, and counts those it has no room
+  for (`and 3 more`), so a loosened policy shows on the pull request.
+- **Give the upload key to trusted pipelines only.** On GitHub a pull request from a fork gets no secrets, so its run
+  uploads nothing and has no gate status: a branch rule that requires one holds it for a maintainer.
 
 ## Try it in the demo
 
