@@ -13,6 +13,9 @@ tsup to `dist/`, and its benchmark in `bench/` (repository only: plain `.mjs` sc
   state a test can leave, run by one spec per reset; a new kind of state gets a pair there.
 - **Every lever is off unless named** in `withOptimizations` or `use`, or part of the preset; a project's own settings
   win, and an option left `undefined` keeps the preset's value (`tests/config.test.ts`).
+- **`failFast` errs on waiting**: what it cannot count (`src/idle-tracker.ts`) must keep an assertion going, and a page
+  that changed since the last poll is not idle. A new way for a page to change itself gets a case in the `fail fast`
+  tests of `tests/e2e/hooks.spec.ts`; a hook that can change a test's result stays out of `max`.
 - **The experimental hooks fail loudly** (`src/hooks.ts`): a Playwright version outside `TESTED_VERSIONS`, an internal
   with another shape, or a browser outside the worker throws; never add a silent fallback.
 - **A Playwright version joins `TESTED_VERSIONS` by hand**, once `npm run turbo:test:e2e` and the benchmark pass on it

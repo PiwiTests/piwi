@@ -496,6 +496,44 @@ test.describe('fail fast', () => {
     expect(elapsed).toBeGreaterThanOrEqual(1400);
   });
 
+  // Each page writes `done` more than a second after it loaded, through work that is no request and no timer.
+  const lateWork: Record<string, string> = {
+    'renders on messages to a port, as React does': `
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => (performance.now() < 1500 ? port2.postMessage(null) : finish());
+      port2.postMessage(null);`,
+    'renders on messages to its own window': `
+      addEventListener('message', () => (performance.now() < 1500 ? postMessage(null, '*') : finish()));
+      postMessage(null, '*');`,
+    'waits for scheduler.postTask': `scheduler.postTask(finish, { delay: 1500 });`,
+    'waits for AbortSignal.timeout': `AbortSignal.timeout(1500).addEventListener('abort', finish);`,
+    'waits for an animation in a shadow tree': `
+      const root = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' });
+      root.innerHTML = '<p>moving</p>';
+      root.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], 1500).onfinish = finish;`,
+    'waits for a function the test exposed': `answer().then(finish);`,
+  };
+  for (const [name, script] of Object.entries(lateWork)) {
+    test(`waits for a page that ${name}`, async ({ page }) => {
+      await page.exposeFunction('answer', () => new Promise((resolve) => setTimeout(resolve, 1500)));
+      await serve(
+        page,
+        `<p id="out"></p><script>
+          const finish = () => (out.textContent = 'done');
+          addEventListener('load', () => { ${script} });
+        </script>`,
+      );
+      await expect(page.locator('#out')).toHaveText('done', { timeout: 6000 });
+    });
+  }
+
+  test('leaves the rejections a page does not handle to it', async ({ page }) => {
+    await serve(page, '<p id="out"></p>');
+    const error = page.waitForEvent('pageerror');
+    await page.evaluate(() => void crypto.subtle.digest('no such algorithm', new Uint8Array(1)));
+    expect((await error).name).toBe('NotSupportedError');
+  });
+
   test('passes an assertion that already holds, and a negated one', async ({ page }) => {
     await page.setContent('<p>here</p>');
     await expect(page.locator('p')).toHaveText('here');

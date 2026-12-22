@@ -115,12 +115,11 @@ describe('presets', () => {
     expect(result.use).not.toHaveProperty('retryIntervals');
   });
 
-  test('max adds every hook but keepStaticCache and skipStabilityWait', () => {
+  test("max adds every hook but those that can change a test's result", () => {
     const result = withOptimizations<PlaywrightTestConfig>({}, { preset: 'max' });
     expect(result.use).toMatchObject({
       fastScreenshots: true,
       retryIntervals: [10, 20, 40, 50],
-      failFast: true,
       fastReset: true,
       fastStackTraces: true,
       screenshotMatches: true,
@@ -129,24 +128,12 @@ describe('presets', () => {
       fastActions: true,
       instantAnimations: true,
     });
-    expect(result.use).not.toHaveProperty('keepStaticCache');
-    expect(result.use).not.toHaveProperty('skipStabilityWait');
+    for (const own of ['failFast', 'keepStaticCache', 'skipStabilityWait']) expect(result.use).not.toHaveProperty(own);
   });
 
-  test('skipStabilityWait joins max when named', () => {
-    const result = withOptimizations<PlaywrightTestConfig>(
-      {},
-      { preset: 'max', experimental: { skipStabilityWait: true } },
-    );
-    expect(result.use).toMatchObject({ skipStabilityWait: true, fastActions: true });
-  });
-
-  test('keepStaticCache joins max when named', () => {
-    const result = withOptimizations<PlaywrightTestConfig>(
-      {},
-      { preset: 'max', experimental: { keepStaticCache: true } },
-    );
-    expect(result.use).toMatchObject({ keepStaticCache: true, fastReset: true });
+  test.each(['failFast', 'keepStaticCache', 'skipStabilityWait'])('%s joins max when named', (name) => {
+    const result = withOptimizations<PlaywrightTestConfig>({}, { preset: 'max', experimental: { [name]: true } });
+    expect(result.use).toMatchObject({ [name]: true, fastActions: true });
   });
 
   test('turns reuse off when asked, whatever the preset', () => {
@@ -171,13 +158,13 @@ describe('presets', () => {
   test('keeps the preset where an option is left undefined', () => {
     const result = withOptimizations<PlaywrightTestConfig>(
       { use: { trace: 'on' } },
-      { preset: 'max', trace: undefined, instantAnimations: undefined, experimental: { failFast: undefined } },
+      { preset: 'max', trace: undefined, instantAnimations: undefined, experimental: { fastActions: undefined } },
     );
     expect(result.use).toMatchObject({
       trace: 'retain-on-failure',
       instantAnimations: true,
       fastScreenshots: true,
-      failFast: true,
+      fastActions: true,
     });
   });
 

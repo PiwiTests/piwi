@@ -41,7 +41,7 @@ import { test, expect } from '@piwitests/turbo/test';
 | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `safe` | Nothing a test observes changes. Traces the config records are kept for failures (recorded on the first retry when it retries), screenshots are taken of failed tests only, video on the first retry. Node's compile cache shortens the start of each test worker.                               |
 | `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests, in place of a new context for each test.                                                                                                           |
-| `max`  | `fast`, plus the experimental hooks but `keepStaticCache` and `skipStabilityWait`: faster PNG encoding, a shorter retry backoff, assertions that fail once the page is idle, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces whose DOM snapshots do not hold up each call, and actions that take fewer round trips with the browser. |
+| `max`  | `fast`, plus the experimental hooks but `failFast`, `keepStaticCache` and `skipStabilityWait`: faster PNG encoding, a shorter retry backoff, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces whose DOM snapshots do not hold up each call, and actions that take fewer round trips with the browser. |
 
 A preset only lowers costs your config has: it never turns on traces, screenshots or video the config leaves off. An
 option named beside the preset wins over it.
@@ -197,8 +197,8 @@ Every preset is a set of these options; name one to override it.
 
 ### Experimental hooks
 
-`max` turns these on, all but `keepStaticCache` and `skipStabilityWait`; name them under `experimental` to pick some, or set one for a file
-with `test.use()`.
+`max` turns these on, all but `failFast`, `keepStaticCache` and `skipStabilityWait`, which can change a test's result;
+name them under `experimental` to pick some, or set one for a file with `test.use()`.
 
 ```ts
 withOptimizations(config, {
@@ -224,12 +224,13 @@ withOptimizations(config, {
   speed, also when it becomes the baseline.
 - **`retryIntervals`**: the waits between the checks of Playwright's retry loop. Stock is `[20, 50, 100, 100, 500]` ms.
   Shorter waits pay where the UI settles between stock checks, and cost a round trip each.
-- **`failFast`**: a failing web-first assertion ends once nothing can change the page before its timeout: no request
-  in flight, and in no page of the context a timer due, interval, animation frame, socket, worker, broadcast channel,
-  service worker it listens to, running animation or playing media, nor pending WebCrypto, IndexedDB, Cache Storage,
-  file system, decoding or WebAssembly work. It shortens red runs and does nothing on a page that polls. It must stay
-  off for a test that changes the page from its own Node code while an assertion waits, and for a page that waits on
-  something else, such as another browser context or a browser prompt.
+- **`failFast`** (not part of `max`): a failing web-first assertion ends once nothing can change the page before its
+  timeout: for half a second, nothing happened in any page of the context, and none has a request in flight, a timer
+  due, an interval, animation frame, message, socket, worker, broadcast channel, service worker it listens to, running
+  animation or playing media, a call to a function the test exposed, nor pending WebCrypto, IndexedDB, Cache Storage,
+  file system, scheduler, lock, stream, decoding or WebAssembly work. It shortens red runs and does nothing on a page
+  that polls. It must stay off for a test that changes the page from its own Node code while an assertion waits, and
+  for a page that waits on something else, such as another browser context or a browser prompt.
 - **`skipStabilityWait`** (not part of `max`): clicks, hovers, taps and drags stop waiting for the element to keep still. The visible,
   enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate, and for those that
   move what they have just shown: a button of a dialog that slides in as it opens can be pressed where it stands and

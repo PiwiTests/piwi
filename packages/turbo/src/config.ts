@@ -13,8 +13,8 @@ type Matcher = string | RegExp | Array<string | RegExp>;
  * - `safe`: nothing a test observes changes. Traces and video for failures or retries only, and failure screenshots.
  * - `fast`: `safe`, plus changes to what the page does: reduced motion and instant animations, and one browser context
  *   per worker, reset between tests.
- * - `max`: `fast`, plus the hooks into Playwright's internals, but `keepStaticCache` and `skipStabilityWait`, which a
- *   project turns on itself.
+ * - `max`: `fast`, plus the hooks into Playwright's internals, but `failFast`, `keepStaticCache` and
+ *   `skipStabilityWait`, which can change a test's result: a project turns them on itself.
  */
 export type Preset = 'safe' | 'fast' | 'max';
 
@@ -75,9 +75,10 @@ export interface Optimizations {
     /** The backoff of Playwright's retry loop in milliseconds, e.g. `[10, 20, 40, 50]`. Stock: `[20, 50, 100, 100, 500]`. */
     retryIntervals?: number[];
     /**
-     * A failing web-first assertion ends as soon as nothing can change the page before its timeout: no request, timer,
-     * animation frame, interval, socket, worker, running animation or playing media. A test that changes the page from
-     * its own Node code while an assertion waits must leave it off.
+     * A failing web-first assertion ends once nothing can change the page before its timeout: for half a second,
+     * nothing happened in it, and no request, timer, animation frame, interval, message, socket, worker, running
+     * animation or playing media is left. A test that changes the page from its own Node code while an assertion waits
+     * must leave it off. Not part of the `max` preset.
      */
     failFast?: boolean;
     /**
@@ -219,7 +220,6 @@ export function presetOptions(preset: Preset, config: AnyConfig): Optimizations 
       experimental: {
         fastScreenshots: true,
         retryIntervals: EXPERIMENTAL_RETRY_INTERVALS,
-        failFast: true,
         fastReset: true,
         fastStackTraces: true,
         screenshotMatches: true,
