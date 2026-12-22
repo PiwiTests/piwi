@@ -33,7 +33,7 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **A pull request from a fork runs `ci.yml` with a read-only token.** A comment that must reach those pull requests
   goes in an artifact, posted by a `workflow_run` workflow (`perf-comment.yml`, which finds `ci.yml` by its `name`)
   that checks out nothing, interpolates no artifact or head field into a script, and posts only on an open pull
-  request whose head is the measured commit. The coverage comments of `app-unit` and `reporter` post from `ci.yml`,
+  request whose head is the measured commit. The coverage comments of `app-coverage` and `reporter` post from `ci.yml`,
   so they reach same-repository pull requests only.
 - **Publish only from a release tag.** A publishing step runs when `github.ref` is a `v*` tag (`TAG_BUILD`), or `main`
   for the `edge` image. Anywhere else the workflow builds and packs, so a pull request can run it.

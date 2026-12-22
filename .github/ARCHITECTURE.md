@@ -45,9 +45,10 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 - On `main`, one run goes at a time. A push that lands meanwhile waits, and gives way to a later one. `changes` then
   reads what changed since the last commit whose run went to its end, passed or failed, so the run that goes checks
   the pushes that gave way too.
-- A change to a JavaScript workspace (`js`) runs the six check jobs at once:
+- A change to a JavaScript workspace (`js`) runs the six checks at once:
   - `Format, lint and typecheck`: oxfmt, oxlint and the type check of every workspace, then knip;
-  - `Dashboard unit tests`, on the docs reference pages it generates first, with the coverage comment;
+  - `Dashboard unit tests`, in two shards, on the docs reference pages it generates first; on a pull request
+    `Dashboard coverage` merges the shards' coverage (Vitest's blob reports) and posts the coverage comment;
   - `Reporter tests`, under `xvfb-run`, then the integration runs of the AI steps and of the capture fixtures, with the
     coverage comment;
   - `Reporter tests (Playwright floor)`: the reporter's typecheck and the same suite on the oldest Playwright the
