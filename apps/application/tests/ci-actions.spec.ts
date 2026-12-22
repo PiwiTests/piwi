@@ -303,15 +303,27 @@ test.describe.serial('CI actions', () => {
 
     await type.click();
     await page.getByRole('option', { name: 'Jenkins job' }).click();
-    await editor.getByLabel('CI server base URL').fill('https://ci.example.com/');
-    await editor.getByLabel('Jenkins job').fill('qa/e2e');
     await editor.getByTestId('ci-action-add-input').click();
     await editor.getByLabel('Input 1 name').fill('TARGET_ENV');
     await editor.getByLabel('Input 1 value').fill('staging');
-    await editor.getByRole('button', { name: 'Customize the request' }).click();
+    // A Custom request picked by hand holds none of the inputs, and says so.
+    await type.click();
+    await page.getByRole('option', { name: 'Custom request' }).click();
     await expect(editor.getByTestId('ci-action-custom-inputs')).toBeVisible();
+
+    await type.click();
+    await page.getByRole('option', { name: 'Jenkins job' }).click();
+    await editor.getByLabel('CI server base URL').fill('https://ci.example.com/');
+    // Without a job there is no request to customize.
+    await expect(editor.getByRole('button', { name: 'Customize the request' })).toBeDisabled();
+    await editor.getByLabel('Jenkins job').fill('qa/e2e');
+    await editor.getByRole('button', { name: 'Customize the request' }).click();
     await expect(type).toContainText('Custom request');
-    await expect(editor.getByLabel('Custom CI server request')).toHaveValue(/job\/qa\/job\/e2e\/buildWithParameters/);
+    // The request sends the inputs itself.
+    const request = editor.getByLabel('Custom CI server request');
+    await expect(request).toHaveValue(/job\/qa\/job\/e2e\/buildWithParameters/);
+    await expect(request).toHaveValue(/"TARGET_ENV",\s*"staging"/);
+    await expect(editor.getByTestId('ci-action-custom-inputs')).toHaveCount(0);
   });
 
   test('an action opened as saved is never filled from what its workflow declares, a change of type included', async ({

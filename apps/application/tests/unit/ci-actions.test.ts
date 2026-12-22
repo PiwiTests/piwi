@@ -355,6 +355,23 @@ describe('ciActionsProblem', () => {
       '"Lone" needs a name and a complete target.',
     );
     expect(ciActionsProblem({ enabled: true, github: {} })).toBeNull();
+    const custom = (template: string) => ({
+      actions: [
+        {
+          id: 'c',
+          name: 'Custom',
+          target: {
+            type: 'ci-server',
+            preset: 'custom',
+            custom: { request: { method: 'POST', path: 'run', body: { type: 'json', template } } },
+          },
+        },
+      ],
+    });
+    expect(ciActionsProblem(custom('{{args}}'))).toBeNull();
+    expect(ciActionsProblem(custom('{{arg}}'))).toBe(
+      '"Custom": The CI server request names an unknown placeholder {{arg}}',
+    );
     expect(ciActionsProblem({ actions: [github(), gitlab()] })).toBeNull();
   });
 

@@ -427,14 +427,14 @@ export function ciServerTargetProblem(input: unknown): string | null {
   if (sendsFlakeLab(input) && !ciServerRequestTemplate(target, 'flakeLab')) {
     return 'The CI server Flake Lab request cannot dispatch: it needs its required fields';
   }
-  const unknown = target.custom ? unknownPlaceholder([target.custom.rerun, target.custom.flakeLab]) : null;
+  const unknown = target.custom ? unknownCiPlaceholder(target.custom) : null;
   if (unknown) return `The CI server request names an unknown placeholder {{${unknown}}}`;
   return null;
 }
 
-/** The first `{{name}}` of Custom requests that names no placeholder, each one's text read as a dispatch fills it. */
-function unknownPlaceholder(templates: (CiRequestTemplate | undefined)[]): string | null {
-  const names = [...JSON.stringify(templates).matchAll(PLACEHOLDER)].map((match) => match[1]!);
+/** The first `{{name}}` of a Custom target's requests that names no placeholder, or null, read as a dispatch does. */
+export function unknownCiPlaceholder(custom: NonNullable<CiServerTarget['custom']>): string | null {
+  const names = [...JSON.stringify([custom.rerun, custom.flakeLab]).matchAll(PLACEHOLDER)].map((match) => match[1]!);
   return names.find((name) => !(CI_TEMPLATE_PLACEHOLDERS as readonly string[]).includes(name)) ?? null;
 }
 

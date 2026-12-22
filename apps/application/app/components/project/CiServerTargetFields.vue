@@ -146,15 +146,21 @@ async function created(credential: CredentialSummary) {
   if (normalizeCiServerBaseUrl(state.value.baseUrl) === credential.destination) state.value.baseUrl = '';
 }
 
-/** Turn the preset into the Custom request the preview shows, without the inputs its credential does not allow. */
-function customize() {
+/** The Custom request the preview shows, without the inputs its credential does not allow; null while there is none. */
+const customized = computed(() => {
   const dropped = preview.value.droppedInputs ?? [];
-  const sent = props.inputs?.filter(([name]) => !dropped.includes(name)) ?? [];
-  state.value = customizeCiServerForm(state.value, sent);
-  emit(
-    'customized',
-    sent.map(([name]) => name),
+  return customizeCiServerForm(
+    state.value,
+    props.inputs?.filter(([name]) => !dropped.includes(name)),
   );
+});
+
+/** Turn the preset into that Custom request. */
+function customize() {
+  if (!customized.value) return;
+  const { state: custom, written } = customized.value;
+  state.value = custom;
+  emit('customized', written);
 }
 </script>
 
@@ -247,7 +253,14 @@ function customize() {
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
-        <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-code" @click="customize">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-code"
+          :disabled="!customized"
+          @click="customize"
+        >
           Customize the request
         </UButton>
       </div>

@@ -14,6 +14,7 @@ import {
   normalizeCiServerBaseUrl,
   renderCiRequest,
   resolveCiServerTarget,
+  unknownCiPlaceholder,
   urlPathClimbs,
   type CiServerPreset,
   type CiServerTarget,
@@ -109,6 +110,8 @@ export function ciServerTargetFromForm(
   }
   const authProblem = target.custom ? ciAuthHeaderProblem(target.custom.auth) : null;
   if (authProblem) return { target: null, error: `${authProblem}.` };
+  const unknown = target.custom ? unknownCiPlaceholder(target.custom) : null;
+  if (unknown) return { target: null, error: `The request names an unknown placeholder {{${unknown}}}.` };
   if (opts && !target.baseUrl && !target.credentialId && !opts.instanceUrl) {
     return { target: null, error: 'Set a base URL or pick a credential: the instance has no CI server.' };
   }
@@ -141,11 +144,20 @@ export function ciActionTargetFromForm(
   };
 }
 
-/** The form state of a preset turned into Custom, sending the same requests and the action's `inputs` in them. */
-export function customizeCiServerForm(state: CiServerFormState, inputs: [string, string][] = []): CiServerFormState {
+/**
+ * The form state of a preset turned into Custom, sending the same requests and the action's `inputs` in them, and the
+ * names of the inputs written there; null for a form that cannot be saved, or is Custom already.
+ */
+export function customizeCiServerForm(
+  state: CiServerFormState,
+  inputs: [string, string][] = [],
+): { state: CiServerFormState; written: string[] } | null {
   const resolved = ciServerTargetFromForm(state);
-  if (!resolved.target || resolved.target.preset === 'custom') return state;
-  return ciServerFormState(customizeCiServerTarget(resolved.target, inputs));
+  if (!resolved.target || resolved.target.preset === 'custom') return null;
+  return {
+    state: ciServerFormState(customizeCiServerTarget(resolved.target, inputs)),
+    written: inputs.map(([name]) => name),
+  };
 }
 
 /** The values a preview fills a request with, in place of a real dispatch's. */

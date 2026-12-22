@@ -438,6 +438,8 @@ export function ciActionsProblem(raw: unknown): string | null {
       if (ids.has(postedId)) return `Two CI actions have the id "${postedId}": ids must be unique in a project.`;
       ids.add(postedId);
     }
+    const refused = ciTargetDefinition(action.target.type).problem(posted.target as Record<string, unknown>);
+    if (refused) return `${label}: ${refused}`;
     const inputs = inputsProblem(posted.inputs, action.target);
     if (inputs) return `${label}: ${inputs}`;
     const key = action.name.toLowerCase();

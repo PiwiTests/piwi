@@ -132,13 +132,18 @@ describe('ciServerTargetFromForm with the instance URL', () => {
     });
   });
 
-  test('a Custom credential header the server cannot set is refused', () => {
-    const custom = customizeCiServerForm(jenkinsForm());
+  test('a Custom credential header the server cannot set, or an unknown placeholder, is refused', () => {
+    const custom = customizeCiServerForm(jenkinsForm())!.state;
     const json = JSON.parse(custom.customJson);
     for (const header of ['X Token', 'Host']) {
       const state = { ...custom, customJson: JSON.stringify({ ...json, auth: { header } }) };
       expect(ciServerTargetFromForm(state).error).toBe(`The credential header ${header} cannot be set.`);
     }
+    const unknown = {
+      ...custom,
+      customJson: JSON.stringify({ ...json, rerun: { ...json.rerun, path: 'job/{{arg}}/build' } }),
+    };
+    expect(ciServerTargetFromForm(unknown).error).toBe('The request names an unknown placeholder {{arg}}.');
     const ok = { ...custom, customJson: JSON.stringify({ ...json, auth: { header: 'X-Token' } }) };
     expect(ciServerTargetFromForm(ok).target?.custom?.auth).toEqual({ header: 'X-Token' });
   });
@@ -147,20 +152,22 @@ describe('ciServerTargetFromForm with the instance URL', () => {
 describe('customizeCiServerForm', () => {
   test('turns Jenkins into a Custom request that sends the same request', () => {
     const jenkins = jenkinsForm();
-    const custom = customizeCiServerForm(jenkins);
+    const { state: custom, written } = customizeCiServerForm(jenkins, [['TARGET_ENV', 'staging']])!;
+    expect(written).toEqual(['TARGET_ENV']);
     expect(custom.preset).toBe('custom');
     expect(custom.customRef).toBe('main');
     expect(JSON.parse(custom.customJson)).toMatchObject({ auth: 'basic', rerun: { method: 'POST' } });
     const opts = { instanceUrl: null, branch: 'feature/x' };
     expect(ciServerRequestPreview(custom, 'rerun', opts).text).toBe(
-      ciServerRequestPreview(jenkins, 'rerun', opts).text,
+      ciServerRequestPreview(jenkins, 'rerun', { ...opts, inputs: [['TARGET_ENV', 'staging']] }).text,
     );
   });
 
-  test('leaves a form that cannot be saved as it is', () => {
+  test('writes no input anywhere for a form that cannot be saved, or is Custom already', () => {
     const state = jenkinsForm();
     const broken = { ...state, rerun: { ...state.rerun, job: '' } };
-    expect(customizeCiServerForm(broken)).toBe(broken);
+    expect(customizeCiServerForm(broken, [['TARGET_ENV', 'staging']])).toBeNull();
+    expect(customizeCiServerForm(customizeCiServerForm(state)!.state)).toBeNull();
   });
 });
 
@@ -237,7 +244,7 @@ describe('ciServerRequestPreview', () => {
 
 describe('the preview headers', () => {
   test('are set as the server sets them, a template header replacing the body type', () => {
-    const custom = customizeCiServerForm(jenkinsForm());
+    const custom = customizeCiServerForm(jenkinsForm())!.state;
     const json = JSON.parse(custom.customJson);
     json.rerun.headers = [['content-type', 'application/x-www-form-urlencoded; charset=utf-8']];
     const lines = ciServerRequestPreview({ ...custom, customJson: JSON.stringify(json) }, 'rerun', {
@@ -391,7 +398,7 @@ describe('the preview and the server send the same credential', () => {
   });
 
   test('with a Custom request whose auth is none, or a header, and a credential that allows one or not', () => {
-    const custom = customizeCiServerForm(jenkinsForm());
+    const custom = customizeCiServerForm(jenkinsForm())!.state;
     const json = JSON.parse(custom.customJson);
     const none = { ...custom, customJson: JSON.stringify({ ...json, auth: 'none' }) };
     expect(both(none, { instanceUrl: BASE, credential: TEAM })).toEqual({ preview: 'none', server: 'none' });
