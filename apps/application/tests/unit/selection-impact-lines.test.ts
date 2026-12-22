@@ -21,7 +21,7 @@ vi.mock('../../server/storage', () => ({
 delete process.env.PIWI_DATABASE_URL;
 const { persistRunCases } = await import('../../server/utils/persist-run-cases');
 const { storeRunCoverage } = await import('../../server/utils/coverage');
-const { parseImpactChanges, resolveImpact } = await import('../../server/utils/selection-impact');
+const { MAX_CHANGED_FILES, parseImpactChanges, resolveImpact } = await import('../../server/utils/selection-impact');
 const { testCaseCache } = await import('../../server/utils/test-case-cache');
 const { testSuiteCache } = await import('../../server/utils/test-suite-cache');
 const { MCP_TOOLS } = await import('../../server/utils/mcp/tools');
@@ -205,6 +205,11 @@ describe('get_impacted_tests', () => {
   test('refuses a project out of scope, and a call with no change', async () => {
     await expect(tool.handler(db as never, { projectId: 2, diff }, ctx)).rejects.toThrow('No access to project 2');
     await expect(tool.handler(db as never, { projectId: 1, diff: ' ' }, ctx)).rejects.toThrow(/Pass diff/);
+  });
+
+  test('refuses more changed files than a change can hold', async () => {
+    const changedFiles = Array.from({ length: MAX_CHANGED_FILES + 1 }, (_, i) => `src/${i}.ts`);
+    await expect(tool.handler(db as never, { projectId: 1, changedFiles }, ctx)).rejects.toThrow(/at most 5000 files/);
   });
 
   test('reads a diff to the tests that ran its changed lines, each with how', async () => {

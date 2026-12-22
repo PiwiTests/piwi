@@ -1,6 +1,6 @@
 import { requireProjectAccess, requireRouteId } from '../../../../utils/project-access';
 import { getDatabase } from '../../../../database';
-import { parseImpactChanges, resolveImpact } from '../../../../utils/selection-impact';
+import { MAX_CHANGED_FILES, parseImpactChanges, resolveImpact } from '../../../../utils/selection-impact';
 import { parseRankBy, parseShard, type SelectionFormat } from '#shared/selection';
 
 const FORMATS: SelectionFormat[] = ['args', 'grep', 'files', 'json'];
@@ -19,7 +19,7 @@ defineRouteMeta({
           schema: {
             type: 'object',
             properties: {
-              changedFiles: { type: 'array', items: { type: 'string' } },
+              changedFiles: { type: 'array', items: { type: 'string' }, maxItems: 5000 },
               changes: {
                 type: 'array',
                 description:
@@ -64,6 +64,9 @@ export default eventHandler(async (event) => {
   const changedFiles = Array.isArray(body.changedFiles)
     ? body.changedFiles.filter((f): f is string => typeof f === 'string')
     : [];
+  if (changedFiles.length > MAX_CHANGED_FILES) {
+    throw apiError({ statusCode: 400, message: `changedFiles carries at most ${MAX_CHANGED_FILES} files` });
+  }
   const format = FORMATS.includes(body.format as SelectionFormat) ? (body.format as SelectionFormat) : 'args';
 
   const db = await getDatabase();

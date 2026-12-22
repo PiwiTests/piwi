@@ -52,8 +52,10 @@ import type { ResolvedSelection, SelectionDefinition, SelectionFormat, Selection
 const DOCUMENTATION_EXTENSIONS = new Set(['md', 'mdx', 'markdown', 'txt', 'rst', 'adoc']);
 /** Changed files read at line level at most; the others stay at file level. */
 const MAX_LINE_LEVEL_FILES = 100;
+/** Changed files a request carries at most. */
+export const MAX_CHANGED_FILES = 5000;
 /** Changes a request carries at most. */
-const MAX_CHANGES = 5000;
+const MAX_CHANGES = MAX_CHANGED_FILES;
 /** Changed files the per-file breakdown lists at most, and tests per file. */
 const MAX_IMPACT_FILES = 200;
 const MAX_FILE_TESTS = 100;

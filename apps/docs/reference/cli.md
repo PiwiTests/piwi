@@ -226,7 +226,7 @@ Playwright (`run` only; `143` for `SIGTERM`) · `2` could not resolve, or Playwr
 | `--budget <duration>` | Cap total time, e.g. `5m`, `90s`, `300000` (ms) |
 | `--shard <i/n>` | Keep only shard *i* of *n* (up to 1,000 shards), balanced by summed test duration and lock-aware: every holder of a [lock](/reference/test-metadata#test-locks) stays in one shard, which Playwright's own `--shard` would split, so a resolution whose tests share a lock carries a `split-lock` warning. `run` reports the shard to the dashboard (`PIWI_SHARD`), so the shards merge into one run |
 | `--fail-fast` | Order the least-reliable tests first. It reorders and never drops, so a `--require-selection` gate still sees the whole set |
-| `--base <ref>` | For `impact`: the ref to diff the working tree against |
+| `--base <ref>` | For `impact`: the ref to diff the working tree against (at most 5,000 changed files) |
 | `--strict` | Fail (exit 2) instead of falling back when unreachable |
 | `--pkg-runner <cmd>` | Package runner for the printed command (default `npx`) |
 | `--json` | Print the full resolution as JSON (`select` only) |

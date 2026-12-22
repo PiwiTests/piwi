@@ -254,7 +254,7 @@ import {
   compactCoverageJson,
   uniqueCoverageSummary,
 } from './coverage-tools';
-import { parseImpactChanges, resolveImpact } from '../selection-impact';
+import { MAX_CHANGED_FILES, parseImpactChanges, resolveImpact } from '../selection-impact';
 import { flakyResultSql } from '#shared/handlers/test-case-aggregates';
 import { parseUnifiedDiff } from '@piwitests/core/diff-anchors';
 import { diffImpactInput } from '@piwitests/core/suspect-lines';
@@ -2584,6 +2584,9 @@ const HANDLERS: Record<McpToolName, McpToolHandler> = {
     const changedFiles = [...new Set([...fromDiff.changedFiles, ...listed])];
     if (changedFiles.length === 0) {
       throw new Error('Pass diff (the output of `git diff --full-index <base>`) or changedFiles');
+    }
+    if (changedFiles.length > MAX_CHANGED_FILES) {
+      throw new Error(`diff and changedFiles name at most ${MAX_CHANGED_FILES} files`);
     }
     const resolved = await resolveImpact(db, projectId, changedFiles, {
       format: selectionFormatParam(params.format),
