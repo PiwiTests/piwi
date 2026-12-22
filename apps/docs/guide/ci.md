@@ -247,18 +247,17 @@ only warns and what it leaves out.
 ```
 
 The command reads the run id from `PIWI_OUTPUT_FILE` (or `--run-id`, or `./piwi-run.json`) and prints each violation.
+After a sharded run, run it in [one shard's job with `--wait`](/features/merge-gate#after-a-sharded-run).
 
 A failed gate exits 1 and prints:
 
 <<< @/snippets/gate-output.txt
 
-Every flag and exit code is in the [CLI reference](/reference/cli#gate); `--json` prints the raw result for a
-pipeline to parse.
+Every flag and exit code is in the [CLI reference](/reference/cli#gate).
 
 ## Notifying people instead
 
-To tell the team when main goes red, use a [notification subscription](/features/notifications), whose rules
-live in one place.
+To tell the team when main goes red, use a [notification subscription](/features/notifications).
 
 ## Troubleshooting
 

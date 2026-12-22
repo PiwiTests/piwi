@@ -24,7 +24,15 @@ import {
   type CoverageScope,
 } from '@piwitests/core/coverage-scope';
 import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
-import { cliFetch, failedAnswerText, refusalText, resolveCliConnection } from '../internal/support/connection.js';
+import {
+  NO_DASHBOARD,
+  PROJECT_OPTIONS,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+} from '../internal/support/cli-args.js';
+import { resolveCliConnection } from '../internal/support/connection.js';
+import { dashboardJson } from '../internal/support/dashboard-request.js';
 import { hashPaths, readCheckout, readInventory } from '../internal/coverage-upload/git-inventory.js';
 import {
   expandPattern,
@@ -46,6 +54,8 @@ const FILES_PER_REQUEST = 5000;
 const BYTES_PER_REQUEST = 8 * 1024 * 1024;
 /** Inventory entries per request at most, under the dashboard's 100,000. */
 const INVENTORY_PER_REQUEST = 50_000;
+/** How long the dashboard may take to answer one request of an upload. */
+const UPLOAD_TIMEOUT_MS = 120_000;
 
 const SUITE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
@@ -95,17 +105,8 @@ export interface CoverageUploadArgs {
   json: boolean;
 }
 
-/** Options that take a value; the rest of the arguments are flags or report patterns. */
-const VALUE_OPTIONS = new Set([
-  '--suite',
-  '--kind',
-  '--format',
-  '--root',
-  '--project',
-  '--server-url',
-  '--api-key',
-  '--branch',
-]);
+const VALUE_OPTIONS = [...PROJECT_OPTIONS, '--suite', '--kind', '--format', '--root', '--branch'];
+const FLAGS = ['--dry-run', '--json'];
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseCoverageUploadArgs(
@@ -113,62 +114,41 @@ export function parseCoverageUploadArgs(
   env: NodeJS.ProcessEnv,
   dirs: string[] = [],
 ): CoverageUploadArgs {
-  const values = new Map<string, string>();
-  const patterns: string[] = [];
-  const flags = new Set<string>();
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    const eq = arg.indexOf('=');
-    const name = arg.startsWith('--') && eq > 0 ? arg.slice(0, eq) : arg;
-    if (VALUE_OPTIONS.has(name)) {
-      const value = eq > 0 && arg.startsWith('--') ? arg.slice(eq + 1) : argv[++i];
-      if (value === undefined || value === '') throw new Error(`${name} expects a value`);
-      values.set(name, value);
-    } else if (arg.startsWith('--')) {
-      flags.add(arg);
-    } else {
-      patterns.push(arg);
-    }
-  }
-  const unknown = [...flags].filter((flag) => flag !== '--dry-run' && flag !== '--json');
-  if (unknown.length > 0) throw new Error(`Unknown option ${unknown[0]}`);
+  const args = readCliArgs(argv, { values: VALUE_OPTIONS, flags: FLAGS, positionals: Infinity });
+  const patterns = args.positionals;
   if (patterns.length === 0) throw new Error('No report — name the Cobertura, LCOV or Piwi report files to upload');
 
-  const suite = values.get('--suite') ?? '';
+  const suite = args.value('--suite') ?? '';
   if (!SUITE.test(suite)) {
     throw new Error('--suite names the suite: 1 to 64 letters, digits, ".", "_" or "-", e.g. unit-back');
   }
-  const kind = values.get('--kind') ?? 'unit';
+  const kind = args.value('--kind') ?? 'unit';
   if (kind !== 'unit' && kind !== 'e2e') throw new Error('--kind is unit or e2e');
-  const format = values.get('--format');
+  const format = args.value('--format');
   if (format !== undefined && format !== 'cobertura' && format !== 'lcov' && format !== 'piwi') {
     throw new Error('--format is cobertura, lcov or piwi');
   }
-  const connection = resolveCliConnection(
-    { serverUrl: values.get('--server-url'), apiKey: values.get('--api-key'), project: values.get('--project') },
-    env,
-    dirs,
-    'piwi coverage upload',
-  );
-  const serverUrl = connection?.serverUrl ?? '';
-  const dryRun = flags.has('--dry-run');
-  if (!serverUrl && !dryRun)
-    throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
-  const project = connection?.project ?? values.get('--project') ?? env.PIWI_PROJECT_NAME ?? '';
+  const flags = connectionFlags(args);
+  const connection = resolveCliConnection(flags, env, dirs, 'piwi coverage upload');
+  const dryRun = args.has('--dry-run');
+  if (!connection && !dryRun) throw new Error(NO_DASHBOARD);
+  const project = connection?.project ?? flags.project ?? '';
   if (!project && !dryRun)
     throw new Error('No project — pass --project or set PIWI_PROJECT_NAME (environment or .env)');
+  const root = args.value('--root');
+  const branch = args.value('--branch');
   return {
     patterns,
     suite,
     kind,
     ...(format ? { format } : {}),
-    ...(values.get('--root') ? { root: values.get('--root') } : {}),
+    ...(root ? { root } : {}),
     project,
-    serverUrl,
+    serverUrl: connection?.serverUrl ?? '',
     apiKey: connection?.apiKey ?? null,
-    ...(values.get('--branch') ? { branch: values.get('--branch') } : {}),
+    ...(branch ? { branch } : {}),
     dryRun,
-    json: flags.has('--json'),
+    json: args.has('--json'),
   };
 }
 
@@ -278,16 +258,12 @@ export function formatSummary(summary: UploadSummary, dryRun: boolean): string {
   return lines.join('\n');
 }
 
-function authHeaders(apiKey: string | null): Record<string, string> {
-  return apiKey ? { 'X-API-Key': apiKey } : {};
-}
-
 /** The project's coverage scope from the dashboard; the default when the project names none. */
 async function fetchScope(args: CoverageUploadArgs, projectId: number): Promise<CoverageScope> {
-  const res = await cliFetch(`${args.serverUrl}/api/projects/${projectId}`, { headers: authHeaders(args.apiKey) });
-  if (!res.ok)
-    throw new Error(await failedAnswerText(`Could not read the project (dashboard returned ${res.status})`, res));
-  const body = (await res.json()) as { coverageScope?: unknown; project?: { coverageScope?: unknown } };
+  const body = await dashboardJson<{ coverageScope?: unknown; project?: { coverageScope?: unknown } }>(
+    args,
+    `/api/projects/${projectId}`,
+  );
   const raw = body.coverageScope ?? body.project?.coverageScope;
   return (raw ? parseCoverageScope(raw) : null) ?? DEFAULT_COVERAGE_SCOPE;
 }
@@ -305,9 +281,7 @@ export async function uploadCoverage(
   warn: (message: string) => void = warnOnStderr,
 ): Promise<{ summary: UploadSummary; code: number }> {
   const checkout = await readCheckout(cwd);
-  const projectId = args.dryRun
-    ? null
-    : await resolveProjectId({ serverUrl: args.serverUrl, apiKey: args.apiKey, project: args.project, key: '' });
+  const projectId = args.dryRun ? null : await resolveProjectId(args, args.project);
   const scope = projectId === null ? DEFAULT_COVERAGE_SCOPE : await fetchScope(args, projectId);
   const inScope = compileCoverageScope(scope);
   const branch = args.branch ?? resolveScmBranch(env, checkout.gitBranch) ?? null;
@@ -377,31 +351,15 @@ export async function uploadCoverage(
   }
 
   for (const part of parts) {
-    const res = await cliFetch(`${args.serverUrl}/api/projects/${projectId}/coverage-reports`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders(args.apiKey) },
-      body: JSON.stringify(part),
-    });
-    if (!res.ok) {
-      const said = await refusalText(res);
-      throw new Error(`The dashboard refused the upload (${res.status})${said ? `: ${said}` : ''}`);
-    }
-    const answer = (await res.json()) as { report?: { files?: number }; superseded?: { by?: string | null } };
+    const answer = await dashboardJson<{ report?: { files?: number }; superseded?: { by?: string | null } }>(
+      args,
+      `/api/projects/${projectId}/coverage-reports`,
+      { body: part, timeoutMs: UPLOAD_TIMEOUT_MS },
+    );
     if (typeof answer.report?.files === 'number') summary.reportFiles = answer.report.files;
     if (answer.superseded) summary.supersededBy = answer.superseded.by ?? null;
   }
   return { summary, code: EXIT_OK };
-}
-
-/** The message of an upload's failure; a network failure says which dashboard could not be reached. */
-function failureMessage(error: unknown, args: CoverageUploadArgs): string {
-  // `fetch` rejects with a TypeError whose cause is the network error.
-  const cause =
-    error instanceof TypeError ? (error as { cause?: { message?: string; code?: string } }).cause : undefined;
-  if (cause) {
-    return `Could not reach the dashboard at ${args.serverUrl}: ${cause.message || cause.code || errorMessage(error)}`;
-  }
-  return errorMessage(error);
 }
 
 /** `piwi coverage <subcommand>`. */
@@ -411,13 +369,7 @@ export async function runCoverage(
   cwd: string = process.cwd(),
 ): Promise<number> {
   const [subcommand, ...rest] = argv;
-  if (
-    subcommand === undefined ||
-    subcommand === '-h' ||
-    subcommand === '--help' ||
-    rest.includes('--help') ||
-    rest.includes('-h')
-  ) {
+  if (subcommand === undefined || wantsHelp(argv)) {
     console.log(USAGE);
     return subcommand === undefined ? EXIT_ERROR : EXIT_OK;
   }
@@ -443,7 +395,7 @@ export async function runCoverage(
     } else console.log(formatSummary(summary, args.dryRun));
     return code;
   } catch (error) {
-    console.error(`piwi coverage upload: ${failureMessage(error, args)}`);
+    console.error(`piwi coverage upload: ${errorMessage(error)}`);
     return EXIT_ERROR;
   }
 }

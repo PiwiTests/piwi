@@ -14,7 +14,6 @@
  * dashboard cannot plan, the run executes every test it would have without
  * reuse. `--strict` makes it exit 2 instead.
  */
-import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
@@ -29,19 +28,25 @@ import {
 import { privateTempDir, writePrivateFile } from '../internal/support/private-file.js';
 import { PIWI_ENV_KEYS, PIWI_PLAN_ENV, PIWI_PLAN_SKIP_ENV } from '../internal/config/env.js';
 import { playwrightVersionAtLeast } from '../internal/support/playwright-version.js';
-import { resolveCliConnection } from '../internal/support/connection.js';
+import { ensureCommit } from '../internal/support/base-ref.js';
+import {
+  NO_DASHBOARD,
+  PROJECT_OPTIONS,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+  type CliArgsSpec,
+} from '../internal/support/cli-args.js';
+import { flagsEnv, resolveCliConnection } from '../internal/support/connection.js';
+import { readShardOption } from '../internal/support/shard-info.js';
 import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
 import { readInstalledPlaywrightVersion } from './add-reporter.js';
-import { findKey, git, gitChange, readOption, runRun, spawnPlaywrightForRun } from './select.js';
+import { MAX_CHANGED_FILES, RUN_SPEC, git, gitChange, runRun, spawnPlaywrightForRun } from './select.js';
 import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_ERROR = 2;
-/** How long fetching one source commit into a shallow clone may take. */
-const FETCH_TIMEOUT_MS = 120_000;
-/** Changed files one diff may carry, as the dashboard takes them; a larger diff is not sent and its tests run. */
-const MAX_CHANGED_FILES = 5000;
 /** The Playwright whose reporters can skip tests themselves (`testRun.skip` in `preprocess`). */
 const REPORTER_SKIPS_SINCE = '1.62';
 
@@ -87,7 +92,15 @@ interface PlanArgs {
   json: boolean;
   pkgRunner: string;
   extra: string[];
+  /** The variables the command's own flags give the run it starts. */
+  runEnv: NodeJS.ProcessEnv;
 }
+
+const PLAN_SPEC: CliArgsSpec = {
+  values: [...PROJECT_OPTIONS, '--environment'],
+  flags: ['--json'],
+  positionals: 1,
+};
 
 const REASON_LABELS: Record<Exclude<PlanReason, 'reused'>, string> = {
   changed: 'changed',
@@ -102,49 +115,36 @@ const REASON_LABELS: Record<Exclude<PlanReason, 'reused'>, string> = {
   'deployed-version-unknown': 'deployed version unknown',
 };
 
-function parsePlanArgs(argv: string[], env: NodeJS.ProcessEnv, command: string): PlanArgs {
-  const dashIndex = argv.indexOf('--');
-  const own = dashIndex === -1 ? argv : argv.slice(0, dashIndex);
-  const connection = resolveCliConnection(
-    {
-      serverUrl: readOption(own, '--server-url'),
-      apiKey: readOption(own, '--api-key'),
-      project: readOption(own, '--project'),
-    },
-    env,
-    [process.cwd()],
-    command,
-  );
-  if (!connection)
-    throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
-  const planRaw = readOption(own, '--plan');
-  const planGiven = own.some((arg) => arg === '--plan' || arg.startsWith('--plan='));
-  if (planGiven && (planRaw === undefined || !/^\d+$/.test(planRaw))) {
-    throw new Error(`--plan expects a plan id, got "${planRaw ?? ''}"`);
+function parsePlanArgs(argv: string[], env: NodeJS.ProcessEnv, command: 'piwi plan' | 'piwi run'): PlanArgs {
+  const args = readCliArgs(argv, command === 'piwi run' ? RUN_SPEC : PLAN_SPEC);
+  const planRaw = args.value('--plan');
+  if (planRaw !== undefined && !/^\d+$/.test(planRaw)) {
+    throw new Error(`--plan expects a plan id, got "${planRaw}"`);
   }
-  const shard = readOption(own, '--shard') ?? null;
-  if (shard !== null && !/^\d+\s*\/\s*\d+$/.test(shard)) {
-    throw new Error(`--shard expects an "i/n" spec like 2/4, got "${shard}"`);
-  }
+  const shard = readShardOption(args.value('--shard'));
+  const flags = connectionFlags(args);
+  const connection = resolveCliConnection(flags, env, [process.cwd()], command);
+  if (!connection) throw new Error(NO_DASHBOARD);
   return {
     serverUrl: connection.serverUrl,
     apiKey: connection.apiKey,
     project: connection.project,
-    key: findKey(own) ?? null,
+    key: args.positionals[0] ?? null,
     planId: planRaw === undefined ? null : Number(planRaw),
-    reuse: own.includes('--reuse'),
+    reuse: args.has('--reuse'),
     shard,
-    environment: (readOption(own, '--environment') ?? env[PIWI_ENV_KEYS.environment])?.trim() || null,
-    strict: own.includes('--strict'),
-    json: own.includes('--json'),
-    pkgRunner: readOption(own, '--pkg-runner') ?? 'npx',
-    extra: dashIndex === -1 ? [] : argv.slice(dashIndex + 1),
+    environment: (args.value('--environment') ?? env[PIWI_ENV_KEYS.environment])?.trim() || null,
+    strict: args.has('--strict'),
+    json: args.has('--json'),
+    pkgRunner: args.value('--pkg-runner') ?? 'npx',
+    extra: args.extra,
+    runEnv: command === 'piwi run' ? flagsEnv(flags, connection, [process.cwd()], command) : {},
   };
 }
 
 /** The project's id, from its name or id. */
 function projectIdOf(args: PlanArgs): Promise<number> {
-  return resolveProjectId({ serverUrl: args.serverUrl, apiKey: args.apiKey, project: args.project, key: '' });
+  return resolveProjectId(args, args.project);
 }
 
 function tryGit(args: string[]): string | null {
@@ -153,20 +153,6 @@ function tryGit(args: string[]): string | null {
   } catch {
     return null;
   }
-}
-
-/** Whether a commit is in the local repository, fetching it from `origin` when a shallow clone lacks it. */
-function ensureCommit(commit: string): boolean {
-  if (commitExists(commit)) return true;
-  try {
-    execFileSync('git', ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', commit], {
-      stdio: ['ignore', 'ignore', 'ignore'],
-      timeout: FETCH_TIMEOUT_MS,
-    });
-  } catch {
-    return false;
-  }
-  return commitExists(commit);
 }
 
 /** Whether the working tree matches its commit, untracked files counted; null outside a git checkout. */
@@ -180,15 +166,6 @@ function worktreeState(): 'clean' | 'dirty' | null {
 
 /** A full or abbreviated commit id: what git reads as a commit, never as an option. */
 const COMMIT_ID = /^[0-9a-f]{7,64}$/i;
-
-function commitExists(commit: string): boolean {
-  try {
-    execFileSync('git', ['cat-file', '-e', `${commit}^{commit}`], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** The reasons tests run, as one line: `12 changed, 3 flaky`. */
 export function formatPlanReasons(reasons: Partial<Record<PlanReason, number>>): string {
@@ -250,7 +227,7 @@ function describePlan(plan: CreatedPlan): string {
 }
 
 export async function runPlanCommand(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -276,13 +253,18 @@ export async function runPlanCommand(argv: string[], env: NodeJS.ProcessEnv = pr
   }
 }
 
-/** The environment of the Playwright process a planned run starts: `PIWI_ENVIRONMENT` set to the planned label. */
+/**
+ * The environment of the Playwright process a planned run starts: the connection its flags name, and
+ * `PIWI_ENVIRONMENT` set to the planned label.
+ */
 function runEnv(args: PlanArgs, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return args.environment ? { ...env, [PIWI_ENV_KEYS.environment]: args.environment } : env;
+  const own = { ...env, ...args.runEnv };
+  return args.environment ? { ...own, [PIWI_ENV_KEYS.environment]: args.environment } : own;
 }
 
-/** Whether `piwi run` was asked for pass reuse. */
+/** Whether `piwi run` was asked for pass reuse, and not for its help. */
 export function isPlannedRun(argv: string[]): boolean {
+  if (wantsHelp(argv)) return false;
   const dashIndex = argv.indexOf('--');
   const own = dashIndex === -1 ? argv : argv.slice(0, dashIndex);
   return own.includes('--reuse') || own.some((arg) => arg === '--plan' || arg.startsWith('--plan='));

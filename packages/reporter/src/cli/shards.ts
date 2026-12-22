@@ -5,6 +5,7 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { readCliArgs, wantsHelp } from '../internal/support/cli-args.js';
 import {
   checkShards,
   latestAttempts,
@@ -35,12 +36,12 @@ Options:
   --previous <file>   The timings file the run read; missing, the new file starts empty
   --check             Exit 1 when the check finds a problem: shards that split the run
                       differently, read different timings files, kept a test twice or
-                      kept fewer tests than they listed
+                      kept fewer tests than they listed; or when no record was merged
   --include-local     Also read records written outside CI
   -h, --help          Show this help
 
-Exit codes: 0 written, 1 written but the check failed, 2 the records folder or
-the output could not be read or written.
+Exit codes: 0 written, 1 written but the check failed or had no record to read,
+2 the records folder or the output could not be read or written.
 `.trim();
 
 export interface ShardsMergeArgs {
@@ -51,37 +52,23 @@ export interface ShardsMergeArgs {
   includeLocal: boolean;
 }
 
-const VALUE_FLAGS = new Set(['--out', '--previous']);
-const BOOLEAN_FLAGS = new Set(['--check', '--include-local']);
-
 /** Parse `merge`'s arguments; throws on a missing or unknown one. */
 export function parseShardsMergeArgs(argv: string[]): ShardsMergeArgs {
-  const values = new Map<string, string>();
-  const flags = new Set<string>();
-  const positional: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i]!;
-    if (VALUE_FLAGS.has(token)) {
-      const value = argv[++i];
-      if (value === undefined || value.startsWith('--')) throw new Error(`${token} needs a value`);
-      values.set(token, value);
-    } else if (BOOLEAN_FLAGS.has(token)) {
-      flags.add(token);
-    } else if (token.startsWith('-')) {
-      throw new Error(`unknown option ${token}`);
-    } else {
-      positional.push(token);
-    }
-  }
-  if (positional.length !== 1) throw new Error('name one records folder');
-  const out = values.get('--out');
+  const args = readCliArgs(argv, {
+    values: ['--out', '--previous'],
+    flags: ['--check', '--include-local'],
+    positionals: 1,
+  });
+  const [folder] = args.positionals;
+  if (!folder) throw new Error('name one records folder');
+  const out = args.value('--out');
   if (!out) throw new Error('--out is required');
   return {
-    folder: positional[0]!,
+    folder,
     out,
-    previous: values.get('--previous') ?? null,
-    check: flags.has('--check'),
-    includeLocal: flags.has('--include-local'),
+    previous: args.value('--previous') ?? null,
+    check: args.has('--check'),
+    includeLocal: args.has('--include-local'),
   };
 }
 
@@ -143,12 +130,13 @@ export function runShardsMerge(
   }
   const diverged = checks.some((check) => check.problems.length > 0);
   for (const check of checks) for (const problem of check.problems) out.error(problem);
-  return args.check && diverged ? EXIT_DIVERGED : EXIT_OK;
+  if (args.check && latest.length === 0) out.error('piwi shards merge: no shard record was merged, so --check fails.');
+  return args.check && (diverged || latest.length === 0) ? EXIT_DIVERGED : EXIT_OK;
 }
 
 export async function runShards(argv: string[]): Promise<number> {
   const [sub, ...rest] = argv;
-  if (sub === undefined || sub === '-h' || sub === '--help' || rest.includes('-h') || rest.includes('--help')) {
+  if (sub === undefined || wantsHelp(argv)) {
     console.log(USAGE);
     return sub === undefined ? EXIT_ERROR : EXIT_OK;
   }

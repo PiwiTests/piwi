@@ -40,8 +40,17 @@ import {
   type LabPlan,
   type VerifyVerdict,
 } from '../internal/flake/lab.js';
-import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
-import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
+import { detectCi } from '../internal/support/ci.js';
+import {
+  PROJECT_OPTIONS,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+  type CliArgs,
+} from '../internal/support/cli-args.js';
+import { flagsEnv, resolveCliConnection } from '../internal/support/connection.js';
+import { dashboardJson, isUnavailable, type Dashboard } from '../internal/support/dashboard-request.js';
+import { spawnPlaywright, stoppedBySignal } from '../internal/support/playwright-spawn.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
 import { printJson } from '../internal/support/terminal.js';
 
@@ -90,7 +99,8 @@ Options:
 
 Exit codes: 0 an arm reproduced the failure (verify: the fix held),
             1 nothing reproduced (verify: it still fails, or too few runs),
-            2 error; with --bisect, 0 good, 1 bad, 125 skip, 2 error.
+            2 error; with --bisect, 0 good, 1 bad, 125 skip, 2 error;
+            128 plus the signal's number when the lab is stopped (143 for SIGTERM).
 `.trim();
 
 const DEFAULT_BUDGET_MS = 15 * 60_000;
@@ -118,95 +128,49 @@ export interface FlakeArgs {
   serverUrl?: string;
   apiKey?: string;
   project?: string;
-  help: boolean;
+}
+
+/** An option's whole number from `min` to `max`; null when it is not given. */
+function readWhole(args: CliArgs, name: string, min: number, max: number): number | null {
+  const raw = args.value(name);
+  if (raw === undefined) return null;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < min || n > max)
+    throw new Error(`${name} must be a whole number from ${min} to ${max}`);
+  return n;
 }
 
 /** Read the command line; throws with a message naming the bad option. */
 export function parseFlakeArgs(argv: string[]): FlakeArgs {
-  const args: FlakeArgs = {
-    verify: argv[0] === 'verify',
-    test: null,
-    suspect: null,
-    all: false,
-    runs: null,
-    budgetMs: DEFAULT_BUDGET_MS,
-    upload: true,
-    planFile: null,
-    bisect: false,
-    source: null,
-    json: false,
-    help: false,
-  };
-  const rest = args.verify ? argv.slice(1) : argv;
-  const value = (i: number, name: string): string => {
-    const v = rest[i + 1];
-    if (v === undefined || v.startsWith('--')) throw new Error(`${name} needs a value`);
-    return v;
-  };
-  const whole = (text: string, name: string, min: number, max: number): number => {
-    const n = Number(text);
-    if (!Number.isInteger(n) || n < min || n > max)
-      throw new Error(`${name} must be a whole number from ${min} to ${max}`);
-    return n;
-  };
-  for (let i = 0; i < rest.length; i++) {
-    const arg = rest[i]!;
-    switch (arg) {
-      case '-h':
-      case '--help':
-        args.help = true;
-        break;
-      case '--suspect':
-        args.suspect = whole(value(i++, arg), arg, 1, 50);
-        break;
-      case '--all':
-        args.all = true;
-        break;
-      case '--runs':
-        args.runs = whole(value(i++, arg), arg, 1, 100);
-        break;
-      case '--budget': {
-        const ms = parseDuration(value(i++, arg));
-        if (ms == null) throw new Error('--budget must be a duration like 15m, 90s or 1h');
-        args.budgetMs = ms;
-        break;
-      }
-      case '--no-upload':
-        args.upload = false;
-        break;
-      case '--plan':
-        args.planFile = value(i++, arg);
-        args.upload = false;
-        break;
-      case '--bisect':
-        args.bisect = true;
-        args.upload = false;
-        break;
-      case '--source': {
-        const where = value(i++, arg);
-        if (!(SOURCES as readonly string[]).includes(where))
-          throw new Error(`--source must be one of ${SOURCES.join(', ')}`);
-        args.source = where as FlakeSource;
-        break;
-      }
-      case '--json':
-        args.json = true;
-        break;
-      case '--server-url':
-        args.serverUrl = value(i++, arg);
-        break;
-      case '--api-key':
-        args.apiKey = value(i++, arg);
-        break;
-      case '--project':
-        args.project = value(i++, arg);
-        break;
-      default:
-        if (arg.startsWith('-')) throw new Error(`unknown option ${arg}`);
-        if (args.test !== null) throw new Error(`one test at a time (got "${args.test}" and "${arg}")`);
-        args.test = arg;
-    }
+  const verify = argv[0] === 'verify';
+  const cli = readCliArgs(verify ? argv.slice(1) : argv, {
+    values: [...PROJECT_OPTIONS, '--suspect', '--runs', '--budget', '--plan', '--source'],
+    flags: ['--all', '--no-upload', '--bisect', '--json'],
+    positionals: 1,
+  });
+  const budget = cli.value('--budget');
+  const budgetMs = budget === undefined ? DEFAULT_BUDGET_MS : parseDuration(budget);
+  if (budgetMs === null) throw new Error('--budget must be a duration like 15m, 90s or 1h');
+  const source = cli.value('--source') ?? null;
+  if (source !== null && !(SOURCES as readonly string[]).includes(source)) {
+    throw new Error(`--source must be one of ${SOURCES.join(', ')}`);
   }
+  const planFile = cli.value('--plan') ?? null;
+  const bisect = cli.has('--bisect');
+  const args: FlakeArgs = {
+    verify,
+    test: cli.positionals[0] ?? null,
+    suspect: readWhole(cli, '--suspect', 1, 50),
+    all: cli.has('--all'),
+    runs: readWhole(cli, '--runs', 1, 100),
+    budgetMs,
+    upload: !cli.has('--no-upload') && planFile === null && !bisect,
+    planFile,
+    bisect,
+    source: source as FlakeSource | null,
+    json: cli.has('--json'),
+    ...connectionFlags(cli),
+  };
   if (args.suspect !== null && args.all) throw new Error('--suspect and --all cannot be used together');
   if (args.verify && (args.suspect !== null || args.all))
     throw new Error('verify reruns one arm: drop --suspect and --all');
@@ -286,29 +250,26 @@ function formatP(p: number): string {
 
 class FlakeError extends Error {}
 
-interface Http {
-  serverUrl: string;
-  headers: Record<string, string>;
-}
-
-async function getJson<T>(http: Http, url: string): Promise<T> {
-  const res = await cliFetch(`${http.serverUrl}${url}`, { headers: http.headers });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new FlakeError(body.message || `the dashboard returned ${res.status} for ${url.split('?')[0]}`);
+/** The lab was stopped by a signal while an arm ran. */
+class FlakeStopped extends Error {
+  constructor(
+    /** The exit code that says so. */
+    readonly code: number,
+  ) {
+    super('stopped');
   }
-  return (await res.json()) as T;
 }
 
 /** The test case id `<test>` names: the number itself, or the test at a file and line. */
-async function resolveTestCase(http: Http, test: string, project: string, apiKey: string | null): Promise<number> {
+async function resolveTestCase(dashboard: Dashboard, test: string, project: string): Promise<number> {
   if (/^\d+$/.test(test)) return Number(test);
   const m = /^(.+):(\d+)$/.exec(test);
   if (!m) throw new FlakeError(`"${test}" is neither a test case id nor file:line`);
-  const projectId = await resolveProjectId({ serverUrl: http.serverUrl, apiKey, project, key: '' });
-  const found = await getJson<{ testCaseId: number }>(
-    http,
-    `/api/projects/${projectId}/flake-lab/test?location=${encodeURIComponent(`${m[1]!.replace(/\\/g, '/')}:${m[2]}`)}`,
+  const projectId = await resolveProjectId(dashboard, project);
+  const location = encodeURIComponent(`${m[1]!.replace(/\\/g, '/')}:${m[2]}`);
+  const found = await dashboardJson<{ testCaseId: number }>(
+    dashboard,
+    `/api/projects/${projectId}/flake-lab/test?location=${location}`,
   );
   return found.testCaseId;
 }
@@ -321,7 +282,7 @@ export interface FlakeRunner {
 }
 
 /** Run Playwright for real, one plan file per arm and one results file per batch. */
-function playwrightRunner(dir: string, log: string): FlakeRunner {
+function playwrightRunner(dir: string, log: string, runEnv: NodeJS.ProcessEnv): FlakeRunner {
   return {
     now: () => Date.now(),
     async runBatch(plan, arm, repeat, batch) {
@@ -342,15 +303,17 @@ function playwrightRunner(dir: string, log: string): FlakeRunner {
       fs.writeFileSync(resultsFile, '');
       const env: NodeJS.ProcessEnv = {
         ...process.env,
+        ...runEnv,
         [PIWI_FLAKE_ENV.plan]: planFile,
         [PIWI_FLAKE_ENV.results]: resultsFile,
       };
       delete env[PIWI_PROBE_ENV.flag];
       fs.appendFileSync(log, `\n── ${arm.id} batch ${batch} ──\n`);
-      await spawnPlaywright(playwrightArgs(plan.test, arm, repeat), env, {
+      const code = await spawnPlaywright(playwrightArgs(plan.test, arm, repeat), env, {
         output: { file: log },
         command: 'piwi flake',
       });
+      if (stoppedBySignal(code)) throw new FlakeStopped(code);
       return readResults(resultsFile);
     },
   };
@@ -549,7 +512,14 @@ function printHeader(plan: LabPlan, commit: string | null, estimate: number | nu
   console.log(out.join('\n'));
 }
 
-async function loadPlan(args: FlakeArgs, commit: string | null): Promise<{ plan: LabPlan; http: Http | null }> {
+/** A plan, the dashboard it came from, and what the command's own flags give the runs of its arms. */
+interface LoadedPlan {
+  plan: LabPlan;
+  dashboard: Dashboard | null;
+  runEnv: NodeJS.ProcessEnv;
+}
+
+async function loadPlan(args: FlakeArgs, commit: string | null): Promise<LoadedPlan> {
   if (args.planFile) {
     try {
       const raw = JSON.parse(fs.readFileSync(args.planFile, 'utf8')) as LabPlan | { plan: LabPlan };
@@ -558,44 +528,31 @@ async function loadPlan(args: FlakeArgs, commit: string | null): Promise<{ plan:
       if (args.verify !== (plan.kind === 'verify')) {
         throw new Error(`it is a ${plan.kind} plan; run ${plan.kind === 'verify' ? 'flake verify' : 'flake'} with it`);
       }
-      return { plan: args.runs ? withRuns(plan, args.runs) : plan, http: null };
+      return { plan: args.runs ? withRuns(plan, args.runs) : plan, dashboard: null, runEnv: {} };
     } catch (error) {
       throw new FlakeError(`cannot read the plan ${args.planFile}: ${(error as Error).message}`);
     }
   }
   if (!args.test) throw new FlakeError('name the test: a test case id or file:line');
-  const connection = resolveCliConnection(
-    { serverUrl: args.serverUrl, apiKey: args.apiKey, project: args.project },
-    process.env,
-    [process.cwd()],
-    args.verify ? 'piwi flake verify' : 'piwi flake',
-  );
+  const command = args.verify ? 'piwi flake verify' : 'piwi flake';
+  const dirs = [process.cwd()];
+  const connection = resolveCliConnection(args, process.env, dirs, command);
   if (!connection) {
     throw new FlakeError(
       'no dashboard to read the plan from: pass --server-url or set PIWI_DASHBOARD_URL (or run it offline with --plan <file>)',
     );
   }
-  const http: Http = {
-    serverUrl: connection.serverUrl,
-    headers: connection.apiKey ? { 'X-API-Key': connection.apiKey } : {},
-  };
-  try {
-    const testCaseId = await resolveTestCase(http, args.test, connection.project, connection.apiKey);
-    const params = new URLSearchParams({
-      kind: args.verify ? 'verify' : 'reproduce',
-      source: args.source ?? (process.env.CI ? 'ci' : 'cli'),
-      machine: os.hostname(),
-      record: String(args.upload),
-    });
-    if (commit) params.set('commit', commit);
-    if (args.runs) params.set('runs', String(args.runs));
-    return { plan: await getJson<LabPlan>(http, `/api/test-cases/${testCaseId}/flake-plan?${params}`), http };
-  } catch (error) {
-    if (error instanceof FlakeError) throw error;
-    throw new FlakeError(
-      `could not reach the dashboard at ${connection.serverUrl} (${(error as Error).message}). The plan comes from the dashboard; to run offline, pass --plan <file> with a plan saved earlier.`,
-    );
-  }
+  const testCaseId = await resolveTestCase(connection, args.test, connection.project);
+  const params = new URLSearchParams({
+    kind: args.verify ? 'verify' : 'reproduce',
+    source: args.source ?? (detectCi(process.env) ? 'ci' : 'cli'),
+    machine: os.hostname(),
+    record: String(args.upload),
+  });
+  if (commit) params.set('commit', commit);
+  if (args.runs) params.set('runs', String(args.runs));
+  const plan = await dashboardJson<LabPlan>(connection, `/api/test-cases/${testCaseId}/flake-plan?${params}`);
+  return { plan, dashboard: connection, runEnv: args.upload ? flagsEnv(args, connection, dirs, command) : {} };
 }
 
 function withRuns(plan: LabPlan, runs: number): LabPlan {
@@ -609,6 +566,10 @@ function withRuns(plan: LabPlan, runs: number): LabPlan {
 }
 
 export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<number> {
+  if (wantsHelp(argv)) {
+    console.log(USAGE);
+    return 0;
+  }
   let args: FlakeArgs;
   try {
     args = parseFlakeArgs(argv);
@@ -617,20 +578,19 @@ export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<nu
     console.error(USAGE);
     return EXIT_ERROR;
   }
-  if (args.help) {
-    console.log(USAGE);
-    return 0;
-  }
 
   const commit = gitHead();
-  let plan: LabPlan;
-  let http: Http | null;
+  let loaded: LoadedPlan;
   try {
-    ({ plan, http } = await loadPlan(args, commit));
+    loaded = await loadPlan(args, commit);
   } catch (error) {
     console.error(`piwi flake: ${(error as Error).message}`);
+    if (isUnavailable(error)) {
+      console.error('The plan comes from the dashboard: to run offline, pass --plan <file> with a plan saved earlier.');
+    }
     return EXIT_ERROR;
   }
+  const { plan, dashboard } = loaded;
   const refusal = planRefusal(plan);
   if (refusal) {
     console.error(`piwi flake: the plan cannot run: ${refusal}.`);
@@ -658,16 +618,20 @@ export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<nu
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-flake-'));
   const log = path.join(dir, 'playwright.log');
+  // Kept only for what it says of an arm that could not run.
+  let keepLog = false;
   let session: { control: ArmResult; arms: ArmResult[] };
   try {
-    session = await runSession(runner ?? playwrightRunner(dir, log), plan, args, (result) => {
+    session = await runSession(runner ?? playwrightRunner(dir, log, loaded.runEnv), plan, args, (result) => {
       if (!args.json && !result.skipped?.startsWith('bisect')) console.log(armLine(result, result.arm.stopAt));
     });
   } catch (error) {
+    if (error instanceof FlakeStopped) return error.code;
     console.error(`piwi flake: ${(error as Error).message}`);
     if (fs.existsSync(log)) {
+      keepLog = !args.bisect;
       const tail = fs.readFileSync(log, 'utf8').trimEnd().split('\n').slice(-LOG_TAIL_LINES).join('\n');
-      console.error(`\nPlaywright's output (${log}):\n${tail}`);
+      console.error(`\nPlaywright's output${keepLog ? ` (${log})` : ''}:\n${tail}`);
     }
     // A commit whose checkout cannot run the arm is skipped, not judged.
     if (args.bisect) {
@@ -675,17 +639,17 @@ export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<nu
       return EXIT_BISECT_SKIP;
     }
     return EXIT_ERROR;
+  } finally {
+    if (!keepLog) fs.rmSync(dir, { recursive: true, force: true });
   }
 
   const { verdict, reproducingArm } = sessionVerdict(plan.kind, session.arms);
   const ran = [session.control, ...session.arms.filter((a) => !a.skipped)];
   let uploaded = false;
-  if (args.upload && http && plan.experimentId) {
+  if (args.upload && dashboard && plan.experimentId) {
     try {
-      const res = await cliFetch(`${http.serverUrl}/api/projects/${plan.projectId}/flake-lab/results`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...http.headers },
-        body: JSON.stringify({
+      await dashboardJson(dashboard, `/api/projects/${plan.projectId}/flake-lab/results`, {
+        body: {
           experimentId: plan.experimentId,
           commit,
           playwrightProject: plan.test.project,
@@ -700,12 +664,8 @@ export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<nu
             discardedRounds: r.count.discardedRounds,
             stoppedEarly: r.count.stoppedEarly,
           })),
-        }),
+        },
       });
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { message?: string };
-        throw new Error(body.message || `the dashboard returned ${res.status}`);
-      }
       uploaded = true;
     } catch (error) {
       console.error(`piwi flake: could not save the results — ${(error as Error).message}`);
@@ -740,7 +700,6 @@ export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<nu
     verifyCommand: plan.kind === 'reproduce' && verdict === 'reproduced' ? verifyCommand : null,
     exitCode: code,
   };
-  fs.rmSync(dir, { recursive: true, force: true });
 
   if (args.json) {
     printJson(report);

@@ -16,7 +16,7 @@ Run it through the package name so `npx` resolves this package:
 npx @piwitests/reporter <command> [options]
 ```
 
-> The package is `@piwitests/reporter`; its command is `piwi`. A plain `npx piwi …` would fetch an unrelated `piwi` from npm — invoke it through the package name. Once the reporter is a project dependency, `npx piwi <command>` resolves the local binary and works too.
+> The package is `@piwitests/reporter`; its command is `piwi`. A plain `npx piwi …` would fetch an unrelated `piwi` from npm — invoke it through the package name. Once the reporter is a project dependency, `npx piwi <command>` resolves the local binary and works too. `npx @piwitests/reporter --version` prints the version it runs.
 
 | Command | What it does |
 |---|---|
@@ -47,6 +47,12 @@ The desktop app's token is held to a proof: the first request that carries it wa
 Text from the dashboard or from a test suite is printed without the control characters a terminal acts on, and on GitHub Actions, Azure Pipelines and TeamCity in a form the CI does not read as a command. `--json` output holds the same data everywhere. The code or the report `bug`, `codegen` and `report` print reaches a file as it is.
 
 A key given as `--api-key` shows in the shell history and in the machine's process list: prefer `PIWI_API_KEY`, or the `.env`, on a machine others use.
+
+Every command refuses an option it does not know, one given twice, one missing its value and an argument too many, and exits `2` before it does anything. A value that starts with `--` is written `--option=value`. `-h` or `--help` anywhere among a command's own arguments prints its help and does nothing else; what follows `--` goes to `playwright test` (`rerun` and `runs` pass on every argument they do not list).
+
+A request that gets no answer, a proxy's `502`, `503` or `504` or a rate limit is tried again twice, after 1 and 3 seconds or the wait the answer asks for (`Retry-After`, 30 seconds at most), with a line on stderr each time; one that takes longer than its limit, a minute for most, is not. Node goes through the proxy of `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` only with `NODE_USE_ENV_PROXY=1`, from Node.js 22.21 and 24.5: set it on a machine that reaches the dashboard through one, for the commands and the reporter alike.
+
+A command that starts Playwright (`run`, `bug`, `flake`, `probe`, `preflight --run`) gives the run the dashboard, the key and the project name its own `--server-url`, `--api-key` and `--project` name, so its results go where the command reads from. `flake --no-upload` does not. A `--server-url` given without a key is held back when a `.env` holds one, which would otherwise go to that URL.
 
 An API key goes only to the URL it came with: a key exported in the environment is never sent to a URL the `.env` names, and an `--api-key` flag is never sent to a URL that comes from a `.env` or the desktop app. The command then says so in one line on stderr; pass `--server-url` with the key to name the instance it is for. Nor does a key follow a redirect to another origin (only to the same one, or from `http://` to `https://` on the same host): the request goes on without it, and one line on stderr names the origin to point the dashboard URL at. A key sent in plain `http://` to another machine is told on stderr too, once per dashboard.
 
@@ -113,12 +119,13 @@ Fail a CI job on the dashboard's analysis of a run: the [CI merge gate](/feature
 npx @piwitests/reporter gate --max-new-regressions 0 --fail-on-flaky
 ```
 
-**Exit codes:** `0` satisfied · `1` violated · `2` could not evaluate: bad arguments (an unknown option, an option without its value or given twice, a count that is not a whole number, a `--run-id` that is not a run id), an unreachable dashboard, or a run still running or in its global setup, or one the key cannot see · `3` inconclusive: the run is an [environment incident](/features/environment-incidents), so it cannot say whether the change is good.
+**Exit codes:** `0` satisfied · `1` violated · `2` could not evaluate: bad arguments (an unknown option, an option without its value or given twice, a count that is not a whole number, a `--run-id` that is not a run id), an unreachable dashboard, a run that has not ended (still so once `--wait` is over), or one the key cannot see · `3` inconclusive: the run is an [environment incident](/features/environment-incidents), so it cannot say whether the change is good.
 
 | Flag | Description |
 |---|---|
 | `--run-id <id>` | Run id to evaluate |
 | `--from-file <path>` | Read `runId` from the reporter's output JSON |
+| `--wait <duration>` | Wait this long at most (`10m`, `90s`) for a run that has not ended, asking every 5 seconds: a [sharded run](/features/merge-gate#after-a-sharded-run) ends with its last shard |
 | `--server-url <url>` | Dashboard URL (env `PIWI_DASHBOARD_URL`, `.env`, the desktop app) |
 | `--api-key <key>` | API key (env `PIWI_API_KEY`, `.env`) |
 | `--require-tag <tags>` | Comma-separated; every test carrying the tag must pass |
@@ -226,13 +233,13 @@ Playwright (`run` only; `143` for `SIGTERM`) · `2` could not resolve, or Playwr
 | `--server-url <url>` | Dashboard URL (env `PIWI_DASHBOARD_URL`, `.env`, the desktop app) |
 | `--api-key <key>` | API key (env `PIWI_API_KEY`, `.env`) |
 | `--project <name\|id>` | Project (env `PIWI_PROJECT_NAME`, `.env`) |
-| `--format <fmt>` | `args` (`file:line`, default) · `grep` · `files`. For the full resolution use `--json`; `run` rejects `--format json` |
+| `--format <fmt>` | `args` (`file:line`, default) · `grep` · `files`. `json` is `--json`, for `select` only |
 | `--budget <duration>` | Cap total time, e.g. `5m`, `90s`, `300000` (ms) |
 | `--shard <i/n>` | Keep only shard *i* of *n* (up to 1,000 shards), balanced by summed test duration and lock-aware: every holder of a [lock](/reference/test-metadata#test-locks) stays in one shard, which Playwright's own `--shard` would split, so a resolution whose tests share a lock carries a `split-lock` warning. `run` reports the shard to the dashboard (`PIWI_SHARD`), so the shards merge into one run |
 | `--fail-fast` | Order the least-reliable tests first. It reorders and never drops, so a `--require-selection` gate still sees the whole set |
-| `--base <ref>` | For `impact`: the ref to diff the working tree against (at most 5,000 changed files) |
-| `--strict` | Fail (exit 2) instead of falling back when unreachable |
-| `--pkg-runner <cmd>` | Package runner for the printed command (default `npx`) |
+| `--base <ref>` | For `impact`: the ref to diff the working tree against (at most 5,000 changed files), fetched from its remote when a shallow checkout lacks it |
+| `--strict` | Fail (exit `2`) instead of falling back when the dashboard cannot answer (`run` only) |
+| `--pkg-runner <cmd>` | Package runner that starts Playwright in a project with no Playwright CLI of its own, and of the command `--json` prints (default `npx`) |
 | `--json` | Print the full resolution as JSON (`select` only) |
 | `--reuse` | Experimental, `run` only: [plan](#plan) the selection with pass reuse, then run only the tests the plan keeps. `full` plans the whole suite. Not with `--shard` |
 | `--plan <id>` | Experimental, `run` only: run the tests of a stored [plan](#plan), or with `--shard` one shard of them |
@@ -241,10 +248,28 @@ Playwright (`run` only; `143` for `SIGTERM`) · `2` could not resolve, or Playwr
 
 Pass extra Playwright arguments after `--`: `piwi run smoke -- --headed --workers=1`.
 
-When the dashboard is unreachable, `run` reuses the last good resolution from `.piwi/selection-cache.json`. An entry is
+When the dashboard cannot answer (unreachable, too slow, a rate limit or an error of its own), `run` reuses the last
+good resolution from `.piwi/selection-cache.json`, a folder that keeps itself out of git. An entry is
 keyed by the `--project` value as written, the selection key and the flags that shape the resolution, so a project given
 by name is found offline, and a name and an id for the same project are separate entries. With nothing cached, `run`
-runs the full suite, or exits `2` under `--strict`.
+runs the full suite, and so does `run impact` when it cannot have the base; a run with `--shard` then runs that shard of
+the suite, as Playwright splits it. Under `--strict`, each of these exits `2` instead. A dashboard that answers and
+refuses is never a reason to fall back: a selection or a project it does not have, or a key it does not take, exits `2`.
+
+`select` prints one line, with an argument that holds a space or a shell character between double quotes. A shell does
+not read quotes in a `$(…)`, so hand the line to a program that does:
+
+::: code-group
+
+```bash [Linux / macOS]
+npx @piwitests/reporter select smoke --format grep | xargs npx playwright test
+```
+
+```powershell [Windows (PowerShell)]
+Invoke-Expression "npx playwright test $(npx @piwitests/reporter select smoke --format grep)"
+```
+
+:::
 
 `run --shard` sets `PIWI_SHARD=<i/n>` for the Playwright process, which the reporter reports as the run's shard, so the
 shard jobs of one pipeline merge into one [run](/guide/ci#sharding) and do not cancel each other's runs. Playwright gets
@@ -375,11 +400,11 @@ failed: its job failed already.
 |---|---|
 | `--out <file>` | The timings file to write (required); it may be the `--previous` file |
 | `--previous <file>` | The timings file the run read; missing or of another version, the new file starts empty |
-| `--check` | Exit `1` when the check finds a problem; the file is written all the same |
+| `--check` | Exit `1` when the check finds a problem, or no record to check; the file is written all the same |
 | `--include-local` | Also read the records of runs outside CI |
 | `-h`, `--help` | Show help |
 
-**Exit codes:** `0` written · `1` written, and `--check` found a problem · `2` the records folder or a file could not be
+**Exit codes:** `0` written · `1` written, and `--check` found a problem or no record · `2` the records folder or a file could not be
 read or written.
 
 ## `probe`
@@ -399,6 +424,8 @@ npx @piwitests/reporter probe --project my-app
 | `-h`, `--help` | Show help |
 
 Everything after `--` is passed to `playwright test`. A probed test fails by design when it notices the injected fault, so a non-zero Playwright exit is expected and is not a command error.
+
+**Exit codes:** `0` the outcomes were recorded, or the plan is empty · `2` the plan could not be fetched, Playwright could not start, no outcome was recorded, or the dashboard did not take them · `128` plus the signal's number when the run is stopped (`143` for `SIGTERM`).
 
 ## `flake`
 
@@ -427,7 +454,7 @@ nothing, and answers in the exit codes `git bisect run` reads, so a bisect can f
 | `--all` | Also run every condition at once when none reproduces alone |
 | `--runs <n>` | Runs of the control and of each arm (default 10; `verify`: the number that proves the fix at the rate the arm reproduced) |
 | `--budget <duration>` | Start no new arm after this long: `15m` (default), `90s`, `1h` |
-| `--no-upload` | Keep the results off the dashboard. The plan still comes from the dashboard, or from `--plan` when it cannot be reached |
+| `--no-upload` | Keep the results off the dashboard, and give the runs none of the command's own connection flags. The plan still comes from the dashboard, or from `--plan` when it cannot be reached |
 | `--plan <file>` | Read the plan from a file (a saved plan response, or the `plan` of the `plan_flake_experiment` MCP tool) and run it without the dashboard; implies `--no-upload` |
 | `--bisect` | `verify` only: one bisect step, the reproducing arm alone with nothing saved; implies `--no-upload` |
 | `--source <where>` | Where the lab ran, recorded on the experiment: `cli`, `ci` or `desktop` (default `ci` when `CI` is set, else `cli`) |
@@ -445,7 +472,8 @@ both on one worker and keeps only the rounds where the other test ran just befor
 **Exit codes:** `0` an arm reproduced the failure (`verify`: the fix held) · `1` nothing reproduced (`verify`: it still
 fails, or there were too few runs to say) · `2` error: the plan could not be read, or an arm recorded no attempt of the
 test. With `--bisect`: `0` good (no matching failure in the runs that prove it) · `1` bad (a matching failure) · `125`
-skip (too few clean runs, or this commit could not run the arm) · `2` error: the plan could not be read.
+skip (too few clean runs, or this commit could not run the arm) · `2` error: the plan could not be read. `128` plus the
+signal's number when the lab is stopped (`143` for `SIGTERM`).
 
 ## `ai`
 
@@ -460,7 +488,6 @@ npx @piwitests/reporter ai resolve --grep "checkout"
 |---|---|
 | `check` | Scan committed entries for orphans, non-canonical files and duplicate templates. Read-only; exits `1` on errors (orphans, non-canonical or invalid files) — duplicate templates are reported as warnings and do not fail it |
 | `resolve` | Author missing entries by running the suite in resolve mode against the configured authoring server (forces `--workers=1`). Needs `PIWI_DASHBOARD_URL` (plus `PIWI_API_KEY` when auth is on) and exits `2` without it |
-| `prune` | Reserved for cleaning up orphaned/dormant entries — not available in this build; it prints a notice and exits `2` |
 
 | Flag | Applies to | Description |
 |---|---|---|
@@ -472,7 +499,7 @@ npx @piwitests/reporter ai resolve --grep "checkout"
 | `--env K=V` | `resolve` | Extra env for the run (repeatable — flags/viewport profiles) |
 | `--update-ai` | `resolve` | Re-author entries that already exist |
 
-**Exit codes:** `0` clean (or `--help`) · `1` hygiene errors found · `2` bad arguments / command unavailable. `resolve` passes through the test run's exit code.
+**Exit codes:** `0` clean (or `--help`) · `1` hygiene errors found · `2` bad arguments. `resolve` passes through the test run's exit code.
 
 ## `codegen`
 
@@ -530,7 +557,7 @@ npx @piwitests/reporter preflight --fix --run -- --workers=2
 
 | Flag | Description |
 |---|---|
-| `--base <ref>` | Diff the working tree against this ref (default `HEAD`: uncommitted changes) |
+| `--base <ref>` | Diff the working tree against this ref (default `HEAD`: uncommitted changes), fetched from its remote when a shallow checkout lacks it |
 | `--branch <name>` | Compare with this branch's locator index (default: the project's default branch) |
 | `--test-root <dir>` | Where call sites resolve (default: the directory of the nearest `playwright.config`) |
 | `--locale <code>` | Translation files of this locale resolve keys first (default `en`) |

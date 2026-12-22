@@ -1241,8 +1241,12 @@ src/
                 folder: owner-only, checked before they are read), source-snippet, worker-index, errors,
                 test-run-edits, plan-skip, shard-split (what `preprocess` changes of the run),
                 selection-client, selection-env, shard-info, aria-sampling,
-                run-mode, test-paths, reporter-version, connection (the
-                commands' dashboard), playwright-spawn (how commands start
+                run-mode, test-paths, reporter-version, cli-args (how a command
+                reads its arguments), connection (the commands' dashboard),
+                dashboard-request (their requests to it: time limit, retries,
+                errors), base-ref (the base a diff reads, fetched when the
+                clone lacks it), piwi-folder (what commands keep in `.piwi/`),
+                playwright-config-file, playwright-spawn (how commands start
                 `playwright test` and package managers),
                 base-url-check (the `checkBaseUrl` check of the global setup and `preprocess`),
                 file-filter-projects (the projects the file filters leave with no test file),

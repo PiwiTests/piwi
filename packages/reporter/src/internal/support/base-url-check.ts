@@ -32,6 +32,7 @@ import type { Logger } from './logger.js';
 import { playwrightVersionAtLeast } from './playwright-version.js';
 import { isTestMcpServer, runnerArgv } from './run-mode.js';
 import { fileFilterReader, type FileFilterReader } from './file-filter-projects.js';
+import { escapeRegex } from './escape-regex.js';
 
 /** How many times a base URL is tried before it counts as down. */
 export const BASE_URL_CHECK_ATTEMPTS = 3;
@@ -121,7 +122,7 @@ export function cliProjectNames(argv: string[] = process.argv): string[] | null 
 }
 
 function wildcard(pattern: string, flags = 'i'): RegExp {
-  const escaped = pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const escaped = pattern.split('*').map((part) => escapeRegex(part));
   return new RegExp(`^${escaped.join('.*')}$`, flags);
 }
 

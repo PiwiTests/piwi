@@ -5,6 +5,9 @@ import * as path from 'node:path';
 import { parseGateArgs, runGate } from '../src/cli/gate.js';
 import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
 
+const { sleep } = vi.hoisted(() => ({ sleep: vi.fn(async (_ms: number) => undefined as void) }));
+vi.mock('node:timers/promises', () => ({ setTimeout: sleep }));
+
 const EMPTY_ENV = {} as NodeJS.ProcessEnv;
 const NO_DESKTOP = { PIWI_DESKTOP_CONFIG: '/nonexistent/desktop.json' } as NodeJS.ProcessEnv;
 
@@ -158,7 +161,7 @@ describe('parseGateArgs', () => {
       '--max-failed is given twice',
     );
     expect(() => parseGateArgs([...base, '--require-tag', 'smoke', '--require-tag', 'critical'], EMPTY_ENV)).toThrow(
-      /--require-tag is given twice: list the tags once/,
+      '--require-tag is given twice',
     );
     expect(parseGateArgs([...base, '--max-failed', '0', ''], EMPTY_ENV).policy.maxFailed).toBe(0);
   });
@@ -219,18 +222,16 @@ describe('parseGateArgs', () => {
 });
 
 /** Stub `fetch` with one canned response, restoring the original afterwards. */
-function stubFetch(response: { ok: boolean; status?: number; json: () => unknown }) {
+function stubFetch(response: { status?: number; json: () => unknown }) {
   const original = globalThis.fetch;
   const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     calls.push({ url: String(url), init });
     // Answered as a dashboard of this wire version answers.
-    return {
-      ok: response.ok,
+    return new Response(JSON.stringify(response.json()), {
       status: response.status ?? 200,
-      headers: new Headers({ [WIRE_HEADER]: dashboardWireHeader() }),
-      json: async () => response.json(),
-    } as Response;
+      headers: { [WIRE_HEADER]: dashboardWireHeader(), 'content-type': 'application/json' },
+    });
   }) as typeof fetch;
   return { calls, restore: () => void (globalThis.fetch = original) };
 }
@@ -263,7 +264,7 @@ const PASSING_ARGS = ['--server-url', 'https://piwi.example.com', '--run-id', '7
 // pinned rather than inferred.
 describe('runGate against a responding dashboard', () => {
   it('exits 0 when the policy is satisfied', async () => {
-    const stub = stubFetch({ ok: true, json: () => gateResult(true) });
+    const stub = stubFetch({ json: () => gateResult(true) });
     try {
       expect(await runGate(PASSING_ARGS, EMPTY_ENV)).toBe(0);
     } finally {
@@ -272,7 +273,7 @@ describe('runGate against a responding dashboard', () => {
   });
 
   it('exits 1 when the policy is violated', async () => {
-    const stub = stubFetch({ ok: true, json: () => gateResult(false) });
+    const stub = stubFetch({ json: () => gateResult(false) });
     try {
       expect(await runGate(PASSING_ARGS, EMPTY_ENV)).toBe(1);
     } finally {
@@ -291,7 +292,7 @@ describe('runGate against a responding dashboard', () => {
         incident: { rule: 'host-unreachable', reason: '9 of 10 tests failed', host: 'staging.example.test' },
       },
     };
-    const stub = stubFetch({ ok: true, json: () => incident });
+    const stub = stubFetch({ json: () => incident });
     try {
       expect(await runGate(PASSING_ARGS, EMPTY_ENV)).toBe(3);
       expect(await runGate([...PASSING_ARGS, '--json'], EMPTY_ENV)).toBe(3);
@@ -301,7 +302,7 @@ describe('runGate against a responding dashboard', () => {
   });
 
   it('posts the policy to the run being gated', async () => {
-    const stub = stubFetch({ ok: true, json: () => gateResult(true) });
+    const stub = stubFetch({ json: () => gateResult(true) });
     try {
       await runGate([...PASSING_ARGS, '--require-tag', '@critical'], EMPTY_ENV);
       expect(stub.calls[0]?.url).toBe('https://piwi.example.com/api/test-runs/7/gate');
@@ -315,7 +316,7 @@ describe('runGate against a responding dashboard', () => {
   });
 
   it('sends the API key when one is configured', async () => {
-    const stub = stubFetch({ ok: true, json: () => gateResult(true) });
+    const stub = stubFetch({ json: () => gateResult(true) });
     try {
       await runGate([...PASSING_ARGS, '--api-key', 'secret'], EMPTY_ENV);
       const headers = stub.calls[0]?.init?.headers as Record<string, string> | undefined;
@@ -326,7 +327,7 @@ describe('runGate against a responding dashboard', () => {
   });
 
   it('names itself as the evaluation source', async () => {
-    const stub = stubFetch({ ok: true, json: () => gateResult(true) });
+    const stub = stubFetch({ json: () => gateResult(true) });
     try {
       await runGate(PASSING_ARGS, EMPTY_ENV);
       const headers = stub.calls[0]?.init?.headers as Record<string, string> | undefined;
@@ -340,7 +341,6 @@ describe('runGate against a responding dashboard', () => {
   it('prints the run link on the dashboard URL it called when the dashboard gives a path', async () => {
     const result = gateResult(true);
     const stub = stubFetch({
-      ok: true,
       json: () => ({ ...result, facts: { ...result.facts, runUrl: '/test-runs/7' } }),
     });
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -354,7 +354,7 @@ describe('runGate against a responding dashboard', () => {
   });
 
   it('still reports the verdict as an exit code in --json mode', async () => {
-    const stub = stubFetch({ ok: true, json: () => gateResult(false) });
+    const stub = stubFetch({ json: () => gateResult(false) });
     try {
       expect(await runGate([...PASSING_ARGS, '--json'], EMPTY_ENV)).toBe(1);
     } finally {
@@ -364,7 +364,7 @@ describe('runGate against a responding dashboard', () => {
 
   // A dashboard that rejects the request is "could not evaluate", never a pass.
   it('exits 2 when the dashboard returns an error', async () => {
-    const stub = stubFetch({ ok: false, status: 409, json: () => ({ message: 'Run #7 has not finished yet' }) });
+    const stub = stubFetch({ status: 409, json: () => ({ message: 'Run #7 has not finished yet' }) });
     try {
       expect(await runGate(PASSING_ARGS, EMPTY_ENV)).toBe(2);
     } finally {
@@ -373,18 +373,79 @@ describe('runGate against a responding dashboard', () => {
   });
 
   it('exits 2 when the error body is unreadable', async () => {
-    const stub = stubFetch({
-      ok: false,
-      status: 500,
-      json: () => {
-        throw new Error('not json');
-      },
-    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html>', { status: 500 })),
+    );
     try {
       expect(await runGate(PASSING_ARGS, EMPTY_ENV)).toBe(2);
     } finally {
-      stub.restore();
+      vi.unstubAllGlobals();
     }
+  });
+});
+
+describe('runGate --wait', () => {
+  /** Answers each request with the next of `answers`, the last one for the rest. */
+  function answering(...answers: Array<{ status: number; body: unknown }>) {
+    const fetchMock = vi.fn(async () => {
+      const { status, body } = answers.length > 1 ? answers.shift()! : answers[0]!;
+      return Response.json(body, { status, headers: { [WIRE_HEADER]: dashboardWireHeader() } });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    return fetchMock;
+  }
+  const running = { status: 409, body: { message: 'Run #7 has not finished yet' } };
+  let error: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    sleep.mockReset().mockImplementation(async (ms: number) => void (now += ms));
+    error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('asks again until the run has ended, and says once that it waits', async () => {
+    const fetchMock = answering(running, running, { status: 200, body: gateResult(true) });
+    expect(await runGate([...PASSING_ARGS, '--wait', '10m'], EMPTY_ENV)).toBe(0);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(error.mock.calls).toEqual([['piwi gate: waiting for run #7 to end']]);
+  });
+
+  it('exits 2 once the time is over', async () => {
+    const fetchMock = answering(running);
+    expect(await runGate([...PASSING_ARGS, '--wait=12s'], EMPTY_ENV)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(String(error.mock.lastCall?.[0])).toContain('has not finished yet, and --wait is over');
+  });
+
+  it('names --wait when the run has not ended and it was not given', async () => {
+    const fetchMock = answering(running);
+    expect(await runGate(PASSING_ARGS, EMPTY_ENV)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.lastCall?.[0])).toContain('Pass --wait <duration>');
+  });
+
+  it('does not wait for a read-only dashboard, whose refusal is a 409 too', async () => {
+    const fetchMock = answering({
+      status: 409,
+      body: { message: 'This instance is read-only.', data: { errorCode: 'READ_ONLY' } },
+    });
+    expect(await runGate([...PASSING_ARGS, '--wait', '10m'], EMPTY_ENV)).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a duration without its unit', () => {
+    for (const raw of ['600', 'soon', '0s']) {
+      expect(() => parseGateArgs([...PASSING_ARGS, '--wait', raw], EMPTY_ENV)).toThrow(/--wait expects a duration/);
+    }
+    expect(parseGateArgs([...PASSING_ARGS, '--wait', '90s'], EMPTY_ENV).waitMs).toBe(90_000);
   });
 });
 

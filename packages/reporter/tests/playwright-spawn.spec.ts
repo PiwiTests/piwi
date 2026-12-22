@@ -8,6 +8,7 @@ import {
   resolveNpmEntry,
   resolvePlaywrightCli,
   spawnPlaywright,
+  stoppedBySignal,
 } from '../src/internal/support/playwright-spawn.js';
 
 const dirs: string[] = [];
@@ -125,5 +126,35 @@ describe('spawnPlaywright', () => {
     } finally {
       errors.mockRestore();
     }
+  });
+
+  it.skipIf(process.platform === 'win32')('passes a termination signal on to Playwright, and ends with it', async () => {
+    const project = tempDir();
+    const cli = path.join(project, 'node_modules', 'playwright');
+    fs.mkdirSync(cli, { recursive: true });
+    fs.writeFileSync(path.join(cli, 'package.json'), JSON.stringify({ name: 'playwright', bin: { playwright: 'cli.js' } }));
+    // Ends on the signal, once it has said so in a file.
+    fs.writeFileSync(
+      path.join(cli, 'cli.js'),
+      `const fs = require('node:fs');
+process.on('SIGTERM', () => { fs.writeFileSync('stopped', ''); process.exit(7); });
+fs.writeFileSync('ready', '');
+setTimeout(() => {}, 20000);
+`,
+    );
+    const before = process.listenerCount('SIGTERM');
+    const running = spawnPlaywright([], process.env, { cwd: project, command: 'piwi run' });
+    await vi.waitFor(() => expect(fs.existsSync(path.join(project, 'ready'))).toBe(true), { timeout: 10_000 });
+    process.emit('SIGTERM', 'SIGTERM');
+    expect(await running).toBe(7);
+    expect(fs.existsSync(path.join(project, 'stopped'))).toBe(true);
+    expect(process.listenerCount('SIGTERM')).toBe(before);
+  });
+});
+
+describe('stoppedBySignal', () => {
+  it('tells a signal from an exit code of the program', () => {
+    expect(stoppedBySignal(143)).toBe(true);
+    expect(stoppedBySignal(1)).toBe(false);
   });
 });

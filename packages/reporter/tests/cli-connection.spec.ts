@@ -6,7 +6,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { desktopTokenProof } from '@piwitests/core/desktop-proof';
-import { cliFetch, connectionFolders, resolveCliConnection } from '../src/internal/support/connection.js';
+import { cliFetch, connectionFolders, flagsEnv, resolveCliConnection } from '../src/internal/support/connection.js';
 import { fetchPlan } from '../src/internal/support/selection-client.js';
 
 describe('resolveCliConnection', () => {
@@ -148,6 +148,40 @@ describe('resolveCliConnection', () => {
         ?.apiKey,
     ).toBe('pd_flag');
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('flagsEnv', () => {
+  const connection = (apiKey: string | null) => ({ serverUrl: 'https://dash.example', apiKey });
+
+  it('gives a started run what the flags name, and nothing without one', () => {
+    expect(flagsEnv({}, connection('k'), [], 'piwi run')).toEqual({});
+    expect(flagsEnv({ serverUrl: 'https://dash.example/' }, connection(null), [], 'piwi run')).toEqual({
+      PIWI_DASHBOARD_URL: 'https://dash.example',
+    });
+    expect(
+      flagsEnv({ serverUrl: 'https://dash.example', apiKey: 'k', project: 'web' }, connection('k'), [], 'piwi run'),
+    ).toEqual({ PIWI_DASHBOARD_URL: 'https://dash.example', PIWI_API_KEY: 'k', PIWI_PROJECT_NAME: 'web' });
+  });
+
+  it('leaves out a project id, which is no name, and a key the connection did not take', () => {
+    expect(flagsEnv({ project: '7', apiKey: 'mine' }, connection('app'), [], 'piwi run')).toEqual({});
+  });
+
+  it('holds back a URL the key of a .env file would go to, and says so', () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-flags-env-'));
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      fs.writeFileSync(path.join(folder, '.env'), 'PIWI_API_KEY=pd_file\n');
+      expect(flagsEnv({ serverUrl: 'https://dash.example' }, connection(null), [folder], 'piwi run')).toEqual({});
+      expect(String(error.mock.calls[0]?.[0])).toContain('Pass --api-key with --server-url');
+      expect(flagsEnv({ serverUrl: 'https://dash.example' }, connection('k'), [folder], 'piwi run')).toMatchObject({
+        PIWI_API_KEY: 'k',
+      });
+    } finally {
+      error.mockRestore();
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 });
 

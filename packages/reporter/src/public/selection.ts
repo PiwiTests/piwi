@@ -73,11 +73,10 @@ export async function resolveSelection(
     'resolveSelection',
   );
 
-  const clientOptions = { serverUrl, apiKey, project, key, format: 'grep', budgetMs: options.budgetMs ?? null };
-
+  const dashboard = { serverUrl, apiKey };
   try {
-    const projectId = await resolveProjectId(clientOptions);
-    const resolution = await fetchResolution(clientOptions, projectId);
+    const projectId = await resolveProjectId(dashboard, project);
+    const resolution = await fetchResolution(dashboard, projectId, { key, format: 'grep', budgetMs: options.budgetMs });
     if (resolution.estimate.count === 0) {
       if (options.strict) throw new Error(`resolveSelection: "${key}" resolved to 0 tests`);
       console.warn(`[Piwi Dashboard] selection "${key}" resolved to 0 tests — running the full suite`);

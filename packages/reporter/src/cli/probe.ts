@@ -9,9 +9,18 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { cliFetch, refusalText, resolveCliConnection } from '../internal/support/connection.js';
+import {
+  NO_DASHBOARD,
+  PROJECT_OPTIONS,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+} from '../internal/support/cli-args.js';
+import { flagsEnv, resolveCliConnection } from '../internal/support/connection.js';
+import { dashboardJson } from '../internal/support/dashboard-request.js';
+import { escapeRegex } from '../internal/support/escape-regex.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
-import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
+import { COULD_NOT_START, spawnPlaywright, stoppedBySignal } from '../internal/support/playwright-spawn.js';
 import { PIWI_ENV_KEYS, PIWI_PROBE_ENV } from '../internal/config/env.js';
 import type { ProbePlan } from '../internal/probe/plan.js';
 import type { ProbeOutcomeLine } from '../internal/probe/mode.js';
@@ -32,16 +41,12 @@ Options:
   --budget <n>         Max pairs to probe this run (default the server's)
 
 Everything after \`--\` is passed to \`playwright test\`.
+
+Exit codes: 0 the outcomes were recorded, or the plan is empty, 2 the plan could
+not be fetched, Playwright could not start, no outcome was recorded or the
+dashboard did not take them, 128 plus the signal's number when the run is
+stopped (143 for SIGTERM).
 `.trim();
-
-function readOption(argv: string[], name: string): string | undefined {
-  const i = argv.indexOf(name);
-  return i >= 0 && i + 1 < argv.length ? argv[i + 1] : undefined;
-}
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
 
 /**
  * The `playwright test` arguments of a probe run: the ones given after `--`,
@@ -65,56 +70,132 @@ export function probePlaywrightArgs(playwrightArgs: string[], testTitles: Array<
   if (!given('--max-failures', '-x')) args.push('--max-failures=0');
   return args;
 }
+
+interface ProbeArgs {
+  dashboard: { serverUrl: string; apiKey: string | null };
+  project: string;
+  budget: number | null;
+  /** The variables the command's own flags give the run it starts. */
+  runEnv: NodeJS.ProcessEnv;
+  extra: string[];
+}
+
+function parseProbeArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[]): ProbeArgs {
+  const args = readCliArgs(argv, { values: [...PROJECT_OPTIONS, '--budget'], playwrightArgs: true });
+  const budget = args.value('--budget');
+  if (budget !== undefined && !/^[1-9]\d*$/.test(budget)) {
+    throw new Error(`--budget expects a number of pairs, got "${budget}"`);
+  }
+  const flags = connectionFlags(args);
+  const connection = resolveCliConnection(flags, env, dirs, 'piwi probe');
+  if (!connection) throw new Error(NO_DASHBOARD);
+  return {
+    dashboard: { serverUrl: connection.serverUrl, apiKey: connection.apiKey },
+    project: connection.project,
+    budget: budget === undefined ? null : Number(budget),
+    runEnv: flagsEnv(flags, connection, dirs, 'piwi probe'),
+    extra: args.extra,
+  };
+}
+
+/** The outcomes a probe run wrote, one JSON object a line; a line cut short is left out. */
+function readOutcomes(file: string): ProbeOutcomeLine[] {
+  return fs
+    .readFileSync(file, 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line) as ProbeOutcomeLine];
+      } catch {
+        return [];
+      }
+    });
+}
+
+/** The id the dashboard gave the probe run, from the file the reporter writes; null for a run it never registered. */
+function readRunId(file: string): number | null {
+  try {
+    const { runId } = JSON.parse(fs.readFileSync(file, 'utf8')) as { runId?: unknown };
+    return typeof runId === 'number' ? runId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Run the plan's pairs, their files in `dir`, and post what the suite noticed. */
+async function runPlan(plan: ProbePlan, projectId: number, args: ProbeArgs, dir: string): Promise<number> {
+  const planFile = path.join(dir, 'plan.json');
+  const resultsFile = path.join(dir, 'results.jsonl');
+  const runOutputFile = path.join(dir, 'run.json');
+  fs.writeFileSync(planFile, JSON.stringify(plan));
+  fs.writeFileSync(resultsFile, '');
+
+  const testTitles = plan.items.map((item) => item.testTitle);
+  const code = await spawnPlaywright(
+    probePlaywrightArgs(args.extra, testTitles),
+    {
+      ...process.env,
+      ...args.runEnv,
+      [PIWI_PROBE_ENV.flag]: '1',
+      [PIWI_PROBE_ENV.plan]: planFile,
+      [PIWI_PROBE_ENV.results]: resultsFile,
+      // The reporter writes the probe run's id here, for the outcomes to name the run.
+      [PIWI_ENV_KEYS.outputFile]: runOutputFile,
+    },
+    { command: 'piwi probe' },
+  );
+  // A test that notices its fault fails by design, so a failed run is an answer, and one that was stopped is not.
+  if (stoppedBySignal(code)) return code;
+
+  const results = readOutcomes(resultsFile);
+  if (results.length === 0) {
+    if (code !== COULD_NOT_START)
+      console.error('piwi probe: no probe outcomes were recorded (are the Piwi capture fixtures active?).');
+    return EXIT_ERROR;
+  }
+  try {
+    const { recorded } = await dashboardJson<{ recorded?: number }>(
+      args.dashboard,
+      `/api/projects/${projectId}/probes/results`,
+      { body: { runId: readRunId(runOutputFile), results } },
+    );
+    const count = (outcome: ProbeOutcomeLine['outcome']) => results.filter((r) => r.outcome === outcome).length;
+    console.error(
+      `piwi probe: recorded ${recorded ?? results.length} outcome(s) — ${count('noticed')} noticed, ${count('not-noticed')} not noticed.`,
+    );
+    return EXIT_OK;
+  } catch (e) {
+    console.error(`piwi probe: could not post probe results — ${(e as Error).message}`);
+    return EXIT_ERROR;
+  }
+}
+
 export async function runProbe(argv: string[]): Promise<number> {
-  const sep = argv.indexOf('--');
-  const own = sep < 0 ? argv : argv.slice(0, sep);
-  const playwrightArgs = sep < 0 ? [] : argv.slice(sep + 1);
-  if (own.includes('-h') || own.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
-
-  const env = process.env;
-  const connection = resolveCliConnection(
-    {
-      serverUrl: readOption(own, '--server-url'),
-      apiKey: readOption(own, '--api-key'),
-      project: readOption(own, '--project'),
-    },
-    env,
-    [process.cwd()],
-    'piwi probe',
-  );
-  if (!connection) {
-    console.error('piwi probe: no dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
+  let args: ProbeArgs;
+  try {
+    args = parseProbeArgs(argv, process.env, [process.cwd()]);
+  } catch (e) {
+    console.error(`piwi probe: ${(e as Error).message}\n\n${USAGE}`);
     return EXIT_ERROR;
   }
-  const { serverUrl, apiKey, project } = connection;
-  const budget = readOption(own, '--budget');
 
   let projectId: number;
-  try {
-    projectId = await resolveProjectId({ serverUrl, apiKey, project, key: '' });
-  } catch (e) {
-    console.error(`piwi probe: ${(e as Error).message}`);
-    return EXIT_ERROR;
-  }
-
-  const authHeaders = apiKey ? { 'X-API-Key': apiKey } : {};
-  const planUrl = `${serverUrl}/api/projects/${projectId}/probes/plan${budget ? `?budget=${encodeURIComponent(budget)}` : ''}`;
   let plan: ProbePlan;
   try {
-    const res = await cliFetch(planUrl, { headers: authHeaders });
-    if (!res.ok) {
-      const said = await refusalText(res);
-      throw new Error(`dashboard returned ${res.status}${said ? `: ${said}` : ''}`);
-    }
-    plan = (await res.json()) as ProbePlan;
+    projectId = await resolveProjectId(args.dashboard, args.project);
+    plan = await dashboardJson(
+      args.dashboard,
+      `/api/projects/${projectId}/probes/plan${args.budget === null ? '' : `?budget=${args.budget}`}`,
+    );
   } catch (e) {
     console.error(`piwi probe: could not fetch the probe plan — ${(e as Error).message}`);
     return EXIT_ERROR;
   }
-
   if (!plan.items || plan.items.length === 0) {
     console.error('piwi probe: nothing to probe — the plan is empty.');
     return EXIT_OK;
@@ -122,73 +203,9 @@ export async function runProbe(argv: string[]): Promise<number> {
   console.error(`piwi probe: ${plan.items.length} pair(s) to probe (budget ${plan.budget}).`);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-probe-'));
-  const planFile = path.join(dir, 'plan.json');
-  const resultsFile = path.join(dir, 'results.jsonl');
-  const runOutputFile = path.join(dir, 'run.json');
-  fs.writeFileSync(planFile, JSON.stringify(plan));
-  fs.writeFileSync(resultsFile, '');
-
-  const pwArgs = probePlaywrightArgs(
-    playwrightArgs,
-    plan.items.map((i) => i.testTitle),
-  );
-
-  const childEnv: NodeJS.ProcessEnv = {
-    ...env,
-    [PIWI_PROBE_ENV.flag]: '1',
-    [PIWI_PROBE_ENV.plan]: planFile,
-    [PIWI_PROBE_ENV.results]: resultsFile,
-    // The reporter creates the probe run and knows its server-assigned id; have
-    // it write the run output here so the results POST can name the run.
-    [PIWI_ENV_KEYS.outputFile]: runOutputFile,
-  };
-  // A probe run's tests fail by design when they notice the fault, so Playwright
-  // exiting non-zero is expected and is not treated as a command error.
-  await spawnPlaywright(pwArgs, childEnv, { command: 'piwi probe' });
-
-  const lines = fs.readFileSync(resultsFile, 'utf8').split('\n').filter(Boolean);
-  const results: ProbeOutcomeLine[] = [];
-  for (const line of lines) {
-    try {
-      results.push(JSON.parse(line) as ProbeOutcomeLine);
-    } catch {
-      // skip a malformed line
-    }
-  }
-  if (results.length === 0) {
-    console.error('piwi probe: no probe outcomes were recorded (are the Piwi capture fixtures active?).');
-    return EXIT_OK;
-  }
-
-  // The reporter wrote the run's server-assigned id to the output file; pass it
-  // so the dashboard links the outcomes (and their ledger) to the probe run.
-  let runId: number | null = null;
   try {
-    const out = JSON.parse(fs.readFileSync(runOutputFile, 'utf8')) as { runId?: unknown };
-    if (typeof out.runId === 'number') runId = out.runId;
-  } catch {
-    // No output file (the run never registered) — post without a runId.
+    return await runPlan(plan, projectId, args, dir);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-
-  try {
-    const res = await cliFetch(`${serverUrl}/api/projects/${projectId}/probes/results`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...authHeaders },
-      body: JSON.stringify({ runId, results }),
-    });
-    if (!res.ok) {
-      const said = await refusalText(res);
-      throw new Error(`dashboard returned ${res.status}${said ? `: ${said}` : ''}`);
-    }
-    const body = (await res.json()) as { recorded?: number };
-    const noticed = results.filter((r) => r.outcome === 'noticed').length;
-    const notNoticed = results.filter((r) => r.outcome === 'not-noticed').length;
-    console.error(
-      `piwi probe: recorded ${body.recorded ?? results.length} outcome(s) — ${noticed} noticed, ${notNoticed} not noticed.`,
-    );
-  } catch (e) {
-    console.error(`piwi probe: could not post probe results — ${(e as Error).message}`);
-    return EXIT_ERROR;
-  }
-  return EXIT_OK;
 }

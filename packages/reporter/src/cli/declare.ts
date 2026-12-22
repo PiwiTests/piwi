@@ -12,7 +12,15 @@
  * recorded (bad arguments, unreachable dashboard).
  */
 import { Logger } from '../internal/support/logger.js';
-import { cliFetch, failedAnswerText, resolveCliConnection } from '../internal/support/connection.js';
+import {
+  NO_DASHBOARD,
+  PROJECT_OPTIONS,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+} from '../internal/support/cli-args.js';
+import { resolveCliConnection } from '../internal/support/connection.js';
+import { dashboardJson } from '../internal/support/dashboard-request.js';
 import { PIWI_ENV_KEYS } from '../internal/config/env.js';
 import { resolveRunLabel } from '../internal/support/ci.js';
 import { computeInstanceId } from '../internal/support/instance-id.js';
@@ -64,43 +72,27 @@ export interface DeclareArgs {
   runLabel: string | null;
 }
 
-const VALUED = ['--reason', '--status', '--suite', '--run-label', '--server-url', '--api-key', '--project'];
+const VALUE_OPTIONS = [...PROJECT_OPTIONS, '--reason', '--status', '--suite', '--run-label'];
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseDeclareArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[] = []): DeclareArgs {
-  const values = new Map<string, string>();
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    const eq = arg.indexOf('=');
-    const name = eq > 0 ? arg.slice(0, eq) : arg;
-    if (!VALUED.includes(name)) throw new Error(`Unknown option ${arg}`);
-    const value = eq > 0 ? arg.slice(eq + 1) : argv[++i];
-    if (value === undefined) throw new Error(`${name} needs a value`);
-    values.set(name, value);
-  }
-  const reason = (values.get('--reason') ?? '').trim();
+  const args = readCliArgs(argv, { values: VALUE_OPTIONS });
+  const reason = (args.value('--reason') ?? '').trim();
   if (!reason) throw new Error('--reason is required: say why the job failed, e.g. --reason "npm ci failed"');
-  const status = values.get('--status') ?? 'failed';
+  const status = args.value('--status') ?? 'failed';
   if (status !== 'failed' && status !== 'timedout' && status !== 'interrupted') {
     throw new Error('--status is failed, timedout or interrupted');
   }
-  const connection = resolveCliConnection(
-    { serverUrl: values.get('--server-url'), apiKey: values.get('--api-key'), project: values.get('--project') },
-    env,
-    dirs,
-    'piwi run declare',
-  );
-  if (!connection?.serverUrl) {
-    throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
-  }
-  const project = connection.project ?? values.get('--project') ?? env[PIWI_ENV_KEYS.projectName] ?? '';
+  const connection = resolveCliConnection(connectionFlags(args), env, dirs, 'piwi run declare');
+  if (!connection) throw new Error(NO_DASHBOARD);
+  const { project } = connection;
   if (!project) throw new Error('No project — pass --project or set PIWI_PROJECT_NAME (environment or .env)');
-  const suite = (values.get('--suite') ?? env[PIWI_ENV_KEYS.suite] ?? '').trim();
+  const suite = (args.value('--suite') ?? env[PIWI_ENV_KEYS.suite] ?? '').trim();
   // Read as the reporter reads it, untrimmed, so both compute the same instance id.
-  const runLabel = values.get('--run-label') ?? env[PIWI_ENV_KEYS.runLabel] ?? '';
+  const runLabel = args.value('--run-label') ?? env[PIWI_ENV_KEYS.runLabel] ?? '';
   return {
-    serverUrl: connection.serverUrl.replace(/\/+$/, ''),
-    apiKey: connection.apiKey ?? null,
+    serverUrl: connection.serverUrl,
+    apiKey: connection.apiKey,
     project,
     reason: reason.slice(0, MAX_REASON),
     status,
@@ -150,7 +142,7 @@ export function declareBody(args: DeclareArgs, cwd: string, env: NodeJS.ProcessE
 }
 
 export async function runDeclare(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -163,19 +155,11 @@ export async function runDeclare(argv: string[], env: NodeJS.ProcessEnv = proces
     return EXIT_ERROR;
   }
   try {
-    const res = await cliFetch(`${args.serverUrl}/api/test-runs/declare`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(args.apiKey ? { 'X-API-Key': args.apiKey } : {}),
-      },
-      body: JSON.stringify(declareBody(args, process.cwd(), env, logger)),
-    });
-    if (!res.ok) {
-      console.error(`piwi run declare: ${await failedAnswerText(`the dashboard answered ${res.status}`, res)}`);
-      return EXIT_ERROR;
-    }
-    const answer = (await res.json()) as { declared?: boolean; runId?: unknown; runUrl?: unknown };
+    const answer = await dashboardJson<{ declared?: boolean; runId?: unknown; runUrl?: unknown }>(
+      args,
+      '/api/test-runs/declare',
+      { body: declareBody(args, process.cwd(), env, logger) },
+    );
     const runId = Number.isSafeInteger(answer.runId) ? (answer.runId as number) : 0;
     const url = answeredRunUrl(answer, args.serverUrl, runId);
     console.log(
@@ -185,7 +169,7 @@ export async function runDeclare(argv: string[], env: NodeJS.ProcessEnv = proces
     );
     return EXIT_OK;
   } catch (e) {
-    console.error(`piwi run declare: could not reach ${args.serverUrl}: ${(e as Error).message}`);
+    console.error(`piwi run declare: ${(e as Error).message}`);
     return EXIT_ERROR;
   }
 }

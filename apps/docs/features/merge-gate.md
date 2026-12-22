@@ -31,6 +31,18 @@ Record which run to gate on, then run the gate after the tests, whatever their o
     PIWI_API_KEY: ${{ secrets.PIWI_API_KEY }}
 ```
 
+### After a sharded run
+
+The shards of a [sharded run](/guide/ci#sharding) report to one run, which ends with the last of them. Run the gate once,
+in one shard's job, and give it time to wait for the others:
+
+```yaml
+- run: npx @piwitests/reporter gate --wait 15m --max-new-regressions 0
+  if: always() && matrix.shard == 1
+```
+
+A run still going once the wait is over exits `2`: the gate could not say, which is no pass.
+
 The full recipe and the output a failed gate prints are in [CI & sharding](/guide/ci#blocking-a-merge); every flag,
 default and exit code is in the [CLI reference](/reference/cli#gate). The policy needs at least one rule or one
 warn-only flag, or the gate refuses to run.

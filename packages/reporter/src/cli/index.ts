@@ -27,6 +27,7 @@ import { runRerun } from './rerun.js';
 import { runRuns } from './runs.js';
 import { runShards } from './shards.js';
 import { findTemplatesDir, runSkills } from './skills.js';
+import { getReporterVersion } from '../internal/support/reporter-version.js';
 import { printThroughFilter } from '../internal/support/terminal.js';
 
 const USAGE = `
@@ -34,6 +35,7 @@ piwi — companion commands for the Piwi reporter
 
 Usage:
   npx @piwitests/reporter <command> [options]
+  npx @piwitests/reporter --version
 
 Commands:
   init      Wire a Playwright project up to a Piwi server
@@ -101,6 +103,10 @@ async function main(): Promise<number> {
       return runMcp(rest);
     case 'runs':
       return runRuns(rest);
+    case '-v':
+    case '--version':
+      console.log(getReporterVersion());
+      return 0;
     case undefined:
     case '-h':
     case '--help':

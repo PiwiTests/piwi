@@ -76,13 +76,25 @@ Authoring needs a running Piwi dashboard with an AI provider configured (**Setti
 
 Point the reporter at that server and run the suite in resolve mode:
 
-```bash
+::: code-group
+
+```bash [Linux / macOS]
 export PIWI_DASHBOARD_URL="https://piwi.example.com"   # the authoring server
 export PIWI_API_KEY="…"                                # a key with upload rights
 export PIWI_AI=resolve
 
 npx playwright test           # or: npx @piwitests/reporter ai resolve --grep "sign in"
 ```
+
+```powershell [Windows (PowerShell)]
+$env:PIWI_DASHBOARD_URL = "https://piwi.example.com"   # the authoring server
+$env:PIWI_API_KEY = "…"                                # a key with upload rights
+$env:PIWI_AI = "resolve"
+
+npx playwright test           # or: npx @piwitests/reporter ai resolve --grep "sign in"
+```
+
+:::
 
 `piwi ai resolve` runs the suite in resolve mode for you (forcing `--workers=1` so authoring is serial). Once it finishes, review and **commit** the generated files.
 
@@ -131,7 +143,7 @@ Parameter values are **masked out of everything sent to the model**, with one ex
 
 `piwi ai check` is offline and fits a CI lint step: it exits `1` on an entry whose prompt was deleted or renamed, or a
 file that isn't in canonical form, and reports two prompts that collide as a warning that does not fail it.
-`piwi ai prune` deletes nothing and exits `2`: delete an orphaned entry's file by hand, and re-author a
+Delete an orphaned entry's file by hand, and re-author a
 non-canonical one with `piwi ai resolve --update-ai`. Every subcommand and flag is in the
 [CLI reference](/reference/cli#ai).
 

@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import type * as ChildProcess from 'node:child_process';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { parseSelectArgs, parseDuration, runRun, runSelect } from '../src/cli/select.js';
+import { parseSelectArgs, runRun, runSelect } from '../src/cli/select.js';
 import { readSelectionStamp } from '../src/internal/support/selection-env.js';
 import { selectionArgsRefusal } from '../src/internal/support/selection-client.js';
 
@@ -14,21 +14,7 @@ vi.mock('node:child_process', async (importOriginal) => {
   return { ...actual, spawn: vi.fn() };
 });
 
-describe('parseDuration', () => {
-  it('parses units and plain millisecond counts', () => {
-    expect(parseDuration('5m')).toBe(300_000);
-    expect(parseDuration('90s')).toBe(90_000);
-    expect(parseDuration('1h')).toBe(3_600_000);
-    expect(parseDuration('250ms')).toBe(250);
-    expect(parseDuration('300000')).toBe(300_000);
-  });
-
-  it('rejects nonsense', () => {
-    expect(parseDuration('soon')).toBeNull();
-    expect(parseDuration('0')).toBeNull();
-    expect(parseDuration('-5m')).toBeNull();
-  });
-});
+vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
 
 describe('parseSelectArgs', () => {
   const env = { PIWI_DASHBOARD_URL: 'https://dash.example', PIWI_API_KEY: 'k', PIWI_PROJECT_NAME: 'web' };
@@ -45,7 +31,7 @@ describe('parseSelectArgs', () => {
   });
 
   it('splits playwright passthrough args after --', () => {
-    const args = parseSelectArgs(['smoke', '--', '--workers=1', '--headed'], env);
+    const args = parseSelectArgs(['smoke', '--', '--workers=1', '--headed'], env, [], 'piwi run');
     expect(args.key).toBe('smoke');
     expect(args.extra).toEqual(['--workers=1', '--headed']);
   });
@@ -79,7 +65,9 @@ describe('parseSelectArgs', () => {
   it('accepts a well-formed shard and rejects a malformed one', () => {
     expect(parseSelectArgs(['smoke', '--shard', '2/4'], env).shard).toBe('2/4');
     expect(parseSelectArgs(['smoke'], env).shard).toBeNull();
-    expect(() => parseSelectArgs(['smoke', '--shard', '2of4'], env)).toThrow(/--shard/);
+    for (const shard of ['2of4', '0/4', '5/4', '1/100000']) {
+      expect(() => parseSelectArgs(['smoke', '--shard', shard], env)).toThrow(/--shard/);
+    }
   });
 
   it('reads the impact base ref and keeps the key as impact', () => {
@@ -88,6 +76,12 @@ describe('parseSelectArgs', () => {
     expect(args.base).toBe('origin/main');
     expect(parseSelectArgs(['smoke'], env).base).toBeNull();
     expect(() => parseSelectArgs(['impact', '--base=--output=x'], env)).toThrow(/--base must name a git ref/);
+  });
+
+  it('reads --format json as --json, for select alone', () => {
+    expect(parseSelectArgs(['smoke', '--format', 'json'], env).json).toBe(true);
+    expect(() => parseSelectArgs(['smoke', '--format', 'json'], env, [], 'piwi run')).toThrow(/cannot be run/);
+    expect(() => parseSelectArgs(['smoke', '--format', 'yaml'], env)).toThrow(/--format/);
   });
 
   it('maps --fail-fast to a failure-first order', () => {
@@ -204,7 +198,7 @@ describe('runRun', () => {
     expect(args).toEqual(['a.spec.ts:3', 'b.spec.ts:9', '--workers=1']);
     expect(childEnv.PIWI_SELECTION).toBe('smoke');
     expect(childEnv.PIWI_SELECTION_HASH).toBe('hash-1');
-    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('using cached resolution'));
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('using the last resolution kept here'));
   });
 
   it('takes the project from PIWI_PROJECT_NAME', async () => {
@@ -220,7 +214,7 @@ describe('runRun', () => {
     dashboard(false);
     expect(await runRun(['smoke', '--project', 'web', '--', '--workers=1'], env)).toBe(0);
     expect(lastSpawn().args).toEqual(['--workers=1']);
-    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('no cached resolution, running the full suite'));
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('no resolution is kept here — running the full suite'));
   });
 
   it('never passes Playwright an option the dashboard answered, nor caches it', async () => {
@@ -234,8 +228,8 @@ describe('runRun', () => {
         return new Response(JSON.stringify({ ...RESOLUTION, materialization }), { status: 200 });
       }),
     );
-    expect(await runRun(['smoke', '--project', 'web'], env)).toBe(0);
-    expect(lastSpawn().args).toEqual([]);
+    expect(await runRun(['smoke', '--project', 'web'], env)).toBe(2);
+    expect(spawn).not.toHaveBeenCalled();
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('"--output=/tmp/elsewhere" is not a test filter'));
 
     dashboard(false);
@@ -264,7 +258,8 @@ describe('runRun', () => {
 
     dashboard(false);
     await runRun(['smoke', '--project', 'web', '--shard', '2/2'], env);
-    expect(lastSpawn().args).toEqual([]);
+    // Nothing kept for this shard: its part of the whole suite.
+    expect(lastSpawn().args).toEqual(['--shard=2/2']);
     await runRun(['smoke', '--project', 'web', '--shard', '1/2'], env);
     expect(lastSpawn().args).toEqual(['a.spec.ts:3', 'b.spec.ts:9']);
   });
@@ -279,12 +274,28 @@ describe('runRun', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
-  it('runs the full suite for a project the dashboard does not know, when nothing is cached', async () => {
+  it.each([
+    ['a project the dashboard does not know', ['smoke', '--project', 'other'], 'No project named "other"'],
+    ['a selection the dashboard does not have', ['smoek', '--project', 'web'], 'the dashboard answered 404'],
+  ])('stops with exit 2 for %s, kept resolution or not', async (_case, argv, message) => {
     dashboard(true);
-    expect(await runRun(['smoke', '--project', 'other', '--', '--workers=1'], env)).toBe(0);
-    expect(lastSpawn().args).toEqual(['--workers=1']);
-    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('No project named "other"'));
+    expect(await runRun(argv, env)).toBe(2);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining(message));
   });
+
+  it('gives the run the dashboard and the project of its own flags, and the environment', async () => {
+    dashboard(true);
+    const flags = ['--server-url', 'https://dash.example', '--api-key', 'other', '--project', 'web'];
+    await runRun(['smoke', ...flags, '--environment', 'staging'], { PIWI_API_KEY: 'k' });
+    expect(lastSpawn().env).toMatchObject({
+      PIWI_DASHBOARD_URL: 'https://dash.example',
+      PIWI_API_KEY: 'other',
+      PIWI_PROJECT_NAME: 'web',
+      PIWI_ENVIRONMENT: 'staging',
+    });
+  });
+
 
   it('tells the reporter which shard the run is, and gives Playwright no --shard of its own', async () => {
     dashboard(true);
@@ -394,5 +405,33 @@ describe('runRun', () => {
     expect(await runSelect(['impact', '--base', 'HEAD', '--project', 'web'], env)).toBe(0);
     // Composed as `playwright test $(piwi select impact …)`, an empty line runs the whole suite.
     expect(stdout).toHaveBeenCalledWith(printed);
+  });
+
+  it('select prints arguments with a space or a shell character double-quoted, as xargs reads them', async () => {
+    const args = ['a.spec.ts:3', '--grep', '(^| )adds to cart$'];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('/api/projects/menu')
+          ? Response.json({ items: [{ id: 7, name: 'Web' }] })
+          : Response.json({ ...RESOLUTION, materialization: { format: 'grep', args, command: '' } }),
+      ),
+    );
+    const stdout = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    expect(await runSelect(['smoke', '--project', 'web', '--format', 'grep'], env)).toBe(0);
+    expect(stdout).toHaveBeenCalledWith('a.spec.ts:3 --grep "(^| )adds to cart$"');
+    const read = execFileSync('xargs', ['-n1', 'printf', '%s\\n'], { input: String(stdout.mock.calls[0]![0]) });
+    expect(read.toString().trimEnd().split('\n')).toEqual(args);
+  });
+
+  it('impact runs the shard’s part of the whole suite when the base cannot be had, unless --strict', async () => {
+    execFileSync('git', ['init', '-q'], { stdio: 'pipe' });
+    dashboard(true);
+    const argv = ['impact', '--base', 'origin/main', '--project', 'web', '--shard', '2/3'];
+    expect(await runRun(argv, env)).toBe(0);
+    expect(lastSpawn().args).toEqual(['--shard=2/3']);
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining('running shard 2/3 of the full suite'));
+    expect(await runRun([...argv, '--strict'], env)).toBe(2);
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(1);
   });
 });

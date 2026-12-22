@@ -11,12 +11,10 @@
  * a URL or an API key. The `desktopApp` option of the Playwright config is not
  * read: the mode comes from `PIWI_DESKTOP_APP` alone.
  */
-import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { resolvePiwiConnection, type PiwiConnection } from '@piwitests/core/dotenv';
 import { proveDesktopServer, shareInFlight, type DesktopProof } from '@piwitests/core/desktop-proof';
-import { refusalOf } from '@piwitests/core/refusal';
 import { WIRE_HEADER } from '@piwitests/core/wire-version';
 import { defaultDesktopConfigPath, readDesktopConfig, readDesktopToken } from '../config/desktop.js';
 import { readDotEnv } from '../config/dotenv.js';
@@ -25,8 +23,7 @@ import { DesktopNotProvenError } from '../transport/http-client.js';
 import { isLoopbackHost } from '../transport/loopback.js';
 import { wireHeaders, wireWarningFor } from '../transport/wire-check.js';
 import { detectCi } from './ci.js';
-
-const CONFIG_NAMES = ['playwright.config.ts', 'playwright.config.js', 'playwright.config.mjs', 'playwright.config.cjs'];
+import { findPlaywrightConfig } from './playwright-config-file.js';
 
 /**
  * The directory of the nearest Playwright config at or above `from`, looking
@@ -36,7 +33,7 @@ export function findPlaywrightRoot(from: string, root?: string | null): string |
   const top = root ? path.resolve(root) : null;
   let dir = path.resolve(from);
   for (;;) {
-    if (CONFIG_NAMES.some((name) => fs.existsSync(path.join(dir, name)))) return dir;
+    if (findPlaywrightConfig(dir)) return dir;
     const parent = path.dirname(dir);
     if (dir === top || parent === dir) return null;
     dir = parent;
@@ -131,6 +128,33 @@ export function resolveCliConnection(
   return connection;
 }
 
+/**
+ * The variables a run a command starts takes from the command's own flags, so its reporter reports to the dashboard and
+ * the project the command names: the URL with the key that goes with it, and a project named by its name. Nothing the
+ * flags do not name is set: the reporter reads it where the command did. A URL given with no key is held back, and said
+ * so, when a `.env` of `dirs` holds a key, which the reporter would send there.
+ */
+export function flagsEnv(
+  flags: { serverUrl?: string; apiKey?: string; project?: string },
+  connection: Pick<PiwiConnection, 'serverUrl' | 'apiKey'>,
+  dirs: string[],
+  command: string,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  if (flags.serverUrl && !connection.apiKey && readDotEnvConnection(dirs).anyKey) {
+    console.error(
+      `${command}: the run does not report to ${connection.serverUrl}: the API key of the .env file would go with it. Pass --api-key with --server-url.`,
+    );
+  } else if (flags.serverUrl) {
+    env[PIWI_ENV_KEYS.serverUrl] = connection.serverUrl;
+    if (connection.apiKey) env[PIWI_ENV_KEYS.apiKey] = connection.apiKey;
+  } else if (flags.apiKey && flags.apiKey === connection.apiKey) {
+    env[PIWI_ENV_KEYS.apiKey] = flags.apiKey;
+  }
+  if (flags.project && !/^\d+$/.test(flags.project)) env[PIWI_ENV_KEYS.projectName] = flags.project;
+  return env;
+}
+
 /** The desktop app's keys the commands resolved, each with the server it belongs to. */
 const desktopKeys = new Set<string>();
 const proofsInFlight = shareInFlight<DesktopProof>();
@@ -152,25 +176,6 @@ function withWireHeader(headers: RequestInit['headers']): NonNullable<RequestIni
   }
   if (Array.isArray(headers)) return [...Object.entries(wireHeaders()), ...headers];
   return { ...wireHeaders(), ...headers };
-}
-
-/**
- * What a refusal says, for a command's line: the `message` of a JSON body (the dashboard's own sentence, that it is
- * read-only or past its storage quota), else the first line of a plain text body, else null (no body, or a page such
- * as a proxy's error page).
- */
-export async function refusalText(response: Response): Promise<string | null> {
-  const text = (await response.text().catch(() => '')).trim();
-  const message = refusalOf(text).message;
-  if (message) return message.slice(0, 400);
-  if (!text || text.startsWith('<')) return null;
-  return text.split(/\r?\n/, 1)[0]!.slice(0, 400);
-}
-
-/** `line`, then what the answer's refusal says, when it says something: a command's error for a failed answer. */
-export async function failedAnswerText(line: string, response: Response): Promise<string> {
-  const said = await refusalText(response);
-  return said ? `${line}: ${said}` : line;
 }
 
 /** The redirects a request that carries a key follows before it fails. */
