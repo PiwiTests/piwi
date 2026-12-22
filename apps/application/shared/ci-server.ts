@@ -408,7 +408,8 @@ export function resolveCiServerTarget(input: unknown): CiServerTarget | null {
 
 /**
  * Why a CI server target from a request cannot be saved, or null when it can:
- * a base URL that is not an http(s) URL, or a target that cannot dispatch.
+ * a base URL that is not an http(s) URL, a target that cannot dispatch, or a
+ * Custom request that names a placeholder there is none of.
  */
 export function ciServerTargetProblem(input: unknown): string | null {
   const rawBaseUrl = isRecord(input) ? input.baseUrl : undefined;
@@ -426,7 +427,15 @@ export function ciServerTargetProblem(input: unknown): string | null {
   if (sendsFlakeLab(input) && !ciServerRequestTemplate(target, 'flakeLab')) {
     return 'The CI server Flake Lab request cannot dispatch: it needs its required fields';
   }
+  const unknown = target.custom ? unknownPlaceholder([target.custom.rerun, target.custom.flakeLab]) : null;
+  if (unknown) return `The CI server request names an unknown placeholder {{${unknown}}}`;
   return null;
+}
+
+/** The first `{{name}}` of Custom requests that names no placeholder, each one's text read as a dispatch fills it. */
+function unknownPlaceholder(templates: (CiRequestTemplate | undefined)[]): string | null {
+  const names = [...JSON.stringify(templates).matchAll(PLACEHOLDER)].map((match) => match[1]!);
+  return names.find((name) => !(CI_TEMPLATE_PLACEHOLDERS as readonly string[]).includes(name)) ?? null;
 }
 
 /** Whether a payload names a Flake Lab request: a Custom one, or a preset part with a field filled in. */
@@ -455,7 +464,8 @@ export function ciServerRequestTemplate(
 /**
  * The target a preset becomes once customized: a Custom target sending exactly
  * the preset's requests, with the action's `inputs` written in their form
- * bodies, since a Custom action has none of its own.
+ * bodies, since a Custom action has none of its own. They are part of the
+ * template there, so a `{{name}}` in one is a placeholder.
  */
 export function customizeCiServerTarget(
   target: CiServerTarget,

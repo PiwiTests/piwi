@@ -126,6 +126,14 @@ describe('Customize', () => {
 });
 
 describe('a Custom request', () => {
+  test('is not saved when it names a placeholder there is none of, as an input written in it may', () => {
+    const preset = jenkins({ job: 'e2e' }, { job: 'flake-lab' });
+    expect(ciServerTargetProblem(customizeCiServerTarget(preset, [['TPL', '{{ref}}']]))).toBeNull();
+    expect(ciServerTargetProblem(customizeCiServerTarget(preset, [['TPL', 'hello {{ name }}']]))).toBe(
+      'The CI server request names an unknown placeholder {{name}}',
+    );
+  });
+
   function custom(rerun: Record<string, unknown>): CiServerTarget {
     const target = resolveCiServerTarget({ preset: 'custom', custom: { auth: 'bearer', rerun } });
     if (!target) throw new Error('target did not resolve');

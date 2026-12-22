@@ -30,6 +30,8 @@ const props = defineProps<{
 const state = defineModel<CiServerFormState>({ required: true });
 /** Why a save of the project would refuse this target's credential, or null: the editor refuses it first. */
 const problem = defineModel<string | null>('problem', { default: null });
+/** The request was made Custom, with the inputs of these names written in its body. */
+const emit = defineEmits<{ customized: [names: string[]] }>();
 
 type CredentialsAnswer = ApiResponse<typeof import('~~/server/api/credentials/index.get').default>;
 const {
@@ -147,8 +149,12 @@ async function created(credential: CredentialSummary) {
 /** Turn the preset into the Custom request the preview shows, without the inputs its credential does not allow. */
 function customize() {
   const dropped = preview.value.droppedInputs ?? [];
-  const sent = props.inputs?.filter(([name]) => !dropped.includes(name));
+  const sent = props.inputs?.filter(([name]) => !dropped.includes(name)) ?? [];
   state.value = customizeCiServerForm(state.value, sent);
+  emit(
+    'customized',
+    sent.map(([name]) => name),
+  );
 }
 </script>
 
