@@ -64,8 +64,8 @@ jobs:
 
 ## Picking from what the target declares
 
-The action editor reads the target without starting it and offers what it finds, as the issue tracker binding offers a
-Jira project's fields. Any name can still be typed, for a job the listing does not reach.
+The action editor reads the target without starting it and offers what it finds. Any name can still be typed, for a job
+the listing does not reach.
 
 | Target | The jobs it lists | The fields of a job |
 |---|---|---|
@@ -194,10 +194,10 @@ On a Windows agent use `bat` steps and read `%PIWI_RERUN_ARGS%`.
 
 ### Custom requests
 
-**Customize the request** turns the preset into a Custom request that sends the same thing, to edit from there. A
-Custom request is JSON: `auth` (`none`, `basic`, `bearer`, or `{ "header": "X-Token" }`) and a `rerun` request with a
-`method` (`POST` or `PUT`), a `path` relative to the base URL, and optional `query`, `headers`, `body`, `link` and
-`buildNumber`. Its values may name these placeholders:
+**Customize the request** turns the preset into a Custom request sending the same thing, the inputs in its body (a
+choice as its default), to edit from there. A Custom request is JSON: `auth` (`none`, `basic`, `bearer`, or
+`{ "header": "X-Token" }`) and a `rerun` request with a `method` (`POST` or `PUT`), a `path` relative to the base URL,
+and optional `query`, `headers`, `body`, `link` and `buildNumber`. Its values may name these placeholders:
 
 | Placeholder | Value |
 |---|---|

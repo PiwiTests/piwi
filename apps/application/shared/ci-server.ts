@@ -452,11 +452,24 @@ export function ciServerRequestTemplate(
   return template ? { auth: definition.auth, template } : null;
 }
 
-/** The target a preset becomes once customized: a Custom target sending exactly the preset's requests. */
-export function customizeCiServerTarget(target: CiServerTarget): CiServerTarget {
+/**
+ * The target a preset becomes once customized: a Custom target sending exactly
+ * the preset's requests, with the action's `inputs` written in their form
+ * bodies, since a Custom action has none of its own.
+ */
+export function customizeCiServerTarget(
+  target: CiServerTarget,
+  inputs: [name: string, value: string][] = [],
+): CiServerTarget {
   if (target.preset === 'custom') return target;
-  const rerun = ciServerRequestTemplate(target, 'rerun');
-  const flakeLab = ciServerRequestTemplate(target, 'flakeLab');
+  const withInputs = (request: ReturnType<typeof ciServerRequestTemplate>) => {
+    const body = request?.template.body;
+    if (!request || body?.type !== 'form') return request;
+    const template = { ...request.template, body: { ...body, fields: [...body.fields, ...inputs] } };
+    return { ...request, template };
+  };
+  const rerun = withInputs(ciServerRequestTemplate(target, 'rerun'));
+  const flakeLab = withInputs(ciServerRequestTemplate(target, 'flakeLab'));
   return {
     preset: 'custom',
     ...(target.baseUrl ? { baseUrl: target.baseUrl } : {}),

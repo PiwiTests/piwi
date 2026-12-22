@@ -141,11 +141,11 @@ export function ciActionTargetFromForm(
   };
 }
 
-/** The form state of a preset turned into Custom, sending the same requests. */
-export function customizeCiServerForm(state: CiServerFormState): CiServerFormState {
+/** The form state of a preset turned into Custom, sending the same requests and the action's `inputs` in them. */
+export function customizeCiServerForm(state: CiServerFormState, inputs: [string, string][] = []): CiServerFormState {
   const resolved = ciServerTargetFromForm(state);
   if (!resolved.target || resolved.target.preset === 'custom') return state;
-  return ciServerFormState(customizeCiServerTarget(resolved.target));
+  return ciServerFormState(customizeCiServerTarget(resolved.target, inputs));
 }
 
 /** The values a preview fills a request with, in place of a real dispatch's. */

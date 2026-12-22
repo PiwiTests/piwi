@@ -391,8 +391,11 @@ function inputProblem(raw: unknown, taken: Set<string>, target: CiActionTarget):
 
 /** Why a posted action's inputs cannot be saved, or null. */
 function inputsProblem(raw: unknown, target: CiActionTarget): string | null {
-  if (raw == null || (target.type === 'ci-server' && target.preset === 'custom')) return null;
+  if (raw == null) return null;
   if (!Array.isArray(raw)) return 'The inputs must be a list.';
+  if (target.type === 'ci-server' && target.preset === 'custom') {
+    return raw.length > 0 ? 'A Custom request sends no inputs: write them in its body or query.' : null;
+  }
   if (raw.length > MAX_CI_ACTION_INPUTS) return `An action can have at most ${MAX_CI_ACTION_INPUTS} inputs.`;
   const taken = new Set(builtInInputNames(target).map((n) => n.toLowerCase()));
   for (const entry of raw) {

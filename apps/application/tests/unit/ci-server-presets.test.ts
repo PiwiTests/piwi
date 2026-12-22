@@ -113,6 +113,16 @@ describe('Customize', () => {
     expect(render(custom, 'flakeLab')).toEqual(render(preset, 'flakeLab'));
     expect(resolveCiServerTarget(JSON.parse(JSON.stringify(custom)))).toEqual(custom);
   });
+
+  test('writes the action’s inputs in the requests, which a Custom action has none of', () => {
+    const preset = jenkins({ job: 'e2e' }, { job: 'flake-lab' });
+    const inputs: [string, string][] = [['TARGET_ENV', 'staging']];
+    const custom = customizeCiServerTarget(preset, inputs);
+    for (const kind of ['rerun', 'flakeLab'] as const) {
+      const { template } = ciServerRequestTemplate(preset, kind)!;
+      expect(render(custom, kind)).toEqual(renderCiRequest(BASE, template, VALUES, inputs));
+    }
+  });
 });
 
 describe('a Custom request', () => {

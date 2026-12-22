@@ -145,7 +145,7 @@ async function created(credential: CredentialSummary) {
 }
 
 function customize() {
-  state.value = customizeCiServerForm(state.value);
+  state.value = customizeCiServerForm(state.value, props.inputs);
 }
 </script>
 
