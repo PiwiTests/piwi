@@ -47,6 +47,7 @@ import {
 } from './skills.js';
 import { detectCi } from '../internal/support/ci.js';
 import { runPackageManager } from '../internal/support/playwright-spawn.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const DEFAULT_SERVER_URL = 'http://localhost:3000';
 
@@ -154,6 +155,24 @@ function resolveSkillSlugs(raw: string | undefined): ReadonlyArray<string> {
     .filter(Boolean);
 }
 
+/** The dashboard URL `init` writes into committed files; throws on one that holds a user or a password. */
+function readServerUrl(value: string): string {
+  let parsed: URL | null = null;
+  try {
+    parsed = new URL(value);
+  } catch {
+    // Written as given: the reporter names a URL it cannot read.
+  }
+  // Read in the text too: without `http://`, `user:password@host` parses as a URL of the scheme `user:`.
+  const host = value.replace(/^[a-z][a-z\d+.-]*:\/\//i, '').split(/[/?#\\]/)[0]!;
+  if (parsed?.username || parsed?.password || host.includes('@')) {
+    throw new Error(
+      'the dashboard URL holds a user or a password, which init would write into files you commit: leave them out, and pass an API key',
+    );
+  }
+  return value.replace(/\/$/, '');
+}
+
 export function parseInitArgs(argv: string[], env: NodeJS.ProcessEnv, cwd: string): InitOptions {
   const root = path.resolve(cwd, readOption(argv, '--cwd') ?? '.');
   const detected = detectProject(root);
@@ -163,7 +182,7 @@ export function parseInitArgs(argv: string[], env: NodeJS.ProcessEnv, cwd: strin
     root,
     serverUrl: noServerUrl
       ? ''
-      : (readOption(argv, '--server-url') ?? env.PIWI_DASHBOARD_URL ?? DEFAULT_SERVER_URL).replace(/\/$/, ''),
+      : readServerUrl(readOption(argv, '--server-url') ?? env.PIWI_DASHBOARD_URL ?? DEFAULT_SERVER_URL),
     projectName: readOption(argv, '--project') ?? detected.suggestedProjectName,
     desktopApp: argv.includes('--desktop-app') ? (readOption(argv, '--desktop-app') ?? '') : null,
     // The desktop app needs no key, and a key with no URL keeps the reporter from finding it.
@@ -418,7 +437,8 @@ function stepEnv(project: ProjectShape, opts: InitOptions, envBlock: EnvKeyBlock
     const entries: Array<[string, string]> = [['PIWI_API_KEY', opts.apiKey]];
     if (opts.serverUrl) entries.unshift(['PIWI_DASHBOARD_URL', opts.serverUrl]);
     const env = upsertEnvKeys(readFileOr(envPath, ''), entries);
-    if (env.added.length && !opts.dryRun) fs.writeFileSync(envPath, env.text);
+    // Created readable by its owner alone; an existing file keeps its mode.
+    if (env.added.length && !opts.dryRun) fs.writeFileSync(envPath, env.text, { mode: 0o600 });
     results.push({
       step: 'env',
       file: '.env',
@@ -559,26 +579,20 @@ function printOutcome(
   guidance: string[],
 ): void {
   if (opts.json) {
-    console.log(
-      JSON.stringify(
-        {
-          dryRun: opts.dryRun,
-          project: {
-            root: project.root,
-            packageManager: project.packageManager,
-            configPath: project.configPath ? path.relative(project.root, project.configPath) : null,
-            projectName: opts.projectName,
-            serverUrl: opts.serverUrl,
-            desktopApp: opts.desktopApp,
-          },
-          ...(workspace ? { workspace } : {}),
-          steps,
-          nextSteps: guidance,
-        },
-        null,
-        2,
-      ),
-    );
+    printJson({
+      dryRun: opts.dryRun,
+      project: {
+        root: project.root,
+        packageManager: project.packageManager,
+        configPath: project.configPath ? path.relative(project.root, project.configPath) : null,
+        projectName: opts.projectName,
+        serverUrl: opts.serverUrl,
+        desktopApp: opts.desktopApp,
+      },
+      ...(workspace ? { workspace } : {}),
+      steps,
+      nextSteps: guidance,
+    });
     return;
   }
   if (workspace?.wired && workspace.packages.length === 1) {

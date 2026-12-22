@@ -74,7 +74,7 @@ export interface Invocation {
  * Playwright CLI with this Node, else `<runner> playwright test`. On Windows a
  * runner is a `.cmd` shim, which starts only through a shell that would read
  * the arguments, so there it is npx through its JavaScript entry, or nothing:
- * null when Playwright cannot start without a shell.
+ * null when Playwright cannot start without a shell. npx runs an installed `playwright` alone: it never downloads one.
  */
 export function playwrightInvocation(
   playwrightArgs: string[],
@@ -84,10 +84,11 @@ export function playwrightInvocation(
   if (cli) return { file: process.execPath, args: [cli, 'test', ...playwrightArgs] };
   const runner = options.runner ?? 'npx';
   if ((options.platform ?? process.platform) !== 'win32') {
-    return { file: runner, args: ['playwright', 'test', ...playwrightArgs] };
+    const installedOnly = runner === 'npx' ? ['--no-install'] : [];
+    return { file: runner, args: [...installedOnly, 'playwright', 'test', ...playwrightArgs] };
   }
   const npx = runner === 'npx' ? resolveNpmEntry('npx') : null;
-  return npx ? { file: process.execPath, args: [npx, 'playwright', 'test', ...playwrightArgs] } : null;
+  return npx ? { file: process.execPath, args: [npx, '--no-install', 'playwright', 'test', ...playwrightArgs] } : null;
 }
 
 export interface SpawnPlaywrightOptions {

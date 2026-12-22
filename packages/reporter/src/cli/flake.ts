@@ -43,6 +43,7 @@ import {
 import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
 import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const USAGE = `
 piwi flake — make a flaky test fail on demand, then prove the fix
@@ -742,7 +743,7 @@ export async function runFlake(argv: string[], runner?: FlakeRunner): Promise<nu
   fs.rmSync(dir, { recursive: true, force: true });
 
   if (args.json) {
-    console.log(JSON.stringify(report, null, 2));
+    printJson(report);
     return code;
   }
   const lines = [verdictSentence(report, session.arms, session.control)];

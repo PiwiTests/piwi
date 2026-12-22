@@ -12,6 +12,7 @@ import * as path from 'node:path';
 import { checkAiTree, hasBlockingFindings, type CheckFinding } from '../internal/ai/check.js';
 import { DEFAULT_AI_DIR } from '../internal/ai/keys.js';
 import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0; // scan clean / help
 const EXIT_ISSUES = 1; // hygiene issues found (gates CI)
@@ -84,7 +85,7 @@ export function runCheck(argv: string[], env: NodeJS.ProcessEnv): number {
   }
 
   if (argv.includes('--json')) {
-    console.log(JSON.stringify({ findings }, null, 2));
+    printJson({ findings });
   } else if (findings.length === 0) {
     console.log('piwi ai check: no issues found.');
   } else {

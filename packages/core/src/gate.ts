@@ -410,15 +410,20 @@ function leakViolations(resources: NonNullable<GateFacts['resources']>, policy: 
   return out;
 }
 
+/** A message on one line, whatever the test titles in it hold: each printed line of a result is the gate's own. */
+function oneLine(message: string): string {
+  return message.replace(/\s*[\r\n]\s*/g, ' ');
+}
+
 /** Render a gate result for a CI log. Returns one line per fact or violation. */
 export function formatGateResult(result: GateResult): string {
   const { facts } = result;
   const lines = [
     result.verdict === 'inconclusive'
-      ? `? Piwi gate inconclusive — ${facts.projectName} run #${facts.runId}`
+      ? `? Piwi gate inconclusive — ${oneLine(facts.projectName)} run #${facts.runId}`
       : result.passed
-        ? `✔ Piwi gate passed — ${facts.projectName} run #${facts.runId}`
-        : `✖ Piwi gate failed — ${facts.projectName} run #${facts.runId}`,
+        ? `✔ Piwi gate passed — ${oneLine(facts.projectName)} run #${facts.runId}`
+        : `✖ Piwi gate failed — ${oneLine(facts.projectName)} run #${facts.runId}`,
     `  ${facts.totalTests} tests, ${facts.failedTests} failed, ${facts.newRegressions} new, ${facts.newFlaky} newly flaky, ${facts.flakyTests} flaky`,
   ];
   if (facts.quarantinedFailures > 0) {
@@ -431,11 +436,11 @@ export function formatGateResult(result: GateResult): string {
     lines.push(`  ${leaks.length} ${leaks.length === 1 ? 'leak' : 'leaks'}, ${newLeaks.length} new`);
   }
   if (facts.incident) {
-    lines.push(`  ? The run is an environment incident: ${facts.incident.reason}`);
+    lines.push(`  ? The run is an environment incident: ${oneLine(facts.incident.reason)}`);
     lines.push('  Re-run once the environment is back, or clear the flag on the run page if it is wrong.');
   }
-  for (const violation of result.violations) lines.push(`  ✖ ${violation.message}`);
-  for (const warning of result.warnings ?? []) lines.push(`  ⚠ ${warning}`);
+  for (const violation of result.violations) lines.push(`  ✖ ${oneLine(violation.message)}`);
+  for (const warning of result.warnings ?? []) lines.push(`  ⚠ ${oneLine(warning)}`);
   lines.push(`  ${facts.runUrl}`);
   return lines.join('\n');
 }

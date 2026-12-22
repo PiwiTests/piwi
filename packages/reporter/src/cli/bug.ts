@@ -19,6 +19,7 @@ import {
   resolveCliConnection,
 } from '../internal/support/connection.js';
 import { isInsideFolder } from '../internal/support/inside-folder.js';
+import { writeData } from '../internal/support/terminal.js';
 import { resolvePlaywrightCli, spawnPlaywright } from '../internal/support/playwright-spawn.js';
 
 const EXIT_OK = 0;
@@ -213,7 +214,7 @@ export async function runBug(
     console.error(`piwi bug: warning: step ${warning.step + 1}: ${warning.message}`);
   }
   if (!args.write) {
-    process.stdout.write(spec.code);
+    writeData(spec.code);
     return EXIT_OK;
   }
 

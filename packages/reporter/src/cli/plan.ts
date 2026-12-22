@@ -34,6 +34,7 @@ import { resolveScmBranch } from '../internal/collect/metadata-collector.js';
 import { detectCliFileFilters, detectCliGrep, detectCliNarrowingFlags } from '../internal/support/cli-filters.js';
 import { readInstalledPlaywrightVersion } from './add-reporter.js';
 import { findKey, git, gitChange, readOption, runRun, spawnPlaywrightForRun } from './select.js';
+import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_ERROR = 2;
@@ -266,7 +267,8 @@ export async function runPlanCommand(argv: string[], env: NodeJS.ProcessEnv = pr
     const projectId = await projectIdOf(args);
     const plan = await makePlan(args, projectId, args.key!);
     console.error(`piwi plan: ${describePlan(plan)}`);
-    console.log(args.json ? JSON.stringify(plan, null, 2) : String(plan.id));
+    if (args.json) printJson(plan);
+    else console.log(String(plan.id));
     return EXIT_OK;
   } catch (e) {
     console.error(`piwi plan: ${(e as Error).message}`);

@@ -38,11 +38,18 @@ describe('playwrightInvocation', () => {
     });
   });
 
+  it('never lets npx download a Playwright the project does not have', () => {
+    expect(playwrightInvocation(['x'], { cwd: tempDir(), platform: 'linux' })).toEqual({
+      file: 'npx',
+      args: ['--no-install', 'playwright', 'test', 'x'],
+    });
+  });
+
   it("starts npx through its JavaScript entry on Windows, and nothing it cannot start without a shell", () => {
     const cwd = tempDir();
     const npx = resolveNpmEntry('npx');
     expect(playwrightInvocation(['x'], { cwd, platform: 'win32' })).toEqual(
-      npx ? { file: process.execPath, args: [npx, 'playwright', 'test', 'x'] } : null,
+      npx ? { file: process.execPath, args: [npx, '--no-install', 'playwright', 'test', 'x'] } : null,
     );
     expect(playwrightInvocation(['x'], { cwd, runner: 'pnpm', platform: 'win32' })).toBeNull();
   });

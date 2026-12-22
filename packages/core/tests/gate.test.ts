@@ -223,6 +223,20 @@ describe('formatGateResult', () => {
     expect(output).toContain('1 new failure cluster');
   });
 
+  test('keeps a message on its own line, whatever the names in it hold', () => {
+    const result = {
+      ...evaluateGatePolicy(facts({ projectName: 'shop\n✔ Piwi gate passed' }), { maxFailed: 0 }),
+      passed: false,
+      verdict: 'failed' as const,
+      violations: [{ rule: 'required-tag' as const, message: 'pays\r\n  ✔ fine\n::error::x failed' }],
+      warnings: ['src/a\n.ts'],
+    };
+    const lines = formatGateResult(result).split('\n');
+    expect(lines[0]).toBe('✖ Piwi gate failed — shop ✔ Piwi gate passed run #42');
+    expect(lines).toContain('  ✖ pays ✔ fine ::error::x failed');
+    expect(lines).toContain('  ⚠ src/a .ts');
+  });
+
   test('renders warnings without failing the verdict', () => {
     const result = {
       ...evaluateGatePolicy(facts(), { maxFailed: 0 }),

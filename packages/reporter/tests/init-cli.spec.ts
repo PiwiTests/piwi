@@ -185,6 +185,38 @@ describe('runInit', () => {
     expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf-8')).toContain('.env');
   });
 
+  it.skipIf(process.platform === 'win32')('creates the .env for its owner alone, and keeps the mode of one it finds', async () => {
+    scaffoldProject();
+    await runInit(['--no-install', '--api-key', 'pd_secret'], EMPTY_ENV, root);
+    const mode = () => fs.statSync(path.join(root, '.env')).mode & 0o777;
+    expect(mode()).toBe(0o600);
+    fs.rmSync(path.join(root, '.env'));
+    write('.env', 'BASE_URL=http://localhost:5173\n');
+    fs.chmodSync(path.join(root, '.env'), 0o640);
+    await runInit(['--no-install', '--api-key', 'pd_secret'], EMPTY_ENV, root);
+    expect(mode()).toBe(0o640);
+  });
+
+  it('refuses a dashboard URL that holds a user or a password, and writes nothing', async () => {
+    scaffoldProject();
+    const before = fs.readdirSync(root);
+    for (const url of [
+      'https://user:s3cret@piwi.example.com/',
+      'https://user@piwi.example.com',
+      'user:s3cret@piwi.example.com',
+      'https:user:s3cret@piwi.example.com',
+      'user@piwi.example.com:3000/path',
+    ]) {
+      const refused = await runInit(['--no-install', '--server-url', url], EMPTY_ENV, root).catch((e: Error) => e);
+      expect((refused as Error).message).toMatch(/holds a user or a password/);
+      expect((refused as Error).message).not.toContain('s3cret');
+    }
+    await expect(runInit(['--no-install'], { PIWI_DASHBOARD_URL: 'https://u:p@piwi.example.com' }, root)).rejects.toThrow(
+      /holds a user or a password/,
+    );
+    expect(fs.readdirSync(root)).toEqual(before);
+  });
+
   it('writes no key into a .env git tracks, and says what to do instead', async () => {
     scaffoldProject();
     write('.env', 'BASE_URL=http://localhost:5173\n');
