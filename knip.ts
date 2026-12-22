@@ -120,6 +120,9 @@ const config: KnipConfig = {
         'bench/workload/bench.config.mjs',
         'bench/workload/tests/*.setup.ts',
         'tests/e2e/cli-project/*.check.{ts,mts}',
+        // What the tests load in a run by `--config` and `--require`.
+        'tests/e2e/cli-project/levers.config.ts',
+        'tests/e2e/cli-project/slow-runner.cjs',
       ],
       playwright: {
         config: [
