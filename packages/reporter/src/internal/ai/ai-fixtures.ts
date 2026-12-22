@@ -26,6 +26,7 @@ import type {
 import { ariaSnapshotBestEffort } from '../capture/capture-fixtures.js';
 import { ATTACHMENT_NAMES } from '../capture/attachments.js';
 import { captureCallerLocation } from '../capture/locator-healing.js';
+import { applyRunOverrides } from '../config/command-connection.js';
 import type { AiEntry } from './artifact.js';
 import { readEntry, writeEntry } from './artifact.js';
 import { DEFAULT_AI_DIR, entryPath, findTemplateSites, ordinalForLocation } from './keys.js';
@@ -133,6 +134,25 @@ export function recordIntents(intents: Map<string, AiIntent>, entry: AiEntry): v
   if (entry.postcondition.locator) add(locatorSource(entry.postcondition.locator), 'run');
 }
 
+/**
+ * The server a worker authors steps with, and the key that goes to it. A config or a fixtures file that loads a `.env`
+ * writes its variables in each worker again: the connection of the command that started the run goes over them.
+ */
+export function authoringServer(workerEnv: NodeJS.ProcessEnv): {
+  serverUrl: string | undefined;
+  apiKey: string | null;
+  desktopToken: string | null;
+} {
+  const env = { ...workerEnv };
+  applyRunOverrides(env);
+  const apiKey = env.PIWI_API_KEY || null;
+  return {
+    serverUrl: env.PIWI_DASHBOARD_URL,
+    apiKey,
+    desktopToken: env.PIWI_DESKTOP_KEY === '1' ? apiKey : null,
+  };
+}
+
 /** The exact, actionable message shown when replay finds no committed entry. */
 export function missMessage(template: string, testTitle: string, relPath: string): string {
   return [
@@ -195,12 +215,11 @@ function createAiApi(
   };
 
   const requireResolver = (): StepResolver => {
-    const serverUrl = process.env.PIWI_DASHBOARD_URL;
+    const { serverUrl, apiKey, desktopToken } = authoringServer(process.env);
     if (!serverUrl) {
       throw new Error(`piwi AI: ${config.mode} mode needs PIWI_DASHBOARD_URL (the authoring server) to be set`);
     }
-    const apiKey = process.env.PIWI_API_KEY ?? null;
-    return new ServerStepResolver(serverUrl, apiKey, process.env.PIWI_DESKTOP_KEY === '1' ? apiKey : null);
+    return new ServerStepResolver(serverUrl, apiKey, desktopToken);
   };
 
   const readAria = (p: Page): Promise<string | null> => ariaSnapshotBestEffort(p.locator('body'));
