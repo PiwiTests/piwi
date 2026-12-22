@@ -38,9 +38,37 @@ npx piwi-turbo --warm-stop
 
 Add `--all` to stop those of your other projects too. Commands still running in other terminals end first.
 
-The [package
-README](https://github.com/PiwiTests/piwi/tree/main/packages/turbo#a-faster-start-piwi-turbo) lists its variables and
-measurements.
+Leave `--warm` out on CI: a job seldom runs a second command soon enough to use it.
+
+## When something looks wrong
+
+`PIWI_TURBO=0` turns turbo off, in the command, the config and the fixtures, so you can tell whether it causes what you
+see. The config keeps only `signIn`, which the tests need:
+
+::: code-group
+
+```bash [Linux / macOS]
+PIWI_TURBO=0 npx piwi-turbo test
+```
+
+```powershell [Windows (PowerShell)]
+$env:PIWI_TURBO='0'; npx piwi-turbo test
+```
+
+:::
+
+To see the versions, the size of the caches and the background processes, or to delete the caches:
+
+```sh
+npx piwi-turbo --status
+npx piwi-turbo --clear-cache
+```
+
+The caches are in `node_modules/.cache/piwi-turbo`. A file no run has written for 30 days is deleted, and
+`PIWI_TURBO_CACHE=0` keeps none. A run says so when it goes without them because another user could write to that folder.
+
+`npx piwi-turbo --help` lists the other options and variables, and the [package
+README](https://github.com/PiwiTests/piwi/tree/main/packages/turbo#a-faster-start-piwi-turbo) has the measurements.
 
 ## Related
 - [Faster test runs](./turbo) — the presets and levers `@piwitests/turbo` applies to the config

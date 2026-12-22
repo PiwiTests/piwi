@@ -1,6 +1,9 @@
 // What `piwi-turbo` shares with the code-cache hook and the spare worker: the environment variables it passes them, the
 // messages the spare exchanges with the runner, and the code cache's folders.
 
+/** Whether `PIWI_TURBO=0` turns turbo off: the command, the config's optimizations and the fixtures. */
+export const turboOff = () => process.env.PIWI_TURBO === '0';
+
 /** The code-cache folder; the hook does nothing without it. */
 export const CODE_CACHE_DIR = 'PIWI_TURBO_CODE_CACHE_DIR';
 /** The runner's process id, which tells the runner from the Node processes it starts. */

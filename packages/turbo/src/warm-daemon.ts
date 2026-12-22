@@ -60,7 +60,7 @@ const OUTPUT_WAIT_MS = 1_000;
 /** How often the daemon checks that the contact file still names it. */
 const CONTACT_CHECK_MS = 5_000;
 /** The package's own variables a runner reads as it starts, outside what its loading recorded. */
-const OWN_VARIABLE = /^PIWI_TURBO_(?!DEBUG$)/;
+const OWN_VARIABLE = /^PIWI_TURBO_(?!(DEBUG|NOTICES)$)/;
 
 const config = JSON.parse(process.env.PIWI_TURBO_WARM_DAEMON ?? 'null') as DaemonConfig | null;
 if (!config) process.exit(1);

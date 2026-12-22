@@ -29,10 +29,10 @@
 // They wrap private internals, so they install only on the Playwright versions they were tested with, check the shape
 // of what they wrap, and throw instead of falling back when anything differs.
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { defaultCacheRoot, privateFolder } from './cache-folder';
+import { cacheFolder } from './cache-folder';
 import { cacheVerdict } from './static-cache';
 import { TESTED_VERSIONS } from './versions';
 
@@ -351,7 +351,7 @@ const sha1 = (data: Buffer | string) => createHash('sha1').update(data).digest('
  * version: in memory, and in the cache folder when only this user can write to it.
  */
 export const screenshotMatchStore = {
-  /** The cache folder; `defaultCacheRoot()` unless set. */
+  /** The cache folder that holds it; the run's own unless set. */
   root: undefined as string | undefined,
   folder: undefined as string | null | undefined,
   known: new Map<string, Set<string>>(),
@@ -363,8 +363,7 @@ export const screenshotMatchStore = {
   },
   directory(): string | null {
     if (this.folder === undefined) {
-      const root = this.root ?? defaultCacheRoot();
-      this.folder = privateFolder(root) ? join(root, 'screenshot-matches') : null;
+      this.folder = cacheFolder('screenshot-matches', this.root) ?? null;
     }
     return this.folder;
   },
@@ -386,10 +385,7 @@ export const screenshotMatchStore = {
     hashes.add(hash);
     const folder = this.directory();
     try {
-      if (folder) {
-        mkdirSync(folder, { recursive: true });
-        appendFileSync(join(folder, key), `${hash}\n`);
-      }
+      if (folder) appendFileSync(join(folder, key), `${hash}\n`);
     } catch {}
   },
 };

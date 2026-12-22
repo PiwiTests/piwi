@@ -30,6 +30,11 @@ tsup to `dist/`, and its benchmark in `bench/` (repository only: plain `.mjs` sc
 - **`piwi-turbo` (`src/cli.ts`) sets its caches up and starts the spare worker before anything loads Playwright**: it
   imports no module that loads `@playwright/test`. `code-cache.ts`, `spare-worker.ts`, `warm-daemon.ts` and
   `warm-runner.ts` stay tsup entries, since other processes load them by path from `dist/`.
+- **A cache gets its folder from `cacheFolder`** (`src/cache-folder.ts`), which answers `PIWI_TURBO_CACHE=0`, refuses a
+  folder another user could write to, and says so. A new cache joins `CACHES` with the names of its entries:
+  `--clear-cache` and the eviction delete nothing else, since `PIWI_TURBO_CACHE_DIR` may be a folder of the user's.
+- **`PIWI_TURBO=0` leaves stock Playwright** (`turboOff`): the command, `withOptimizations` but for `signIn`, and every
+  fixture of `src/test.ts`. `tests/e2e/levers.spec.ts` checks it against a real run.
 - **The spare worker stands in only for a fork that matches its start** (`spareRefusal` in `src/spare.ts`): a changed
   variable Node reads at start, or one Playwright read while the spare loaded, refuses it. `tests/e2e/cli.spec.ts` runs
   a project through the built command.

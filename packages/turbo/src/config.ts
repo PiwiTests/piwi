@@ -1,8 +1,8 @@
 // `withOptimizations`: the public levers, applied to a Playwright config.
-import { join } from 'node:path';
 import type { PlaywrightTestConfig, PlaywrightTestProject } from '@playwright/test';
-import { defaultCacheRoot, privateFolder } from './cache-folder';
-import { enableCompileCache } from './compile-cache';
+import { cacheFolder, cachesOff, evictOldCaches } from './cache-folder';
+import { enableCompileCache, takesCompileCache } from './compile-cache';
+import { turboOff } from './startup-env';
 import type { BlockRule } from './types';
 
 type TraceMode = 'off' | 'on' | 'retain-on-failure' | 'on-first-retry' | 'on-all-retries' | 'retain-on-first-failure';
@@ -38,10 +38,10 @@ export interface Optimizations {
   /**
    * Node's compile cache for the test workers, which shortens their start: `true` caches in the `compile` folder of
    * the cache folder (`node_modules/.cache/piwi-turbo`, else a folder of this user's in the temporary folder, or
-   * `PIWI_TURBO_CACHE_DIR`), and not at all when other users can write to it. The processes the runner
+   * `PIWI_TURBO_CACHE_DIR`), and not at all, with a notice, when other users can write to it. The processes the runner
    * starts (the web server, global setup) use it too. The runner has loaded Playwright before the config:
    * `NODE_COMPILE_CACHE` set in the environment caches its start too. Skipped when `NODE_V8_COVERAGE` or a compile cache
-   * is already set.
+   * is already set, and with `PIWI_TURBO_CACHE=0`.
    */
   compileCache?: boolean | string;
   /**
@@ -180,17 +180,6 @@ function applySignIn(config: AnyConfig, signIn: NonNullable<Optimizations['signI
 
 const EXPERIMENTAL_RETRY_INTERVALS = [10, 20, 40, 50];
 
-/** The `compile` folder of the cache folder, or null when other users can write to it or it has no name. */
-function defaultCompileCache(): string | null {
-  try {
-    const root = defaultCacheRoot();
-    const folder = join(root, 'compile');
-    return privateFolder(root) && privateFolder(folder) ? folder : null;
-  } catch {
-    return null;
-  }
-}
-
 function defined<T extends object>(options: T): Partial<T> {
   return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as Partial<T>;
 }
@@ -238,8 +227,12 @@ export function presetOptions(preset: Preset, config: AnyConfig): Optimizations 
   throw new Error(`@piwitests/turbo: unknown preset "${String(preset)}"; use safe, fast or max`);
 }
 
-/** Returns `config` with the given optimizations applied. Every one is off unless named, or part of the preset. */
-export function withOptimizations<T extends AnyConfig>(config: T, given: Optimizations = {}): T {
+/**
+ * Returns `config` with the given optimizations applied. Every one is off unless named, or part of the preset. With
+ * `PIWI_TURBO=0`, only `signIn` is applied: the tests need the session it saves.
+ */
+export function withOptimizations<T extends AnyConfig>(config: T, named: Optimizations = {}): T {
+  const given: Optimizations = turboOff() ? { signIn: named.signIn } : named;
   const preset = given.preset ? presetOptions(given.preset, config) : {};
   // An option left undefined keeps the preset's value: only the options given a value win over it.
   const options: Optimizations = {
@@ -295,7 +288,12 @@ export function withOptimizations<T extends AnyConfig>(config: T, given: Optimiz
   if (experimental.earlyInjection) use.earlyInjection = true;
   if (experimental.fastTraces) use.fastTraces = true;
   if (experimental.fastActions) use.fastActions = true;
-  const compileCache = options.compileCache === true ? defaultCompileCache() : options.compileCache;
-  if (compileCache) enableCompileCache(compileCache);
+  if (options.compileCache && takesCompileCache() && !cachesOff()) {
+    const folder = options.compileCache === true ? cacheFolder('compile') : options.compileCache;
+    if (folder) enableCompileCache(folder);
+  }
+  // Checked here so that a run says once that it has no caches, not once for each worker.
+  if (experimental.screenshotMatches) cacheFolder('screenshot-matches');
+  if (options.compileCache || experimental.screenshotMatches) evictOldCaches();
   return result as T;
 }

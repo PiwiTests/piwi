@@ -154,7 +154,7 @@ test('reads no record from a cache folder other users can write to', () => {
   chmodSync(cache, 0o777);
   const result = run(['test', '--config', 'browser.config.ts'], cache);
   expect(result.status, result.output).toBe(0);
-  expect(result.output).toContain('no caches: other users can write to');
+  expect(result.output.match(/runs without its caches: other users can write to/g)).toHaveLength(1);
   expect(result.output).toContain('early browser: false');
   expect(result.output).not.toContain('early browser not used');
 });
@@ -184,10 +184,67 @@ test('a spare the runner does not use exits at once, with its early browser', as
 });
 
 test('starts no spare for other commands', () => {
-  const result = run(['--version'], test.info().outputPath('cache'));
+  const result = run(['test', '--list'], test.info().outputPath('cache'));
   expect(result.status, result.output).toBe(0);
-  expect(result.output).toMatch(/^Version \d+\.\d+\.\d+/m);
-  expect(result.output).not.toContain('spare');
+  expect(result.output).toContain('Total: 3 tests in 2 files');
+  expect(result.output).not.toMatch(/spare worker \d+/);
+});
+
+test('answers its own options, and leaves the others to Playwright', () => {
+  const cache = test.info().outputPath('cache');
+  const version = run(['--version'], cache);
+  expect(version.output).toMatch(/^@piwitests\/turbo \d+\.\d+\.\d+\nPlaywright \d+\.\d+\.\d+\n$/);
+  expect(run(['--help'], cache).output).toContain('Usage: piwi-turbo');
+  expect(run(['test', '--help'], cache).output).toContain('Usage: npx playwright test');
+  const unknown = run(['--no-such-option'], cache);
+  expect(unknown.status).not.toBe(0);
+  expect(unknown.output).toContain("unknown option '--no-such-option'");
+});
+
+test('answers for its caches where no Playwright is installed, and refuses to run there', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'pt-none-'));
+  try {
+    const at = (...args: string[]) =>
+      spawnSync(process.execPath, [cli, ...args], { cwd: folder, encoding: 'utf8', env: runEnv(folder, {}) });
+    expect(at('--version').stdout).toContain('Playwright: none installed in this folder');
+    expect(at('--clear-cache').stdout).toContain('No caches in');
+    const refused = at('test');
+    expect(refused.status).toBe(1);
+    expect(refused.stderr).toContain('install @playwright/test there');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test('shows the caches it keeps, and clears them', () => {
+  const cache = test.info().outputPath('cache');
+  expect(run(['--status'], cache).output).toContain(`Caches: none yet in ${cache}`);
+  expect(existsSync(cache)).toBe(false);
+  run(['test'], cache);
+  expect(run(['--status'], cache).output).toMatch(/ {2}compile: [\d.]+ (KB|MB)\n {2}code: [\d.]+ (KB|MB)\n/);
+  expect(run(['--clear-cache'], cache).output).toMatch(/^Deleted [\d.]+ (KB|MB) of caches in /m);
+  expect(run(['--status'], cache).output).toMatch(/ {2}compile: 0 B\n {2}code: 0 B\n/);
+});
+
+test('keeps nothing with PIWI_TURBO_CACHE=0', () => {
+  const cache = test.info().outputPath('cache');
+  const env = { PIWI_TURBO_CACHE: '0' };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = run(['test', '--config', 'browser.config.ts'], cache, env);
+    expect(result.status, result.output).toBe(0);
+    expect(result.output).toContain('early browser: false');
+    expect(result.output).not.toContain('without its caches');
+  }
+  expect(existsSync(cache)).toBe(false);
+});
+
+test('runs Playwright alone with PIWI_TURBO=0', () => {
+  const cache = test.info().outputPath('cache');
+  const result = run(['--warm', 'test'], cache, { PIWI_TURBO: '0' });
+  expect(result.status, result.output).toBe(0);
+  expect(result.output).toContain('3 passed');
+  expect(result.output).not.toContain('[piwi-turbo]');
+  expect(existsSync(cache)).toBe(false);
 });
 
 test('removes the code caches of other Playwright or Node versions, and nothing else', () => {
@@ -196,7 +253,7 @@ test('removes the code caches of other Playwright or Node versions, and nothing 
     mkdirSync(join(cache, 'code', folder), { recursive: true });
     writeFileSync(join(cache, 'code', folder, 'kept.txt'), '');
   }
-  expect(run(['--version'], cache).status).toBe(0);
+  expect(run(['test', '--list'], cache).status).toBe(0);
   const left = readdirSync(join(cache, 'code'));
   expect(left).not.toContain('1.0.0-v20.0.0-x64');
   expect(left).toContain('notes');
@@ -283,6 +340,7 @@ test.describe('with --warm', () => {
     await warmRun(['test'], { CI: 'one value' });
     const result = run(['--warm', 'test'], cache, { ...env, CI: 'another value' });
     expect(result.status, result.output).toBe(0);
+    expect(result.output.match(/--warm leaves a process running/g)).toHaveLength(1);
     expect(result.output).toContain('no warm runner: CI changed');
     expect(result.output).toContain('3 passed');
   });
@@ -333,6 +391,7 @@ test.describe('with --warm', () => {
     const { pid } = contact();
     const command = start({ CLI_PROJECT_HOLD: '4000' });
     await expect.poll(() => command.output, { timeout: 20_000 }).toContain('the run holds');
+    expect(run(['--status'], cache, env).output).toContain(`${pid}, running 1 command, for `);
     const stopped = run(['--warm-stop'], cache, env);
     expect(stopped.output).toContain(`warm runner ${pid} stops once the command it runs ends`);
     expect(run(['--warm-stop'], cache, env).output).toContain('no warm runner to stop');

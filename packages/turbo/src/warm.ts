@@ -6,7 +6,8 @@ import { readdirSync, rmSync } from 'node:fs';
 import { connect } from 'node:net';
 import { constants } from 'node:os';
 import { join } from 'node:path';
-import { defaultCacheRoot, privateFolder } from './cache-folder';
+import { defaultCacheRoot, folderProblem, prepareFolder } from './cache-folder';
+import { notice } from './notice';
 import type { PlaywrightInstall } from './start';
 import type { DaemonConfig } from './warm-daemon';
 import {
@@ -120,8 +121,9 @@ function runThrough(contact: WarmContact, args: string[], terminal: Terminal, lo
  */
 export async function runWarm(install: PlaywrightInstall, args: string[], log: Log): Promise<number | 'cold'> {
   const address = warmAddress(install, defaultCacheRoot(), PACKAGE_VERSION);
-  if (!privateFolder(address.folder)) {
-    log?.(`no warm runner: other users can write to ${address.folder}`);
+  const problem = prepareFolder(address.folder);
+  if (problem) {
+    notice('warm', `no warm runner: ${problem}`);
     return 'cold';
   }
   const terminal = terminalOf(process.env, process.stdout, process.stderr);
@@ -138,7 +140,7 @@ export async function runWarm(install: PlaywrightInstall, args: string[], log: L
 /** The daemons of this user, by contact file: the one of `install` alone when given. */
 function daemons(install?: PlaywrightInstall): Array<WarmContact & { file: string }> {
   const folder = warmFolder();
-  if (!privateFolder(folder)) return [];
+  if (folderProblem(folder)) return [];
   const files = install
     ? [warmAddress(install, defaultCacheRoot(), PACKAGE_VERSION).contactFile]
     : readdirSync(folder)
@@ -148,6 +150,23 @@ function daemons(install?: PlaywrightInstall): Array<WarmContact & { file: strin
     const contact = readContact(file);
     return contact ? [{ ...contact, file }] : [];
   });
+}
+
+/** What each daemon of this user is doing, for `--status`. */
+export async function warmStatus(): Promise<string[]> {
+  const told: string[] = [];
+  for (const contact of daemons()) {
+    // A daemon of a version that gives no process id answers no such question.
+    const count = contact.pid ? await ask(contact, 'status') : 0;
+    if (count === undefined) continue;
+    const doing = !contact.pid
+      ? 'of another version'
+      : count
+        ? `running ${count} command${count === 1 ? '' : 's'}`
+        : 'waiting';
+    told.push(`${contact.pid ?? '?'}, ${doing}${contact.cli ? `, for ${contact.cli}` : ''}`);
+  }
+  return told;
 }
 
 /** Asks a daemon something; resolves to the number of commands it runs, or `undefined` when it is gone. */

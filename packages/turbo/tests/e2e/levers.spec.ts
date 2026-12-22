@@ -21,7 +21,7 @@ interface Suite {
 }
 
 /** Runs the project's tests of `file`, on turbo's `test` when `preset` is given (`''` for none), else on stock's. */
-function run(file: string, preset: string | undefined, env: LeversEnv = {}) {
+function run(file: string, preset: string | undefined, env: LeversEnv & { PIWI_TURBO?: string } = {}) {
   const inherited = Object.entries(process.env).filter(
     ([key]) => !/^(TEST_|PW_|PWTEST|PLAYWRIGHT(?!_BROWSERS_PATH$)|PIWI_|LEVERS_)/.test(key),
   );
@@ -118,4 +118,16 @@ test('reducedMotion reaches a project with context options of its own', () => {
   expect(run('motion.check.ts', 'fast', env).printed).toContain('reduced motion: true, locale: fr-FR');
   const own = { LEVERS_PROJECT_USE: JSON.stringify({ contextOptions: { reducedMotion: 'no-preference' } }) };
   expect(run('motion.check.ts', 'fast', own).printed).toContain('reduced motion: false');
+});
+
+test('PIWI_TURBO=0 runs the tests as stock Playwright does, whatever the config asks of the fixtures', () => {
+  test.setTimeout(120_000);
+  const use = { reuseContextWithReset: true, fastReset: true, instantAnimations: true, screenshot: 'only-on-failure' };
+  const env = { LEVERS_USE: JSON.stringify(use) };
+  const on = run('reuse.check.ts', 'max', env);
+  expect(on.printed).toContain('same context: true');
+  const off = { ...env, PIWI_TURBO: '0' };
+  expect(run('reuse.check.ts', 'max', off).printed).toContain('same context: false');
+  expect(run('motion.check.ts', 'max', off).printed).toContain('reduced motion: false');
+  expect(run('screenshots.check.ts', 'max', off).printed).toContain('screenshot of a passing test');
 });

@@ -26,6 +26,7 @@ import {
   watchStaticCache,
 } from './hooks';
 import { IDLE_TRACKER } from './idle-tracker';
+import { turboOff } from './startup-env';
 import type { BlockRule, TurboOptions } from './types';
 
 function routeMatcher(rule: BlockRule): string | RegExp | ((url: URL) => boolean) {
@@ -197,13 +198,14 @@ export const test: TurboTest = base.extend<
   // Installed once the worker has loaded the test files, after Playwright set up source-map-support.
   _turboStackTraces: [
     async ({ fastStackTraces }, use) => {
-      if (fastStackTraces) installFastStackTraces();
+      if (fastStackTraces && !turboOff()) installFastStackTraces();
       await use();
     },
     { scope: 'worker', auto: true },
   ],
   _turboReused: [
-    async ({ reuseContext, video }, use, workerInfo) => use(reusesContext(reuseContext, video, workerInfo)),
+    async ({ reuseContext, video }, use, workerInfo) =>
+      use(!turboOff() && reusesContext(reuseContext, video, workerInfo)),
     { scope: 'worker' },
   ],
   // Playwright's own option still counts: turbo's adds to it.
@@ -213,6 +215,7 @@ export const test: TurboTest = base.extend<
       use,
       workerInfo,
     ) => {
+      if (turboOff()) return use(reuseContext);
       const reuse = reuseContext || reuseContextWithReset;
       // The reset of a reused context runs before each test's fixtures, so fastReset and keepStaticCache hold for the
       // whole worker.
@@ -274,6 +277,7 @@ export const test: TurboTest = base.extend<
     use,
     testInfo,
   ) => {
+    if (turboOff()) return use(context);
     const intervals = validIntervals(retryIntervals);
     // Baselines keep stock encoding: a run that writes snapshots takes them without the fast PNG option.
     const updating = testInfo.config.updateSnapshots === 'all' || testInfo.config.updateSnapshots === 'changed';

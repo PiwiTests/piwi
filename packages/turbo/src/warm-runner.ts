@@ -3,6 +3,7 @@
 // with the caller's arguments, environment and folder.
 import { dirname, join } from 'node:path';
 import { recordReads } from './env-reads';
+import { NOTICES } from './notice';
 import { startSpareWorker } from './spare';
 import { findPlaywright, setUpCaches } from './start';
 import { CODE_CACHE_DIR, RUNNER_PID } from './startup-env';
@@ -35,7 +36,7 @@ setUpCaches(install);
 if (process.env.PIWI_TURBO_SPARE_WORKER !== '0') startSpareWorker(install.playwrightDir, install.coreDir);
 // What the caches set in this process's environment, which the caller's environment does not carry.
 const own = Object.fromEntries(
-  ['NODE_COMPILE_CACHE', CODE_CACHE_DIR, RUNNER_PID]
+  ['NODE_COMPILE_CACHE', CODE_CACHE_DIR, RUNNER_PID, NOTICES]
     .map((key) => [key, process.env[key]] as const)
     .filter(([, value]) => value !== undefined),
 );

@@ -1,9 +1,9 @@
-import { chmodSync, mkdtempSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { PlaywrightTestConfig } from '@playwright/test';
-import { withOptimizations } from '../src/config';
+import { withOptimizations, type Optimizations } from '../src/config';
 
 describe('withOptimizations', () => {
   test('leaves a config alone without options', () => {
@@ -340,7 +340,34 @@ describe('compileCache', () => {
     vi.stubEnv('NODE_DISABLE_COMPILE_CACHE', undefined);
     vi.stubEnv('NODE_COMPILE_CACHE', undefined);
     vi.stubEnv('NODE_V8_COVERAGE', join(tmpdir(), 'coverage'));
+    const root = mkdtempSync(join(tmpdir(), 'piwi-turbo-root-'));
+    vi.stubEnv('PIWI_TURBO_CACHE_DIR', root);
     withOptimizations({}, { compileCache: true });
     expect(process.env.NODE_COMPILE_CACHE).toBeUndefined();
+    expect(existsSync(join(root, 'compile'))).toBe(false);
   });
+
+  test('stays off with PIWI_TURBO_CACHE=0, in the cache folder or in a folder given', () => {
+    vi.stubEnv('NODE_DISABLE_COMPILE_CACHE', undefined);
+    vi.stubEnv('NODE_V8_COVERAGE', undefined);
+    vi.stubEnv('NODE_COMPILE_CACHE', undefined);
+    vi.stubEnv('PIWI_TURBO_CACHE', '0');
+    withOptimizations({}, { compileCache: true });
+    withOptimizations({}, { compileCache: join(tmpdir(), 'given') });
+    expect(process.env.NODE_COMPILE_CACHE).toBeUndefined();
+  });
+});
+
+test('leaves the config as it is with PIWI_TURBO=0, but for the sign-in its tests need', () => {
+  vi.stubEnv('PIWI_TURBO', '0');
+  try {
+    const config: PlaywrightTestConfig = { retries: 1, use: { trace: 'on' }, projects: [{ name: 'a' }] };
+    const signIn = { setup: 'auth.setup.ts', storageState: 'state.json' };
+    const named: Optimizations = { preset: 'max', blockRequests: ['**/ads/**'], signIn };
+    expect(withOptimizations(config, { ...named, signIn: undefined })).toEqual(config);
+    expect(withOptimizations(config, named)).toEqual(withOptimizations(config, { signIn }));
+    expect(withOptimizations(config, named).projects).toHaveLength(2);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

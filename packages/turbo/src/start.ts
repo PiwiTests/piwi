@@ -2,8 +2,8 @@
 // compile cache and the code cache of Playwright's modules for this process and the Node processes it starts.
 import { readdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { defaultCacheRoot, privateFolder } from './cache-folder';
-import { enableCompileCache } from './compile-cache';
+import { cacheFolder, evictOldCaches } from './cache-folder';
+import { enableCompileCache, takesCompileCache } from './compile-cache';
 import { CODE_CACHE_DIR, codeCacheFolder, isCodeCacheFolder, RUNNER_PID } from './startup-env';
 
 /** The project's Playwright: its CLI, the folders of `playwright` and `playwright-core`, and its version. */
@@ -37,7 +37,6 @@ export function findPlaywright(cwd: string): PlaywrightInstall | undefined {
  * loads the hook here and in the Node processes this one forks.
  */
 function enableCodeCache(root: string, version: string): void {
-  if (process.env.NODE_V8_COVERAGE) return;
   const current = codeCacheFolder(version);
   try {
     for (const entry of readdirSync(root, { withFileTypes: true }))
@@ -51,14 +50,11 @@ function enableCodeCache(root: string, version: string): void {
   process.execArgv.push('--require', hook);
 }
 
-/** Sets up both caches in the cache folder, unless `PIWI_TURBO_CACHE=0` or other users can write to it. */
-export function setUpCaches(install: PlaywrightInstall, log?: (message: string) => void): void {
-  if (process.env.PIWI_TURBO_CACHE === '0') return;
-  const root = defaultCacheRoot();
-  if (!privateFolder(root)) {
-    log?.(`no caches: other users can write to ${root}`);
-    return;
-  }
-  enableCompileCache(join(root, 'compile'));
-  enableCodeCache(join(root, 'code'), install.version);
+/** Sets up both caches in the cache folder, and deletes what its caches have kept for long. */
+export function setUpCaches(install: PlaywrightInstall): void {
+  const compile = takesCompileCache() ? cacheFolder('compile') : undefined;
+  if (compile) enableCompileCache(compile);
+  const code = process.env.NODE_V8_COVERAGE ? undefined : cacheFolder('code');
+  if (code) enableCodeCache(code, install.version);
+  evictOldCaches();
 }
