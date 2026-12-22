@@ -43,8 +43,8 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 - The `changes` job reads which areas a change touches (`dorny/paths-filter`), and each job runs for the areas it
   covers. A change to `.github/workflows/`, `.github/actions/` or `.node-version` runs them all.
 - On `main`, one run goes at a time. A push that lands meanwhile waits, and gives way to a later one. `changes` then
-  reads what changed since the last commit whose run went to its end, passed or failed, so the run that goes checks
-  the pushes that gave way too.
+  reads what changed since the last commit whose run passed, so the run that goes checks the pushes that gave way too,
+  and the ones whose run failed, whose jobs may never have started.
 - A change to a JavaScript workspace (`js`) runs the six checks at once:
   - `Format, lint and typecheck`: oxfmt, oxlint and the type check of every workspace, then knip;
   - `Dashboard unit tests`, in two shards, on the docs reference pages it generates first; on a pull request
@@ -80,9 +80,9 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 - The `nitro` job also builds and starts a Nitro server on the packed `@piwitests/instrumentation-nitro`
   (`scripts/nitro-smoke.mjs`).
 - A change to Piwi Runner's host or window, the shared `packages/run-ui` layer, the run model, the editor service,
-  core or the catalog and text checks of `shared/` (`runner`) runs the `Piwi Runner` job: the layer's and the app's
-  unit tests, the host's bundle and the window's static build, then the built window in French and German
-  (`runner:e2e`). Neither the signing nor the installers are built there.
+  core, the picker overlay or the catalog and text checks of `shared/` (`runner`) runs the `Piwi Runner` job: the
+  layer's and the app's unit tests, the host's bundle and the window's static build, then the built window in French
+  and German (`runner:e2e`). Neither the signing nor the installers are built there.
 - The JetBrains Plugin Verifier runs on two IDEs for a pull request and on four on `main`, where the plugin job also
   writes the Gradle cache.
 - Some jobs run on pull requests only: the extension, VS Code and desktop suites, the docs build, the container image

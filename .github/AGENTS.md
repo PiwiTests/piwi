@@ -70,7 +70,7 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   Piwi Runner's legs (`reusable-publish-runner.yml`) and its `latest-runner.json` hold nothing back: a failed Runner leg
   leaves the latest release without that package until it is re-run. tauri-action gets the release's id, never its
   tag: given a tag, it rewrites the release's name and empties its body.
-- **A publishing step is named `Publish to <store>`, and a new target of `release.yml` joins the `needs` of its `result`
+- **A step that publishes to a store is named `Publish to <store>`, and a new target of `release.yml` joins the `needs` of its `result`
   job**: `scripts/release-result.mjs` tells a store that failed, or that was skipped for want of its secrets, by them
   (`ci-workflows.test.ts` checks the `needs`).
 - **The bundled server fits Windows' MAX_PATH.** The installers fail on a file whose installed path is longer than 259
@@ -99,9 +99,9 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   `concurrency: { group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}, cancel-in-progress: true }`
   (`release.yml` and `ci.yml` cancel their pull-request runs only, never a tag's or `main`'s). A reusable workflow has
   none: there `github.workflow` is the caller's name, so its group would collide with the caller's and cancel the run.
-- **A run of `ci.yml` on `main` answers for every push since the last one checked**: pushes that land during a run give
-  way to the latest, so `changes` compares with the last commit whose run went to its end, never with the commit before
-  the push.
+- **A run of `ci.yml` on `main` answers for every push since the last one that passed**: pushes that land during a run
+  give way to the latest, and a failed run may hold jobs that never started, so `changes` compares with the last commit
+  whose run passed, never with the commit before the push.
 - **Artifacts expire.** An explicit `retention-days` on every artifact: 1 day for the ones jobs hand to each other, 3
   for `release.yml`'s server bundle, which **Re-run failed jobs** needs in the following days, and for `ci.yml`'s blob
   reports, 7 for the packages a maintainer uploads to a store by hand when its publish fails (the packages and

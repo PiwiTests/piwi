@@ -54,7 +54,7 @@ jobs:
       contents: read
       # Lists the files of the pull request.
       pull-requests: read
-      # Finds the last commit of main that was checked, and the shard timings each E2E backend saved there.
+      # Finds the last commit of main that passed, and the shard timings each E2E backend saved there.
       actions: read
 
     outputs:
@@ -94,21 +94,21 @@ jobs:
             echo "only=true" >> "$GITHUB_OUTPUT"
           fi
 
-      # On main, the areas are read from everything that changed since the last commit whose run went to its end, so a push
-      # whose run gave way to a later one is checked with it. With none found, the filter compares with the commit before
-      # the push.
-      - name: Find the last commit of main that was checked
+      # On main, the areas are read from everything that changed since the last commit whose run passed: a push whose run
+      # gave way to a later one is checked with it, and so is one whose run failed, whose jobs may never have started.
+      # With none found, the filter compares with the commit before the push.
+      - name: Find the last commit of main that passed
         id: base
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          checked='.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | select(.run_number < (env.GITHUB_RUN_NUMBER | tonumber))'
+          passed='.workflow_runs[] | select(.run_number < (env.GITHUB_RUN_NUMBER | tonumber))'
           sha=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f branch=main -f event=push \
-            -f status=completed -f per_page=100 --jq "[$checked][0].head_sha // \"\"" 2>/dev/null || true)
+            -f status=success -f per_page=100 --jq "[$passed][0].head_sha // \"\"" 2>/dev/null || true)
           # Anything but a commit (an error's body, no answer) reads as none.
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || sha=''
-          echo "Last commit checked: ${sha:-none found}"
+          echo "Last commit that passed: ${sha:-none found}"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
       # `app` is what the dashboard's build, E2E, package smoke and demo jobs depend on: the server bundles the docs
@@ -237,6 +237,7 @@ jobs:
               - 'packages/editor/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
+              - 'apps/extension/src/shared/mock-code.ts'
               - 'shared/i18n-catalogs.ts'
               - 'shared/ui-text-scan.ts'
               - 'package.json'

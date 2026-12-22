@@ -45,11 +45,13 @@ export function releaseResult(jobs, files) {
     const missing = ran ? DOWNLOAD_PACKAGES.map((pkg) => assetName(app, pkg)).filter((name) => !files.has(name)) : [];
     if (missing.length > 0) undone.push({ what: app.name, why: `the GitHub release has no ${missing.join(', ')}` });
   }
-  // A store's step is skipped for want of its secrets, unless the job failed before it got to the stores.
+  // A store's step is skipped for want of its secrets, unless the job stopped before it got to the stores.
   const store = (step) => step.name.startsWith('Publish to ');
   const unconfigured = ended
     .map((job) => job.steps ?? [])
-    .filter((steps) => steps.every((step) => step.conclusion !== 'failure' || store(step)))
+    .filter((steps) =>
+      steps.every((step) => step.conclusion !== 'cancelled' && (step.conclusion !== 'failure' || store(step))),
+    )
     .flatMap((steps) => steps.filter((step) => step.conclusion === 'skipped' && store(step)))
     .map((step) => step.name.slice('Publish to '.length));
   return { undone, unconfigured };
@@ -61,7 +63,12 @@ export function resultMarkdown({ undone, unconfigured }, title) {
     `## ${title}: ${undone.length === 0 ? 'complete' : `${undone.length} left undone`}`,
     '',
     ...undone.map(({ what, why, url }) => `- **${url ? `[${what}](${url})` : what}**: ${why}`),
-    ...(undone.length > 0 ? ['', '**Re-run failed jobs** runs these again and leaves the rest as they are.'] : []),
+    ...(undone.some(({ url }) => url)
+      ? ['', '**Re-run failed jobs** runs the failed ones again and leaves the rest as they are.']
+      : []),
+    ...(undone.some(({ url }) => !url)
+      ? ['', 'For a file the release lacks, re-run the job of its installer: a job that passed is not run again.']
+      : []),
     ...(unconfigured.length > 0 ? ['', `Skipped, their secrets are not set: ${unconfigured.join(', ')}.`] : []),
     '',
   ].join('\n');

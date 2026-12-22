@@ -54,10 +54,22 @@ describe('releaseResult', () => {
     expect(result).toEqual({ undone: [], unconfigured: ['Open VSX'] });
     expect(resultMarkdown(result, 'Release v1.2.3')).toContain('Skipped, their secrets are not set: Open VSX.');
 
-    const unbuilt = [step('Build', 'failure'), step('Publish to the JetBrains Marketplace', 'skipped')];
-    expect(
-      releaseResult([job('JetBrains plugin / JetBrains plugin', 'failure', unbuilt)], new Set()).unconfigured,
-    ).toEqual([]);
+    for (const conclusion of ['failure', 'cancelled']) {
+      const unbuilt = [step('Build', conclusion), step('Publish to the JetBrains Marketplace', 'skipped')];
+      const stopped = job('JetBrains plugin / JetBrains plugin', conclusion, unbuilt);
+      expect(releaseResult([stopped], new Set()).unconfigured).toEqual([]);
+    }
+  });
+
+  test('says which job to run again, for a job that failed and for a file no job failed on', () => {
+    const failed = { what: 'NuGet / NuGet', why: 'failure', url: 'https://github.com/o/r/job/1' };
+    const missing = { what: 'Piwi Runner', why: 'the GitHub release has no Piwi-Runner_aarch64.dmg' };
+    const said = (undone: (typeof failed | typeof missing)[]) =>
+      resultMarkdown({ undone, unconfigured: [] }, 'Release');
+    expect(said([failed])).toContain('**Re-run failed jobs**');
+    expect(said([failed])).not.toContain('re-run the job of its installer');
+    expect(said([missing])).toContain('re-run the job of its installer');
+    expect(said([missing])).not.toContain('**Re-run failed jobs**');
   });
 
   test('knows the installers by the names of the jobs release.yml calls', () => {

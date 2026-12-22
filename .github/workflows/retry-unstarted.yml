@@ -24,14 +24,16 @@ jobs:
       # Runs the jobs again.
       actions: write
     steps:
-      # A run of a commit that has a newer one is left alone: its jobs would join the concurrency group of the newer run
-      # and cancel it.
+      # A run whose branch has a newer one is left alone: its jobs would join the concurrency group of the newer run and
+      # take its place. Two runs started by hand may do different things, so there only a newer one not over yet counts.
       - name: Run them again
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           RUN: ${{ github.event.workflow_run.id }}
+          NUMBER: ${{ github.event.workflow_run.run_number }}
           WORKFLOW: ${{ github.event.workflow_run.workflow_id }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
           EVENT: ${{ github.event.workflow_run.event }}
           BRANCH: ${{ github.event.workflow_run.head_branch }}
         run: |
@@ -42,10 +44,12 @@ jobs:
             exit 0
           fi
           echo "$jobs"
-          newest=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW/runs" -f event="$EVENT" -f branch="$BRANCH" \
-            -f per_page=1 --jq '.workflow_runs[0].id')
-          if [ "$newest" != "$RUN" ]; then
-            echo "A newer run of the branch ($newest) checks it"
+          newer='.workflow_runs[] | select(.run_number > (env.NUMBER | tonumber) and .head_repository.full_name == env.HEAD_REPO)'
+          [ "$EVENT" != workflow_dispatch ] || newer="$newer | select(.status != \"completed\")"
+          newer=$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW/runs" -f event="$EVENT" -f branch="$BRANCH" \
+            -f per_page=100 --jq "[$newer][0].id // \"\"")
+          if [ -n "$newer" ]; then
+            echo "The branch has a newer run ($newer)"
             exit 0
           fi
           if [ "$(wc -l <<< "$jobs")" -eq 1 ]; then
