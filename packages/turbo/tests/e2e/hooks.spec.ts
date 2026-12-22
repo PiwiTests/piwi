@@ -471,6 +471,29 @@ test.describe('fail fast', () => {
     expect(elapsed).toBeGreaterThanOrEqual(1400);
   });
 
+  // Each page changes more than a second after it loaded, through what its HTML declares.
+  const declared: Record<string, string> = {
+    'an animation in a shadow tree its HTML declares': `<div id="out"><template shadowrootmode="open">
+      <style>p { animation: come 1.5s steps(1, end) forwards; opacity: 0 } @keyframes come { to { opacity: 1 } }</style>
+      <p>x</p></template></div>`,
+    'an SVG animation': `<svg id="out"><rect width="9" height="9" opacity="0">
+      <set attributeName="opacity" to="1" begin="1.5s" fill="freeze" /></rect></svg>`,
+  };
+  for (const [name, html] of Object.entries(declared)) {
+    test(`waits for ${name}`, async ({ page }) => {
+      await serve(page, html);
+      await expect(page.locator('#out').locator('p, rect')).toHaveCSS('opacity', '1', { timeout: 6000 });
+    });
+  }
+
+  test('waits for the page its meta refresh leads to', async ({ page }) => {
+    await page.route('https://next.test/', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<p id="out">done</p>' }),
+    );
+    await serve(page, '<meta http-equiv="Refresh" content="2; url=https://next.test/"><p id="out"></p>');
+    await expect(page.locator('#out')).toHaveText('done', { timeout: 6000 });
+  });
+
   // Each page writes `done` more than a second after it loaded, through work that is no request and no timer.
   const lateWork: Record<string, string> = {
     'renders on messages to a port, as React does': `
@@ -487,6 +510,9 @@ test.describe('fail fast', () => {
       root.innerHTML = '<p>moving</p>';
       root.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], 1500).onfinish = finish;`,
     'waits for a function the test exposed': `answer().then(finish);`,
+    'waits in Atomics.waitAsync': `
+      const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+      Atomics.waitAsync(new Int32Array(memory.buffer), 0, 0, 1500).value.then(finish);`,
   };
   for (const [name, script] of Object.entries(lateWork)) {
     test(`waits for a page that ${name}`, async ({ page }) => {

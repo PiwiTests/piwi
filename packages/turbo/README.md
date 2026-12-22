@@ -258,9 +258,10 @@ withOptimizations(config, {
   timeout: for half a second, nothing happened in any page of the context, and none has a request in flight, a timer
   due, an interval, animation frame, message, socket, worker, broadcast channel, service worker it listens to, running
   animation or playing media, a call to a function the test exposed, nor pending WebCrypto, IndexedDB, Cache Storage,
-  file system, scheduler, lock, stream, decoding or WebAssembly work. It shortens red runs and does nothing on a page
-  that polls. It must stay off for a test that changes the page from its own Node code while an assertion waits, and
-  for a page that waits on something else, such as another browser context or a browser prompt.
+  file system, scheduler, lock, stream, decoding or WebAssembly work, and none holds an SVG animation or a
+  `<meta http-equiv="refresh">`. It shortens red runs and does nothing on a page that polls. It must stay off for a test that changes the page from its own Node code while an assertion waits, and
+  for a page that waits on something else, such as another browser context, a browser prompt, a `Refresh` header or an
+  animation in a closed shadow tree its HTML declares.
 - **`skipStabilityWait`** (not part of `max`): clicks, hovers, taps and drags stop waiting for the element to keep still. The visible,
   enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate, and for those that
   move what they have just shown: a button of a dialog that slides in as it opens can be pressed where it stands and

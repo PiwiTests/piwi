@@ -17,6 +17,7 @@ export const IDLE_TRACKER = `(() => {
   const live = new Set();
   const playing = new Set();
   const shadowRoots = new Set();
+  const known = new WeakSet();
   let requests = 0;
   let pending = 0;
   // Counts what happened: a page that is idle twice with another count in between was not idle.
@@ -67,6 +68,14 @@ export const IDLE_TRACKER = `(() => {
   trackMethods(prototypeOf('Element'), ['requestFullscreen']);
   trackMethods(g.Notification, ['requestPermission']);
   trackMethods(g, ['createImageBitmap', 'fetch']);
+  if (g.Atomics && g.Atomics.waitAsync) {
+    const waitAsync = g.Atomics.waitAsync;
+    g.Atomics.waitAsync = function () {
+      const result = waitAsync.apply(this, arguments);
+      if (result.async) result.value = track(result.value);
+      return result;
+    };
+  }
   trackMethods(g.WebAssembly, ['compile', 'instantiate', 'compileStreaming', 'instantiateStreaming']);
   // Work that ends with an event: an IndexedDB request until it succeeds or fails, a transaction until it completes
   // or aborts, a file read.
@@ -236,13 +245,22 @@ export const IDLE_TRACKER = `(() => {
     const attachShadow = g.Element.prototype.attachShadow;
     g.Element.prototype.attachShadow = function () {
       const root = attachShadow.apply(this, arguments);
+      known.add(root);
       shadowRoots.add(new WeakRef(root));
       return root;
     };
   }
   const busyTree = (root) => {
     if (root.getAnimations && root.getAnimations().some((a) => a.pending || a.playState === 'running')) return true;
+    // An SVG animation says neither when it starts nor that it has ended: one in the page may always have more to do.
+    if (root.querySelector('animate, set, animateMotion, animateTransform')) return true;
     for (const media of root.querySelectorAll('video, audio')) if (!media.paused) return true;
+    // A shadow tree the page's HTML declares goes through no call to attachShadow: an open one is found on its host.
+    for (const element of root.querySelectorAll('*'))
+      if (element.shadowRoot && !known.has(element.shadowRoot)) {
+        known.add(element.shadowRoot);
+        shadowRoots.add(new WeakRef(element.shadowRoot));
+      }
     return false;
   };
   // What reaches the page from outside: a message, a navigation in the document, another tab's storage.
@@ -272,6 +290,8 @@ export const IDLE_TRACKER = `(() => {
     }
     const horizon = now() + ms;
     for (const due of timeouts.values()) if (due <= horizon) return false;
+    // The page is about to load again, or another one in its place.
+    if (document.querySelector('meta[http-equiv="refresh" i]')) return false;
     if (busyTree(document)) return false;
     for (const ref of shadowRoots) {
       const root = ref.deref();
