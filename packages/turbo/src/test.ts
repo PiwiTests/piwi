@@ -13,6 +13,7 @@ import {
   type Request,
   type TestInfo,
   type TestType,
+  type WorkerInfo,
 } from '@playwright/test';
 import {
   assertHooksWork,
@@ -146,32 +147,16 @@ async function clearCachesLeft(context: BrowserContext): Promise<void> {
   await session.detach();
 }
 
-type Outcome = Pick<TestInfo, 'status' | 'expectedStatus' | 'attach'>;
-
-type CaptureOptions = { fullPage?: boolean; omitBackground?: boolean };
-
 /**
- * Attaches a screenshot of every open page of `context` and of the other contexts of its browser, which the test
- * opened, when the test failed, and does nothing when it passed.
+ * Tells Playwright that the pages of a test that has not failed need no screenshot. With `only-on-failure`, it
+ * screenshots every page as its context closes and deletes the ones of a passing test; it leaves out a page that
+ * carries the test's own mark. Where Playwright has no such mark, it captures as it does without turbo.
  */
-export async function captureFailure(
-  context: BrowserContext,
-  testInfo: Outcome,
-  options: CaptureOptions = {},
-): Promise<number> {
-  if (testInfo.status === testInfo.expectedStatus) return 0;
-  const contexts = [context, ...(context.browser()?.contexts() ?? []).filter((other) => other !== context)];
-  let captured = 0;
-  for (const open of contexts.flatMap((each) => each.pages())) {
-    if (open.isClosed()) continue;
-    const body = await open
-      .screenshot({ timeout: 5000, fullPage: options.fullPage, omitBackground: options.omitBackground })
-      .catch(() => undefined);
-    if (!body) continue;
-    await testInfo.attach('screenshot', { body, contentType: 'image/png' });
-    captured++;
-  }
-  return captured;
+function skipCapturesUnlessFailed(context: BrowserContext, testInfo: TestInfo): void {
+  const captured = (testInfo as { _uniqueSymbol?: unknown })._uniqueSymbol;
+  if (typeof captured !== 'symbol') return;
+  if (testInfo.status !== 'skipped' && testInfo.status !== testInfo.expectedStatus) return;
+  for (const page of context.pages()) (page as unknown as Record<symbol, boolean>)[captured] = true;
 }
 
 type WorkerOptions =
@@ -185,8 +170,15 @@ function modeOf(setting: unknown): string | undefined {
   return typeof setting === 'object' && setting !== null ? (setting as { mode?: string }).mode : (setting as string);
 }
 
-/** The worker's failure capture, which the `screenshot` fixture sets up: none, or the options of its screenshots. */
-let failureCapture: CaptureOptions | undefined;
+/**
+ * Whether Playwright reuses a worker's context, by its own rule: asked for by the option, by PW_TEST_REUSE_CONTEXT or
+ * by the test server of UI mode and the editors, and with no video.
+ */
+function reusesContext(option: boolean, video: unknown, workerInfo: WorkerInfo): boolean {
+  const { _optionContextReuseMode: mode } = workerInfo.project.use as { _optionContextReuseMode?: string };
+  const requested = option || !!process.env.PW_TEST_REUSE_CONTEXT || mode === 'when-possible';
+  return requested && (modeOf(video) ?? 'off') === 'off';
+}
 
 /** `test` with turbo's options, typed from `@playwright/test` alone. */
 export type TurboTest = TestType<
@@ -198,7 +190,6 @@ export const test: TurboTest = base.extend<
   Omit<TurboOptions, WorkerOptions>,
   Pick<TurboOptions, WorkerOptions> & { _turboStackTraces: void; _turboReused: boolean }
 >({
-  // turbo's `test` hands this option to Playwright's reuseContext, so its context is reused with the reset below.
   reuseContextWithReset: [false, { scope: 'worker', option: true }],
   fastReset: [false, { scope: 'worker', option: true }],
   keepStaticCache: [false, { scope: 'worker', option: true }],
@@ -211,19 +202,21 @@ export const test: TurboTest = base.extend<
     },
     { scope: 'worker', auto: true },
   ],
-  // Whether Playwright reuses the context, by its own rule: the option or PW_TEST_REUSE_CONTEXT, and no video.
   _turboReused: [
-    async ({ reuseContextWithReset, video }, use) => {
-      const requested = reuseContextWithReset || !!process.env.PW_TEST_REUSE_CONTEXT;
-      await use(requested && (modeOf(video) ?? 'off') === 'off');
-    },
+    async ({ reuseContext, video }, use, workerInfo) => use(reusesContext(reuseContext, video, workerInfo)),
     { scope: 'worker' },
   ],
+  // Playwright's own option still counts: turbo's adds to it.
   reuseContext: [
-    async ({ reuseContextWithReset, _turboReused, fastReset, keepStaticCache, connectOptions }, use) => {
+    async (
+      { reuseContext, reuseContextWithReset, video, fastReset, keepStaticCache, connectOptions },
+      use,
+      workerInfo,
+    ) => {
+      const reuse = reuseContext || reuseContextWithReset;
       // The reset of a reused context runs before each test's fixtures, so fastReset and keepStaticCache hold for the
       // whole worker.
-      if (_turboReused && (fastReset || keepStaticCache)) {
+      if ((fastReset || keepStaticCache) && reusesContext(reuse, video, workerInfo)) {
         if (connectOptions || process.env.PW_TEST_CONNECT_WS_ENDPOINT) {
           throw new Error(
             '@piwitests/turbo: fastReset and keepStaticCache need a browser launched by the test worker, not a connected one',
@@ -233,26 +226,12 @@ export const test: TurboTest = base.extend<
         state.fastReset = fastReset;
         state.keepStaticCache = keepStaticCache;
       }
-      await use(reuseContextWithReset);
+      await use(reuse);
     },
     { scope: 'worker' },
   ],
   blockRequests: [[], { option: true }],
   failureScreenshots: [false, { scope: 'worker', option: true }],
-  // turbo captures failed tests in place of Playwright's `only-on-failure`, which screenshots every test's pages and
-  // keeps the failed ones: for the tests on this `test` only, so a spec on @playwright/test's keeps Playwright's.
-  screenshot: [
-    async ({ screenshot, failureScreenshots }, use) => {
-      const mode = modeOf(screenshot);
-      const options: CaptureOptions = typeof screenshot === 'object' && screenshot ? screenshot : {};
-      failureCapture =
-        failureScreenshots && mode !== 'on' && mode !== 'on-first-failure'
-          ? { fullPage: options.fullPage, omitBackground: options.omitBackground }
-          : undefined;
-      await use(failureCapture && mode === 'only-on-failure' ? 'off' : screenshot);
-    },
-    { scope: 'worker' },
-  ],
   instantAnimations: [false, { option: true }],
   fastScreenshots: [false, { option: true }],
   screenshotMatches: [false, { option: true }],
@@ -271,6 +250,7 @@ export const test: TurboTest = base.extend<
       context,
       blockRequests,
       screenshot,
+      failureScreenshots,
       instantAnimations,
       fastScreenshots,
       screenshotMatches,
@@ -294,8 +274,6 @@ export const test: TurboTest = base.extend<
     use,
     testInfo,
   ) => {
-    // Depending on `screenshot` sets the worker's failure capture up before this fixture runs.
-    void screenshot;
     const intervals = validIntervals(retryIntervals);
     // Baselines keep stock encoding: a run that writes snapshots takes them without the fast PNG option.
     const updating = testInfo.config.updateSnapshots === 'all' || testInfo.config.updateSnapshots === 'changed';
@@ -398,7 +376,6 @@ export const test: TurboTest = base.extend<
       try {
         await use(context);
         await Promise.all(speedUps.values());
-        if (failureCapture) await captureFailure(context, testInfo, failureCapture);
       } finally {
         for (const remove of listeners) remove();
       }
@@ -411,6 +388,7 @@ export const test: TurboTest = base.extend<
           changed,
         );
       }
+      if (failureScreenshots && modeOf(screenshot) === 'only-on-failure') skipCapturesUnlessFailed(context, testInfo);
     } finally {
       state.fastScreenshots = false;
       state.screenshotMatches = false;

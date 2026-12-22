@@ -1,4 +1,4 @@
-import { captureFailure, test, expect } from '../../src/test';
+import { test, expect } from '../../src/test';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -323,54 +323,6 @@ test.describe('instantAnimations', () => {
     await page.goto('https://anim.test/one');
     await page.goto('https://anim.test/two');
     await expect(page.locator('#box')).toHaveCSS('opacity', '1', { timeout: 2000 });
-  });
-});
-
-test.describe('failureScreenshots', () => {
-  function outcome(status: 'passed' | 'failed') {
-    const attached: string[] = [];
-    return {
-      attached,
-      info: {
-        status,
-        expectedStatus: 'passed' as const,
-        attach: async (name: string) => void attached.push(name),
-      },
-    };
-  }
-
-  test('captures nothing for a passing test', async ({ page, context }) => {
-    await page.setContent('<p>passes</p>');
-    const { attached, info } = outcome('passed');
-    expect(await captureFailure(context, info)).toBe(0);
-    expect(attached).toEqual([]);
-  });
-
-  test('captures every open page of a failed test', async ({ page, context }) => {
-    await page.setContent('<p>first</p>');
-    const second = await context.newPage();
-    await second.setContent('<p>second</p>');
-    const closed = await context.newPage();
-    await closed.close();
-    const { attached, info } = outcome('failed');
-    expect(await captureFailure(context, info)).toBe(2);
-    expect(attached).toEqual(['screenshot', 'screenshot']);
-  });
-
-  test('captures a context the test opened, with the configured options', async ({ page, context, browser }) => {
-    await page.setContent('<div style="height: 3000px">tall</div>');
-    const other = await browser.newContext();
-    await (await other.newPage()).setContent('<p>another context</p>');
-    const shots: Buffer[] = [];
-    const info = {
-      status: 'failed' as const,
-      expectedStatus: 'passed' as const,
-      attach: async (_name: string, { body }: { body?: string | Buffer }) => void shots.push(body as Buffer),
-    };
-    expect(await captureFailure(context, info, { fullPage: true })).toBe(2);
-    await other.close();
-    // A PNG's height sits at bytes 20 to 23: the full page is taller than the viewport.
-    expect(shots[0].readUInt32BE(20)).toBeGreaterThan(page.viewportSize()!.height);
   });
 });
 

@@ -46,7 +46,7 @@ export interface Optimizations {
   compileCache?: boolean | string;
   /**
    * With retries, records video on the first retry instead of `retain-on-failure`, which records every test to keep the
-   * failed ones.
+   * failed ones. A project that sets `retries: 0` keeps `retain-on-failure`.
    */
   videoOnRetry?: boolean;
   /** Emulates `prefers-reduced-motion: reduce`. Changes what the app does when it honors the preference. */
@@ -54,8 +54,8 @@ export interface Optimizations {
   /** Requests every test aborts, typically third-party scripts. Needs `test` from `@piwitests/turbo/test`. */
   blockRequests?: BlockRule[];
   /**
-   * Screenshots of a test's pages when it fails, and none when it passes, in place of `screenshot: 'only-on-failure'`,
-   * which captures every test's pages and keeps the failed ones. Needs `test` from `@piwitests/turbo/test`.
+   * Playwright's screenshots of a failed test (`screenshot: 'only-on-failure'`, which it turns on), without those
+   * Playwright takes as a passing test ends, to delete them. Needs `test` from `@piwitests/turbo/test`.
    */
   failureScreenshots?: boolean;
   /**
@@ -171,7 +171,8 @@ function applySignIn(config: AnyConfig, signIn: NonNullable<Optimizations['signI
     ...projects.map((item) => ({
       ...item,
       dependencies: [...new Set([...(item.dependencies ?? []), project])],
-      testIgnore: item.testIgnore ?? setup,
+      // A project's own testIgnore stands in for the config's, so what either ignores stays ignored.
+      testIgnore: [item.testIgnore ?? config.testIgnore ?? [], setup].flat(),
       use: { storageState, ...item.use },
     })),
   ];
@@ -198,6 +199,11 @@ function modeOf(setting: unknown): string | undefined {
   return typeof setting === 'object' && setting !== null
     ? (setting as { mode?: string }).mode
     : (setting as string | undefined);
+}
+
+/** A `trace`, `video` or `screenshot` setting with another mode, keeping the options it has. */
+function withMode(setting: unknown, mode: string): unknown {
+  return typeof setting === 'object' && setting !== null ? { ...setting, mode } : mode;
 }
 
 /**
@@ -244,26 +250,38 @@ export function withOptimizations<T extends AnyConfig>(config: T, given: Optimiz
   const result: AnyConfig = { ...config, use: { ...config.use } };
   const use = result.use as Record<string, unknown> & { contextOptions?: Record<string, unknown> };
   if (config.projects) result.projects = config.projects.map((project) => ({ ...project }));
-  if (options.trace)
-    use.trace = typeof use.trace === 'object' && use.trace ? { ...use.trace, mode: options.trace } : options.trace;
+  if (options.trace) use.trace = withMode(use.trace, options.trace);
   if (options.lightTraces) {
     const current = use.trace as TraceMode | { mode: TraceMode } | undefined;
     const mode = typeof current === 'object' ? current.mode : (current ?? 'off');
     const snapshots = options.lightTraces === 'actions' ? false : { dom: true, aria: false, screen: false };
     use.trace = { ...(typeof current === 'object' ? current : {}), mode, snapshots, screenshots: false };
   }
-  if (options.videoOnRetry && result.retries && modeOf(use.video) === 'retain-on-failure') {
-    use.video =
-      typeof use.video === 'object' && use.video ? { ...use.video, mode: 'on-first-retry' } : 'on-first-retry';
+  // A project that never retries has no first retry to record: it keeps the traces and the video of its failures.
+  const { video } = use;
+  const videoOnRetry = options.videoOnRetry && result.retries && modeOf(video) === 'retain-on-failure';
+  if (videoOnRetry) use.video = withMode(video, 'on-first-retry');
+  for (const project of result.retries ? (result.projects ?? []) : []) {
+    if (project.retries !== 0) continue;
+    const kept: Record<string, unknown> = videoOnRetry ? { video } : {};
+    if (!given.trace && options.trace === 'on-first-retry') kept.trace = withMode(use.trace, 'retain-on-failure');
+    project.use = { ...kept, ...project.use };
   }
-  if (options.reducedMotion) use.contextOptions = { ...use.contextOptions, reducedMotion: 'reduce' };
+  if (options.reducedMotion) {
+    // A project's contextOptions stand in for the config's. A config or project that sets the preference keeps it.
+    use.contextOptions = { reducedMotion: 'reduce', ...use.contextOptions };
+    for (const project of result.projects ?? []) {
+      const own = project.use?.contextOptions;
+      if (own) project.use = { ...project.use, contextOptions: { reducedMotion: 'reduce', ...own } };
+    }
+  }
   if (options.blockRequests?.length) use.blockRequests = options.blockRequests;
   if (options.instantAnimations) use.instantAnimations = true;
   if (options.reuseContext) use.reuseContextWithReset = true;
-  // turbo's `test` captures in place of Playwright, unless the config asks for every test's screenshots.
-  const screenshot = modeOf(use.screenshot);
-  if (options.failureScreenshots && screenshot !== 'on' && screenshot !== 'on-first-failure')
-    use.failureScreenshots = true;
+  if (options.failureScreenshots) {
+    if ((modeOf(use.screenshot) ?? 'off') === 'off') use.screenshot = withMode(use.screenshot, 'only-on-failure');
+    if (modeOf(use.screenshot) === 'only-on-failure') use.failureScreenshots = true;
+  }
   if (options.signIn) applySignIn(result, options.signIn);
   const experimental = options.experimental ?? {};
   if (experimental.fastScreenshots) use.fastScreenshots = true;

@@ -65,15 +65,11 @@ export const test = extendPiwiFixtures(base);
 export { expect };
 ```
 
-`failureScreenshots`, in every preset, turns Playwright's `screenshot` option off for the tests on turbo's `test`, and
-the capture fixtures over it follow it: the run keeps screenshots of a failed test's pages, but not Piwi's screenshot of
-the page it last acted on. Name `failureScreenshots: false` to keep that one.
-
 ## Presets
 
 | Preset | Turns on |
 |---|---|
-| `safe` | Nothing a test observes changes: traces the config records are kept for failures (on the first retry when it retries), screenshots are taken of failed tests only, video on the first retry. Node's compile cache shortens the start of each test worker. |
+| `safe` | Nothing a test observes changes: traces the config records are kept for failures (on the first retry when it retries), no screenshot is taken of a passing test, video on the first retry. Node's compile cache shortens the start of each test worker. |
 | `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests. |
 | `max` | `fast`, plus the [experimental hooks](#experimental-hooks) but `failFast`, `keepStaticCache` and `skipStabilityWait`. |
 
@@ -121,9 +117,9 @@ Every preset is a set of these options; name one to override it.
 |---|---|
 | `trace` | The trace mode, such as `retain-on-failure`, or `on-first-retry` when CI retries. |
 | `lightTraces` | Keeps each action's DOM snapshot and leaves out the ARIA and screenshot snapshots and the screencast; `'actions'` leaves out the DOM snapshots too. |
-| `failureScreenshots` | Screenshots a test's pages, and those of contexts it opened, only when it fails. With `only-on-failure`, Playwright captures every test and keeps the failed ones. A spec on `@playwright/test`'s `test` keeps Playwright's capture. |
-| `videoOnRetry` | With retries, records video on the first retry instead of `retain-on-failure`, which records every test. |
-| `reducedMotion` | Emulates `prefers-reduced-motion: reduce`. Leave it off for tests of animations. |
+| `failureScreenshots` | Playwright's `only-on-failure` screenshots, without those it takes as each passing test ends, to delete them. A failure after the test's context closed, in another fixture's teardown, has none. |
+| `videoOnRetry` | With retries, records video on the first retry instead of `retain-on-failure`, which records every test. A project with `retries: 0` keeps that. |
+| `reducedMotion` | Emulates `prefers-reduced-motion: reduce`, unless a project's `contextOptions` set the preference. Leave it off for tests of animations. |
 | `instantAnimations` | Chromium runs CSS and Web Animations 1000 times faster, whether or not the app honors reduced motion. |
 | `reuseContext` | One browser context per worker, reset between tests. |
 | `compileCache` | Node's compile cache for the test workers, in `node_modules/.cache/piwi-turbo/compile` (else `piwi-turbo-<uid>` in the temporary folder), unless other users can write to it, or the folder given. The runner loads Playwright before the config: [`piwi-turbo`](./piwi-turbo) caches its start too. Skipped when coverage is collected or a compile cache is already set. |

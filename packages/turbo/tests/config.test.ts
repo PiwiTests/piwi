@@ -23,6 +23,40 @@ describe('withOptimizations', () => {
     expect((result.use as Record<string, unknown>).blockRequests).toEqual(['**/analytics.js']);
   });
 
+  test("sets reduced motion under a project's own contextOptions, unless it has a preference", () => {
+    const { use, projects } = withOptimizations<PlaywrightTestConfig>(
+      {
+        projects: [
+          { name: 'french', use: { contextOptions: { locale: 'fr-FR' } } },
+          { name: 'animations', use: { contextOptions: { reducedMotion: 'no-preference' } } },
+          { name: 'plain', use: { locale: 'de-DE' } },
+        ],
+      },
+      { reducedMotion: true },
+    );
+    expect(use?.contextOptions).toEqual({ reducedMotion: 'reduce' });
+    expect(projects!.map((project) => project.use?.contextOptions)).toEqual([
+      { locale: 'fr-FR', reducedMotion: 'reduce' },
+      { reducedMotion: 'no-preference' },
+      undefined,
+    ]);
+  });
+
+  test('keeps the setup files out of a project that ignores files of its own', () => {
+    const result = withOptimizations<PlaywrightTestConfig>(
+      {
+        testIgnore: '**/drafts/**',
+        projects: [{ name: 'plain' }, { name: 'own', testIgnore: ['**/slow/**', /visual/] }],
+      },
+      { signIn: { storageState: 'state.json', setup: '**/*.login.ts' } },
+    );
+    expect(result.projects!.map((project) => project.testIgnore)).toEqual([
+      undefined,
+      ['**/drafts/**', '**/*.login.ts'],
+      ['**/slow/**', /visual/, '**/*.login.ts'],
+    ]);
+  });
+
   test('adds a setup project every project depends on', () => {
     const result = withOptimizations<PlaywrightTestConfig>(
       {
@@ -105,6 +139,27 @@ describe('presets', () => {
     expect(result.use?.trace).toBe('on-first-retry');
   });
 
+  test('safe keeps the traces and video of the failures of a project that never retries', () => {
+    const result = withOptimizations<PlaywrightTestConfig>(
+      {
+        retries: 2,
+        use: { trace: { mode: 'on', sources: false }, video: 'retain-on-failure' },
+        projects: [
+          { name: 'retries' },
+          { name: 'never', retries: 0 },
+          { name: 'own', retries: 0, use: { trace: 'off' } },
+        ],
+      },
+      { preset: 'safe' },
+    );
+    expect(result.use).toMatchObject({ trace: { mode: 'on-first-retry', sources: false }, video: 'on-first-retry' });
+    expect(result.projects!.map((project) => project.use)).toEqual([
+      undefined,
+      { trace: { mode: 'retain-on-failure', sources: false }, video: 'retain-on-failure' },
+      { trace: 'off', video: 'retain-on-failure' },
+    ]);
+  });
+
   test('fast adds reduced motion, instant animations and context reuse', () => {
     const result = withOptimizations<PlaywrightTestConfig>({}, { preset: 'fast' });
     expect(result.use).toMatchObject({
@@ -175,6 +230,17 @@ describe('presets', () => {
     );
     expect(result.use?.screenshot).toEqual({ mode: 'on', fullPage: true });
     expect(result.use).not.toHaveProperty('failureScreenshots');
+  });
+
+  test('turns the screenshots of failed tests on when failureScreenshots is named', () => {
+    const result = withOptimizations<PlaywrightTestConfig>(
+      { use: { screenshot: { mode: 'off', fullPage: true } } },
+      { failureScreenshots: true },
+    );
+    expect(result.use).toMatchObject({
+      screenshot: { mode: 'only-on-failure', fullPage: true },
+      failureScreenshots: true,
+    });
   });
 
   test('records video in object form on the first retry, with its options', () => {
