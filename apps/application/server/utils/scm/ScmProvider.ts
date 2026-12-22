@@ -104,11 +104,37 @@ export const MAX_SCM_FILES = 30;
 export const MAX_SCM_FILES_TOTAL = 300;
 /** The most items GitHub, GitLab and Bitbucket list in one page. */
 export const HOST_MAX_PAGE_SIZE = 100;
+/** The most branches a provider lists. */
+export const MAX_SCM_BRANCHES = 1000;
 export const MAX_PATCH_PER_FILE = 100_000;
 export const MAX_RAW_DIFF_BYTES = 200_000;
 /** Cap on a single file's content fetched via fetchFileAtRef. */
 export const MAX_FILE_BYTES = 200_000;
 export const FETCH_TIMEOUT_MS = 10_000;
+
+/**
+ * A host's list read page by page, up to `limit` items. `fetchPage` asks for one page, numbered from 1. `complete` is
+ * false when a later page failed: the items before it are the answer, which is then not one to cache. Null when the
+ * host refuses the first page; throws when it cannot be reached for it.
+ */
+export async function readPages<T>(
+  limit: number,
+  fetchPage: (page: number, perPage: number) => Promise<Response>,
+): Promise<{ items: T[]; complete: boolean } | null> {
+  const perPage = Math.min(limit, HOST_MAX_PAGE_SIZE);
+  const items: T[] = [];
+  for (let page = 1; items.length < limit; page++) {
+    const res = await fetchPage(page, perPage).catch((e) => {
+      if (page === 1) throw e;
+      return null;
+    });
+    if (!res?.ok) return page === 1 ? null : { items, complete: false };
+    const listed = (await res.json()) as T[];
+    items.push(...listed);
+    if (listed.length < perPage) break;
+  }
+  return { items: items.slice(0, limit), complete: true };
+}
 
 /**
  * A blob response's text, or null when it is longer than {@link MAX_FILE_BYTES}
@@ -302,6 +328,7 @@ export abstract class ScmProvider {
     return fileUrl(this.webUrl, ref, path, line);
   }
 
+  /** The repository's branches, at most `limit` ({@link MAX_SCM_BRANCHES} by default). */
   abstract listBranches(limit?: number): Promise<string[]>;
   abstract listCommits(limit?: number, branch?: string): Promise<ScmCommitDetail[]>;
   /**

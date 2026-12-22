@@ -425,3 +425,45 @@ describe('Bitbucket reads', () => {
     expect(asked).toHaveLength(2);
   });
 });
+
+describe('the branch lists', () => {
+  const names = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) => ({ name: `b${String(from + i).padStart(4, '0')}` }));
+
+  test('go past the 100 of one page, up to 1,000, on each host', async () => {
+    const asked = stubFetch((u) => {
+      const page = Number(u.searchParams.get('page') ?? '1');
+      const rows = names((page - 1) * 100, page === 3 ? 20 : 100);
+      if (!u.host.includes('bitbucket')) return json(rows);
+      return json({ values: rows, ...(page < 3 ? { next: `${u.origin}${u.pathname}?page=${page + 1}` } : {}) });
+    });
+    for (const provider of [
+      new GitHubProvider('acme/branches', 'tok'),
+      new GitLabProvider('gitlab.com', 'acme/branches', 'tok'),
+      new BitbucketProvider('acme', 'branches', 'tok'),
+    ]) {
+      asked.length = 0;
+      const branches = await provider.listBranches();
+      expect(branches).toHaveLength(220);
+      expect(branches.at(-1)).toBe('b0219');
+      expect(asked).toHaveLength(3);
+      // Kept: the whole list was read.
+      await provider.listBranches();
+      expect(asked).toHaveLength(3);
+    }
+
+    const endless = stubFetch((u) => json(names(Number(u.searchParams.get('page')) * 100, 100)));
+    expect(await new GitHubProvider('acme/endless', 'tok').listBranches()).toHaveLength(1000);
+    expect(endless).toHaveLength(10);
+  });
+
+  test('answer what was read when a later page fails, and ask again next time', async () => {
+    const asked = stubFetch((u) =>
+      u.searchParams.get('page') === '1' ? json(names(0, 100)) : new Response('', { status: 502 }),
+    );
+    const github = new GitHubProvider('acme/partial', 'tok');
+    expect(await github.listBranches()).toHaveLength(100);
+    expect(await github.listBranches()).toHaveLength(100);
+    expect(asked).toHaveLength(4);
+  });
+});

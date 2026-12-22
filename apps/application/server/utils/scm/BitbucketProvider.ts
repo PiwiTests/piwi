@@ -7,6 +7,7 @@ import {
   HOST_MAX_PAGE_SIZE,
   MAX_FILE_BYTES,
   MAX_RAW_DIFF_BYTES,
+  MAX_SCM_BRANCHES,
   FETCH_TIMEOUT_MS,
 } from './ScmProvider';
 import type {
@@ -136,18 +137,26 @@ export class BitbucketProvider extends ScmProvider {
     return scmRepositoryApiUrl(this.webUrl)!;
   }
 
-  async listBranches(limit = 100): Promise<string[]> {
+  async listBranches(limit = MAX_SCM_BRANCHES): Promise<string[]> {
     const key = `${this.keyPrefix}:branches:${this.workspace}/${this.repoSlug}:${limit}`;
     const hit = listBranchesCache.get(key);
     if (hit !== undefined) return hit;
 
-    const res = await fetch(`${this.base}/refs/branches?sort=-target.date&pagelen=${limit}`, {
-      headers: this.makeHeaders(),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { values?: Array<{ name: string }> };
-    const result = (data.values ?? []).map((b) => b.name);
+    const result: string[] = [];
+    let url: string | null =
+      `${this.base}/refs/branches?sort=-target.date&pagelen=${Math.min(limit, HOST_MAX_PAGE_SIZE)}`;
+    while (url && result.length < limit) {
+      const res: Response = await fetch(url, {
+        headers: this.makeHeaders(),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      // An answer read in part is returned but not cached.
+      if (!res.ok) return result;
+      const data = (await res.json()) as { values?: Array<{ name: string }>; next?: unknown };
+      result.push(...(data.values ?? []).map((b) => b.name));
+      url = this.ownApiUrl(data.next);
+    }
+    result.splice(limit);
     listBranchesCache.set(key, result);
     return result;
   }

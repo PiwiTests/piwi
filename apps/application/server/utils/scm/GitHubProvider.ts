@@ -6,8 +6,10 @@ import {
   MAX_SCM_FILES_TOTAL,
   HOST_MAX_PAGE_SIZE,
   MAX_FILE_BYTES,
+  MAX_SCM_BRANCHES,
   FETCH_TIMEOUT_MS,
   readBlobText,
+  readPages,
 } from './ScmProvider';
 import { isGitObjectId } from '#shared/utils/hash';
 import type {
@@ -181,19 +183,20 @@ export class GitHubProvider extends ScmProvider {
     };
   }
 
-  async listBranches(limit = 100): Promise<string[]> {
+  async listBranches(limit = MAX_SCM_BRANCHES): Promise<string[]> {
     const key = `${this.keyPrefix}:branches:${this.cacheRepo}:${limit}`;
     const hit = listBranchesCache.get(key);
     if (hit !== undefined) return hit;
 
-    const res = await fetch(`${this.api}/repos/${this.repoPath}/branches?per_page=${limit}`, {
-      headers: this.makeHeaders(),
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as Array<{ name: string }>;
-    const result = data.map((b) => b.name);
-    listBranchesCache.set(key, result);
+    const read = await readPages<{ name: string }>(limit, (page, perPage) =>
+      fetch(`${this.api}/repos/${this.repoPath}/branches?per_page=${perPage}&page=${page}`, {
+        headers: this.makeHeaders(),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      }),
+    );
+    if (!read) return [];
+    const result = read.items.map((b) => b.name);
+    if (read.complete) listBranchesCache.set(key, result);
     return result;
   }
 
@@ -202,42 +205,25 @@ export class GitHubProvider extends ScmProvider {
     const hit = listCommitsCache.get(key);
     if (hit !== undefined) return hit;
 
-    // A page holds at most 100 commits: page until `limit`.
-    const perPage = Math.min(limit, HOST_MAX_PAGE_SIZE);
-    const result: ScmCommitDetail[] = [];
-    let complete = true;
-    for (let page = 1; result.length < limit; page++) {
+    const read = await readPages<{
+      sha: string;
+      commit: { message: string; author: { name: string; date: string } | null };
+    }>(limit, (page, perPage) => {
       const url = new URL(`${this.api}/repos/${this.repoPath}/commits`);
       url.searchParams.set('per_page', String(perPage));
       url.searchParams.set('page', String(page));
       if (branch) url.searchParams.set('sha', branch);
-      const res = await fetch(url.toString(), {
-        headers: this.makeHeaders(),
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-      });
-      if (!res.ok) {
-        if (page === 1) return [];
-        complete = false;
-        break;
-      }
-      const data = (await res.json()) as Array<{
-        sha: string;
-        commit: { message: string; author: { name: string; date: string } | null };
-      }>;
-      for (const c of data) {
-        result.push({
-          sha: c.sha,
-          shortSha: c.sha.slice(0, 7),
-          message: (c.commit.message.split('\n')[0] ?? '').trim(),
-          author: c.commit.author?.name ?? '',
-          date: c.commit.author?.date ?? '',
-        });
-      }
-      if (data.length < perPage) break;
-    }
-    result.splice(limit);
-    if (!complete) return result;
-    listCommitsCache.set(key, result);
+      return fetch(url.toString(), { headers: this.makeHeaders(), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    });
+    if (!read) return [];
+    const result = read.items.map((c) => ({
+      sha: c.sha,
+      shortSha: c.sha.slice(0, 7),
+      message: (c.commit.message.split('\n')[0] ?? '').trim(),
+      author: c.commit.author?.name ?? '',
+      date: c.commit.author?.date ?? '',
+    }));
+    if (read.complete) listCommitsCache.set(key, result);
     return result;
   }
 
