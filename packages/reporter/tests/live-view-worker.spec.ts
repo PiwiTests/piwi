@@ -1,3 +1,4 @@
+import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import * as fs from 'node:fs';
 import type * as http from 'node:http';
 import * as os from 'node:os';
@@ -117,11 +118,24 @@ async function waitFor(check: () => boolean, ms = 5000): Promise<void> {
   }
 }
 
-/** Open the worker's connection to the fake instance, as a CI run's worker does, and wait for its stream. */
+/**
+ * Open the worker's connection to the fake instance, as a CI run's worker does, and wait until the worker read its
+ * stream's answer: a stop it holds before then goes twice, as it starts and as the stream opens.
+ */
 async function open(env: NodeJS.ProcessEnv = {}): Promise<NodeJS.ProcessEnv> {
   env[LIVE_VIEW_ENV] = formatLiveViewEnv(server.url, RUN, KEY);
-  expect(openLiveView(worker, env, true)).toBe(true);
-  await waitFor(() => streams.length === 1);
+  let read = false;
+  const onAnswer = (message: unknown) => {
+    const { request } = message as { request: http.ClientRequest };
+    if (request.method === 'GET' && request.path.startsWith(`/api/test-runs/${RUN}/live-view`)) read = true;
+  };
+  subscribe('http.client.response.finish', onAnswer);
+  try {
+    expect(openLiveView(worker, env, true)).toBe(true);
+    await waitFor(() => read && streams.length === 1);
+  } finally {
+    unsubscribe('http.client.response.finish', onAnswer);
+  }
   return env;
 }
 

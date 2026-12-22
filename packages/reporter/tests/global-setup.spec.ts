@@ -22,6 +22,7 @@ import {
   resetAriaSampleCache,
 } from '../src/internal/support/aria-sampling.js';
 import { dashboardWireHeader, WIRE_HEADER } from '@piwitests/core/wire-version';
+import { closedPortUrl } from './_helpers.js';
 
 vi.mock('../src/internal/support/run-log.js', async (importOriginal) => {
   const actual = await importOriginal<typeof RunLog>();
@@ -678,13 +679,6 @@ describe('createGlobalSetup', () => {
   });
 
   describe('checkBaseUrl', () => {
-    /** A port nothing listens on. */
-    async function closedPortUrl(): Promise<string> {
-      const { server, url } = await startServer(() => {});
-      await new Promise<void>((r) => server.close(() => r()));
-      return url;
-    }
-
     it('stops the run before registering it when the base URL does not answer', async () => {
       const { server, url, requests } = await startServer((_req, res) =>
         jsonRes(res, 200, { runId: 3, setupToken: 't' }),
