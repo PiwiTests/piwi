@@ -144,8 +144,11 @@ async function created(credential: CredentialSummary) {
   if (normalizeCiServerBaseUrl(state.value.baseUrl) === credential.destination) state.value.baseUrl = '';
 }
 
+/** Turn the preset into the Custom request the preview shows, without the inputs its credential does not allow. */
 function customize() {
-  state.value = customizeCiServerForm(state.value, props.inputs);
+  const dropped = preview.value.droppedInputs ?? [];
+  const sent = props.inputs?.filter(([name]) => !dropped.includes(name));
+  state.value = customizeCiServerForm(state.value, sent);
 }
 </script>
 
