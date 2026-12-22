@@ -20,7 +20,8 @@ one flagged as an [environment incident](./environment-incidents):
 
 - **A summary comment** on the run's open pull request (the one its CI names when the CI runs in the repository Piwi
   posts to, a pull request from a fork included, else the one open on its branch): one per project and
-  [suite](#several-suites-on-one-pull-request), edited on each later run rather than appended. **When to comment**
+  [suite](#several-suites-on-one-pull-request), edited on each later run rather than appended. It stays the comment of
+  the run that started last: one that started earlier and ends after it leaves it as it is. **When to comment**
   decides which runs post it: **on every run** (the default); **when a run fails**, a green run posting only when it
   fixed a failure cluster, left or closed a leak, or left a changed file no test reached; or **when the verdict
   changes** from the last one its project and suite posted, so the first failure and the fix comment, and a first green
@@ -39,7 +40,7 @@ one flagged as an [environment incident](./environment-incidents):
   tests have a result and how many results failed (`Running: 120 of 400 tests, 2 failed`; a retry counts its failed
   attempt until the run ends), linking the live run, at most once a minute. Bitbucket shows it as in progress. The
   run's final status replaces it; a run cancelled, deleted, interrupted or with no result to report ends it with an
-  error status that says so. A pending status an instance posted before it restarted is replaced by the run's final
+  error status that says so, and so does one whose result could not be posted. A pending status an instance posted before it restarted is replaced by the run's final
   status alone.
 - **A [check run](/guide/github-app#check-runs)**, through a GitHub App only: in progress while the run runs, then its verdict, the
   comment's summary and an annotation on each failing test's line.

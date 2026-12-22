@@ -6,8 +6,8 @@
  * `postRunPrFeedback` and by the gate's commit status; Setup reads it to mark
  * pull-request feedback active.
  */
-import { and, desc, eq, gt, isNotNull, lt, sql, type AnyColumn } from 'drizzle-orm';
-import { prFeedbackPosts } from '../../database/schema';
+import { and, desc, eq, gt, isNotNull, lt, or, sql, type AnyColumn } from 'drizzle-orm';
+import { prFeedbackPosts, testRuns } from '../../database/schema';
 import { detectScmHost } from '#shared/scm-urls';
 import type { DbClient } from '../../database';
 import type { VerifiedFix } from '../fix-verification';
@@ -86,15 +86,37 @@ export async function recordedCommentIds(
   return rows.filter((row) => sameRepository(row.repositoryUrl, input.repositoryUrl)).map((row) => row.commentId!);
 }
 
+/** A run on a pull request, as its project and suite know it. */
+export interface PullRequestRun {
+  projectId: number;
+  runId: number;
+  repositoryUrl: string;
+  prNumber: number;
+  suite: string | null;
+}
+
+/**
+ * The conditions a joined run meets when it started before or after `runId`, by start time then id: a run sent whole
+ * once it ended gets its id then, after those of runs that started later. Null once the run is gone.
+ */
+async function startedAround(db: DbClient, runId: number) {
+  const [run] = await db.select({ startTime: testRuns.startTime }).from(testRuns).where(eq(testRuns.id, runId));
+  if (!run) return null;
+  const sameStart = eq(testRuns.startTime, run.startTime);
+  return {
+    before: or(lt(testRuns.startTime, run.startTime), and(sameStart, lt(testRuns.id, runId))),
+    after: or(gt(testRuns.startTime, run.startTime), and(sameStart, gt(testRuns.id, runId))),
+  };
+}
+
 /**
  * The verdict the last earlier run of the project and suite posted on the pull
  * request, or null when none posted one: what `commentWhen: 'change'` compares
  * a run's verdict to.
  */
-export async function previousPostedOutcome(
-  db: DbClient,
-  input: { projectId: number; runId: number; repositoryUrl: string; prNumber: number; suite: string | null },
-): Promise<PrOutcome | null> {
+export async function previousPostedOutcome(db: DbClient, input: PullRequestRun): Promise<PrOutcome | null> {
+  const started = await startedAround(db, input.runId);
+  if (!started) return null;
   const rows = await db
     .select({
       repositoryUrl: prFeedbackPosts.repositoryUrl,
@@ -102,14 +124,11 @@ export async function previousPostedOutcome(
       outcome: prFeedbackPosts.outcome,
     })
     .from(prFeedbackPosts)
+    .innerJoin(testRuns, eq(testRuns.id, prFeedbackPosts.runId))
     .where(
-      and(
-        eq(prFeedbackPosts.projectId, input.projectId),
-        eq(prFeedbackPosts.prNumber, input.prNumber),
-        lt(prFeedbackPosts.runId, input.runId),
-      ),
+      and(eq(prFeedbackPosts.projectId, input.projectId), eq(prFeedbackPosts.prNumber, input.prNumber), started.before),
     )
-    .orderBy(desc(prFeedbackPosts.runId))
+    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
     .limit(PREVIOUS_POSTS_SCANNED);
   const previous = rows.find(
     (row) =>
@@ -124,22 +143,23 @@ export async function previousPostedOutcome(
 const PREVIOUS_POSTS_SCANNED = 50;
 
 /**
- * Whether a later run of `post`'s project and suite posted on the same pull
- * request: the comment and the check run it would refresh are that run's. The
- * repositories are compared whatever form each post stored (https or SSH, a
- * host alias, case).
+ * Whether a run of `post`'s project and suite that started later posted on the
+ * same pull request: the comment there is that run's. The repositories are
+ * compared whatever form each post stored (https or SSH, a host alias, case).
  */
-export async function hasNewerPostOnPullRequest(db: DbClient, post: PrFeedbackPost): Promise<boolean> {
+export async function hasNewerPostOnPullRequest(
+  db: DbClient,
+  post: Omit<PullRequestRun, 'prNumber'> & { prNumber: number | null },
+): Promise<boolean> {
   if (post.prNumber == null) return false;
+  const started = await startedAround(db, post.runId);
+  if (!started) return false;
   const later = await db
     .select({ repositoryUrl: prFeedbackPosts.repositoryUrl, suite: prFeedbackPosts.suite })
     .from(prFeedbackPosts)
+    .innerJoin(testRuns, eq(testRuns.id, prFeedbackPosts.runId))
     .where(
-      and(
-        eq(prFeedbackPosts.projectId, post.projectId),
-        eq(prFeedbackPosts.prNumber, post.prNumber),
-        gt(prFeedbackPosts.runId, post.runId),
-      ),
+      and(eq(prFeedbackPosts.projectId, post.projectId), eq(prFeedbackPosts.prNumber, post.prNumber), started.after),
     );
   return later.some(
     (row) => (row.suite ?? null) === post.suite && sameRepository(row.repositoryUrl, post.repositoryUrl),
