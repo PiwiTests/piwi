@@ -1,8 +1,10 @@
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
 import { cacheKey, isCachedModule } from '../src/code-cache';
 import { spareRefusal, type ForkRequest, type SpareStart } from '../src/spare';
-import { cacheRoot } from '../src/cache-folder';
+import { cacheRoot, privateFolder } from '../src/cache-folder';
 import { recordReads } from '../src/env-reads';
 import { codeCacheFolder, isCodeCacheFolder, runsWorkers } from '../src/startup-env';
 
@@ -73,6 +75,25 @@ describe('cacheRoot', () => {
 
   test("falls back to a folder of the user's own in the temporary folder", () => {
     expect(cacheRoot(join('/repo', 'app'), () => false, '/tmp', '1000')).toBe(join('/tmp', 'piwi-turbo-1000'));
+  });
+});
+
+describe('privateFolder', () => {
+  const getuid = process.getuid;
+  const root = mkdtempSync(join(tmpdir(), 'piwi-turbo-folder-'));
+  afterEach(() => {
+    process.getuid = getuid;
+  });
+
+  test('takes a folder it creates, and refuses a link to one, with or without user ids', () => {
+    mkdirSync(join(root, 'elsewhere'), { mode: 0o700 });
+    symlinkSync(join(root, 'elsewhere'), join(root, 'link'), 'junction');
+    for (const uid of [getuid, undefined]) {
+      process.getuid = uid;
+      expect(privateFolder(join(root, 'own'))).toBe(true);
+      expect(privateFolder(join(root, 'link'))).toBe(false);
+    }
+    rmSync(root, { recursive: true, force: true });
   });
 });
 
