@@ -7,6 +7,8 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { findPlaywrightConfig } from '../internal/support/playwright-config-file.js';
+import { PIWI_REPORTER_MODULE } from '../internal/support/reporter-entry.js';
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
 type ConfigLang = 'ts' | 'js';
@@ -36,15 +38,6 @@ export interface ProjectShape {
   suggestedProjectName: string;
 }
 
-const CONFIG_NAMES = [
-  'playwright.config.ts',
-  'playwright.config.mts',
-  'playwright.config.cts',
-  'playwright.config.js',
-  'playwright.config.mjs',
-  'playwright.config.cjs',
-];
-
 /** Lockfile → package manager, in the order a repo's presence should win. */
 const LOCKFILES: ReadonlyArray<readonly [string, PackageManager]> = [
   ['pnpm-lock.yaml', 'pnpm'],
@@ -53,8 +46,6 @@ const LOCKFILES: ReadonlyArray<readonly [string, PackageManager]> = [
   ['bun.lock', 'bun'],
   ['package-lock.json', 'npm'],
 ];
-
-const REPORTER_PACKAGE = '@piwitests/reporter';
 
 function readPackageJson(root: string): { pkg: PackageJson | null; pkgPath: string | null } {
   const pkgPath = path.join(root, 'package.json');
@@ -92,14 +83,6 @@ function detectPackageManager(root: string, pkg: PackageJson | null): PackageMan
   }
 }
 
-function findConfig(root: string): string | null {
-  for (const name of CONFIG_NAMES) {
-    const candidate = path.join(root, name);
-    if (fs.existsSync(candidate)) return candidate;
-  }
-  return null;
-}
-
 /** `.js`/`.mjs`/`.cjs` configs are JavaScript; everything else is treated as TypeScript. */
 function langOf(configPath: string | null): ConfigLang {
   if (!configPath) return 'ts';
@@ -114,7 +97,7 @@ function suggestProjectName(root: string, pkg: PackageJson | null): string {
 
 function hasReporter(pkg: PackageJson | null): boolean {
   if (!pkg) return false;
-  return Boolean(pkg.dependencies?.[REPORTER_PACKAGE] || pkg.devDependencies?.[REPORTER_PACKAGE]);
+  return Boolean(pkg.dependencies?.[PIWI_REPORTER_MODULE] || pkg.devDependencies?.[PIWI_REPORTER_MODULE]);
 }
 
 /** The strings of a list, or an empty list when `value` is not one. */
@@ -231,7 +214,7 @@ export function workspacePackagesWithConfig(root: string): string[] {
       .filter((dir) => dir !== absRoot && !excluded.has(dir) && fs.existsSync(path.join(dir, 'package.json'))),
   );
   return [...packages]
-    .filter((dir) => findConfig(dir) !== null)
+    .filter((dir) => findPlaywrightConfig(dir) !== null)
     .map((dir) => path.relative(absRoot, dir).split(path.sep).join('/'))
     .sort();
 }
@@ -239,7 +222,7 @@ export function workspacePackagesWithConfig(root: string): string[] {
 export function detectProject(root: string): ProjectShape {
   const absRoot = path.resolve(root);
   const { pkg, pkgPath } = readPackageJson(absRoot);
-  const configPath = findConfig(absRoot);
+  const configPath = findPlaywrightConfig(absRoot);
   return {
     root: absRoot,
     packageJson: pkg,
@@ -256,14 +239,12 @@ export function detectProject(root: string): ProjectShape {
 export function installCommand(manager: PackageManager): string {
   switch (manager) {
     case 'pnpm':
-      return `pnpm add -D ${REPORTER_PACKAGE}`;
+      return `pnpm add -D ${PIWI_REPORTER_MODULE}`;
     case 'yarn':
-      return `yarn add -D ${REPORTER_PACKAGE}`;
+      return `yarn add -D ${PIWI_REPORTER_MODULE}`;
     case 'bun':
-      return `bun add -d ${REPORTER_PACKAGE}`;
+      return `bun add -d ${PIWI_REPORTER_MODULE}`;
     case 'npm':
-      return `npm install --save-dev ${REPORTER_PACKAGE}`;
+      return `npm install --save-dev ${PIWI_REPORTER_MODULE}`;
   }
 }
-
-export { REPORTER_PACKAGE };

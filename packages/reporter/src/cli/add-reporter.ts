@@ -13,9 +13,9 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { createRequire } from 'node:module';
 import { detectProject } from './detect.js';
+import { PIWI_REPORTER_MODULE } from '../internal/support/reporter-entry.js';
 import { playwrightVersionAtLeast } from '../internal/support/playwright-version.js';
 
-export const REPORTER_PACKAGE = '@piwitests/reporter';
 export const ADD_REPORTER_FLAG = '--add-reporter';
 
 /** Whether the installed Playwright version accepts `--add-reporter` (1.63 and later). */
@@ -25,7 +25,7 @@ export function playwrightSupportsAddReporter(version: string | null | undefined
 
 /** Whether a config's source already wires in the Piwi reporter (import or entry). */
 export function configHasPiwiReporter(source: string): boolean {
-  return new RegExp(REPORTER_PACKAGE.replace(/[/\\]/g, '\\$&')).test(source);
+  return source.includes(PIWI_REPORTER_MODULE);
 }
 
 export interface AddReporterDecision {
@@ -46,8 +46,8 @@ export function decideAddReporter(configSource: string | null, playwrightVersion
   if (configSource === null || configHasPiwiReporter(configSource)) return { args: [], log: null };
   if (playwrightSupportsAddReporter(playwrightVersion)) {
     return {
-      args: [ADD_REPORTER_FLAG, REPORTER_PACKAGE],
-      log: `piwi run: the Playwright config has no Piwi reporter — appending ${ADD_REPORTER_FLAG} ${REPORTER_PACKAGE}`,
+      args: [ADD_REPORTER_FLAG, PIWI_REPORTER_MODULE],
+      log: `piwi run: the Playwright config has no Piwi reporter — appending ${ADD_REPORTER_FLAG} ${PIWI_REPORTER_MODULE}`,
     };
   }
   return {

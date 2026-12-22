@@ -8,8 +8,8 @@ import {
   configHasPiwiReporter,
   computeAddReporterArgs,
   ADD_REPORTER_FLAG,
-  REPORTER_PACKAGE,
 } from '../src/cli/add-reporter.js';
+import { PIWI_REPORTER_MODULE } from '../src/internal/support/reporter-entry.js';
 
 const PLAIN_CONFIG = `import { defineConfig } from '@playwright/test'\nexport default defineConfig({ testDir: './tests' })\n`;
 const WRAPPED_CONFIG = `import { wrapConfig } from '@piwitests/reporter'\nexport default wrapConfig(defineConfig({}), { projectName: 'x' })\n`;
@@ -44,7 +44,7 @@ describe('configHasPiwiReporter', () => {
 describe('decideAddReporter', () => {
   it('appends the reporter when the config lacks it and Playwright is 1.63+', () => {
     const decision = decideAddReporter(PLAIN_CONFIG, '1.63.0');
-    expect(decision.args).toEqual([ADD_REPORTER_FLAG, REPORTER_PACKAGE]);
+    expect(decision.args).toEqual([ADD_REPORTER_FLAG, PIWI_REPORTER_MODULE]);
     expect(decision.log).toContain(ADD_REPORTER_FLAG);
   });
 

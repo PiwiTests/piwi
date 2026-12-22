@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { describe, test, expect } from 'vitest';
 import {
   initCommand,
@@ -26,7 +27,7 @@ const DESKTOP_ONLY: SetupChoices = {
 /** The config `init` writes into a fresh `defineConfig` export, for the same choices. */
 function initWrites(choices: SetupChoices): string {
   const clean = `import { defineConfig } from '@playwright/test'\n\nexport default defineConfig({\n  // your Playwright config, unchanged\n})`;
-  const args = parseInitArgs(initCommand(choices).split(' ').slice(3), {}, '/tmp/piwi-setup-snippets');
+  const args = parseInitArgs(initCommand(choices).split(' ').slice(3), {}, tmpdir());
   return wrapPlaywrightConfig(clean, {
     serverUrl: args.serverUrl,
     projectName: args.projectName,

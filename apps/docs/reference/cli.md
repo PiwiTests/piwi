@@ -76,11 +76,11 @@ npx @piwitests/reporter init --server-url http://localhost:3000 --project my-pro
 
 | Flag | Description |
 |---|---|
-| `--server-url <url>` | Dashboard URL to write into the config (env `PIWI_DASHBOARD_URL`, default `http://localhost:3000`). A URL holding a user or a password is refused, since the config is committed |
+| `--server-url <url>` | Dashboard URL to write into the config (env `PIWI_DASHBOARD_URL`, else the URL the project's `.env` names, default `http://localhost:3000`). A URL holding a user or a password is refused, since the config is committed |
 | `--no-server-url` | Write no URL into the config: the reporter finds the [desktop app](/features/desktop) running on the machine, or reads `PIWI_DASHBOARD_URL` |
 | `--project <name>` | Project name to report under (default: your package/folder name) |
 | `--desktop-app <mode>` | Write [`desktopApp`](/guide/reporter#local-runs-to-the-desktop-app-ci-to-a-team-server) into the config: `prefer` sends local runs to the desktop app while it runs, and CI runs to `--server-url`; `fallback` or `off` |
-| `--api-key <key>` | API key to write into `.env` (env `PIWI_API_KEY`), where the reporter reads it; never into a `.env` git tracks or cannot say it does not, nor through a link. Omit to leave a `.env.example` placeholder you fill in yourself |
+| `--api-key <key>` | API key to write into `.env` (env `PIWI_API_KEY`), where the reporter reads it. Given as this flag, it replaces the key the file holds, and the URL with it; from the environment, it only fills in a missing one. It never goes into a `.env` git tracks or cannot say it does not, nor through a link. Omit to leave a `.env.example` placeholder you fill in yourself |
 | `--cwd <path>` | Project root to operate on (default: current directory) |
 | `--skills <list>` | Comma-separated skills to install, or `all` / `none` (default: the six workflow skills) |
 | `--skills-dir <path>` | Directory to install skills into (default: `.claude/skills`) |
@@ -91,6 +91,8 @@ npx @piwitests/reporter init --server-url http://localhost:3000 --project my-pro
 | `--dry-run` | Report every change without writing anything |
 | `--json` | Print the plan/result as JSON (for agents) |
 | `-h`, `--help` | Show help |
+
+**Exit codes:** `0` done, steps left to finish by hand included · `1` a step failed, such as the package manager's install · `2` bad arguments, a `--cwd` that is no folder or a URL it refuses.
 
 ## `skills`
 
