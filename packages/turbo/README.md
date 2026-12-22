@@ -197,10 +197,11 @@ for the variables it read or Node reads at start; otherwise the command runs in 
 and the next runner loads for it. Watch mode and Node options on the command (`node --inspect`) always run that way.
 Ctrl+C reaches the run, and the command ends as its run does: with its exit code, or by the signal that ended it.
 
-The process exits after ten minutes with no run and no request. `npx piwi-turbo --warm-stop` stops the one of the
-current folder's Playwright, and `npx piwi-turbo --warm-stop --all` every one of yours. It takes no command from there
-on, and the ones it runs, in other terminals for instance, end first: the command says how many it waits for. On CI,
-where the next command seldom comes, `--warm` says to leave it out.
+A background process that does not answer within 15 seconds is left: the command runs in its own process, and starts
+another one. The process exits after ten minutes with no run and no request. `npx piwi-turbo --warm-stop` stops the one
+of the current folder's Playwright, and `npx piwi-turbo --warm-stop --all` every one of yours. It takes no command from
+there on, and the ones it runs, in other terminals for instance, end first: the command says how many it waits for. On
+CI, where the next command seldom comes, `--warm` says to leave it out.
 
 A request carries a token that the process writes, with its address, to a file only you can read, in a folder only you
 can write to: `piwi-turbo-<uid>` in the temporary folder, or in `/tmp` when the temporary folder's path is too long for

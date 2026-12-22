@@ -345,11 +345,53 @@ test.describe('with --warm', () => {
     expect(result.output).toContain('3 passed');
   });
 
+  for (const [changed, change, why] of [
+    ['a variable of turbo', { PIWI_TURBO_EARLY_BROWSER: '0' }, 'PIWI_TURBO_EARLY_BROWSER changed'],
+    ['the terminal', { PLAYWRIGHT_FORCE_TTY: '120' }, 'the terminal changed'],
+  ] as const) {
+    test(`runs the command in its own process when ${changed} changed`, async () => {
+      await warmRun(['test']);
+      const contactOf = contact();
+      await expect.poll(async () => running(contactOf.pid)).toBe(true);
+      const result = run(['--warm', 'test'], cache, { ...env, ...change });
+      expect(result.status, result.output).toBe(0);
+      expect(result.output).toContain(`no warm runner: ${why}`);
+      expect(result.output).toContain('3 passed');
+    });
+  }
+
+  test('says a daemon does not answer, and ends a command interrupted twice there', async () => {
+    test.skip(process.platform === 'win32', 'no signal stops a process there');
+    await warmRun(['test']);
+    const { pid } = contact();
+    process.kill(pid, 'SIGSTOP');
+    try {
+      expect(run(['--status'], cache, env).output).toContain(`${pid}, not answering, for `);
+      const command = start();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      command.child.kill('SIGINT');
+      command.child.kill('SIGTERM');
+      await command.ended;
+      expect(command.child.signalCode, command.output).toBe('SIGINT');
+      expect(run(['--warm-stop'], cache, env).output).toContain(`warm runner ${pid} does not answer`);
+      expect(contacts()).toEqual([]);
+    } finally {
+      process.kill(pid, 'SIGCONT');
+    }
+    await expect.poll(() => running(pid), { timeout: 15_000 }).toBe(false);
+  });
+
   test('answers no request without the token, and outlives lines that are no request', async () => {
     await warmRun(['test']);
     const { pid, token } = contact();
     const request = { type: 'run', token, args: ['test'], env: {}, cwd: project };
-    expect(await answer(JSON.stringify({ ...request, token: 'not the token' }))).toBe('');
+    const stream = { isTTY: false };
+    const whole = { ...request, terminal: { force: '0', stdout: stream, stderr: stream }, stdinIsTTY: false };
+    for (const other of ['not the token', 'x'.repeat(token.length), undefined])
+      for (const asked of [whole, { type: 'status' }, { type: 'stop' }])
+        expect(await answer(JSON.stringify({ ...asked, token: other }))).toBe('');
+    // The same request with the token is one the daemon answers.
+    expect(await answer(JSON.stringify(whole))).toContain('"type":');
     for (const line of ['null', '[]', '7', 'not JSON', '{}', '{"type":"run"}', '{"type":"signal","signal":"SIGNONE"}'])
       expect(await answer(line, JSON.stringify({ type: 'other', token }))).toBe('');
     for (const bad of [request, { ...request, env: null }, { ...request, args: 'test' }])

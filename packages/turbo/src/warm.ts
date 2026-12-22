@@ -28,6 +28,13 @@ const { version: PACKAGE_VERSION } = require('../package.json') as { version: st
 
 type Log = ((message: string) => void) | undefined;
 
+/** How long the daemon's first answer to a command may take: it waits 10 seconds itself for a runner that loads. */
+const FIRST_REPLY_MS = 15_000;
+/** How long the daemon may take to answer a question. */
+const ANSWER_MS = 3_000;
+/** How long a run has to end once its caller interrupts it again. */
+const INTERRUPTED_AGAIN_MS = 2_000;
+
 function startDaemon(install: PlaywrightInstall, address: WarmAddress, terminal: Terminal): void {
   const config: DaemonConfig = {
     folder: address.folder,
@@ -60,24 +67,44 @@ async function endBy(signal: NodeJS.Signals): Promise<number> {
 /** How a command given to the daemon ended: with an exit code, by a signal, or not run at all (`cold`). */
 type Outcome = number | 'cold' | { signal: NodeJS.Signals };
 
-/** Sends the command to the daemon, and passes on what comes back. */
-function runThrough(contact: WarmContact, args: string[], terminal: Terminal, log: Log): Promise<Outcome | 'gone'> {
+/**
+ * Sends the command to the daemon, and passes on what comes back. `gone` without a daemon at that address, and
+ * `silent` with one that does not answer. Leaving the daemon interrupts the run it may have started.
+ */
+function runThrough(
+  contact: WarmContact,
+  args: string[],
+  terminal: Terminal,
+  log: Log,
+): Promise<Outcome | 'gone' | 'silent'> {
   return new Promise((resolve) => {
     const socket = connect(contact.address);
     let connected = false;
     let started = false;
+    let silent = false;
     let interrupted: NodeJS.Signals | undefined;
     let outcome: Outcome | undefined;
+    const firstReply = setTimeout(() => {
+      silent = true;
+      socket.destroy();
+    }, FIRST_REPLY_MS);
     const forward = (signal: NodeJS.Signals) => {
-      interrupted ??= signal;
       send(socket, { type: 'signal', signal });
+      if (interrupted) {
+        const last = interrupted;
+        setTimeout(() => {
+          outcome ??= { signal: last };
+          socket.destroy();
+        }, INTERRUPTED_AGAIN_MS).unref();
+      }
+      interrupted ??= signal;
     };
-    socket.on('error', () => {
-      if (!connected) resolve('gone');
-    });
+    for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
+    socket.on('error', () => {});
     socket.once('connect', () => {
       connected = true;
-      for (const signal of FORWARDED_SIGNALS) process.on(signal, forward);
+      // Interrupted before the daemon had anything to interrupt.
+      if (interrupted) return void socket.destroy();
       send(socket, {
         type: 'run',
         token: contact.token,
@@ -89,6 +116,7 @@ function runThrough(contact: WarmContact, args: string[], terminal: Terminal, lo
       });
     });
     onMessages<WarmReply>(socket, (reply) => {
+      clearTimeout(firstReply);
       if (reply.type === 'out') {
         (reply.fd === 1 ? process.stdout : process.stderr).write(Buffer.from(reply.data, 'base64'));
       } else if (reply.type === 'started') {
@@ -102,15 +130,17 @@ function runThrough(contact: WarmContact, args: string[], terminal: Terminal, lo
       }
     });
     socket.once('close', () => {
-      if (!connected) return;
+      clearTimeout(firstReply);
       for (const signal of FORWARDED_SIGNALS) process.off(signal, forward);
+      if (interrupted && !started) return resolve(typeof outcome === 'object' ? outcome : { signal: interrupted });
+      if (silent) return resolve('silent');
+      if (!connected) return resolve('gone');
       if (outcome === undefined && started) {
         process.stderr.write('piwi-turbo: the warm runner stopped before the command ended\n');
         outcome = 1;
       }
-      // A command that did not start can still run here, unless its caller has interrupted it since.
-      outcome ??= 'cold';
-      resolve(outcome === 'cold' && interrupted ? { signal: interrupted } : outcome);
+      // A command that did not start can still run here.
+      resolve(outcome ?? 'cold');
     });
   });
 }
@@ -129,8 +159,10 @@ export async function runWarm(install: PlaywrightInstall, args: string[], log: L
   const terminal = terminalOf(process.env, process.stdout, process.stderr);
   const contact = readContact(address.contactFile);
   const outcome = contact ? await runThrough(contact, args, terminal, log) : 'gone';
-  if (outcome === 'gone') {
-    log?.('no warm runner: starting one for the next command');
+  if (outcome === 'gone' || outcome === 'silent') {
+    // A daemon the file no longer names stops by itself, should it come back.
+    if (outcome === 'silent') rmSync(address.contactFile, { force: true });
+    log?.(`no warm runner: ${outcome === 'silent' ? 'it does not answer, ' : ''}starting one for the next command`);
     startDaemon(install, address, terminal);
     return 'cold';
   }
@@ -158,28 +190,40 @@ export async function warmStatus(): Promise<string[]> {
   for (const contact of daemons()) {
     // A daemon of a version that gives no process id answers no such question.
     const count = contact.pid ? await ask(contact, 'status') : 0;
-    if (count === undefined) continue;
+    if (count === 'gone') continue;
     const doing = !contact.pid
       ? 'of another version'
-      : count
-        ? `running ${count} command${count === 1 ? '' : 's'}`
-        : 'waiting';
+      : count === 'silent'
+        ? 'not answering'
+        : count
+          ? `running ${count} command${count === 1 ? '' : 's'}`
+          : 'waiting';
     told.push(`${contact.pid ?? '?'}, ${doing}${contact.cli ? `, for ${contact.cli}` : ''}`);
   }
   return told;
 }
 
-/** Asks a daemon something; resolves to the number of commands it runs, or `undefined` when it is gone. */
-function ask(contact: WarmContact, type: 'status' | 'stop'): Promise<number | undefined> {
+/**
+ * Asks a daemon something; resolves to the number of commands it runs, to `gone` without one, or to `silent` when it
+ * does not answer.
+ */
+function ask(contact: WarmContact, type: 'status' | 'stop'): Promise<number | 'gone' | 'silent'> {
   return new Promise((resolve) => {
     const socket = connect(contact.address);
     let count = 0;
-    socket.once('error', () => resolve(undefined));
+    const late = setTimeout(() => {
+      resolve('silent');
+      socket.destroy();
+    }, ANSWER_MS);
+    socket.on('error', () => resolve('gone'));
     socket.once('connect', () => send(socket, { type, token: contact.token }));
     onMessages<WarmReply>(socket, (reply) => {
       if (reply.type === 'runs') count = reply.count;
     });
-    socket.once('close', () => resolve(count));
+    socket.once('close', () => {
+      clearTimeout(late);
+      resolve(count);
+    });
   });
 }
 
@@ -192,7 +236,9 @@ export async function stopWarm(install: PlaywrightInstall | undefined): Promise<
   for (const { file, ...contact } of daemons(install)) {
     const count = await ask(contact, 'stop');
     const name = contact.pid ? `warm runner ${contact.pid}` : 'warm runner';
-    if (count === undefined) rmSync(file, { force: true });
+    if (count === 'gone' || count === 'silent') rmSync(file, { force: true });
+    if (count === 'gone') continue;
+    if (count === 'silent') told.push(`${name} does not answer: it stops should it come back`);
     else if (!count) told.push(`${name} stopped`);
     else told.push(`${name} stops once ${count === 1 ? 'the command it runs ends' : `its ${count} commands end`}`);
   }
