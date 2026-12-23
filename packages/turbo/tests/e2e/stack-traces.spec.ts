@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
-import { state } from '../../src/hooks';
+import { sourceMappedStackTrace } from '../../src/hooks/stack-traces';
+import { state } from '../../src/hooks/state';
 import { expect, test } from '../../src/test';
 
 test.use({ fastStackTraces: true });
@@ -23,8 +24,8 @@ test('formats a stack as source-map-support does', async () => {
   })();
   const error = new TypeError('boom');
   const formatted = Error.prepareStackTrace!(error, stack);
-  expect(Error.prepareStackTrace).not.toBe(state.sourceMappedStackTrace);
-  expect(formatted).toBe(state.sourceMappedStackTrace!(error, stack));
+  expect(Error.prepareStackTrace).not.toBe(sourceMappedStackTrace);
+  expect(formatted).toBe(sourceMappedStackTrace!(error, stack));
   // Frames of both kinds: this file's, mapped to its TypeScript lines, and Playwright's, in node_modules.
   expect(formatted).toMatch(/stack-traces\.spec\.ts:\d+:\d+/);
   expect(formatted).toMatch(/[\\/]node_modules[\\/]/);

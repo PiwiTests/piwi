@@ -538,7 +538,7 @@ export const METRICS = [
     label: 'Gate overrides',
     unit: 'count',
     betterWhen: 'lower',
-    definition: 'Pull requests merged in the period while their last gate evaluation failed.',
+    definition: 'Pull requests merged in the period while a failed gate evaluation still stood.',
     source: 'rollup',
     grain: 'handback',
     dimensions: [],

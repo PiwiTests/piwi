@@ -2,12 +2,11 @@
  * What happened to the pull requests a gate failed on.
  *
  * `refreshGatePullRequests` asks the SCM about the pull requests of failed gate
- * evaluations that are not settled yet. A pull request merged while its last
- * evaluation before the merge failed is an override: that evaluation records
- * the `gate` hand-back as `rejected`. One merged after a later passing or
- * inconclusive evaluation, or closed, records nothing. An evaluation of
- * warn-only rules alone decides nothing, so it is passed over. An open pull
- * request is looked at again on a later pass.
+ * evaluations that are not settled yet. A pull request merged while a failed
+ * evaluation stood (`standingFailures`) is an override: that evaluation records
+ * the `gate` hand-back as `rejected`, one per pull request. One merged with
+ * none standing, or closed, records nothing. An open pull request is looked at
+ * again on a later pass.
  *
  * `detectGateEscapes` then reads, for each override of the last
  * `ESCAPE_WINDOW_DAYS`, the eligible default-branch runs started after the
@@ -28,6 +27,7 @@ import { normalizeGitUrl } from './scm/git-url';
 import { resolveDefaultBranch } from './scm/default-branch';
 import { eligibleRunSql } from '#shared/run-eligibility';
 import { DAY_MS } from '#shared/handlers/analytics/common';
+import { runHeadCommit, runSuite } from '#shared/pr-feedback';
 import { isEmptyPolicy, type GatePolicy } from '@piwitests/core/gate';
 import type { GateOutcomeDetails } from '#shared/handback-outcomes';
 import type { RunMetadata } from './run-json-types';
@@ -46,7 +46,7 @@ export interface GateSweep {
   checked: number;
   merged: number;
   closed: number;
-  /** Merged while the last evaluation failed. */
+  /** Merged while a failed evaluation stood. */
   overrides: number;
   /** Overrides whose caught cluster failed again on the default branch. */
   escapes: number;
@@ -80,6 +80,30 @@ function outcomeDetails(row: EvaluationRow): GateOutcomeDetails {
     verdict: row.verdict as GateOutcomeDetails['verdict'],
     rules: [...new Set(violations.map((v) => v.rule).filter((r): r is string => typeof r === 'string'))],
   };
+}
+
+/**
+ * The failed evaluations that stand, among a pull request's evaluations,
+ * newest first. A gate is one policy judging one suite: on the commit the
+ * suite was evaluated on last, the last evaluation of each gate decides.
+ * Another commit starts over, and an evaluation of warn-only rules alone is no
+ * gate.
+ */
+function standingFailures(evaluations: Array<{ evaluation: EvaluationRow; metadata: unknown }>): EvaluationRow[] {
+  const lastCommit = new Map<string | null, string | null>();
+  const decided = new Set<string>();
+  return evaluations
+    .filter(({ evaluation, metadata }) => {
+      if (isEmptyPolicy(evaluation.policy as GatePolicy)) return false;
+      const suite = runSuite(metadata);
+      const commit = runHeadCommit(metadata);
+      if (!lastCommit.has(suite)) lastCommit.set(suite, commit);
+      const gate = JSON.stringify([suite, evaluation.policyHash]);
+      if (lastCommit.get(suite) !== commit || decided.has(gate)) return false;
+      decided.add(gate);
+      return evaluation.verdict === 'failed';
+    })
+    .map(({ evaluation }) => evaluation);
 }
 
 /** Read the final state of the pull requests failed gates judged. */
@@ -141,24 +165,26 @@ export async function refreshGatePullRequests(db: DbClient, opts: SweepOptions =
       sweep[state]++;
       if (state !== 'merged') continue;
 
-      // The last evaluation before the merge decides: a later passing one means the PR was fixed first.
       const evaluations = await db
-        .select()
+        .select({ evaluation: t, metadata: testRuns.metadata })
         .from(t)
+        .innerJoin(testRuns, eq(testRuns.id, t.runId))
         .where(and(samePr, lte(t.evaluatedAt, settledAt)))
         .orderBy(desc(t.evaluatedAt), desc(t.id));
-      const last = evaluations.find((evaluation) => !isEmptyPolicy(evaluation.policy as GatePolicy));
-      if (last?.verdict !== 'failed') continue;
-      await db.update(t).set({ overridden: true }).where(eq(t.id, last.id));
+      // One that caught new regressions goes first: their clusters are what an escape is read from.
+      const failures = standingFailures(evaluations);
+      const failure = failures.find((each) => (each.clusterIds as number[] | null)?.length) ?? failures[0];
+      if (!failure) continue;
+      await db.update(t).set({ overridden: true }).where(eq(t.id, failure.id));
       await recordOutcome(db, {
-        projectId: last.projectId,
+        projectId: failure.projectId,
         kind: 'gate',
         subjectType: 'gate-evaluation',
-        subjectId: last.id,
+        subjectId: failure.id,
         outcome: 'rejected',
-        runId: last.runId,
-        commit: last.commitSha ?? null,
-        details: { ...outcomeDetails(last) },
+        runId: failure.runId,
+        commit: failure.commitSha ?? null,
+        details: { ...outcomeDetails(failure) },
         at: settledAt,
       });
       sweep.overrides++;

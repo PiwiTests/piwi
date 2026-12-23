@@ -2,7 +2,11 @@ import { test, expect } from '../../src/test';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { checkVersion, screenshotMatchStore, state } from '../../src/hooks';
+import { elementHook } from '../../src/hooks/element-handle';
+import { lookupHook } from '../../src/hooks/lookup';
+import { checkVersion } from '../../src/hooks/playwright';
+import { screenshotMatchStore } from '../../src/hooks/screenshots';
+import { state } from '../../src/hooks/state';
 import type { Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 
@@ -752,9 +756,9 @@ test.describe('fast actions', () => {
     for (const action of Object.values(actions)) await action(page);
     const fill = async () => (await commandsDuring(page, () => actions.fill(page))).length;
     const hooked = await fill();
-    state.handleHooked = false;
+    lookupHook.installed = false;
     await Promise.all([actions.fill(page), actions.click(page)]);
-    expect(state.handleHooked).toBe(true);
+    expect(lookupHook.installed).toBe(true);
     expect(await fill()).toBe(hooked);
   });
 
@@ -777,22 +781,22 @@ test.describe('fast actions', () => {
       expect(Date.now() - started).toBeLessThan(4000);
     };
     // The element handle's hooks, then the lookup handle's.
-    state.elementHooked = false;
-    state.elementHookFailure = reason;
+    elementHook.installed = false;
+    elementHook.failure = reason;
     try {
       await endsWithTheReason();
     } finally {
-      state.elementHooked = true;
-      state.elementHookFailure = undefined;
+      elementHook.installed = true;
+      elementHook.failure = undefined;
     }
     const known = state.error;
-    state.handleHooked = false;
-    state.lookupHookFailure = reason;
+    lookupHook.installed = false;
+    lookupHook.failure = reason;
     try {
       await endsWithTheReason();
     } finally {
-      state.handleHooked = true;
-      state.lookupHookFailure = undefined;
+      lookupHook.installed = true;
+      lookupHook.failure = undefined;
       state.error = known;
     }
     await page.locator('#b').click();

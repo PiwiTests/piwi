@@ -15,16 +15,11 @@ import {
   type TestType,
   type WorkerInfo,
 } from '@playwright/test';
-import {
-  assertHooksWork,
-  hookExistingPage,
-  internalFramesShown,
-  installFastStackTraces,
-  installHooks,
-  state,
-  validIntervals,
-  watchStaticCache,
-} from './hooks';
+import { assertHooksWork, hookExistingPage, installHooks } from './hooks/install';
+import { validIntervals } from './hooks/retries';
+import { installFastStackTraces, internalFramesShown } from './hooks/stack-traces';
+import { state } from './hooks/state';
+import { watchStaticCache } from './hooks/static-cache-watch';
 import { IDLE_TRACKER } from './idle-tracker';
 import { turboOff } from './startup-env';
 import type { BlockRule, TurboOptions } from './types';

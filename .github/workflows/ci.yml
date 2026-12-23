@@ -1232,8 +1232,9 @@ jobs:
 
   # Installs the packed @piwitests/server, reporter, shards and turbo into a new project,
   # starts the server with `npx @piwitests/server`, runs a suite through the reporter,
-  # gates and reports on it with the reporter's CLI, then runs one in balanced shards and
-  # one through `piwi-turbo` (scripts/package-smoke.mjs). Windows and macOS catch what breaks only on their paths
+  # gates and reports on it with the reporter's CLI, runs one in balanced shards and
+  # one through `piwi-turbo`, then uploads a unit suite's coverage
+  # (scripts/package-smoke.mjs). Windows and macOS catch what breaks only on their paths
   # or native binaries; the Linux legs run the server package's Node 22 floor and Node 26,
   # the Node of Playwright's own images, the `playwright` legs the reporter's Playwright
   # floor and the latest release (scripts/playwright-floor.mjs), and the `bun` leg the suite

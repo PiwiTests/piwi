@@ -70,7 +70,7 @@ export interface LocatorHealDetails {
 
 /**
  * What a `gate` row's details carry. A failed gate records `suggested`; a pull
- * request merged while its last gate evaluation failed records `rejected` (an
+ * request merged while a failed evaluation still stood records `rejected` (an
  * override); a cluster that gate caught failing again on an eligible
  * default-branch run after the merge records `regressed` (an escape).
  */
