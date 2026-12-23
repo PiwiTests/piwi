@@ -38,6 +38,8 @@
         { "type": "json", "path": "apps/vscode/package.json", "jsonpath": "$.version" },
         { "type": "generic", "path": "apps/jetbrains/gradle.properties" },
         { "type": "generic", "path": "apps/docs/operate/deployment.md" },
+        { "type": "generic", "path": "apps/docs/operate/upgrading.md" },
+        { "type": "generic", "path": "packages/server/README.md" },
         {
           "type": "json",
           "path": "examples/sample-app/package.json",

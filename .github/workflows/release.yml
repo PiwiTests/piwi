@@ -1,17 +1,20 @@
 name: Release
 
 # Publishes a release from its tag: the npm packages, the container image, the NuGet packages, the desktop app's and
-# Piwi Runner's installers, and the VS Code, JetBrains and browser extensions. Each target is a reusable workflow, so one failing holds back none of the others and
-# "Re-run failed jobs" retries only the failed ones. The npm server package and the desktop installers ship one
-# node-server build; Runner builds its own host and window.
+# Piwi Runner's installers, and the VS Code, JetBrains and browser extensions. Each target is a reusable workflow, so
+# one failing holds back none of the others and "Re-run failed jobs" retries only the failed ones. The npm server
+# package and the desktop installers ship one node-server build, and wait for it alone; Runner builds its own host and
+# window.
 #
 # - Pushed tag: release-please creates it with RELEASE_PLEASE_TOKEN (see release-please.yml); a tag pushed with the
 #   default GITHUB_TOKEN would start no workflow.
 # - Run on demand against a tag: publishes the targets ticked, for a release whose publication failed or never ran.
 # - Pull request that changes a release workflow: builds and packs every target, and publishes nothing.
+# - Every night: the same dry run on `main`, so what breaks the installers' packaging, which nothing else runs, shows
+#   before a tag does. It leaves out the image, which edge.yml builds from every push.
 #
-# Each target receives only the secrets it names, and only for a release tag: a pull request's dry run, and a run
-# against a branch, get none. The publishing jobs of a tag run in the `release` environment.
+# Each target receives only the secrets it names, and only for a release tag: a dry run, and a run against a branch,
+# get none. The publishing jobs of a tag run in the `release` environment.
 on:
   push:
     tags: ['v*']
@@ -19,6 +22,8 @@ on:
     paths:
       - '.github/workflows/release.yml'
       - '.github/workflows/reusable-publish-*.yml'
+  schedule:
+    - cron: '7 2 * * *'
   workflow_dispatch:
     inputs:
       npm:
@@ -97,6 +102,16 @@ jobs:
 
   npm:
     name: npm
+    if: github.event_name != 'workflow_dispatch' || inputs.npm
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/reusable-publish-npm.yml
+    secrets:
+      NPM_TOKEN: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.NPM_TOKEN || '' }}
+
+  npm-server:
+    name: npm server
     needs: build-server
     if: github.event_name != 'workflow_dispatch' || inputs.npm
     permissions:
@@ -110,7 +125,7 @@ jobs:
 
   container:
     name: Container image
-    if: github.event_name != 'workflow_dispatch' || inputs.container
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_dispatch' || inputs.container)
     permissions:
       contents: read
       packages: write
@@ -189,3 +204,31 @@ jobs:
       EDGE_API_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.EDGE_API_KEY || '' }}
       AMO_JWT_ISSUER: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.AMO_JWT_ISSUER || '' }}
       AMO_JWT_SECRET: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.AMO_JWT_SECRET || '' }}
+
+  # Names what the run left undone (scripts/release-result.mjs): the jobs that failed or that GitHub found no machine for,
+  # the stores whose step failed, and the installers the GitHub release lacks.
+  result:
+    name: Release result
+    needs: [build-server, npm, npm-server, container, nuget, desktop, runner, vscode, jetbrains, extension]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Lists the jobs of this run.
+      actions: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: ./.github/actions/setup-workspace
+        with:
+          install: 'false'
+
+      - name: Say what the run left undone
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/release-result.mjs

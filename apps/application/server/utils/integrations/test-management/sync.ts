@@ -27,6 +27,7 @@ import { writeCreatedIssueLink } from '../entity-links';
 import type { TrackerRun } from '../tracker-run';
 import { readCatalogInfo, readCatalogKeysAmong } from './catalog';
 import type { TestManagementProvider, TmRun } from './types';
+import { publicSiteUrl } from '#shared/site-url';
 
 /** A binding that can send: a connection and the tool's project. */
 export type SyncBinding = ResolvedTestManagementBinding & { connectionId: number; providerProjectKey: string };
@@ -38,12 +39,6 @@ export type PreparedSync = { skip: string; payload: unknown } | { skip: null; pa
 export const SKIP_CATALOG_NOT_READ = 'catalog not read yet';
 /** Why a sync is not queued for a run none of whose tests carries a key the catalog holds. */
 export const SKIP_NO_MAPPED_CASES = 'no mapped test cases';
-
-/** The dashboard base URL, trailing slash trimmed, or null when unset. */
-function siteBase(): string | null {
-  const raw = process.env.PIWI_SITE_URL?.trim();
-  return raw ? raw.replace(/\/$/, '') : null;
-}
 
 /** The final-attempt rows and the tags of the tests of a run, as the payload reads them. */
 async function readAttemptRows(db: DbClient, runId: number): Promise<SyncAttemptRow[]> {
@@ -83,7 +78,7 @@ export async function prepareRunSync(db: DbClient, run: TrackerRun, binding: Syn
   const carried = new Set(rows.flatMap((attempt) => testCaseKeys(attempt, pattern, binding.keySources)));
   const knownKeys = new Set(await readCatalogKeysAmong(db, connectionId, providerProjectKey, [...carried]));
 
-  const base = siteBase();
+  const base = publicSiteUrl();
   const runUrl = base ? `${base}/test-runs/${run.id}` : null;
   const built = buildSyncPayload({
     run: {

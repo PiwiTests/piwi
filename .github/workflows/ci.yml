@@ -14,9 +14,11 @@ on:
 permissions:
   contents: read
 
+# A newer commit of a pull request cancels the run of the one before. On main a run goes to its end: a push that lands
+# meanwhile waits for it, and a later push takes its place, whose run covers both (`base` in the `changes` job).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   # Every file release-please stamps carries the release version. The release PR runs it with npm ci, which fails when
@@ -52,7 +54,7 @@ jobs:
       contents: read
       # Lists the files of the pull request.
       pull-requests: read
-      # Finds the shard timings each E2E backend saved on main.
+      # Finds the last commit of main that passed, and the shard timings each E2E backend saved there.
       actions: read
 
     outputs:
@@ -67,6 +69,8 @@ jobs:
       guides: ${{ steps.filter.outputs.guides == 'true' || steps.filter.outputs.ci == 'true' }}
       dotnet: ${{ steps.filter.outputs.dotnet == 'true' || steps.filter.outputs.ci == 'true' }}
       nitro: ${{ steps.filter.outputs.nitro == 'true' || steps.filter.outputs.ci == 'true' }}
+      turbo: ${{ steps.filter.outputs.turbo == 'true' || steps.filter.outputs.ci == 'true' }}
+      smoke: ${{ steps.filter.outputs.app == 'true' || steps.filter.outputs.smoke == 'true' || steps.filter.outputs.ci == 'true' }}
       container: ${{ steps.filter.outputs.app == 'true' || steps.filter.outputs.container == 'true' || steps.filter.outputs.ci == 'true' }}
       e2e_matrix: ${{ steps.matrices.outputs.e2e }}
       timings_matrix: ${{ steps.matrices.outputs.timings }}
@@ -90,6 +94,23 @@ jobs:
             echo "only=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # On main, the areas are read from everything that changed since the last commit whose run passed: a push whose run
+      # gave way to a later one is checked with it, and so is one whose run failed, whose jobs may never have started.
+      # With none found, the filter compares with the commit before the push.
+      - name: Find the last commit of main that passed
+        id: base
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed='.workflow_runs[] | select(.run_number < (env.GITHUB_RUN_NUMBER | tonumber))'
+          sha=$(gh api -X GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" -f branch=main -f event=push \
+            -f status=success -f per_page=100 --jq "[$passed][0].head_sha // \"\"" 2>/dev/null || true)
+          # Anything but a commit (an error's body, no answer) reads as none.
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || sha=''
+          echo "Last commit that passed: ${sha:-none found}"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
       # `app` is what the dashboard's build, E2E, package smoke and demo jobs depend on: the server bundles the docs
       # pages and the changelog for its MCP tools. `js` is every workspace the six check jobs (`lint`, `app-unit`,
       # `reporter`, `reporter-floor`, `reporter-latest`, `packages`) format, lint and test, and what knip reads besides
@@ -101,6 +122,7 @@ jobs:
         if: steps.release.outputs.only != 'true'
         uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         with:
+          base: ${{ steps.base.outputs.sha }}
           filters: |
             ci:
               - '.github/workflows/**'
@@ -116,9 +138,12 @@ jobs:
               - '*.md'
               - 'release-please-config.json'
               - 'apps/desktop/README.md'
+            # What the server and the demo are built from: the editor service, which the server bundles, takes its mock
+            # generator from the extension.
             app:
               - 'apps/application/**'
               - 'apps/docs/**'
+              - 'apps/extension/src/shared/mock-code.ts'
               - 'packages/core/**'
               - 'packages/editor/**'
               - 'packages/picker-dom/**'
@@ -140,6 +165,7 @@ jobs:
               - 'apps/docs/**'
               - 'apps/extension/**'
               - 'apps/runner/**'
+              - 'apps/runs-window/**'
               - 'apps/vscode/**'
               - 'apps/showcase/**'
               - 'examples/sample-app/tests/showcase-cue.ts'
@@ -159,30 +185,39 @@ jobs:
               - '.husky/**'
               - '.editorconfig'
               - '.claude/skills/playwright-cli/**'
+            # The Runs window's specs run against the editor service's hub, started from its source.
             extension:
               - 'apps/extension/**'
               - 'packages/core/**'
+              - 'packages/editor/src/**'
+              - 'packages/editor/tests/run-fixtures.ts'
               - 'packages/picker-dom/**'
               - 'packages/locator-engine/**'
               - 'packages/run-model/**'
               - 'shared/i18n-catalogs.ts'
-            # Both editor clients ship the recorder's IDE bundle, which the editor service builds from the extension.
+            # Both editor clients ship what the editor service builds: the recorder's IDE bundle, from the extension, and
+            # the Runs window's page, from apps/runs-window and the layer it shares.
             vscode:
               - 'apps/vscode/**'
+              - 'apps/runs-window/**'
               - 'packages/editor/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
               - 'packages/locator-engine/**'
               - 'packages/run-model/**'
+              - 'packages/run-ui/**'
               - 'apps/extension/src/**'
               - 'apps/extension/public/_locales/**'
               - 'apps/extension/scripts/build.mjs'
             jetbrains:
               - 'apps/jetbrains/**'
+              - 'apps/runs-window/**'
               - 'packages/editor/**'
               - 'packages/core/**'
               - 'packages/picker-dom/**'
               - 'packages/locator-engine/**'
+              - 'packages/run-model/**'
+              - 'packages/run-ui/**'
               - 'apps/extension/src/**'
               - 'apps/extension/public/_locales/**'
               - 'apps/extension/scripts/build.mjs'
@@ -201,6 +236,8 @@ jobs:
               - 'packages/run-model/**'
               - 'packages/editor/**'
               - 'packages/core/**'
+              - 'packages/picker-dom/**'
+              - 'apps/extension/src/shared/mock-code.ts'
               - 'shared/i18n-catalogs.ts'
               - 'shared/ui-text-scan.ts'
               - 'package.json'
@@ -228,11 +265,20 @@ jobs:
               - 'integrations/nitro/**'
               - 'examples/sample-app/backends/nitro/**'
               - 'packages/reporter/src/internal/probe/**'
+              - 'scripts/nitro-smoke.mjs'
               - 'package.json'
               - 'package-lock.json'
+            turbo:
+              - 'packages/turbo/**'
+              - 'scripts/playwright-floor.mjs'
+            # The packages the smoke test installs, what they bundle from the repository's own, and their dependencies.
             smoke:
               - 'packages/server/**'
               - 'packages/reporter/**'
+              - 'packages/core/**'
+              - 'packages/picker-dom/**'
+              - 'packages/shards/**'
+              - 'packages/turbo/**'
               - 'scripts/package-smoke.mjs'
               - 'scripts/playwright-floor.mjs'
               - 'apps/application/package.json'
@@ -284,7 +330,7 @@ jobs:
   build:
     name: Build
     needs: changes
-    if: needs.changes.outputs.app == 'true' || (needs.changes.outputs.desktop == 'true' && github.event_name == 'pull_request')
+    if: needs.changes.outputs.smoke == 'true' || (needs.changes.outputs.desktop == 'true' && github.event_name == 'pull_request')
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -350,7 +396,9 @@ jobs:
       - name: Pack npm packages
         run: |
           mkdir -p npm-packages
-          npm pack --workspace @piwitests/server --workspace @piwitests/reporter --pack-destination npm-packages
+          npm run turbo:build --workspace @piwitests/turbo
+          npm pack --workspace @piwitests/server --workspace @piwitests/reporter --workspace @piwitests/turbo --pack-destination npm-packages
+          npm pack ./packages/shards/dist --pack-destination npm-packages
 
       - name: Upload npm packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -376,7 +424,7 @@ jobs:
           path: base/apps/application/.output
           key: perf-base-output-v1-${{ github.sha }}
 
-  # The backend-agnostic checks, in five jobs that run at once. Every test job builds the reporter and installs the full
+  # The backend-agnostic checks, in jobs that run at once. Every test job builds the reporter and installs the full
   # Chromium build, beside the cached headless shell (the floor job: both builds, of the oldest Playwright): two specs
   # that drive a real run through the built reporter skip without them (the dashboard's
   # tests/unit/desktop-runs-run.test.ts, the editor service's tests/agent-run.test.ts), the reporter's own specs load
@@ -412,6 +460,7 @@ jobs:
           npm run locator-engine:format:check -w packages/locator-engine
           npm run turbo:format:check -w packages/turbo
           npm run runner:format:check -w apps/runner
+          npm run runs-window:format:check -w apps/runs-window
           npm run reporter:format:check -w packages/reporter
           npm run showcase:format:check --prefix apps/showcase
 
@@ -428,6 +477,7 @@ jobs:
           npm run locator-engine:lint -w packages/locator-engine
           npm run turbo:lint -w packages/turbo
           npm run runner:lint -w apps/runner
+          npm run runs-window:lint -w apps/runs-window
           npm run vscode:lint -w apps/vscode
           npm run extension:lint -w apps/extension
           npm run showcase:lint --prefix apps/showcase
@@ -462,6 +512,7 @@ jobs:
           npm run locator-engine:typecheck -w packages/locator-engine
           npm run turbo:typecheck -w packages/turbo
           npm run runner:typecheck -w apps/runner
+          npm run runs-window:typecheck -w apps/runs-window
           npm run vscode:typecheck -w apps/vscode
           npm run extension:typecheck -w apps/extension
 
@@ -470,16 +521,17 @@ jobs:
         run: npm run knip
 
   app-unit:
-    name: Dashboard unit tests
+    name: Dashboard unit tests (${{ matrix.shard }}/2)
     needs: changes
     if: needs.changes.outputs.js == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
-    permissions:
-      contents: read
-      # Lets the coverage-report step below post/update a sticky PR comment.
-      pull-requests: write
+    strategy:
+      fail-fast: false
+      # Keep the total in step with the job's name and the Test step.
+      matrix:
+        shard: [1, 2]
 
     steps:
       - name: Checkout
@@ -506,13 +558,60 @@ jobs:
         working-directory: apps/docs
         run: npm run docs:gen
 
-      # Vitest's default worker count, one fewer than the cores: the main process serves the workers' imports.
+      # Vitest's default worker count, one fewer than the cores: the main process serves the workers' imports. The blob
+      # holds the shard's results and coverage, which `app-coverage` merges.
       - name: Test
         working-directory: apps/application
-        run: npm run app:test:unit:coverage
+        run: >-
+          npm run app:test:unit:coverage --
+          --shard=${{ matrix.shard }}/2
+          --reporter=default --reporter=github-actions
+          --reporter=blob --outputFile.blob=blob-report/unit-${{ matrix.shard }}.json
+          --coverage.reporter=text-summary
+
+      - name: Upload the shard's results and coverage
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-unit-${{ matrix.shard }}
+          path: apps/application/blob-report/unit-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 1
+
+  # The coverage of the unit tests' shards together, as a comment on the pull request.
+  app-coverage:
+    name: Dashboard coverage
+    needs: [changes, app-unit]
+    if: needs.changes.outputs.js == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      # Lets the coverage-report step below post/update a sticky PR comment.
+      pull-requests: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Download the shards' results and coverage
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: app-unit-*
+          merge-multiple: true
+          path: apps/application/blob-report
+
+      - name: Merge them
+        working-directory: apps/application
+        run: npx vitest run --mergeReports=blob-report --coverage
 
       - name: Report coverage on the PR
-        if: github.event_name == 'pull_request'
         uses: davelosert/vitest-coverage-report-action@74c2d9210b4fc44c84d8213f61d7ec99837b7aa0 # v2.13.2
         with:
           working-directory: ./apps/application
@@ -767,6 +866,41 @@ jobs:
       - name: Test the showcase's cut
         working-directory: apps/showcase
         run: npm run showcase:test
+
+  # The `packages` job runs turbo on the locked Playwright; this one runs its compatibility suite on the other versions
+  # `TESTED_VERSIONS` promises, whose internals the experimental hooks wrap.
+  turbo:
+    name: Turbo (other tested Playwrights)
+    needs: changes
+    if: needs.changes.outputs.turbo == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up the workspace
+        uses: ./.github/actions/setup-workspace
+
+      - name: Test turbo on each version
+        run: |
+          locked=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")
+          failed=''
+          for version in $(grep -oE '[0-9]+\.[0-9]+\.[0-9]+' packages/turbo/src/versions.ts); do
+            if [ "$version" = "$locked" ]; then continue; fi
+            echo "::group::Playwright $version"
+            node scripts/playwright-floor.mjs --install "$version"
+            npx playwright install chromium --with-deps
+            npm run turbo:test:e2e --workspace @piwitests/turbo || failed="$failed $version"
+            echo '::endgroup::'
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::turbo fails on Playwright$failed"
+            exit 1
+          fi
 
   # Piwi Runner: the shared layer's tests (it loads under the dashboard's server rendering and the window's single-page
   # build), the host's and the window's tests, both builds, and the built window in French and German. The shell's
@@ -1096,9 +1230,10 @@ jobs:
         working-directory: apps/application
         run: npm run app:measure -- --build .output --check
 
-  # Installs the packed @piwitests/server and @piwitests/reporter into a new project,
-  # starts the server with `npx @piwitests/server` and runs a suite through the reporter
-  # (scripts/package-smoke.mjs). Windows and macOS catch what breaks only on their paths
+  # Installs the packed @piwitests/server, reporter, shards and turbo into a new project,
+  # starts the server with `npx @piwitests/server`, runs a suite through the reporter,
+  # gates and reports on it with the reporter's CLI, then runs one in balanced shards and
+  # one through `piwi-turbo` (scripts/package-smoke.mjs). Windows and macOS catch what breaks only on their paths
   # or native binaries; the Linux legs run the server package's Node 22 floor and Node 26,
   # the Node of Playwright's own images, the `playwright` legs the reporter's Playwright
   # floor and the latest release (scripts/playwright-floor.mjs), and the `bun` leg the suite
@@ -1107,8 +1242,8 @@ jobs:
     name: Package smoke (${{ matrix.os }}, Node ${{ matrix.node }}${{ matrix.playwright && format(', Playwright {0}', matrix.playwright) || '' }}${{ matrix.bun && format(', Bun {0}', matrix.bun) || '' }})
     runs-on: ${{ matrix.os }}
     needs: [changes, build]
-    if: needs.changes.outputs.app == 'true'
-    timeout-minutes: 10
+    if: needs.changes.outputs.smoke == 'true'
+    timeout-minutes: 15
 
     strategy:
       fail-fast: false
@@ -1237,6 +1372,15 @@ jobs:
         working-directory: integrations/nitro
         run: npm test
 
+      - name: Build
+        working-directory: integrations/nitro
+        run: npm run build
+
+      - name: Build and start a server on the packed package
+        run: |
+          npm pack --workspace @piwitests/instrumentation-nitro --pack-destination "$RUNNER_TEMP"
+          node scripts/nitro-smoke.mjs "$RUNNER_TEMP"
+
   # The server image as the release publishes it, for linux/amd64: built, started on an empty data folder and asked
   # for /api/health. On main and on a release tag, the publish workflow runs the same check before any tag moves.
   container:
@@ -1348,7 +1492,7 @@ jobs:
       build-artifact: build-output
 
   # The base commit's build the performance job measures against. The build job cached it by its sha when that commit
-  # ran on main; when it did not (main's change left the build alone, or a later push cancelled its run), it is built
+  # ran on main; when it did not (main's change left the build alone, or its run gave way to a later push's), it is built
   # here, alongside this pull request's own build, and cached for this pull request's runs only. Either way it reaches
   # the performance job as this run's artifact, kept a day as `build-output` is: a cache can be evicted between two
   # jobs.
@@ -1423,20 +1567,24 @@ jobs:
     if: needs.changes.outputs.app == 'true' && github.event_name == 'pull_request'
     uses: ./.github/workflows/reusable-perf.yml
 
-  # The one check branch protection requires: it fails when any job above failed or was cancelled, the run itself
-  # cancelled included, and passes when each one passed or was skipped because the change does not touch its area.
+  # The one check branch protection requires: it passes when each job above passed, or was skipped because the change does
+  # not touch its area. Any other result fails it, whatever GitHub calls it: `failure`, `cancelled` (the run itself
+  # cancelled included), or `abandoned`, a job with a leg GitHub found no machine for.
   ci-result:
     name: CI result
     if: ${{ always() }}
-    needs: [versions, changes, build, lint, app-unit, reporter, reporter-floor, reporter-latest, packages, e2e, measure, package-smoke, demo, aspnet, nitro, container, docs, guides, extension, vscode, jetbrains, desktop, runner, perf-base, perf, timings-file, shard-timings]
+    needs: [versions, changes, build, lint, app-unit, app-coverage, reporter, reporter-floor, reporter-latest, packages, turbo, e2e, measure, package-smoke, demo, aspnet, nitro, container, docs, guides, extension, vscode, jetbrains, desktop, runner, perf-base, perf, timings-file, shard-timings]
     runs-on: ubuntu-latest
     timeout-minutes: 2
 
     steps:
-      - name: Fail when a job failed or was cancelled
-        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+      - name: Fail unless every job passed or was skipped
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          exit 1
+          short=$(jq -r '[to_entries[] | select(.value.result | IN("success", "skipped") | not) | .key] | join(", ")' <<< "$NEEDS")
+          if [ -n "$short" ]; then
+            echo "::error::Neither passed nor skipped: $short"
+            exit 1
+          fi

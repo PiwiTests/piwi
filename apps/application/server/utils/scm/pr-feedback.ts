@@ -29,10 +29,11 @@ import {
   testRunsCases,
 } from '../../database/schema';
 import { feedbackNameScope, getPrFeedbackSettings } from './pr-feedback-settings';
+import { createKeyedLock } from '../keyed-lock';
 import { pendingStatuses, postClosingStatus, storedRunStatus, type StatusTarget } from './pending-status';
 import { createFeedbackProvider } from './index';
 import { checkRunPublisher } from './github-app';
-import type { ScmProvider } from './ScmProvider';
+import type { ScmPostedComment, ScmProvider } from './ScmProvider';
 import { normalizeGitUrl } from './git-url';
 import { getLocatorHealingBatch } from '../locator-healing';
 import { mapHealActionsByCluster } from '../heal/lookup';
@@ -62,18 +63,21 @@ import {
   runSuite,
   withSuite,
   type PrChangeCoverage,
+  type PrFeedbackSettings,
   type PrLocatorBreaks,
   type PrFailureEntry,
   type PrSummaryInput,
 } from '#shared/pr-feedback';
 import { computeRunChangeCoverage, type RunChangeCoverage } from './change-coverage';
 import {
+  hasLaterPostOnCommit,
   hasNewerPostOnPullRequest,
   previousPostedOutcome,
   recordedCommentIds,
   readPrFeedbackPost,
   recordPrFeedbackPost,
   runPrNumber,
+  type PullRequestRun,
 } from './pr-feedback-posts';
 import { computeScenarioGaps } from '#shared/handlers/scenario-gaps';
 import { resolveProjectStates } from '#shared/handlers/capabilities';
@@ -89,6 +93,7 @@ import { caseHeadline } from '#shared/failure-verdict';
 import { locksHeldAcrossShards } from '#shared/lock-overlap';
 import { runClosedFindings, runFindingsNovelty } from '#shared/handlers/resource-findings';
 import { isLeak } from '#shared/resource-fingerprint.mjs';
+import { publicSiteUrl } from '#shared/site-url';
 
 const FAIL_STATUSES = ['failed', 'timedOut', 'timedout'];
 
@@ -97,13 +102,6 @@ const ANNOTATION_ERROR_MAX = 2000;
 
 /** Recent default-branch runs scanned to decide whether a failure is already flaky there. */
 const DEFAULT_BRANCH_FLAKY_RUNS = 50;
-
-/** What the dashboard is reachable at, for the links inside the comment. */
-function resolveSiteUrl(): string | null {
-  const configured = process.env.PIWI_SITE_URL?.trim();
-  if (!configured) return null;
-  return configured.replace(/\/$/, '');
-}
 
 interface CaseRow {
   id: number;
@@ -480,7 +478,7 @@ export async function findRunPullRequestNumber(
  * commit status and the check run. Returns what it managed to do, for logs and
  * tests. The run's pending status and check run (`pending-status.ts`) stop
  * first, and land before the final ones; what no final post replaces is
- * closed.
+ * closed, whether the feedback was posted or failed.
  */
 export async function postRunPrFeedback(
   db: DbClient,
@@ -488,49 +486,108 @@ export async function postRunPrFeedback(
   fixedClusters: VerifiedFix[] = [],
   changeCoverage: PrChangeCoverage | null = null,
   locatorBreaks: PrLocatorBreaks | null = null,
+  /** The run posted before, and posts again: a run of its commit that ended later keeps the last word. */
+  refresh = false,
 ): Promise<FeedbackResult> {
   const pending = await pendingStatuses.stop(runId);
-  const result = await postFinishedRunFeedback(db, runId, fixedClusters, changeCoverage, locatorBreaks, pending);
-  if (pending) {
-    const closeStatus = pending.context !== null && result.statusContext !== pending.context;
-    const closeCheck = pending.checkRunId !== null && result.checkRunId !== pending.checkRunId;
-    if (closeStatus || closeCheck) {
-      const closing: StatusTarget = {
-        ...pending,
-        context: closeStatus ? pending.context : null,
-        checkRunId: closeCheck ? pending.checkRunId : null,
-      };
-      await postClosingStatus(closing, runId, (await storedRunStatus(db, runId)) ?? 'ended');
+  const final: FinalPosts = {};
+  try {
+    const change = { coverage: changeCoverage, locatorBreaks };
+    return await postFinishedRunFeedback(db, runId, fixedClusters, change, pending, final, refresh);
+  } finally {
+    if (pending) {
+      await closeUnreplaced(db, runId, pending, final).catch((e) =>
+        console.error(`[pr-feedback] could not close the pending status of run #${runId}`, e),
+      );
     }
   }
-  return result;
 }
 
-/** What a run's feedback did: its comment, its status and check run, and the names it posted them under. */
-interface FeedbackResult {
-  posted: boolean;
-  comment: boolean;
-  status: boolean;
+/** Close what the run's pending status and check run left in progress and no final post replaced. */
+async function closeUnreplaced(db: DbClient, runId: number, pending: StatusTarget, final: FinalPosts): Promise<void> {
+  const closeStatus = pending.context !== null && final.statusContext !== pending.context;
+  const closeCheck = pending.checkRunId !== null && final.checkRunId !== pending.checkRunId;
+  if (!closeStatus && !closeCheck) return;
+  const closing: StatusTarget = {
+    ...pending,
+    context: closeStatus ? pending.context : null,
+    checkRunId: closeCheck ? pending.checkRunId : null,
+  };
+  const status = await storedRunStatus(db, runId).catch(() => null);
+  await postClosingStatus(closing, runId, status ?? 'ended');
+}
+
+/** The final commit status and check run a run's feedback posted, filled as the host accepts each. */
+interface FinalPosts {
   statusContext?: string;
   /** The host's id of the check run it completed. */
   checkRunId?: string;
+}
+
+/** What a run's feedback did: its comment, its status and check run, and the names it posted them under. */
+interface FeedbackResult extends FinalPosts {
+  posted: boolean;
+  comment: boolean;
+  status: boolean;
   reason?: string;
+}
+
+/** One post at a time writes a project's comment on a pull request, so each finds what the one before it recorded. */
+const pullRequestCommentLock = createKeyedLock<string>();
+
+/**
+ * Create or edit the run's summary comment on its pull request and record it, or null when none was posted: the
+ * comment there is left to a later run (`hasNewerPostOnPullRequest`), the settings keep this run quiet, or the host refused it.
+ */
+async function postSummaryComment(
+  db: DbClient,
+  provider: Pick<ScmProvider, 'postPullRequestComment'>,
+  run: PullRequestRun,
+  settings: PrFeedbackSettings,
+  summary: PrSummaryInput,
+  /** The comment the run posted before, when its feedback is refreshed. */
+  postedId: string | null,
+): Promise<ScmPostedComment | null> {
+  if (await hasNewerPostOnPullRequest(db, run).catch(() => false)) return null;
+  // `failure` silences routine green runs, but a run that closed a cluster, opened a new leak or left its change
+  // untested is news; `change` posts when the verdict differs from the last one on the pull request. A run that
+  // already posted its comment (a refresh) updates it whatever the rule says.
+  const previous = settings.commentWhen === 'change' ? await previousPostedOutcome(db, run).catch(() => null) : null;
+  if (!postedId && isQuietRun(settings, summary, previous)) return null;
+  const marker = prCommentMarker(run.projectId, run.suite);
+  const comment = await provider.postPullRequestComment(run.prNumber, marker, buildPrComment(summary, marker), {
+    // A run without a suite takes over a comment whose marker names no project.
+    adopt: run.suite ? undefined : PR_COMMENT_MARKER,
+    recorded: await recordedCommentIds(db, run).catch(() => []),
+  });
+  // Recorded before the statuses are sent: a run that ends meanwhile finds the comment by this record when the
+  // token cannot name its account.
+  if (comment?.id && comment.id !== postedId) {
+    await recordPrFeedbackPost(db, { ...run, commentId: comment.id }).catch((e) =>
+      console.error(`[pr-feedback] could not record the comment of run #${run.runId}`, e),
+    );
+  }
+  return comment;
 }
 
 async function postFinishedRunFeedback(
   db: DbClient,
   runId: number,
   fixedClusters: VerifiedFix[],
-  changeCoverage: PrChangeCoverage | null,
-  locatorBreaks: PrLocatorBreaks | null,
-  pending: StatusTarget | null = null,
+  {
+    coverage: changeCoverage,
+    locatorBreaks,
+  }: { coverage: PrChangeCoverage | null; locatorBreaks: PrLocatorBreaks | null },
+  pending: StatusTarget | null,
+  final: FinalPosts,
+  refresh: boolean,
 ): Promise<FeedbackResult> {
   const none = (reason: string) => ({ posted: false, comment: false, status: false, reason });
 
   const settings = await getPrFeedbackSettings(db);
   if (!settings.enabled) return none('disabled');
 
-  const siteUrl = resolveSiteUrl();
+  const siteUrl = publicSiteUrl();
   if (!siteUrl) return none('PIWI_SITE_URL is not set, so comment links would be unusable');
 
   const [run] = await db.select().from(testRuns).where(eq(testRuns.id, runId));
@@ -569,54 +626,32 @@ async function postFinishedRunFeedback(
 
   let commentPosted = false;
   let prNumber = runPrNumber(run.metadata);
+  const overtaken = async () =>
+    refresh && (await hasLaterPostOnCommit(db, { projectId: run.projectId, runId, repositoryUrl, prNumber, suite }));
   let commentId: string | null = null;
   if (settings.comment) {
     const named = ciNamesRepository(meta?.ci?.repository, repositoryUrl) ? prNumber : null;
     const pullRequestNumber = await findRunPullRequestNumber(provider, named, branch);
     if (pullRequestNumber != null) {
       prNumber = pullRequestNumber;
-      // `failure` silences routine green runs, but a run that closed a cluster, opened a new leak or left its change
-      // untested is news; `change` posts when the verdict differs from the last one on the pull request. A run that
-      // already posted its comment (a refresh) updates it whatever the rule says.
-      const previous =
-        settings.commentWhen === 'change'
-          ? await previousPostedOutcome(db, {
-              projectId: run.projectId,
-              runId,
-              repositoryUrl,
-              prNumber: pullRequestNumber,
-              suite,
-            }).catch(() => null)
-          : null;
-      if (previousPost?.commentId || !isQuietRun(settings, summary, previous)) {
-        const marker = prCommentMarker(run.projectId, suite);
-        const comment = await provider.postPullRequestComment(
-          pullRequestNumber,
-          marker,
-          buildPrComment(summary, marker),
-          {
-            // A run without a suite takes over a comment whose marker names no project.
-            adopt: suite ? undefined : PR_COMMENT_MARKER,
-            recorded: await recordedCommentIds(db, { repositoryUrl, prNumber: pullRequestNumber }).catch(() => []),
-          },
-        );
-        commentPosted = comment !== null;
-        commentId = comment?.id ?? null;
-        // Recorded before the statuses are sent: a run that ends meanwhile finds the comment by this record when the
-        // token cannot name its account.
-        if (commentId && commentId !== previousPost?.commentId) {
-          await recordPrFeedbackPost(db, {
-            projectId: run.projectId,
-            runId,
-            repositoryUrl,
-            prNumber,
-            commentId,
-            suite,
-          }).catch((e) => console.error(`[pr-feedback] could not record the comment of run #${runId}`, e));
-        }
-      }
+      const comment = await pullRequestCommentLock(`${run.projectId}:${pullRequestNumber}`, async () =>
+        (await overtaken())
+          ? null
+          : postSummaryComment(
+              db,
+              provider,
+              { projectId: run.projectId, runId, repositoryUrl, prNumber: pullRequestNumber, suite },
+              settings,
+              summary,
+              previousPost?.commentId ?? null,
+            ),
+      );
+      commentPosted = comment !== null;
+      commentId = comment?.id ?? null;
     }
   }
+
+  if (await overtaken()) return none('a run of the commit that ended later has the last word');
 
   // A commit status is a state rather than a message, so it is set whatever the comment rule says.
   let statusPosted = false;
@@ -628,7 +663,10 @@ async function postFinishedRunFeedback(
       ...buildCommitStatus(summary, statusContext),
       ref: branch,
     });
-    if (statusPosted) statuses.push(statusContext);
+    if (statusPosted) {
+      final.statusContext = statusContext;
+      statuses.push(statusContext);
+    }
     // A second, informational status for change coverage — warn-only.
     if (effectiveChangeCoverage && hasChangeCoverage(effectiveChangeCoverage)) {
       const coverageContext = withSuite(`${settings.statusContext}/change-coverage`, nameScope);
@@ -671,6 +709,7 @@ async function postFinishedRunFeedback(
       },
       previousPost?.checkRunId ?? (pending?.checkName === checkName ? pending.checkRunId : null),
     );
+    if (checkRunId) final.checkRunId = checkRunId;
   }
 
   if (commentPosted || statuses.length > 0 || checkRunId) {
@@ -692,8 +731,7 @@ async function postFinishedRunFeedback(
     posted: commentPosted || statusPosted || checkRunId !== null,
     comment: commentPosted,
     status: statusPosted,
-    ...(statusPosted ? { statusContext } : {}),
-    ...(checkRunId ? { checkRunId } : {}),
+    ...final,
   };
 }
 
@@ -800,24 +838,25 @@ const REFRESHED_RUNS_SCANNED = 20;
 /**
  * Post a run's feedback again with its change coverage recomputed, keeping the
  * fixes its comment reported: a coverage upload or a run coverage of its
- * commit changes the patch coverage and the files a suite ran. Only the
- * newest posted run of its pull request is refreshed, so an older commit
- * never overwrites the comment a later push wrote. A failure is logged.
+ * commit changes the patch coverage and the files a suite ran. Only the run
+ * that has the last word on its pull request and its commit is refreshed, so
+ * neither an older commit nor a run that ended before another overwrites what
+ * a later one posted. A failure is logged.
  */
 export async function refreshRunPrFeedback(db: DbClient, runId: number): Promise<void> {
   try {
     const post = await readPrFeedbackPost(db, runId);
     if (!post) return;
-    if (await hasNewerPostOnPullRequest(db, post)) return;
+    if ((await hasNewerPostOnPullRequest(db, post)) || (await hasLaterPostOnCommit(db, post))) return;
     const change = await computeRunChangeCoverage(db, runId);
-    await postRunPrFeedback(db, runId, post.fixes, change?.pr ?? null, change?.locatorBreaks ?? null);
+    await postRunPrFeedback(db, runId, post.fixes, change?.pr ?? null, change?.locatorBreaks ?? null, true);
   } catch (e) {
     console.error(`[pr-feedback] could not refresh the feedback of run #${runId}`, e);
   }
 }
 
 /**
- * Refresh the feedback of a commit's newest posted run of each suite, once its
+ * Refresh the feedback of the run of each suite that posted last on a commit, once its
  * coverage changed. A run whose feedback is still being posted is refreshed
  * when it is.
  */
@@ -849,15 +888,13 @@ export async function refreshCommitPrFeedback(db: DbClient, projectId: number, c
           runs.map((r) => r.id),
         ),
       ),
-    );
-  const suiteOf = new Map(posts.map((post) => [post.runId, post.suite ?? '']));
-  // `runs` is newest first, by start time then id: the first posted run of a suite is its newest.
+    )
+    .orderBy(desc(prFeedbackPosts.id));
   const refreshed = new Set<string>();
-  for (const run of runs) {
-    const suite = suiteOf.get(run.id);
-    if (suite === undefined || refreshed.has(suite)) continue;
-    refreshed.add(suite);
-    await refreshRunPrFeedback(db, run.id);
+  for (const { runId, suite } of posts) {
+    if (refreshed.has(suite ?? '')) continue;
+    refreshed.add(suite ?? '');
+    await refreshRunPrFeedback(db, runId);
   }
 }
 

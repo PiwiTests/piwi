@@ -19,14 +19,28 @@
  * run is non-zero for the same reason, and distinct so a pipeline can re-run.
  */
 import * as fs from 'node:fs';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { READ_ONLY_CODE } from '@piwitests/core/refusal';
 import { formatGateResult, type GatePolicy, type GateResult } from '@piwitests/core/gate';
-import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
+import {
+  CONNECTION_OPTIONS,
+  NO_DASHBOARD,
+  connectionFlags,
+  parseDuration,
+  readCliArgs,
+  wantsHelp,
+  type CliArgs,
+} from '../internal/support/cli-args.js';
+import { resolveCliConnection } from '../internal/support/connection.js';
+import { DashboardError, dashboardJson, isUnavailable } from '../internal/support/dashboard-request.js';
 import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_VIOLATED = 1;
 const EXIT_ERROR = 2;
 const EXIT_INCONCLUSIVE = 3;
+/** How often `--wait` asks again whether the run has ended. */
+const WAIT_POLL_MS = 5_000;
 
 interface GateArgs {
   serverUrl: string;
@@ -37,6 +51,9 @@ interface GateArgs {
   maxUncoveredChanges?: number;
   /** Warn-only: report (never fail on) a patch coverage under this percentage. */
   minPatchCoverage?: number;
+  /** How long to wait for a run that has not ended; 0 waits for none. */
+  waitMs: number;
+  json: boolean;
 }
 
 const USAGE = `
@@ -50,6 +67,8 @@ Where the run comes from (first match wins):
   --from-file <path>       Read runId from the reporter's output JSON
   PIWI_OUTPUT_FILE         Same, from the environment
   (default)                ./piwi-run.json, if it exists
+  --wait <duration>        Wait this long at most (10m, 90s) for a run that has not
+                           ended: a sharded run ends with its last shard
 
 Connection:
   --server-url <url>       Dashboard URL      (env PIWI_DASHBOARD_URL, .env, the desktop app)
@@ -80,12 +99,11 @@ Other:
 Exit codes: 0 satisfied, 1 violated, 2 could not evaluate, 3 inconclusive (an environment incident).
 `.trim();
 
-/** The options that take a value. */
-const VALUE_OPTIONS = new Set([
+const VALUE_OPTIONS = [
+  ...CONNECTION_OPTIONS,
   '--run-id',
   '--from-file',
-  '--server-url',
-  '--api-key',
+  '--wait',
   '--require-tag',
   '--max-failed',
   '--max-new-regressions',
@@ -98,56 +116,11 @@ const VALUE_OPTIONS = new Set([
   '--require-executed',
   '--max-uncovered-changes',
   '--min-patch-coverage',
-]);
-/** The options that take none. */
-const FLAGS = new Set(['--fail-on-new-cluster', '--fail-on-flaky', '--json', '-h', '--help']);
+];
+const FLAGS = ['--fail-on-new-cluster', '--fail-on-flaky', '--json'];
 
-/** The command line read: each option's value, and the flags given. */
-interface ReadArgs {
-  values: Map<string, string>;
-  flags: Set<string>;
-}
-
-/** The options whose value is a comma-separated list. */
-const LIST_OPTIONS = new Set(['--require-tag', '--require-executed']);
-
-/**
- * Read `--option value`, `--option=value` and the flags, skipping an empty argument; an unknown option, one missing
- * its value or one given twice throws.
- */
-function readArgs(argv: string[]): ReadArgs {
-  const values = new Map<string, string>();
-  const flags = new Set<string>();
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i]!;
-    const eq = arg.startsWith('--') ? arg.indexOf('=') : -1;
-    const name = eq > 0 ? arg.slice(0, eq) : arg;
-    if (VALUE_OPTIONS.has(name)) {
-      const value = eq > 0 ? arg.slice(eq + 1) : argv[++i];
-      if (value === undefined || value.trim() === '' || (eq < 0 && value.startsWith('--'))) {
-        throw new Error(`${name} expects a value`);
-      }
-      if (values.has(name)) {
-        throw new Error(
-          `${name} is given twice${LIST_OPTIONS.has(name) ? ': list the tags once, comma-separated' : ''}`,
-        );
-      }
-      values.set(name, value);
-    } else if (FLAGS.has(arg)) {
-      flags.add(arg);
-    } else if (arg === '') {
-      continue;
-    } else if (arg.startsWith('-')) {
-      throw new Error(`unknown option ${arg}`);
-    } else {
-      throw new Error(`unexpected argument "${arg}"`);
-    }
-  }
-  return { values, flags };
-}
-
-function readPercent(args: ReadArgs, name: string): number | undefined {
-  const raw = args.values.get(name)?.trim().replace(/%$/, '');
+function readPercent(args: CliArgs, name: string): number | undefined {
+  const raw = args.value(name)?.trim().replace(/%$/, '');
   if (raw === undefined) return undefined;
   const n = Number(raw);
   if (raw === '' || !Number.isFinite(n) || n < 0 || n > 100)
@@ -155,16 +128,16 @@ function readPercent(args: ReadArgs, name: string): number | undefined {
   return n;
 }
 
-function readCount(args: ReadArgs, name: string): number | undefined {
-  const raw = args.values.get(name)?.trim();
+function readCount(args: CliArgs, name: string): number | undefined {
+  const raw = args.value(name)?.trim();
   if (raw === undefined) return undefined;
   if (!/^\d+$/.test(raw)) throw new Error(`${name} expects a whole number of 0 or more, got "${raw}"`);
   return Number(raw);
 }
 
 /** `--max-reused`: a count (`300`) or a share of the run's tests (`25%`). */
-function readReused(args: ReadArgs): { maxReused?: number; maxReusedPercent?: number } {
-  const raw = args.values.get('--max-reused');
+function readReused(args: CliArgs): { maxReused?: number; maxReusedPercent?: number } {
+  const raw = args.value('--max-reused');
   if (raw === undefined) return {};
   const percent = /^(\d+(?:\.\d+)?)%$/.exec(raw.trim());
   if (percent) {
@@ -176,11 +149,20 @@ function readReused(args: ReadArgs): { maxReused?: number; maxReusedPercent?: nu
 }
 
 /** A comma-separated list of tags, without their `@`. */
-function readTags(args: ReadArgs, name: string): string[] {
-  return (args.values.get(name) ?? '')
+function readTags(args: CliArgs, name: string): string[] {
+  return (args.value(name) ?? '')
     .split(',')
     .map((tag) => tag.trim().replace(/^@+/, ''))
     .filter(Boolean);
+}
+
+/** `--wait`, in ms; 0 when it is not given. */
+function readWait(args: CliArgs): number {
+  const raw = args.value('--wait')?.trim();
+  if (raw === undefined) return 0;
+  const ms = /[a-z]$/.test(raw) ? parseDuration(raw) : null;
+  if (ms === null) throw new Error(`--wait expects a duration with its unit, like 10m or 90s, got "${raw}"`);
+  return ms;
 }
 
 /** The run id the reporter wrote for this pipeline, if it left a file behind. */
@@ -196,21 +178,15 @@ function readRunIdFromFile(path: string): number | null {
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseGateArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[] = []): GateArgs {
-  const args = readArgs(argv);
-  const connection = resolveCliConnection(
-    { serverUrl: args.values.get('--server-url'), apiKey: args.values.get('--api-key') },
-    env,
-    dirs,
-    'piwi gate',
-  );
-  if (!connection)
-    throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
+  const args = readCliArgs(argv, { values: VALUE_OPTIONS, flags: FLAGS });
+  const connection = resolveCliConnection(connectionFlags(args), env, dirs, 'piwi gate');
+  if (!connection) throw new Error(NO_DASHBOARD);
 
-  const given = args.values.get('--run-id')?.trim();
+  const given = args.value('--run-id')?.trim();
   if (given !== undefined && (!/^[1-9]\d*$/.test(given) || !Number.isSafeInteger(Number(given)))) {
     throw new Error(`--run-id expects a run id, a whole number above 0, got "${given}"`);
   }
-  const fromFile = args.values.get('--from-file');
+  const fromFile = args.value('--from-file');
   const runId =
     given !== undefined ? Number(given) : readRunIdFromFile(fromFile ?? env.PIWI_OUTPUT_FILE ?? 'piwi-run.json');
   if (runId === null) {
@@ -227,9 +203,9 @@ export function parseGateArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: stri
     maxNewRegressions: readCount(args, '--max-new-regressions'),
     maxNewFlaky: readCount(args, '--max-new-flaky'),
     maxQuarantined: readCount(args, '--max-quarantined'),
-    failOnNewCluster: args.flags.has('--fail-on-new-cluster'),
-    failOnFlaky: args.flags.has('--fail-on-flaky'),
-    requireSelection: args.values.get('--require-selection'),
+    failOnNewCluster: args.has('--fail-on-new-cluster'),
+    failOnFlaky: args.has('--fail-on-flaky'),
+    requireSelection: args.value('--require-selection'),
     maxLeaks: readCount(args, '--max-leaks'),
     maxNewLeaks: readCount(args, '--max-new-leaks'),
     ...readReused(args),
@@ -243,31 +219,43 @@ export function parseGateArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: stri
     policy,
     maxUncoveredChanges: readCount(args, '--max-uncovered-changes'),
     minPatchCoverage: readPercent(args, '--min-patch-coverage'),
+    waitMs: readWait(args),
+    json: args.has('--json'),
   };
 }
 
-async function requestGate(args: GateArgs): Promise<GateResult> {
-  // `X-Piwi-Client: cli` names this command as the evaluation's source.
-  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'X-Piwi-Client': 'cli' };
-  if (args.apiKey) headers['X-API-Key'] = args.apiKey;
-
-  // `maxUncoveredChanges` and `minPatchCoverage` are warn-only body fields the
-  // server reads outside the policy; JSON.stringify drops them when undefined.
-  const res = await cliFetch(`${args.serverUrl}/api/test-runs/${args.runId}/gate`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify({
+function requestGate(args: GateArgs): Promise<GateResult> {
+  return dashboardJson(args, `/api/test-runs/${args.runId}/gate`, {
+    // Names this command as the evaluation's source.
+    headers: { 'X-Piwi-Client': 'cli' },
+    // `maxUncoveredChanges` and `minPatchCoverage` are warn-only body fields the
+    // server reads outside the policy; JSON.stringify drops them when undefined.
+    body: {
       ...args.policy,
       maxUncoveredChanges: args.maxUncoveredChanges,
       minPatchCoverage: args.minPatchCoverage,
-    }),
+    },
   });
+}
 
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Dashboard returned ${res.status} evaluating the gate`);
+/** The gate's result, once the run has ended when `--wait` gives it time to: the dashboard answers 409 until then. */
+async function evaluateGate(args: GateArgs): Promise<GateResult> {
+  const deadline = Date.now() + args.waitMs;
+  for (let told = false; ;) {
+    try {
+      return await requestGate(args);
+    } catch (e) {
+      // A dashboard that answered before and no longer does, as one restarting, is waited for too.
+      const running = e instanceof DashboardError && e.status === 409 && e.errorCode !== READ_ONLY_CODE;
+      if (!running && !(told && isUnavailable(e))) throw e;
+      const { message } = e as Error;
+      if (args.waitMs === 0) throw new Error(`${message}. Pass --wait <duration> to wait for it`);
+      if (Date.now() >= deadline) throw new Error(`${message}, and --wait is over`);
+      if (!told) console.error(`piwi gate: waiting for run #${args.runId} to end`);
+      told = true;
+      await sleep(Math.min(WAIT_POLL_MS, Math.max(0, deadline - Date.now())));
+    }
   }
-  return (await res.json()) as GateResult;
 }
 
 /** Run the gate. Returns the process exit code rather than calling `exit`. */
@@ -276,7 +264,7 @@ export async function runGate(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
 ): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -292,13 +280,13 @@ export async function runGate(
 
   let result: GateResult;
   try {
-    result = await requestGate(args);
+    result = await evaluateGate(args);
   } catch (e) {
     console.error(`piwi gate: ${(e as Error).message}`);
     return EXIT_ERROR;
   }
 
-  if (argv.includes('--json')) {
+  if (args.json) {
     printJson(result);
   } else {
     // A dashboard that does not know its own address (no PIWI_SITE_URL) links the run by its path: the summary prints

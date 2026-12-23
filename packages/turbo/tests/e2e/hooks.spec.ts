@@ -1,4 +1,4 @@
-import { captureFailure, test, expect } from '../../src/test';
+import { test, expect } from '../../src/test';
 import { chmodSync, mkdirSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -156,6 +156,29 @@ test.describe('screenshot matches', () => {
       screenshotMatchStore.reset(screenshotMatchStore.root);
       await expect(page).toHaveScreenshot(name);
       expect(state.counters.screenshotMatches).toBe(screenshotMatches + 2);
+    });
+
+    test('remember no capture that did not match, when assertions overlap on a page', async ({ page }) => {
+      await page.setContent(STATIC_PAGE);
+      const name = await baseline(page, 'static.png');
+      await page.evaluate(() => {
+        const clock = document.body.appendChild(document.createElement('h1'));
+        clock.style.cssText = 'position: fixed; top: 0; background: white; font-size: 80px';
+        const tick = () => (clock.textContent = String(performance.now()));
+        const timer = setInterval(tick, 10);
+        tick();
+        Object.assign(globalThis, { stopClock: () => (clearInterval(timer), clock.remove()) });
+      });
+      const { rememberedScreenshots } = state.counters;
+      // The first assertion passes once the clock is gone; the second one starts and ends while it waits.
+      const passes = expect(page).toHaveScreenshot(name, { timeout: 20_000 });
+      const fails = await expect(page)
+        .toHaveScreenshot(name, { timeout: 1000 })
+        .catch((error: Error) => error);
+      expect(fails).toBeInstanceOf(Error);
+      await page.evaluate(() => (globalThis as unknown as { stopClock(): void }).stopClock());
+      await passes;
+      expect(state.counters.rememberedScreenshots).toBe(rememberedScreenshots);
     });
 
     test('keep a remembered capture to the options it matched with', async ({ page }) => {
@@ -326,54 +349,6 @@ test.describe('instantAnimations', () => {
   });
 });
 
-test.describe('failureScreenshots', () => {
-  function outcome(status: 'passed' | 'failed') {
-    const attached: string[] = [];
-    return {
-      attached,
-      info: {
-        status,
-        expectedStatus: 'passed' as const,
-        attach: async (name: string) => void attached.push(name),
-      },
-    };
-  }
-
-  test('captures nothing for a passing test', async ({ page, context }) => {
-    await page.setContent('<p>passes</p>');
-    const { attached, info } = outcome('passed');
-    expect(await captureFailure(context, info)).toBe(0);
-    expect(attached).toEqual([]);
-  });
-
-  test('captures every open page of a failed test', async ({ page, context }) => {
-    await page.setContent('<p>first</p>');
-    const second = await context.newPage();
-    await second.setContent('<p>second</p>');
-    const closed = await context.newPage();
-    await closed.close();
-    const { attached, info } = outcome('failed');
-    expect(await captureFailure(context, info)).toBe(2);
-    expect(attached).toEqual(['screenshot', 'screenshot']);
-  });
-
-  test('captures a context the test opened, with the configured options', async ({ page, context, browser }) => {
-    await page.setContent('<div style="height: 3000px">tall</div>');
-    const other = await browser.newContext();
-    await (await other.newPage()).setContent('<p>another context</p>');
-    const shots: Buffer[] = [];
-    const info = {
-      status: 'failed' as const,
-      expectedStatus: 'passed' as const,
-      attach: async (_name: string, { body }: { body?: string | Buffer }) => void shots.push(body as Buffer),
-    };
-    expect(await captureFailure(context, info, { fullPage: true })).toBe(2);
-    await other.close();
-    // A PNG's height sits at bytes 20 to 23: the full page is taller than the viewport.
-    expect(shots[0].readUInt32BE(20)).toBeGreaterThan(page.viewportSize()!.height);
-  });
-});
-
 test.describe('fail fast', () => {
   test.use({ failFast: true });
 
@@ -494,6 +469,70 @@ test.describe('fail fast', () => {
     const { error, elapsed } = await failureTime(() => expect(page.locator('#missing')).toBeVisible({ timeout: 1500 }));
     expect(error).toBeTruthy();
     expect(elapsed).toBeGreaterThanOrEqual(1400);
+  });
+
+  // Each page changes more than a second after it loaded, through what its HTML declares.
+  const declared: Record<string, string> = {
+    'an animation in a shadow tree its HTML declares': `<div id="out"><template shadowrootmode="open">
+      <style>p { animation: come 1.5s steps(1, end) forwards; opacity: 0 } @keyframes come { to { opacity: 1 } }</style>
+      <p>x</p></template></div>`,
+    'an SVG animation': `<svg id="out"><rect width="9" height="9" opacity="0">
+      <set attributeName="opacity" to="1" begin="1.5s" fill="freeze" /></rect></svg>`,
+  };
+  for (const [name, html] of Object.entries(declared)) {
+    test(`waits for ${name}`, async ({ page }) => {
+      await serve(page, html);
+      await expect(page.locator('#out').locator('p, rect')).toHaveCSS('opacity', '1', { timeout: 6000 });
+    });
+  }
+
+  test('waits for the page its meta refresh leads to', async ({ page }) => {
+    await page.route('https://next.test/', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<p id="out">done</p>' }),
+    );
+    await serve(page, '<meta http-equiv="Refresh" content="2; url=https://next.test/"><p id="out"></p>');
+    await expect(page.locator('#out')).toHaveText('done', { timeout: 6000 });
+  });
+
+  // Each page writes `done` more than a second after it loaded, through work that is no request and no timer.
+  const lateWork: Record<string, string> = {
+    'renders on messages to a port, as React does': `
+      const { port1, port2 } = new MessageChannel();
+      port1.onmessage = () => (performance.now() < 1500 ? port2.postMessage(null) : finish());
+      port2.postMessage(null);`,
+    'renders on messages to its own window': `
+      addEventListener('message', () => (performance.now() < 1500 ? postMessage(null, '*') : finish()));
+      postMessage(null, '*');`,
+    'waits for scheduler.postTask': `scheduler.postTask(finish, { delay: 1500 });`,
+    'waits for AbortSignal.timeout': `AbortSignal.timeout(1500).addEventListener('abort', finish);`,
+    'waits for an animation in a shadow tree': `
+      const root = document.body.appendChild(document.createElement('div')).attachShadow({ mode: 'closed' });
+      root.innerHTML = '<p>moving</p>';
+      root.firstChild.animate([{ opacity: 0 }, { opacity: 1 }], 1500).onfinish = finish;`,
+    'waits for a function the test exposed': `answer().then(finish);`,
+    'waits in Atomics.waitAsync': `
+      const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+      Atomics.waitAsync(new Int32Array(memory.buffer), 0, 0, 1500).value.then(finish);`,
+  };
+  for (const [name, script] of Object.entries(lateWork)) {
+    test(`waits for a page that ${name}`, async ({ page }) => {
+      await page.exposeFunction('answer', () => new Promise((resolve) => setTimeout(resolve, 1500)));
+      await serve(
+        page,
+        `<p id="out"></p><script>
+          const finish = () => (out.textContent = 'done');
+          addEventListener('load', () => { ${script} });
+        </script>`,
+      );
+      await expect(page.locator('#out')).toHaveText('done', { timeout: 6000 });
+    });
+  }
+
+  test('leaves the rejections a page does not handle to it', async ({ page }) => {
+    await serve(page, '<p id="out"></p>');
+    const error = page.waitForEvent('pageerror');
+    await page.evaluate(() => void crypto.subtle.digest('no such algorithm', new Uint8Array(1)));
+    expect((await error).name).toBe('NotSupportedError');
   });
 
   test('passes an assertion that already holds, and a negated one', async ({ page }) => {

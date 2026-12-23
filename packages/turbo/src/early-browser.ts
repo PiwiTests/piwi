@@ -3,9 +3,9 @@
 // environment variables the browser reads are those it was launched with; otherwise the early browser is closed and
 // the worker launches its own.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { defaultCacheRoot, privateFolder } from './cache-folder';
+import { cacheFolder } from './cache-folder';
 
 /**
  * The launch options an early browser may be launched with. Those made to hold a credential (`proxy`, `env`) are not
@@ -97,15 +97,10 @@ export function earlyBrowserRefusal(
   return undefined;
 }
 
-/**
- * The file that records the first worker's launch for runs from `cwd`, in a folder only this user can write to, in a
- * cache folder only this user can write to.
- */
+/** The file that records the first worker's launch for runs from `cwd`, in a folder only this user can write to. */
 function recordFile(cwd: string): string | undefined {
-  const root = defaultCacheRoot();
-  const folder = join(root, 'early-browser');
-  if (!privateFolder(root) || !privateFolder(folder)) return undefined;
-  return join(folder, `${createHash('sha1').update(cwd).digest('hex').slice(0, 16)}.json`);
+  const folder = cacheFolder('early-browser');
+  return folder && join(folder, `${createHash('sha1').update(cwd).digest('hex').slice(0, 16)}.json`);
 }
 
 function readLaunched(cwd: string): Launched | undefined {
@@ -125,7 +120,6 @@ function writeLaunched(cwd: string, launched: Launched | undefined): void {
   if (!file) return;
   try {
     if (!launched) return rmSync(file, { force: true });
-    mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
     const temporary = `${file}.${process.pid}.tmp`;
     writeFileSync(temporary, JSON.stringify(launched), { mode: 0o600 });
     renameSync(temporary, file);

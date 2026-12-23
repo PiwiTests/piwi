@@ -6,6 +6,7 @@ import { buildIssueDraft, type DraftEntityType } from '../../utils/integrations/
 import { filedByName } from '../../utils/integrations/create';
 import { toIssueLocale } from '#shared/integrations/messages';
 import type { IssueIncludeOptions } from '#shared/integrations/types';
+import { publicSiteUrl } from '#shared/site-url';
 
 defineRouteMeta({
   openAPI: {
@@ -58,7 +59,7 @@ export default eventHandler(async (event) => {
   const draft = await buildIssueDraft(db, entityType, entityId, {
     include: includeOverride,
     locale: toIssueLocale(query.locale),
-    siteUrl: process.env.PIWI_SITE_URL ?? null,
+    siteUrl: publicSiteUrl(),
     filedBy: filedByName(user),
   });
   if (!draft) throw apiError({ statusCode: 404, message: 'No tracker connected or entity unavailable' });

@@ -33,6 +33,7 @@ import { onCallEnded, onTyped, type TypedValue } from './live-call-log.js';
 import { thumbnailOf } from './live-mask.js';
 import type { PageFrame } from './page-view.js';
 import { internalCall } from './quiet-capture.js';
+import { escapeRegex } from '../support/escape-regex.js';
 
 /**
  * The layers of the lane's view beside its images (`@piwitests/core/live-layers`), as the worker makes them for the
@@ -350,7 +351,7 @@ export async function attemptFiles(dir: string, base: string): Promise<string[]>
   } catch {
     return [];
   }
-  const own = new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:-recording(\\d+))?\\.trace$`);
+  const own = new RegExp(`^${escapeRegex(base)}(?:-recording(\\d+))?\\.trace$`);
   const files = names
     .map((name) => ({ name, match: own.exec(name) }))
     .filter((file) => file.match)

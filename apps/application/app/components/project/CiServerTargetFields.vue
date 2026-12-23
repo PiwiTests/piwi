@@ -30,6 +30,8 @@ const props = defineProps<{
 const state = defineModel<CiServerFormState>({ required: true });
 /** Why a save of the project would refuse this target's credential, or null: the editor refuses it first. */
 const problem = defineModel<string | null>('problem', { default: null });
+/** The request was made Custom, with the inputs of these names written in its body. */
+const emit = defineEmits<{ customized: [names: string[]] }>();
 
 type CredentialsAnswer = ApiResponse<typeof import('~~/server/api/credentials/index.get').default>;
 const {
@@ -144,8 +146,21 @@ async function created(credential: CredentialSummary) {
   if (normalizeCiServerBaseUrl(state.value.baseUrl) === credential.destination) state.value.baseUrl = '';
 }
 
+/** The Custom request the preview shows, without the inputs its credential does not allow; null while there is none. */
+const customized = computed(() => {
+  const dropped = preview.value.droppedInputs ?? [];
+  return customizeCiServerForm(
+    state.value,
+    props.inputs?.filter(([name]) => !dropped.includes(name)),
+  );
+});
+
+/** Turn the preset into that Custom request. */
 function customize() {
-  state.value = customizeCiServerForm(state.value);
+  if (!customized.value) return;
+  const { state: custom, written } = customized.value;
+  state.value = custom;
+  emit('customized', written);
 }
 </script>
 
@@ -238,7 +253,14 @@ function customize() {
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
-        <UButton size="xs" color="neutral" variant="outline" icon="i-lucide-code" @click="customize">
+        <UButton
+          size="xs"
+          color="neutral"
+          variant="outline"
+          icon="i-lucide-code"
+          :disabled="!customized"
+          @click="customize"
+        >
           Customize the request
         </UButton>
       </div>

@@ -37,11 +37,11 @@ import { test, expect } from '@piwitests/turbo/test';
 
 ## Presets
 
-| Preset | Turns on                                                                                                                                                                                                                                                                                         |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `safe` | Nothing a test observes changes. Traces the config records are kept for failures (recorded on the first retry when it retries), screenshots are taken of failed tests only, video on the first retry. Node's compile cache shortens the start of each test worker.                               |
-| `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests, in place of a new context for each test.                                                                                                           |
-| `max`  | `fast`, plus the experimental hooks but `keepStaticCache` and `skipStabilityWait`: faster PNG encoding, a shorter retry backoff, assertions that fail once the page is idle, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces whose DOM snapshots do not hold up each call, and actions that take fewer round trips with the browser. |
+| Preset | Turns on                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `safe` | Nothing a test observes changes. Traces the config records are kept for failures (recorded on the first retry when it retries), no screenshot is taken of the pages of a passing test's `context`, video on the first retry; a project that sets `retries: 0` keeps the trace and video of its failures. Node's compile cache shortens the start of each test worker.                                                                                                                                                   |
+| `fast` | `safe`, plus reduced motion and instant animations, which change what the page does, and one browser context per worker, reset between tests, in place of a new context for each test.                                                                                                                                                                                                                                                                                                         |
+| `max`  | `fast`, plus the experimental hooks but `failFast`, `keepStaticCache` and `skipStabilityWait`: faster PNG encoding, a shorter retry backoff, a lighter reset of the reused context, stack traces that look up source maps for your own code only, screenshot assertions that pass a known capture without decoding it, Playwright's injected script created while a page loads, traces whose DOM snapshots do not hold up each call, and actions that take fewer round trips with the browser. |
 
 A preset only lowers costs your config has: it never turns on traces, screenshots or video the config leaves off. An
 option named beside the preset wins over it.
@@ -56,10 +56,10 @@ Wall time against stock Playwright, on the suites of Flashwright's benchmark, on
 
 | Suite                                      | `fast` | `max` |
 | ------------------------------------------ | -----: | ----: |
-| 15 trivial tests                           | +12%   | −14%  |
-| TodoMVC                                    | −16%   | −35%  |
-| A shop with a saved sign-in and a slow API | −12%   | −22%  |
-| An inventory page of 8,500 elements        | +1%    | −4%   |
+| 15 trivial tests                           |   +12% |  −14% |
+| TodoMVC                                    |   −16% |  −35% |
+| A shop with a saved sign-in and a slow API |   −12% |  −22% |
+| An inventory page of 8,500 elements        |    +1% |   −4% |
 
 On the trivial tests, `fast` is slower than stock: resetting a reused context takes longer than creating one when a test
 does almost nothing. Turn reuse off for such a suite with `reuseContext: false`.
@@ -67,13 +67,13 @@ does almost nothing. Turn reuse off for such a suite with `reuseContext: false`.
 On the package's reference suite, 42 tests of an orders console against a typical unoptimized setup (a sign-in through
 the form in every test, a trace of every test, the default worker count):
 
-| Configuration                                                                  | Wall time   | CPU time, every process | Artifacts |
+| Configuration                                                                  |   Wall time | CPU time, every process | Artifacts |
 | ------------------------------------------------------------------------------ | ----------: | ----------------------: | --------: |
-| `safe`                                                                         | −4%         | −7%                     | −100%     |
-| `fast`                                                                         | −6%         | −53%                    | −100%     |
-| `lightTraces` alone                                                            | −3%         | −46%                    | −97%      |
-| `reducedMotion` alone                                                          | −4%         | −46%                    | −76%      |
-| `signIn`, `blockRequests`, reduced motion, traces of failures and four workers | 80 s → 16 s | 84 s → 30 s             | −100%     |
+| `safe`                                                                         |         −4% |                     −7% |     −100% |
+| `fast`                                                                         |         −6% |                    −53% |     −100% |
+| `lightTraces` alone                                                            |         −3% |                    −46% |      −97% |
+| `reducedMotion` alone                                                          |         −4% |                    −46% |      −76% |
+| `signIn`, `blockRequests`, reduced motion, traces of failures and four workers | 80 s → 16 s |             84 s → 30 s |     −100% |
 
 On one CI shard of Piwi's own dashboard suite, 258 tests run as its CI runs them (two workers, two retries), `fast` took
 the wall time from 177 s to 160 s and the CPU time from 510 s to 464 s, and raised peak memory from 3.8 GB to 5.2 GB
@@ -107,7 +107,8 @@ is cleared as the next test starts. Playwright resets the rest: pages, cookies, 
 workers, routes, init scripts, bindings, the clock, the viewport and emulated media. `tests/e2e/reuse-isolation.ts`
 checks each of them. The browser keeps the HTTP credentials it sent to an origin for the context's life: tests that
 sign in to one origin with different credentials need `test.use({ reuseContextWithReset: false })` in their file.
-Reuse happens through `@piwitests/turbo/test`, or `PW_TEST_REUSE_CONTEXT`, and needs video off. Each worker keeps one
+Reuse needs video off. Playwright's own ways to ask for it, its `reuseContext` option, `PW_TEST_REUSE_CONTEXT`, UI mode
+and the editors, get the same reset from `@piwitests/turbo/test`. Each worker keeps one
 page, and so one browser renderer, for the whole run: on Piwi's own suite, whose pages are large, each grew to about
 1.6 GB. Turn reuse off with `reuseContext: false` for a suite of very short tests, for very large pages, or on a
 machine short of memory.
@@ -125,8 +126,7 @@ npx piwi-turbo test tests/checkout.spec.ts
 - **Caches**: Node's compile cache, and a V8 code cache of Playwright's own modules that each process writes as it
   exits, so it holds the functions the run compiled as well as the top-level code. Both serve the runner and the Node
   processes it starts, from `node_modules/.cache/piwi-turbo` (`PIWI_TURBO_CACHE_DIR` names another folder). The first
-  run fills them; the code cache of another Playwright or Node version is deleted. A folder other users can write to
-  is not used.
+  run fills them; the code cache of another Playwright or Node version is deleted.
 - **A spare worker** (`test` only, not with `--ui`, `--list` or `--debug`): a Node process that loads Playwright while
   the runner reads the config and the tests, and becomes the first test worker. Playwright forks that worker as usual
   when the fork differs from what the spare was started with: other Node options or folder, or a change to a variable
@@ -140,24 +140,49 @@ npx piwi-turbo test tests/checkout.spec.ts
   A run of one test that opens a page took 542 ms in place of 600 ms.
 
 The saving is per command, so it shows on short runs: an edit-and-run loop, or an agent that runs one test at a time.
-IDE extensions and tools that start `playwright` themselves don't go through it. A test can see two differences
-from `playwright test`: the worker's `process.execArgv` loads the code cache, and the processes of the run have
-`NODE_COMPILE_CACHE` and `PIWI_TURBO_*` variables, and an early browser's launch is not a step of the
-`browser` fixture. `PIWI_TURBO_CACHE=0` turns the caches off, `PIWI_TURBO_SPARE_WORKER=0` the spare worker,
-`PIWI_TURBO_EARLY_BROWSER=0` the early browser, and `PIWI_TURBO_DEBUG=1` says whether the spare and its browser were
-used and why not. Wall time of whole commands with every experimental hook but `keepStaticCache`, on the same suites as above (median of 5 runs, 6 for one test, the first
-with an empty cache):
+IDE extensions and tools that start `playwright` themselves don't go through it. A test can see three differences from
+`playwright test`: the worker's `process.execArgv` loads the code cache, the processes of the run have
+`NODE_COMPILE_CACHE` and `PIWI_TURBO_*` variables, and an early browser's launch is not a step of the `browser`
+fixture.
+
+Wall time of whole commands with every experimental hook but `keepStaticCache`, on the same suites as above (median of
+5 runs, 6 for one test, the first with an empty cache):
 
 | Run                                 | `playwright test` | `piwi-turbo test`, caches only | `piwi-turbo test` |
 | ----------------------------------- | ----------------: | -----------------------------: | ----------------: |
-| One trivial test                    | 1,179 ms          | 902 ms                         | 722 ms            |
-| 15 trivial tests                    | 1,792 ms          | 1,470 ms                       | 1,307 ms          |
-| TodoMVC                             | 4,458 ms          | 4,296 ms                       | 4,128 ms          |
-| A shop with a saved sign-in         | 6,431 ms          | 6,086 ms                       | 5,865 ms          |
-| An inventory page of 8,500 elements | 12,180 ms         | 11,798 ms                      | 11,805 ms         |
+| One trivial test                    |          1,179 ms |                         902 ms |            722 ms |
+| 15 trivial tests                    |          1,792 ms |                       1,470 ms |          1,307 ms |
+| TodoMVC                             |          4,458 ms |                       4,296 ms |          4,128 ms |
+| A shop with a saved sign-in         |          6,431 ms |                       6,086 ms |          5,865 ms |
+| An inventory page of 8,500 elements |         12,180 ms |                      11,798 ms |         11,805 ms |
 
 An agent or a script that runs `node node_modules/@piwitests/turbo/dist/cli.js test` instead of
 `npx piwi-turbo test` also saves the start of `npx`, about 200 ms on the same machine.
+
+### Its options and variables
+
+The command's own options come first, before Playwright's command; `piwi-turbo test --help` is Playwright's help.
+
+| Option                | What it does                                                                                                                                                                |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--warm`              | Runs a `test` command in a runner kept loaded in the background (below).                                                                                                    |
+| `--warm-stop [--all]` | Stops the background process of the current folder's Playwright, or all of yours.                                                                                           |
+| `--status`            | Shows the versions, whether the experimental hooks were tested with this Playwright, the size of each cache, the background processes and the `PIWI_TURBO_*` variables set. |
+| `--clear-cache`       | Deletes what turbo and Node wrote in the cache folder, and no other file there.                                                                                             |
+| `--version`, `--help` | The versions of this package and of Playwright, and the list of these options and variables.                                                                                |
+
+| Variable                      | What it does                                                                                                                                                                                                            |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PIWI_TURBO=0`                | Turns turbo off, to tell whether it causes what you see: `piwi-turbo` runs Playwright alone, `withOptimizations` applies `signIn` alone, which the tests need, and `test` from `@piwitests/turbo/test` is Playwright's. |
+| `PIWI_TURBO_CACHE=0`          | Keeps no cache: neither of the two above, nor the early browser's record, the `compileCache` option or the captures of `screenshotMatches`.                                                                             |
+| `PIWI_TURBO_CACHE_DIR`        | Keeps the caches in this folder.                                                                                                                                                                                        |
+| `PIWI_TURBO_SPARE_WORKER=0`   | Starts no spare worker, nor its early browser.                                                                                                                                                                          |
+| `PIWI_TURBO_EARLY_BROWSER=0`  | Starts no early browser.                                                                                                                                                                                                |
+| `PIWI_TURBO_DEBUG=1`          | Says whether the spare worker, its browser and the warm runner were used, and why not.                                                                                                                                  |
+| `PIWI_TURBO_ALLOW_UNTESTED=1` | Runs the [experimental hooks](#experimental-hooks) on a Playwright they were not tested with.                                                                                                                           |
+
+A run whose cache folder another user could write to says so on stderr, and goes without caches. Once a day, a run
+deletes from the cache folder what no run has written for 30 days.
 
 ### A warm runner: `--warm`
 
@@ -170,35 +195,41 @@ next `test` commands go to it, one runner each, and it readies another after eac
 it loaded for the caller's terminal (its width, height and colors, or none), folder and `PIWI_TURBO_*` variables, and
 for the variables it read or Node reads at start; otherwise the command runs in its own process, as without `--warm`,
 and the next runner loads for it. Watch mode and Node options on the command (`node --inspect`) always run that way.
-Ctrl+C reaches the run. The process exits after ten minutes with no run and no request, and
-`npx piwi-turbo --warm-stop` stops it once its runs have stopped.
+Ctrl+C reaches the run, and the command ends as its run does: with its exit code, or by the signal that ended it.
+
+A background process that does not answer within 15 seconds is left: the command runs in its own process, and starts
+another one. The process exits after ten minutes with no run and no request. `npx piwi-turbo --warm-stop` stops the one
+of the current folder's Playwright, and `npx piwi-turbo --warm-stop --all` every one of yours. It takes no command from
+there on, and the ones it runs, in other terminals for instance, end first: the command says how many it waits for. On
+CI, where the next command seldom comes, `--warm` says to leave it out.
 
 A request carries a token that the process writes, with its address, to a file only you can read, in a folder only you
-can write to; on Windows it listens on a pipe with a name no one can guess, and relies on the temporary folder being
-yours alone, as it is by default. On a run of one test, after a pause as when you edit between runs (median of 8, run
-with `node` rather than `npx`): 539 ms without `--warm` and 212 ms with it, and 773 ms and 431 ms for a test that
-opens a page. The runner's spare launches its early browser while the runner waits for a command: on another machine,
-the test that opens a page took 307 ms in place of 352 ms.
+can write to: `piwi-turbo-<uid>` in the temporary folder, or in `/tmp` when the temporary folder's path is too long for
+a socket. On Windows it listens on a pipe with a name no one can guess, and relies on the temporary folder being yours
+alone, as it is by default. On a run of one test, after a pause as when you edit between runs (median of 8, run with
+`node` rather than `npx`): 539 ms without `--warm` and 212 ms with it, and 773 ms and 431 ms for a test that opens a
+page. The runner's spare launches its early browser while the runner waits for a command: on another machine, the test
+that opens a page took 307 ms in place of 352 ms.
 
 ## Advanced: the levers one by one
 
 Every preset is a set of these options; name one to override it.
 
-| Option               | What it does                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `trace`              | The trace mode, e.g. `retain-on-failure` or `on-first-retry`.                                                                                                                                                                                                                                                                                                                                                 |
-| `lightTraces`        | `true` keeps each action's DOM snapshot and leaves out the ARIA and screenshot snapshots and the screencast; `'actions'` leaves out the DOM snapshots too.                                                                                                                                                                                                                                                    |
-| `failureScreenshots` | Screenshots a test's pages, and those of the contexts it opened, only when it fails, with the config's `fullPage` and `omitBackground`. With `only-on-failure`, Playwright captures every test and keeps the failed ones. It applies to the tests on `@piwitests/turbo/test`; a spec on `@playwright/test`'s `test` keeps Playwright's capture.                                                               |
-| `videoOnRetry`       | With retries, records video on the first retry instead of `retain-on-failure`, which records every test.                                                                                                                                                                                                                                                                                                      |
-| `reducedMotion`      | Emulates `prefers-reduced-motion: reduce`. Leave it off for tests of animations.                                                                                                                                                                                                                                                                                                                              |
-| `instantAnimations`  | Chromium runs CSS and Web Animations 1000 times faster, whether or not the app honors reduced motion.                                                                                                                                                                                                                                                                                                         |
-| `reuseContext`       | One browser context per worker, reset between tests (see above).                                                                                                                                                                                                                                                                                                                                              |
-| `compileCache`       | Node's compile cache for the test workers, in the `compile` folder of the cache folder (`node_modules/.cache/piwi-turbo`, a folder of your own in the temporary folder without `node_modules`, or `PIWI_TURBO_CACHE_DIR`), never one other users can write to, or the folder given; the web server and global setup the runner starts use it too. The runner loads Playwright before the config: [`piwi-turbo`](#a-faster-start-piwi-turbo) caches its start too. Skipped when coverage is collected or a compile cache is already set. |
+| Option               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `trace`              | The trace mode, e.g. `retain-on-failure` or `on-first-retry`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `lightTraces`        | `true` keeps each action's DOM snapshot and leaves out the ARIA and screenshot snapshots and the screencast; `'actions'` leaves out the DOM snapshots too.                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `failureScreenshots` | Playwright's own `only-on-failure` screenshots, which it turns on for a config that takes none, without those Playwright takes as the context of each passing test closes, to delete them; a context the test opens itself keeps them. A failure after that, in the teardown of a fixture set up before the context, has no screenshot. It applies to the tests on `@piwitests/turbo/test`.                                                                                                                                                                                                                        |
+| `videoOnRetry`       | With retries, records video on the first retry instead of `retain-on-failure`, which records every test.                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `reducedMotion`      | Emulates `prefers-reduced-motion: reduce`, unless the config's or a project's `contextOptions` set the preference. Leave it off for tests of animations.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `instantAnimations`  | Chromium runs CSS and Web Animations 1000 times faster, whether or not the app honors reduced motion.                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `reuseContext`       | One browser context per worker, reset between tests (see above).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `compileCache`       | Node's compile cache for the test workers, in the `compile` folder of the cache folder (`node_modules/.cache/piwi-turbo`, a folder of your own in the temporary folder without `node_modules`, or `PIWI_TURBO_CACHE_DIR`), never one other users can write to, or the folder given; the web server and global setup the runner starts use it too. The runner loads Playwright before the config: [`piwi-turbo`](#a-faster-start-piwi-turbo) caches its start too. Skipped when coverage is collected or a compile cache is already set, and with `PIWI_TURBO_CACHE=0`. |
 
 ### Experimental hooks
 
-`max` turns these on, all but `keepStaticCache` and `skipStabilityWait`; name them under `experimental` to pick some, or set one for a file
-with `test.use()`.
+`max` turns these on, all but `failFast`, `keepStaticCache` and `skipStabilityWait`, which can change a test's result;
+name them under `experimental` to pick some, or set one for a file with `test.use()`.
 
 ```ts
 withOptimizations(config, {
@@ -224,12 +255,14 @@ withOptimizations(config, {
   speed, also when it becomes the baseline.
 - **`retryIntervals`**: the waits between the checks of Playwright's retry loop. Stock is `[20, 50, 100, 100, 500]` ms.
   Shorter waits pay where the UI settles between stock checks, and cost a round trip each.
-- **`failFast`**: a failing web-first assertion ends once nothing can change the page before its timeout: no request
-  in flight, and in no page of the context a timer due, interval, animation frame, socket, worker, broadcast channel,
-  service worker it listens to, running animation or playing media, nor pending WebCrypto, IndexedDB, Cache Storage,
-  file system, decoding or WebAssembly work. It shortens red runs and does nothing on a page that polls. It must stay
-  off for a test that changes the page from its own Node code while an assertion waits, and for a page that waits on
-  something else, such as another browser context or a browser prompt.
+- **`failFast`** (not part of `max`): a failing web-first assertion ends once nothing can change the page before its
+  timeout: for half a second, nothing happened in any page of the context, and none has a request in flight, a timer
+  due, an interval, animation frame, message, socket, worker, broadcast channel, service worker it listens to, running
+  animation or playing media, a call to a function the test exposed, nor pending WebCrypto, IndexedDB, Cache Storage,
+  file system, scheduler, lock, stream, decoding or WebAssembly work, and none holds an SVG animation or a
+  `<meta http-equiv="refresh">`. It shortens red runs and does nothing on a page that polls. It must stay off for a test that changes the page from its own Node code while an assertion waits, and
+  for a page that waits on something else, such as another browser context, a browser prompt, a `Refresh` header or an
+  animation in a closed shadow tree its HTML declares.
 - **`skipStabilityWait`** (not part of `max`): clicks, hovers, taps and drags stop waiting for the element to keep still. The visible,
   enabled and hit-target checks stay. Leave it off for apps that ignore input while they animate, and for those that
   move what they have just shown: a button of a dialog that slides in as it opens can be pressed where it stands and

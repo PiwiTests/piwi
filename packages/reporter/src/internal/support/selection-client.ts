@@ -7,7 +7,7 @@
  */
 import type { LocatorIndex, LocatorIndexTest } from '@piwitests/core/locator-index';
 import type { BaseLineChange } from '@piwitests/core/suspect-lines';
-import { cliFetch, failedAnswerText } from './connection.js';
+import { dashboardJson, type Dashboard } from './dashboard-request.js';
 
 export interface SelectionResolution {
   key: string | null;
@@ -32,14 +32,12 @@ export interface ImpactResolution extends SelectionResolution {
   };
 }
 
-export interface SelectionClientOptions {
-  serverUrl: string;
-  apiKey?: string | null;
-  /** Project name or numeric id. */
-  project: string;
+/** A selection and how to resolve it. */
+export interface SelectionQuery {
   key: string;
   format?: string;
   budgetMs?: number | null;
+  /** The package runner of the command the resolution prints. */
   pkgRunner?: string;
   /** Shard spec `i/n` — keep only shard i of n, balanced by duration. */
   shard?: string | null;
@@ -47,22 +45,25 @@ export interface SelectionClientOptions {
   order?: string | null;
 }
 
-function authHeaders(apiKey?: string | null): Record<string, string> {
-  return apiKey ? { 'X-API-Key': apiKey } : {};
+/** The id of a project given by its name, or by its id. */
+export async function resolveProjectId(dashboard: Dashboard, project: string): Promise<number> {
+  if (!project) throw new Error('No project — pass --project or set PIWI_PROJECT_NAME');
+  if (/^\d+$/.test(project)) return Number(project);
+  const body = await dashboardJson<{ items?: Array<{ id: number; name: string }> }>(dashboard, '/api/projects/menu');
+  const match = body.items?.find((p) => p.name.toLowerCase() === project.toLowerCase());
+  if (!match) throw new Error(`No project named "${project}" on this dashboard`);
+  return match.id;
 }
 
-/** Resolve a project name to its id, or pass a numeric id straight through. */
-export async function resolveProjectId(options: SelectionClientOptions): Promise<number> {
-  if (!options.project) throw new Error('No project — pass --project or set PIWI_PROJECT_NAME');
-  if (/^\d+$/.test(options.project)) return Number(options.project);
-
-  const res = await cliFetch(`${options.serverUrl}/api/projects/menu`, { headers: authHeaders(options.apiKey) });
-  if (!res.ok)
-    throw new Error(await failedAnswerText(`Could not list projects (dashboard returned ${res.status})`, res));
-  const body = (await res.json()) as { items?: Array<{ id: number; name: string }> };
-  const match = body.items?.find((p) => p.name.toLowerCase() === options.project.toLowerCase());
-  if (!match) throw new Error(`No project named "${options.project}" on this dashboard`);
-  return match.id;
+/** Whether the dashboard lists a project, given by its name or its id, to this key; true when it does not say. */
+export async function hasProject(dashboard: Dashboard, project: string): Promise<boolean> {
+  try {
+    const body = await dashboardJson<{ items?: Array<{ id: number; name: string }> }>(dashboard, '/api/projects/menu');
+    if (!body.items) return true;
+    return body.items.some((p) => String(p.id) === project || p.name.toLowerCase() === project.toLowerCase());
+  } catch {
+    return true;
+  }
 }
 
 /** The options a selection's arguments hold, each followed by its pattern. */
@@ -96,21 +97,19 @@ function checkedArgs<T>(args: T): T {
 
 /** Resolve a saved (or built-in) selection to its runnable materialization. */
 export async function fetchResolution(
-  options: SelectionClientOptions,
+  dashboard: Dashboard,
   projectId: number,
+  query: SelectionQuery,
 ): Promise<SelectionResolution> {
-  const params = new URLSearchParams({ format: options.format ?? 'args' });
-  if (options.pkgRunner) params.set('pkgRunner', options.pkgRunner);
-  if (options.budgetMs != null) params.set('budgetMs', String(options.budgetMs));
-  if (options.shard) params.set('shard', options.shard);
-  if (options.order) params.set('order', options.order);
-  const url = `${options.serverUrl}/api/projects/${projectId}/selections/${encodeURIComponent(options.key)}/resolve?${params}`;
-  const res = await cliFetch(url, { headers: authHeaders(options.apiKey) });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Dashboard returned ${res.status} resolving "${options.key}"`);
-  }
-  const resolution = (await res.json()) as SelectionResolution;
+  const params = new URLSearchParams({ format: query.format ?? 'args' });
+  if (query.pkgRunner) params.set('pkgRunner', query.pkgRunner);
+  if (query.budgetMs != null) params.set('budgetMs', String(query.budgetMs));
+  if (query.shard) params.set('shard', query.shard);
+  if (query.order) params.set('order', query.order);
+  const resolution = await dashboardJson<SelectionResolution>(
+    dashboard,
+    `/api/projects/${projectId}/selections/${encodeURIComponent(query.key)}/resolve?${params}`,
+  );
   checkedArgs(resolution.materialization?.args);
   return resolution;
 }
@@ -120,47 +119,36 @@ export async function fetchResolution(
  * base lines of modified files, narrows them to the tests that ran those lines.
  */
 export async function fetchImpact(
-  options: SelectionClientOptions,
+  dashboard: Dashboard,
   projectId: number,
+  query: Pick<SelectionQuery, 'format' | 'shard' | 'order'>,
   changedFiles: string[],
   changes: BaseLineChange[] = [],
 ): Promise<ImpactResolution> {
-  const url = `${options.serverUrl}/api/projects/${projectId}/selections/impact`;
-  const res = await cliFetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...authHeaders(options.apiKey) },
-    body: JSON.stringify({
+  const impact = await dashboardJson<ImpactResolution>(dashboard, `/api/projects/${projectId}/selections/impact`, {
+    body: {
       changedFiles,
       ...(changes.length > 0 ? { changes } : {}),
-      format: options.format ?? 'args',
-      shard: options.shard ?? undefined,
-      order: options.order ?? undefined,
-    }),
+      format: query.format ?? 'args',
+      shard: query.shard ?? undefined,
+      order: query.order ?? undefined,
+    },
   });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Dashboard returned ${res.status} resolving impact`);
-  }
-  const impact = (await res.json()) as ImpactResolution;
   checkedArgs(impact.materialization?.args);
   return impact;
 }
 
+function branchQuery(branch?: string | null): string {
+  return branch ? `?branch=${encodeURIComponent(branch)}` : '';
+}
+
 /** A project's locator index: every chain its tests used, for one branch (the default branch when absent). */
-export async function fetchLocatorIndex(
-  options: Pick<SelectionClientOptions, 'serverUrl' | 'apiKey'>,
+export function fetchLocatorIndex(
+  dashboard: Dashboard,
   projectId: number,
   branch?: string | null,
 ): Promise<LocatorIndex> {
-  const query = branch ? `?branch=${encodeURIComponent(branch)}` : '';
-  const res = await cliFetch(`${options.serverUrl}/api/projects/${projectId}/locator-index${query}`, {
-    headers: authHeaders(options.apiKey),
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Dashboard returned ${res.status} fetching the locator index`);
-  }
-  return (await res.json()) as LocatorIndex;
+  return dashboardJson(dashboard, `/api/projects/${projectId}/locator-index${branchQuery(branch)}`);
 }
 
 /** A project's code index: the source files its tests reach, when code reach or an instrumented backend recorded any. */
@@ -173,17 +161,8 @@ interface CodeIndex {
 }
 
 /** Fetch the code index of a branch (the default branch when absent). */
-export async function fetchCodeIndex(
-  options: Pick<SelectionClientOptions, 'serverUrl' | 'apiKey'>,
-  projectId: number,
-  branch?: string | null,
-): Promise<CodeIndex> {
-  const query = branch ? `?branch=${encodeURIComponent(branch)}` : '';
-  const res = await cliFetch(`${options.serverUrl}/api/projects/${projectId}/code-index${query}`, {
-    headers: authHeaders(options.apiKey),
-  });
-  if (!res.ok) throw new Error(await failedAnswerText(`Dashboard returned ${res.status} fetching the code index`, res));
-  return (await res.json()) as CodeIndex;
+export function fetchCodeIndex(dashboard: Dashboard, projectId: number, branch?: string | null): Promise<CodeIndex> {
+  return dashboardJson(dashboard, `/api/projects/${projectId}/code-index${branchQuery(branch)}`);
 }
 
 /** Why a planned test runs, or that it is reused. */
@@ -243,40 +222,25 @@ export interface PlanDiff {
   changes: BaseLineChange[];
 }
 
-async function planRequest<T>(url: string, init: RequestInit, apiKey: string | null | undefined, what: string) {
-  const res = await cliFetch(url, {
-    ...init,
-    headers: { 'Content-Type': 'application/json', ...authHeaders(apiKey) },
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Dashboard returned ${res.status} ${what}`);
-  }
-  return (await res.json()) as T;
-}
-
 /**
  * The source commits a plan of `selection` diffs against: passes of the same Playwright version, in the environment
  * the run reports (`environment`, null for none).
  */
 export function fetchPlanSources(
-  options: Pick<SelectionClientOptions, 'serverUrl' | 'apiKey'>,
+  dashboard: Dashboard,
   projectId: number,
   selection: string,
   playwrightVersion: string | null,
   environment: string | null,
 ): Promise<{ candidates: number; commits: Array<{ commit: string; tests: number }> }> {
-  return planRequest(
-    `${options.serverUrl}/api/projects/${projectId}/run-plans/sources`,
-    { method: 'POST', body: JSON.stringify({ selection, playwrightVersion, environment }) },
-    options.apiKey,
-    'finding the passes to reuse',
-  );
+  return dashboardJson(dashboard, `/api/projects/${projectId}/run-plans/sources`, {
+    body: { selection, playwrightVersion, environment },
+  });
 }
 
 /** Store a plan of `selection` from the diffs against its source commits. */
 export function createPlan(
-  options: Pick<SelectionClientOptions, 'serverUrl' | 'apiKey'>,
+  dashboard: Dashboard,
   projectId: number,
   body: {
     selection: string;
@@ -290,26 +254,12 @@ export function createPlan(
     diffs: PlanDiff[];
   },
 ): Promise<CreatedPlan> {
-  return planRequest(
-    `${options.serverUrl}/api/projects/${projectId}/run-plans`,
-    { method: 'POST', body: JSON.stringify(body) },
-    options.apiKey,
-    'planning the run',
-  );
+  return dashboardJson(dashboard, `/api/projects/${projectId}/run-plans`, { body });
 }
 
 /** A stored plan: the selection's arguments and the tests to skip. */
-export async function fetchPlan(
-  options: Pick<SelectionClientOptions, 'serverUrl' | 'apiKey'>,
-  projectId: number,
-  planId: number,
-): Promise<StoredPlan> {
-  const plan = await planRequest<StoredPlan>(
-    `${options.serverUrl}/api/projects/${projectId}/run-plans/${planId}`,
-    { method: 'GET' },
-    options.apiKey,
-    `reading plan ${planId}`,
-  );
+export async function fetchPlan(dashboard: Dashboard, projectId: number, planId: number): Promise<StoredPlan> {
+  const plan = await dashboardJson<StoredPlan>(dashboard, `/api/projects/${projectId}/run-plans/${planId}`);
   checkedArgs(plan.args);
   return plan;
 }

@@ -137,6 +137,7 @@ function clear(e: Event) {
           <USelectMenu
             v-model="selectedBranch"
             :items="branches"
+            virtualize
             placeholder="Default branch"
             size="xs"
             class="flex-1"

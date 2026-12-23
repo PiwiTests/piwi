@@ -26,3 +26,11 @@ export function isInsideFolder(folder: string, file: string): boolean {
   const rel = path.relative(realPath(folder), realPath(file));
   return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
 }
+
+/** `folder`, once it is one; throws naming the `option` it was given with when it is not. */
+export function existingFolder(folder: string, option: string): string {
+  if (!fs.statSync(folder, { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error(`${option} names ${folder}, which is not a folder`);
+  }
+  return folder;
+}

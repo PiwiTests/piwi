@@ -245,36 +245,30 @@ and need nothing.
 
 ## npm / npx (quick local run)
 
-For a quick local run without Docker, the server is published to npm as
-[`@piwitests/server`](https://www.npmjs.com/package/@piwitests/server). It bundles the
-prebuilt server and needs only **Node.js 22+**:
+Without Docker, [`@piwitests/server`](https://www.npmjs.com/package/@piwitests/server) needs only **Node.js 22+**:
 
 ```bash
 npx @piwitests/server
 ```
 
-The dashboard will be available at `http://localhost:3000`.
+The dashboard answers at `http://localhost:3000`, its data in `.data/` **of the working directory**, readable by your
+account alone. It reads the Docker image's environment variables, and options that win over them: `--port`, `--host`
+and `--data-dir`, a folder for the database and the files wherever you start it from.
 
-The server creates the same `.data/` layout, readable by your account alone, **in the current working directory**: run
-the command from the same one each time to keep your data. It reads the Docker image's environment variables; to change
-the port:
+To keep an instance, pin its version, and [back up](./backup-restore) before you change it: a new version
+[migrates the database](./upgrading) for good as it starts.
 
-::: code-group
+<!-- x-release-please-start-version -->
 
-```bash [Linux / macOS]
-PORT=8080 npx @piwitests/server
+```bash
+npx @piwitests/server@0.86.0 --port 8080 --data-dir ./piwi-data
 ```
 
-```powershell [Windows (PowerShell)]
-$env:PORT='8080'; npx @piwitests/server
-```
+<!-- x-release-please-end -->
 
-:::
-
-It listens on `127.0.0.1` only, so other machines cannot reach it: with authentication off, the default, anyone who
-reaches the port is an administrator. To serve other machines, turn [authentication](./authentication) on, set
-`HOST=0.0.0.0` and put [HTTPS](#reverse-proxy-https) in front: the session cookie is `Secure`, so sign-in over plain
-`http://` works only on `localhost`.
+It listens on `127.0.0.1` only: with authentication off, the default, anyone who reaches the port is an administrator.
+To serve other machines, turn [authentication](./authentication) on, set `HOST=0.0.0.0` and put
+[HTTPS](#reverse-proxy-https) in front: over plain `http://`, sign-in works only on `localhost`.
 
 Docker remains the recommended path for production: it ships a pinned Node runtime, runs as a non-root user and
 isolates the environment.

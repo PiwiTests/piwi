@@ -90,10 +90,9 @@ describe('normalizePeriod and failsOn', () => {
 
   it('reads the verdict from the bundle, or from the header of a download', () => {
     const json = new TextEncoder().encode(JSON.stringify({ verdict: { tone: 'mixed' } }));
-    expect(verdictTone(new Response(null), json, 'json')).toBe('mixed');
-    const pdf = new Response(null, { headers: { 'X-Piwi-Verdict': 'bad' } });
-    expect(verdictTone(pdf, new Uint8Array(), 'pdf')).toBe('bad');
-    expect(verdictTone(new Response(null), new Uint8Array(), 'md')).toBeNull();
+    expect(verdictTone(new Headers(), json, 'json')).toBe('mixed');
+    expect(verdictTone(new Headers({ 'X-Piwi-Verdict': 'bad' }), new Uint8Array(), 'pdf')).toBe('bad');
+    expect(verdictTone(new Headers(), new Uint8Array(), 'md')).toBeNull();
   });
 
   it('fails on bad, or on mixed and bad', () => {

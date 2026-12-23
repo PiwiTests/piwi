@@ -24,10 +24,9 @@ passes anything after `--` straight to Playwright. The run is **stamped** with t
 [pull-request comment](/features/pr-feedback) names the subset, and the [CI merge gate](/features/merge-gate) can re-resolve the same
 definition to check nothing was silently dropped.
 
-If the dashboard is unreachable, `piwi run` falls back to the full suite with a warning (and reuses the last good
-resolution from `.piwi/selection-cache.json` when it has one): a reporting problem never breaks the test run. Pass
-`--strict` to invert that for CI, where an unresolvable selection should stop the pipeline. Resolving a named selection to
-**zero** tests is always an error.
+If the dashboard is unreachable, `piwi run` [falls back](/reference/cli#select-run) to the last resolution it kept, or to
+the full suite: a reporting problem never breaks the test run. Pass `--strict` to stop the pipeline instead. Resolving a
+named selection to **zero** tests is always an error.
 
 ### Print, shard and reorder
 
@@ -118,8 +117,8 @@ const selection = await resolveSelection(); // reads PIWI_SELECTION; undefined w
 export default wrapConfig(defineConfig({ grep: selection?.grep ? new RegExp(selection.grep) : undefined }));
 ```
 
-It stamps the run like `piwi run`, and returns `undefined` (so everything runs) when no selection is named or the
-dashboard cannot be reached.
+It stamps the run like `piwi run`, and returns `undefined` (so everything runs) without a named selection or a reachable
+dashboard. With `--shard`, that needs Playwright 1.62: below, pass `strict: true`, or a shard may leave tests out.
 
 ## Guard it in CI
 

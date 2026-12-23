@@ -1,8 +1,16 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
-import { RUNS_API, loadRunsModule, npxRunsArgs, npxScript, reporterPackage, shown } from '../src/cli/runs.js';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  RUNS_API,
+  loadRunsModule,
+  npxRunsArgs,
+  npxScript,
+  reporterPackage,
+  runRuns,
+  shown,
+} from '../src/cli/runs.js';
 
 const folders: string[] = [];
 
@@ -26,6 +34,7 @@ function projectWithServer(source: string | null): string {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of folders.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -45,6 +54,39 @@ describe('loadRunsModule', () => {
 
   it('lets an error of the installed module through', () => {
     expect(() => loadRunsModule(projectWithServer('throw new Error("broken module");'))).toThrow('broken module');
+  });
+});
+
+const entry = path.join(import.meta.dirname, '..', 'dist', 'index.js');
+describe.skipIf(!fs.existsSync(entry))('runRuns', () => {
+  /** The exit code of `piwi runs` in `cwd`, with no terminal, and what it printed on stderr. */
+  async function runIn(cwd: string): Promise<{ code: number; stderr: string }> {
+    vi.restoreAllMocks();
+    vi.spyOn(process, 'cwd').mockReturnValue(cwd);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { stdin } = process;
+    const isTTY = Object.getOwnPropertyDescriptor(stdin, 'isTTY');
+    Object.defineProperty(stdin, 'isTTY', { value: false, configurable: true });
+    try {
+      return { code: await runRuns([]), stderr: err.mock.calls.flat().join('\n') };
+    } finally {
+      if (isTTY) Object.defineProperty(stdin, 'isTTY', isTTY);
+      else delete (stdin as { isTTY?: boolean }).isTTY;
+    }
+  }
+
+  it('exits with the run’s own code', async () => {
+    const dir = projectWithServer(`exports.RUNS_API = ${RUNS_API}; exports.runs = async () => 1;`);
+    expect(await runIn(dir)).toEqual({ code: 1, stderr: '' });
+  });
+
+  it('exits with 2 when it ran nothing: the server not installed, of another API, or an error of its own', async () => {
+    expect((await runIn(projectOutsideRepo())).code).toBe(2);
+    const other = await runIn(projectWithServer('exports.RUNS_API = 99; exports.runs = async () => 0;'));
+    expect(other).toMatchObject({ code: 2, stderr: expect.stringMatching(/^piwi runs: the installed/) });
+    const broken = `exports.RUNS_API = ${RUNS_API}; exports.runs = async () => { throw new Error('no display'); };`;
+    expect(await runIn(projectWithServer(broken))).toEqual({ code: 2, stderr: 'piwi runs: no display' });
   });
 });
 

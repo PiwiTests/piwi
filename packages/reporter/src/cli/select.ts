@@ -6,15 +6,15 @@
  * `playwright test` with those arguments, stamping the run so the dashboard can
  * name the subset and a gate can re-resolve the same definition.
  *
- * A reporting problem must never break the test run: when the dashboard is
- * unreachable, `run` falls back to the full suite (with a warning) and reuses
- * the last good resolution from `.piwi/selection-cache.json` when it has one.
- * `--strict` inverts that for CI, where an unresolvable selection should stop
- * the pipeline. Resolving to zero tests is always an error — a smoke job that
+ * A reporting problem must never break the test run: when the dashboard cannot
+ * answer, `run` reuses the last good resolution from
+ * `.piwi/selection-cache.json`, or falls back to the full suite (with a
+ * warning) when it has none. `--strict` inverts that for CI, where an
+ * unresolvable selection should stop the pipeline. A request the dashboard
+ * refuses (a selection or a project it does not have, a key it does not take)
+ * is always an error, and so is resolving to zero tests — a smoke job that
  * silently runs nothing is worse than one that fails loudly.
  */
-import * as fs from 'node:fs';
-import * as path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import {
   fetchImpact,
@@ -24,13 +24,25 @@ import {
   type ImpactResolution,
   type SelectionResolution,
 } from '../internal/support/selection-client.js';
-import { PIWI_SHARD_ENV } from '../internal/config/env.js';
+import { PIWI_ENV_KEYS, PIWI_SHARD_ENV } from '../internal/config/env.js';
 import { parseUnifiedDiff } from '@piwitests/core/diff-anchors';
 import { diffImpactInput, type BaseLineChange } from '@piwitests/core/suspect-lines';
 import { computeAddReporterArgs } from './add-reporter.js';
-import { readBaseRef } from '../internal/support/base-ref.js';
+import { ensureBase, readBaseRef } from '../internal/support/base-ref.js';
+import {
+  NO_DASHBOARD,
+  PROJECT_OPTIONS,
+  connectionFlags,
+  parseDuration,
+  readCliArgs,
+  wantsHelp,
+  type CliArgsSpec,
+} from '../internal/support/cli-args.js';
+import { flagsEnv, resolveCliConnection } from '../internal/support/connection.js';
+import { isUnavailable } from '../internal/support/dashboard-request.js';
+import { keep, readKept } from '../internal/support/piwi-folder.js';
 import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
-import { resolveCliConnection } from '../internal/support/connection.js';
+import { readShardOption } from '../internal/support/shard-info.js';
 import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
@@ -54,11 +66,12 @@ Connection:
   --project <name|id>   Project               (env PIWI_PROJECT_NAME, .env)
 
 Selection:
-  --format <fmt>        args (file:line, default) | grep | files | json
+  --format <fmt>        args (file:line, default) | grep | files
   --budget <duration>   Cap total time, e.g. 5m, 90s, 300000 (ms)
   --shard <i/n>         Keep only shard i of n, balanced by duration, lock-aware
   --fail-fast           Order the least-reliable tests first (fail-fast)
-  --base <ref>          For "impact": the ref to diff the working tree against
+  --base <ref>          For "impact": the ref to diff the working tree against,
+                        fetched from its remote when the clone lacks it
 
 Pass reuse (experimental, run only):
   --reuse               Skip each test whose code has not changed since it last
@@ -68,8 +81,10 @@ Pass reuse (experimental, run only):
                         only passes of that environment are reused
 
 Behavior:
-  --strict              Fail (exit 2) instead of falling back when unreachable
-  --pkg-runner <cmd>    Package runner for the printed command (default npx)
+  --strict              Fail (exit 2) instead of falling back when the dashboard
+                        cannot answer (run only)
+  --pkg-runner <cmd>    Package runner that starts Playwright when the project has
+                        no CLI of its own, and of the command in --json (default npx)
   --json                Print the full resolution as JSON (select only)
   -h, --help            Show this help
 
@@ -77,6 +92,9 @@ Exit codes: 0 ok, 1 the test run failed (run only), 128 plus the signal's
 number when the runner stops Playwright (run only; 143 for SIGTERM),
 2 could not resolve or Playwright could not start.
 `.trim();
+
+/** What `select` prints a resolution as. */
+const FORMATS = ['args', 'grep', 'files', 'json'];
 
 interface SelectArgs {
   serverUrl: string;
@@ -94,7 +112,23 @@ interface SelectArgs {
   pkgRunner: string;
   json: boolean;
   extra: string[];
+  /** The variables the command's own flags give the run it starts. */
+  runEnv: NodeJS.ProcessEnv;
 }
+
+const SELECT_SPEC: CliArgsSpec = {
+  values: [...PROJECT_OPTIONS, '--format', '--budget', '--shard', '--base', '--pkg-runner'],
+  flags: ['--fail-fast', '--strict', '--json'],
+  positionals: 1,
+};
+
+/** What `piwi run` takes, a planned run (`plan.ts`) included. */
+export const RUN_SPEC: CliArgsSpec = {
+  values: [...SELECT_SPEC.values!, '--plan', '--environment'],
+  flags: ['--fail-fast', '--strict', '--reuse'],
+  positionals: 1,
+  playwrightArgs: true,
+};
 
 /** The reserved key that resolves the working-tree diff's impact, not a saved selection. */
 const IMPACT_KEY = 'impact';
@@ -102,114 +136,61 @@ const IMPACT_KEY = 'impact';
 /** Playwright arguments that run no test and pass: no arguments at all would run the whole suite. */
 const NOTHING_TO_RUN_ARGS = ['--pass-with-no-tests', '--grep-invert', '.'];
 
-/** Flags that consume the following token as their value. */
-const VALUE_FLAGS = new Set([
-  '--server-url',
-  '--api-key',
-  '--project',
-  '--format',
-  '--budget',
-  '--shard',
-  '--base',
-  '--pkg-runner',
-  '--plan',
-  '--environment',
-]);
-
-/** Read `--flag value` / `--flag=value`, or undefined when absent. */
-export function readOption(argv: string[], name: string): string | undefined {
-  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value && !value.startsWith('-') ? value : undefined;
-}
-
-/** The first positional argument (the selection key), skipping value-flag values. */
-export function findKey(argv: string[]): string | undefined {
-  for (let i = 0; i < argv.length; i++) {
-    const tok = argv[i]!;
-    if (tok.startsWith('-')) {
-      if (!tok.includes('=') && VALUE_FLAGS.has(tok)) i++;
-      continue;
-    }
-    return tok;
-  }
-  return undefined;
-}
-
-/** Parse a duration like `5m`, `90s`, `1h`, or a plain millisecond count. */
-export function parseDuration(raw: string): number | null {
-  const match = raw.trim().match(/^(\d+(?:\.\d+)?)(ms|s|m|h)?$/);
-  if (!match) return null;
-  const value = Number(match[1]);
-  const unit = match[2];
-  const factor = unit === 'h' ? 3_600_000 : unit === 'm' ? 60_000 : unit === 's' ? 1000 : 1;
-  const ms = Math.round(value * factor);
-  return ms > 0 ? ms : null;
-}
+/** Changed files one diff may carry, as the dashboard takes them. */
+export const MAX_CHANGED_FILES = 5000;
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseSelectArgs(
   argv: string[],
   env: NodeJS.ProcessEnv,
   dirs: string[] = [],
-  command = 'piwi select',
+  command: 'piwi select' | 'piwi run' = 'piwi select',
 ): SelectArgs {
-  const dashIndex = argv.indexOf('--');
-  const own = dashIndex === -1 ? argv : argv.slice(0, dashIndex);
-  const extra = dashIndex === -1 ? [] : argv.slice(dashIndex + 1);
+  const args = readCliArgs(argv, command === 'piwi run' ? RUN_SPEC : SELECT_SPEC);
+  const [key] = args.positionals;
+  if (!key) throw new Error(`No selection key — usage: ${command} <key>`);
 
-  const connection = resolveCliConnection(
-    {
-      serverUrl: readOption(own, '--server-url'),
-      apiKey: readOption(own, '--api-key'),
-      project: readOption(own, '--project'),
-    },
-    env,
-    dirs,
-    command,
-  );
-  if (!connection)
-    throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
-
-  const key = findKey(own);
-  if (!key) throw new Error('No selection key — usage: piwi select <key>');
-
-  const budgetRaw = readOption(own, '--budget');
-  let budgetMs: number | null = null;
-  if (budgetRaw !== undefined) {
-    budgetMs = parseDuration(budgetRaw);
-    if (budgetMs === null) throw new Error(`--budget expects a duration like 5m or 90s, got "${budgetRaw}"`);
+  const format = args.value('--format') ?? 'args';
+  if (!FORMATS.includes(format)) throw new Error(`--format must be args, grep or files, got "${format}"`);
+  if (command === 'piwi run' && format === 'json') {
+    throw new Error('--format json cannot be run; use args, grep or files');
   }
-
-  const shard = readOption(own, '--shard') ?? null;
-  if (shard !== null && !/^\d+\s*\/\s*\d+$/.test(shard)) {
-    throw new Error(`--shard expects an "i/n" spec like 2/4, got "${shard}"`);
+  const budgetRaw = args.value('--budget');
+  const budgetMs = budgetRaw === undefined ? null : parseDuration(budgetRaw);
+  if (budgetRaw !== undefined && budgetMs === null) {
+    throw new Error(`--budget expects a duration like 5m or 90s, got "${budgetRaw}"`);
   }
+  const shard = readShardOption(args.value('--shard'));
+  const base = args.value('--base');
+  const environment = args.value('--environment')?.trim();
 
-  const base = readOption(own, '--base');
+  const flags = connectionFlags(args);
+  const connection = resolveCliConnection(flags, env, dirs, command);
+  if (!connection) throw new Error(NO_DASHBOARD);
   return {
     serverUrl: connection.serverUrl,
     apiKey: connection.apiKey,
     project: connection.project,
     key,
-    format: readOption(own, '--format') ?? 'args',
+    format,
     budgetMs,
     shard,
-    order: own.includes('--fail-fast') ? 'failureLikelihood' : null,
+    order: args.has('--fail-fast') ? 'failureLikelihood' : null,
     base: base === undefined ? null : readBaseRef(base),
-    strict: own.includes('--strict'),
-    pkgRunner: readOption(own, '--pkg-runner') ?? 'npx',
-    json: own.includes('--json'),
-    extra,
+    strict: args.has('--strict'),
+    pkgRunner: args.value('--pkg-runner') ?? 'npx',
+    json: args.has('--json') || format === 'json',
+    extra: args.extra,
+    runEnv: {
+      ...(command === 'piwi run' ? flagsEnv(flags, connection) : {}),
+      ...(environment ? { [PIWI_ENV_KEYS.environment]: environment } : {}),
+    },
   };
 }
 
 // ── Offline cache ────────────────────────────────────────────────────────────
 
-const CACHE_FILE = path.join('.piwi', 'selection-cache.json');
+const CACHE_FILE = 'selection-cache.json';
 
 /**
  * The entry key: the project exactly as `--project` names it (lower-cased, since
@@ -217,56 +198,23 @@ const CACHE_FILE = path.join('.piwi', 'selection-cache.json');
  * without asking the dashboard for its id. An id and a name are separate entries.
  */
 function cacheKey(args: SelectArgs): string {
-  return `${args.project.toLowerCase()}:${args.key}:${args.format}:${args.budgetMs ?? 0}:${args.shard ?? ''}:${args.order ?? ''}`;
+  return `${args.project.toLowerCase()}:${args.key}:${args.format}:${args.budgetMs ?? 0}:${args.order ?? ''}`;
 }
-
-function readCache(args: SelectArgs): Resolution | null {
-  try {
-    const store = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8')) as Record<string, Resolution>;
-    const cached = store[cacheKey(args)];
-    return cached && !selectionArgsRefusal(cached.materialization?.args) ? cached : null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(args: SelectArgs, resolution: Resolution): void {
-  try {
-    let store: Record<string, Resolution> = {};
-    try {
-      store = JSON.parse(fs.readFileSync(CACHE_FILE, 'utf-8')) as Record<string, Resolution>;
-    } catch {
-      // No cache yet — start fresh.
-    }
-    store[cacheKey(args)] = resolution;
-    fs.mkdirSync(path.dirname(CACHE_FILE), { recursive: true });
-    fs.writeFileSync(CACHE_FILE, JSON.stringify(store, null, 2));
-  } catch {
-    // A cache write failure must never break the command.
-  }
-}
-
-type CachedResolution = { resolution: Resolution; fromCache: boolean } | { error: Error };
 
 /**
- * Resolve the project and the selection from the dashboard, then from the cache;
- * `error` is why the dashboard could not answer when the cache had nothing either.
+ * Resolve the project and the selection from the dashboard, keeping the answer. A shard's is not kept: the split moves
+ * with the recorded durations, and shards of two splits leave tests out.
  */
-async function resolveWithCache(args: SelectArgs): Promise<CachedResolution> {
-  try {
-    const projectId = await resolveProjectId(args);
-    const resolution = await fetchResolution(args, projectId);
-    writeCache(args, resolution);
-    return { resolution, fromCache: false };
-  } catch (e) {
-    if (args.strict) throw e;
-    const cached = readCache(args);
-    if (cached) {
-      console.error(`piwi: dashboard unreachable, using cached resolution — ${(e as Error).message}`);
-      return { resolution: cached, fromCache: true };
-    }
-    return { error: e as Error };
-  }
+async function resolveAndKeep(args: SelectArgs): Promise<Resolution> {
+  const resolution = await fetchResolution(args, await resolveProjectId(args, args.project), args);
+  if (!args.shard) keep(process.cwd(), CACHE_FILE, cacheKey(args), resolution);
+  return resolution;
+}
+
+/** The last answer kept for these arguments; null for none, or one that cannot be run. */
+function keptResolution(args: SelectArgs): Resolution | null {
+  const kept = readKept<Resolution>(process.cwd(), CACHE_FILE, cacheKey(args));
+  return kept && !selectionArgsRefusal(kept.materialization?.args) ? kept : null;
 }
 
 function printWarnings(resolution: Resolution): void {
@@ -317,10 +265,21 @@ export function gitChange(base: string): { changedFiles: string[]; changes: Base
   return { changedFiles: [...new Set([...names, ...fromDiff.changedFiles])], changes: fromDiff.changes };
 }
 
-/** Compute the working-tree diff and ask the dashboard which tests it impacts. */
-async function loadImpact(args: SelectArgs, projectId: number): Promise<ImpactResolution> {
-  const { changedFiles, changes } = gitChange(args.base!);
-  return fetchImpact(args, projectId, changedFiles, changes);
+/** The working tree's change since `base`, fetched when this clone lacks it; throws on one too large to send. */
+function impactChange(base: string): { changedFiles: string[]; changes: BaseLineChange[] } {
+  const change = gitChange(ensureBase(base));
+  if (change.changedFiles.length > MAX_CHANGED_FILES) {
+    throw new Error(
+      `${change.changedFiles.length} files changed since ${base}, more than the ${MAX_CHANGED_FILES} the dashboard maps`,
+    );
+  }
+  return change;
+}
+
+/** Ask the dashboard which tests a change impacts. */
+async function loadImpact(args: SelectArgs, change: ReturnType<typeof impactChange>): Promise<ImpactResolution> {
+  const projectId = await resolveProjectId(args, args.project);
+  return fetchImpact(args, projectId, args, change.changedFiles, change.changes);
 }
 
 /** How many changed files the impact narrowed to the tests that ran their changed lines, as a suffix. */
@@ -331,11 +290,18 @@ function lineLevelNote(impact: ImpactResolution): string {
 
 // ── select ───────────────────────────────────────────────────────────────────
 
-async function runSelectImpact(args: SelectArgs): Promise<number> {
+/**
+ * Arguments as one line: one holding a space or a character shells read is double-quoted, as `xargs` reads it. The
+ * dashboard writes no character that a shell expands within double quotes.
+ */
+function argsLine(args: string[]): string {
+  return args.map((arg) => (/[\s()|<>&;*?#~'[\]{}]/.test(arg) ? `"${arg}"` : arg)).join(' ');
+}
+
+async function runSelectImpact(args: SelectArgs, base: string): Promise<number> {
   let impact: ImpactResolution;
   try {
-    const projectId = await resolveProjectId(args);
-    impact = await loadImpact(args, projectId);
+    impact = await loadImpact(args, impactChange(base));
   } catch (e) {
     console.error(`piwi select: ${(e as Error).message}`);
     return EXIT_ERROR;
@@ -354,12 +320,12 @@ async function runSelectImpact(args: SelectArgs): Promise<number> {
   else if (impact.estimate.count === 0) {
     console.error(`piwi select: no tests impacted — printing arguments that run none`);
     console.log(NOTHING_TO_RUN_ARGS.join(' '));
-  } else console.log(impact.materialization.args.join(' '));
+  } else console.log(argsLine(impact.materialization.args));
   return EXIT_OK;
 }
 
 export async function runSelect(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -378,13 +344,12 @@ export async function runSelect(argv: string[], env: NodeJS.ProcessEnv = process
       console.error('piwi select: impact needs a base ref — pass --base <ref> (e.g. --base origin/main)');
       return EXIT_ERROR;
     }
-    return runSelectImpact(args);
+    return runSelectImpact(args, args.base);
   }
 
   let resolution: Resolution;
   try {
-    const projectId = await resolveProjectId(args);
-    resolution = await fetchResolution(args, projectId);
+    resolution = await fetchResolution(args, await resolveProjectId(args, args.project), args);
   } catch (e) {
     console.error(`piwi select: ${(e as Error).message}`);
     return EXIT_ERROR;
@@ -397,7 +362,7 @@ export async function runSelect(argv: string[], env: NodeJS.ProcessEnv = process
   }
 
   if (args.json) printJson(resolution);
-  else console.log(resolution.materialization.args.join(' '));
+  else console.log(argsLine(resolution.materialization.args));
   return EXIT_OK;
 }
 
@@ -418,42 +383,47 @@ export function spawnPlaywrightForRun(
   return spawnPlaywright([...decision.args, ...playwrightArgs], env, { runner: pkgRunner, command: 'piwi run' });
 }
 
-/** The shard the resolved tests belong to, for the reporter to report — none when the run is not sharded. */
-function shardEnv(args: SelectArgs): NodeJS.ProcessEnv {
+/** The shard the run is, for the reporter to report: none when the run is not sharded. */
+export function shardEnv(args: { shard: string | null }): NodeJS.ProcessEnv {
   return args.shard ? { [PIWI_SHARD_ENV]: args.shard } : {};
 }
 
-async function runRunImpact(args: SelectArgs, env: NodeJS.ProcessEnv): Promise<number> {
-  let projectId: number;
-  try {
-    projectId = await resolveProjectId(args);
-  } catch (e) {
-    if (args.strict) {
-      console.error(`piwi run: ${(e as Error).message}`);
-      return EXIT_ERROR;
-    }
-    console.error(`piwi run: ${(e as Error).message} — running the full suite`);
-    return spawnPlaywrightForRun(args.pkgRunner, args.extra, env);
-  }
+/**
+ * Run the whole suite, for `why`: all of it in a shard too, whose neighbors may run their part of the selection, which
+ * lines up with no part of the suite. The run still reports the shard, so it joins its neighbors'.
+ */
+function runWholeSuite(args: SelectArgs, env: NodeJS.ProcessEnv, why: string): Promise<number> {
+  const all = args.shard ? ` (all of it, not shard ${args.shard}: --strict fails instead)` : '';
+  console.error(`piwi run: ${why} — running the full suite${all}`);
+  return spawnPlaywrightForRun(args.pkgRunner, args.extra, { ...env, ...shardEnv(args) });
+}
 
+async function runRunImpact(args: SelectArgs, base: string, env: NodeJS.ProcessEnv): Promise<number> {
+  const failed = (e: unknown): number => {
+    console.error(`piwi run: ${(e as Error).message}`);
+    return EXIT_ERROR;
+  };
+  let change: ReturnType<typeof impactChange>;
+  try {
+    change = impactChange(base);
+  } catch (e) {
+    return args.strict ? failed(e) : runWholeSuite(args, env, (e as Error).message);
+  }
   let impact: ImpactResolution;
   try {
-    impact = await loadImpact(args, projectId);
+    impact = await loadImpact(args, change);
   } catch (e) {
-    if (args.strict) {
-      console.error(`piwi run: ${(e as Error).message}`);
-      return EXIT_ERROR;
-    }
-    console.error(`piwi run: ${(e as Error).message} — running the full suite`);
-    return spawnPlaywrightForRun(args.pkgRunner, args.extra, env);
+    return args.strict || !isUnavailable(e) ? failed(e) : runWholeSuite(args, env, (e as Error).message);
   }
 
   printWarnings(impact);
   if (impact.impact.widened) {
+    // The dashboard widens the same change for each shard of a matrix, so together they run the suite once.
+    const shard = args.shard ? [`--shard=${args.shard}`] : [];
     console.error(
-      `piwi run: impact widened to the full suite (${impact.impact.unmappedSourceFiles.length} changed file(s) not fully mapped to tests)`,
+      `piwi run: ${impact.impact.unmappedSourceFiles.length} changed file(s) not fully mapped to tests — running ${args.shard ? `shard ${args.shard} of ` : ''}the full suite`,
     );
-    return spawnPlaywrightForRun(args.pkgRunner, args.extra, env);
+    return spawnPlaywrightForRun(args.pkgRunner, [...shard, ...args.extra], env);
   }
   if (impact.estimate.count === 0) {
     console.error(`piwi run: no tests impacted by ${impact.impact.changedFiles} changed file(s) — nothing to run`);
@@ -472,7 +442,7 @@ async function runRunImpact(args: SelectArgs, env: NodeJS.ProcessEnv): Promise<n
 }
 
 export async function runRun(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -485,33 +455,31 @@ export async function runRun(argv: string[], env: NodeJS.ProcessEnv = process.en
     console.error(USAGE);
     return EXIT_ERROR;
   }
-  if (args.format === 'json') {
-    console.error('piwi run: --format json cannot be run; use args, grep or files');
-    return EXIT_ERROR;
-  }
+  const childEnv = { ...env, ...args.runEnv };
 
   if (args.key === IMPACT_KEY) {
     if (!args.base) {
       console.error('piwi run: impact needs a base ref — pass --base <ref> (e.g. --base origin/main)');
       return EXIT_ERROR;
     }
-    return runRunImpact(args, env);
+    return runRunImpact(args, args.base, childEnv);
   }
 
-  let outcome: CachedResolution;
+  let resolution: Resolution;
   try {
-    outcome = await resolveWithCache(args);
+    resolution = await resolveAndKeep(args);
   } catch (e) {
-    console.error(`piwi run: ${(e as Error).message}`);
-    return EXIT_ERROR;
+    if (args.strict || !isUnavailable(e)) {
+      console.error(`piwi run: ${(e as Error).message}`);
+      return EXIT_ERROR;
+    }
+    if (args.shard) return runWholeSuite(args, childEnv, (e as Error).message);
+    const kept = keptResolution(args);
+    if (!kept) return runWholeSuite(args, childEnv, `${(e as Error).message}, and no resolution is kept here`);
+    console.error(`piwi run: ${(e as Error).message} — using the last resolution kept here`);
+    resolution = kept;
   }
 
-  if ('error' in outcome) {
-    console.error(`piwi run: ${outcome.error.message} — no cached resolution, running the full suite`);
-    return spawnPlaywrightForRun(args.pkgRunner, args.extra, env);
-  }
-
-  const { resolution } = outcome;
   printWarnings(resolution);
   if (resolution.estimate.count === 0) {
     console.error(`piwi run: "${args.key}" resolved to 0 tests`);
@@ -519,7 +487,7 @@ export async function runRun(argv: string[], env: NodeJS.ProcessEnv = process.en
   }
 
   const runEnv: NodeJS.ProcessEnv = {
-    ...env,
+    ...childEnv,
     PIWI_SELECTION: resolution.key ?? args.key,
     PIWI_SELECTION_VERSION: String(resolution.version ?? 0),
     PIWI_SELECTION_HASH: resolution.resolvedHash,

@@ -25,7 +25,6 @@ import { formatStep, type StepResult } from './report.js';
 import {
   detectProject,
   installCommand,
-  REPORTER_PACKAGE,
   workspacePackagesWithConfig,
   type PackageManager,
   type ProjectShape,
@@ -45,7 +44,11 @@ import {
   WORKFLOW_SKILLS,
   DEFAULT_SKILLS_DIR,
 } from './skills.js';
+import { parseDotEnv } from '@piwitests/core/dotenv';
 import { detectCi } from '../internal/support/ci.js';
+import { readCliArgs, wantsHelp, type CliArgs } from '../internal/support/cli-args.js';
+import { existingFolder } from '../internal/support/inside-folder.js';
+import { PIWI_REPORTER_MODULE } from '../internal/support/reporter-entry.js';
 import { runPackageManager } from '../internal/support/playwright-spawn.js';
 import { printJson } from '../internal/support/terminal.js';
 
@@ -71,8 +74,9 @@ interface InitOptions {
   root: string;
   serverUrl: string;
   projectName: string;
-  /** `--desktop-app`, as given: validated by `runInit`. */
-  desktopApp: string | null;
+  /** Whether `serverUrl` was given with `--server-url`. */
+  serverUrlGiven: boolean;
+  desktopApp: DesktopAppMode | null;
   apiKey: string | null;
   /** Whether `apiKey` is the environment's `PIWI_API_KEY`, with no `--api-key` given. */
   apiKeyFromEnv: boolean;
@@ -109,15 +113,16 @@ without a terminal or with --json, it wires none and lists them.
 
 Options:
   --server-url <url>   Dashboard URL to write into the config (env PIWI_DASHBOARD_URL,
-                       default ${DEFAULT_SERVER_URL})
+                       else the project's .env, default ${DEFAULT_SERVER_URL})
   --no-server-url      Write no URL into the config: the reporter finds the Piwi desktop
                        app running on this machine, or reads PIWI_DASHBOARD_URL
   --project <name>     Project name to report under (default: your package/folder name)
   --desktop-app <mode> Write desktopApp into the config: "prefer" sends local runs to the
                        Piwi desktop app while it runs, and CI runs to --server-url
   --api-key <key>      API key to write into .env (env PIWI_API_KEY), where the reporter
-                       reads it; never into a .env git tracks or cannot say it does not,
-                       nor through a link. Omit to keep it a .env.example placeholder you
+                       reads it, in place of a key already there when given as an option;
+                       never into a .env git tracks or cannot say it does not, nor
+                       through a link. Omit to keep it a .env.example placeholder you
                        fill in yourself.
   --cwd <path>         Project root to operate on (default: current directory)
   --skills <list>      Comma-separated skills to install, or "all" / "none"
@@ -131,17 +136,11 @@ Options:
   --json               Print the plan/result as JSON (for agents)
   -h, --help           Show this help
 
+Exit codes: 0 done, steps left to finish by hand included, 1 a step failed,
+2 bad arguments.
+
 Skills: ${ALL_SKILLS.join(', ')}
 `.trim();
-
-function readOption(argv: string[], name: string): string | undefined {
-  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value && !value.startsWith('--') ? value : undefined;
-}
 
 /** Resolve `--skills` into a concrete slug list. `all`/`none` are special. */
 function resolveSkillSlugs(raw: string | undefined): ReadonlyArray<string> {
@@ -173,29 +172,53 @@ function readServerUrl(value: string): string {
   return value.replace(/\/$/, '');
 }
 
-export function parseInitArgs(argv: string[], env: NodeJS.ProcessEnv, cwd: string): InitOptions {
-  const root = path.resolve(cwd, readOption(argv, '--cwd') ?? '.');
-  const detected = detectProject(root);
-  const noServerUrl = argv.includes('--no-server-url');
-  const flagKey = readOption(argv, '--api-key');
+/** Read the command line; throws on a bad option and on a `--cwd` that is no folder. */
+function readInitArgs(argv: string[]): CliArgs {
+  return readCliArgs(argv, {
+    values: ['--server-url', '--project', '--desktop-app', '--api-key', '--cwd', '--skills', '--skills-dir'],
+    flags: ['--no-server-url', '--skills-only', '--no-skills', '--no-install', '--force', '--dry-run', '--json'],
+  });
+}
+
+/** The dashboard URL the `.env` of `root` names, without its trailing slashes; undefined when it names none. */
+function dotEnvServerUrl(root: string): string | undefined {
+  return (
+    parseDotEnv(readFileOr(path.join(root, '.env'), ''))
+      .PIWI_DASHBOARD_URL?.trim()
+      .replace(/\/+$/, '') || undefined
+  );
+}
+
+/** Read the options for the folder `--cwd` names, or for `pkg`, the package of its workspace to wire. */
+export function parseInitArgs(argv: string[], env: NodeJS.ProcessEnv, cwd: string, pkg?: string): InitOptions {
+  const args = readInitArgs(argv);
+  const root = pkg ?? existingFolder(path.resolve(cwd, args.value('--cwd') ?? '.'), '--cwd');
+  const noServerUrl = args.has('--no-server-url');
+  const flagUrl = args.value('--server-url');
+  const flagKey = args.value('--api-key');
+  const desktopApp = args.value('--desktop-app') ?? null;
+  if (desktopApp !== null && !(DESKTOP_APP_MODES as readonly string[]).includes(desktopApp)) {
+    throw new Error(`--desktop-app must be one of ${DESKTOP_APP_MODES.join(', ')} (got "${desktopApp}")`);
+  }
   return {
     root,
     serverUrl: noServerUrl
       ? ''
-      : readServerUrl(readOption(argv, '--server-url') ?? env.PIWI_DASHBOARD_URL ?? DEFAULT_SERVER_URL),
-    projectName: readOption(argv, '--project') ?? detected.suggestedProjectName,
-    desktopApp: argv.includes('--desktop-app') ? (readOption(argv, '--desktop-app') ?? '') : null,
+      : readServerUrl(flagUrl || env.PIWI_DASHBOARD_URL?.trim() || dotEnvServerUrl(root) || DEFAULT_SERVER_URL),
+    serverUrlGiven: !noServerUrl && flagUrl !== undefined,
+    projectName: args.value('--project') ?? detectProject(root).suggestedProjectName,
+    desktopApp: desktopApp as DesktopAppMode | null,
     // The desktop app needs no key, and a key with no URL keeps the reporter from finding it.
     apiKey: noServerUrl ? null : (flagKey ?? env.PIWI_API_KEY ?? null),
     apiKeyFromEnv: !noServerUrl && flagKey === undefined && Boolean(env.PIWI_API_KEY),
-    skillsDir: readOption(argv, '--skills-dir') ?? DEFAULT_SKILLS_DIR,
-    skillSlugs: resolveSkillSlugs(readOption(argv, '--skills')),
-    install: !argv.includes('--no-install'),
-    force: argv.includes('--force'),
-    dryRun: argv.includes('--dry-run'),
-    json: argv.includes('--json'),
-    skillsOnly: argv.includes('--skills-only'),
-    noSkills: argv.includes('--no-skills'),
+    skillsDir: args.value('--skills-dir') ?? DEFAULT_SKILLS_DIR,
+    skillSlugs: resolveSkillSlugs(args.value('--skills')),
+    install: !args.has('--no-install'),
+    force: args.has('--force'),
+    dryRun: args.has('--dry-run'),
+    json: args.has('--json'),
+    skillsOnly: args.has('--skills-only'),
+    noSkills: args.has('--no-skills'),
   };
 }
 
@@ -211,20 +234,20 @@ function readFileOr(file: string, fallback: string): string {
 function installArgv(manager: PackageManager): [string, string[]] {
   switch (manager) {
     case 'pnpm':
-      return ['pnpm', ['add', '-D', REPORTER_PACKAGE]];
+      return ['pnpm', ['add', '-D', PIWI_REPORTER_MODULE]];
     case 'yarn':
-      return ['yarn', ['add', '-D', REPORTER_PACKAGE]];
+      return ['yarn', ['add', '-D', PIWI_REPORTER_MODULE]];
     case 'bun':
-      return ['bun', ['add', '-d', REPORTER_PACKAGE]];
+      return ['bun', ['add', '-d', PIWI_REPORTER_MODULE]];
     case 'npm':
-      return ['npm', ['install', '--save-dev', REPORTER_PACKAGE]];
+      return ['npm', ['install', '--save-dev', PIWI_REPORTER_MODULE]];
   }
 }
 
 function stepInstallReporter(project: ProjectShape, opts: InitOptions): StepResult {
   const step = 'dependency';
   if (project.reporterInstalled)
-    return { step, status: 'already', detail: `${REPORTER_PACKAGE} is already a dependency` };
+    return { step, status: 'already', detail: `${PIWI_REPORTER_MODULE} is already a dependency` };
   if (!project.packageJson)
     return {
       step,
@@ -236,7 +259,7 @@ function stepInstallReporter(project: ProjectShape, opts: InitOptions): StepResu
 
   const [command, args] = installArgv(project.packageManager);
   const status = runPackageManager(command, args, opts.root);
-  if (status === 0) return { step, status: 'updated', detail: `Installed ${REPORTER_PACKAGE}` };
+  if (status === 0) return { step, status: 'updated', detail: `Installed ${PIWI_REPORTER_MODULE}` };
   return {
     step,
     status: 'error',
@@ -254,7 +277,7 @@ function stepRecordReporter(project: ProjectShape, opts: InitOptions): StepResul
   const version = readTemplatesVersion(findTemplatesDir(__dirname));
   const range = version === '0.0.0' ? 'latest' : `^${version}`;
   const pkgPath = project.packageJsonPath ?? path.join(project.root, file);
-  const edit = recordDevDependency(readFileOr(pkgPath, ''), REPORTER_PACKAGE, range);
+  const edit = recordDevDependency(readFileOr(pkgPath, ''), PIWI_REPORTER_MODULE, range);
   if (edit.status === 'manual')
     return {
       step,
@@ -269,8 +292,8 @@ function stepRecordReporter(project: ProjectShape, opts: InitOptions): StepResul
     status: edit.status,
     detail:
       edit.status === 'updated'
-        ? `Recorded ${REPORTER_PACKAGE} ${range} in devDependencies — run \`${project.packageManager} install\` to install it`
-        : `${REPORTER_PACKAGE} is already a dependency`,
+        ? `Recorded ${PIWI_REPORTER_MODULE} ${range} in devDependencies — run \`${project.packageManager} install\` to install it`
+        : `${PIWI_REPORTER_MODULE} is already a dependency`,
   };
 }
 
@@ -285,7 +308,7 @@ function stepConfig(project: ProjectShape, opts: InitOptions): StepResult {
 
   const rel = path.relative(project.root, project.configPath) || path.basename(project.configPath);
   const source = readFileOr(project.configPath, '');
-  const desktopApp = (opts.desktopApp as DesktopAppMode | null) ?? undefined;
+  const desktopApp = opts.desktopApp ?? undefined;
   const edit = wrapPlaywrightConfig(source, {
     serverUrl: opts.serverUrl,
     projectName: opts.projectName,
@@ -416,6 +439,12 @@ function stepEnv(project: ProjectShape, opts: InitOptions, envBlock: EnvKeyBlock
     detail: example.added.length ? `Recorded ${example.added.join(', ')}` : 'connection template already present',
   });
 
+  const envPath = path.join(project.root, '.env');
+  const envText = readFileOr(envPath, '');
+  const envUrl = dotEnvServerUrl(project.root);
+  /** The dashboard the .env already names, when it is another one. */
+  const otherUrl = envUrl && opts.serverUrl && envUrl !== opts.serverUrl ? envUrl : null;
+
   // Only write a real .env when a key was actually supplied — otherwise the
   // placeholder in .env.example is the thing to fill in.
   if (opts.apiKey && envBlock && opts.apiKeyFromEnv) {
@@ -432,18 +461,26 @@ function stepEnv(project: ProjectShape, opts: InitOptions, envBlock: EnvKeyBlock
       status: 'manual',
       detail: `${envBlock.why}, so the API key is not written into it — ${envBlock.instead} and run init again`,
     });
-  } else if (opts.apiKey) {
-    const envPath = path.join(project.root, '.env');
-    const entries: Array<[string, string]> = [['PIWI_API_KEY', opts.apiKey]];
-    if (opts.serverUrl) entries.unshift(['PIWI_DASHBOARD_URL', opts.serverUrl]);
-    const env = upsertEnvKeys(readFileOr(envPath, ''), entries);
-    // Created readable by its owner alone; an existing file keeps its mode.
-    if (env.added.length && !opts.dryRun) fs.writeFileSync(envPath, env.text, { mode: 0o600 });
+  } else if (opts.apiKey && opts.apiKeyFromEnv && otherUrl) {
     results.push({
       step: 'env',
       file: '.env',
-      status: env.added.length ? 'updated' : 'already',
-      detail: env.added.length ? `Wrote ${env.added.join(', ')} (keep .env out of git)` : 'already set',
+      status: 'already',
+      detail: `PIWI_API_KEY is set in the environment, where the reporter reads it; .env names ${otherUrl}, so no key is written beside that URL`,
+    });
+  } else if (opts.apiKey) {
+    const entries: Array<[string, string]> = [['PIWI_API_KEY', opts.apiKey]];
+    if (opts.serverUrl) entries.unshift(['PIWI_DASHBOARD_URL', opts.serverUrl]);
+    // A key given on the command line replaces the file's, with the URL it goes to; the environment's only fills it in.
+    const env = upsertEnvKeys(envText, entries, opts.apiKeyFromEnv ? [] : ['PIWI_DASHBOARD_URL', 'PIWI_API_KEY']);
+    const written = [...env.added, ...env.replaced];
+    // Created readable by its owner alone; an existing file keeps its mode.
+    if (written.length && !opts.dryRun) fs.writeFileSync(envPath, env.text, { mode: 0o600 });
+    results.push({
+      step: 'env',
+      file: '.env',
+      status: written.length ? 'updated' : 'already',
+      detail: written.length ? `Wrote ${written.join(', ')} (keep .env out of git)` : 'already set',
     });
 
     const gitignorePath = path.join(project.root, '.gitignore');
@@ -454,6 +491,13 @@ function stepEnv(project: ProjectShape, opts: InitOptions, envBlock: EnvKeyBlock
       file: '.gitignore',
       status: gitignore.added ? 'updated' : 'already',
       detail: gitignore.added ? 'Added .env' : '.env already ignored',
+    });
+  } else if (opts.serverUrlGiven && otherUrl) {
+    results.push({
+      step: 'env',
+      file: '.env',
+      status: 'manual',
+      detail: `.env names ${otherUrl}, with that dashboard's key: run init again with --api-key for ${opts.serverUrl}, or edit the file`,
     });
   }
 
@@ -545,11 +589,6 @@ async function chooseWorkspacePackage(root: string, ask: Ask | null): Promise<Wo
   return { root, packages, wired: ask ? await choosePackage(packages, ask) : null };
 }
 
-/** The options for the workspace package at `root`: its project name, unless `--project` names one. */
-function inPackage(opts: InitOptions, argv: string[], root: string): InitOptions {
-  return { ...opts, root, projectName: readOption(argv, '--project') ?? detectProject(root).suggestedProjectName };
-}
-
 /** What `init` reports when it wires none of the workspace's packages: which hold a config, and how to pick one. */
 function unwiredWorkspace(workspace: WorkspaceChoice, cwd: string): { step: StepResult; guidance: string[] } {
   const flags = workspace.packages.map(
@@ -618,15 +657,16 @@ export async function runInit(
   cwd: string = process.cwd(),
   ask: Ask | null = terminalAsk(env),
 ): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return 0;
   }
-
-  let opts = parseInitArgs(argv, env, cwd);
-  if (opts.desktopApp !== null && !DESKTOP_APP_MODES.includes(opts.desktopApp as DesktopAppMode)) {
-    console.error(`--desktop-app must be one of ${DESKTOP_APP_MODES.join(', ')} (got "${opts.desktopApp}")`);
-    return 1;
+  let opts: InitOptions;
+  try {
+    opts = parseInitArgs(argv, env, cwd);
+  } catch (error) {
+    console.error(`piwi init: ${(error as Error).message}`);
+    return 2;
   }
   let project = detectProject(opts.root);
   // Under --json the output is an agent's to read, so nobody is asked.
@@ -638,7 +678,7 @@ export async function runInit(
     return 0;
   }
   if (workspace?.wired) {
-    opts = inPackage(opts, argv, path.join(workspace.root, workspace.wired));
+    opts = parseInitArgs(argv, env, cwd, path.join(workspace.root, workspace.wired));
     project = detectProject(opts.root);
   }
   const steps: StepResult[] = [];

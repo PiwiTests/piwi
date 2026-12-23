@@ -45,14 +45,14 @@ describe.skipIf(!postgresUrl)('a later post on the pull request of a run, on Pos
 
   newerPostCases(() => ({
     db: db as never,
-    insertRuns: async (ids) => {
+    insertRuns: async (ids, commit) => {
       const [project] = await db
         .insert(schema.projects)
         .values({ name: `newer-post-${++nextProject}` })
         .returning();
       await db
         .insert(schema.testRuns)
-        .values(ids.map((id) => ({ id, projectId: project!.id, status: 'passed', startTime: new Date() })));
+        .values(ids.map((id) => ({ id, projectId: project!.id, commit, status: 'passed', startTime: new Date() })));
       return project!.id;
     },
   }));

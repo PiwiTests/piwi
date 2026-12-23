@@ -11,13 +11,24 @@
  *   2  no report (bad arguments, unreachable dashboard)
  */
 import * as fs from 'node:fs';
-import { cliFetch, resolveCliConnection } from '../internal/support/connection.js';
+import {
+  CONNECTION_OPTIONS,
+  NO_DASHBOARD,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+} from '../internal/support/cli-args.js';
+import { resolveCliConnection } from '../internal/support/connection.js';
+import { dashboardBytes } from '../internal/support/dashboard-request.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
 import { printableJson, writeData } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0;
 const EXIT_VERDICT = 1;
 const EXIT_ERROR = 2;
+
+/** How long the dashboard may take to write a report: a PDF of many projects takes minutes. */
+const REPORT_TIMEOUT_MS = 300_000;
 
 const FORMATS = ['md', 'json', 'html', 'pdf', 'xlsx'] as const;
 type Tone = 'good' | 'mixed' | 'bad';
@@ -71,15 +82,21 @@ export interface ReportArgs {
   failOn: Tone | null;
 }
 
-/** Read `--flag value` / `--flag=value`, or undefined when absent. */
-function readOption(argv: string[], name: string): string | undefined {
-  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value && !value.startsWith('--') ? value : undefined;
-}
+const VALUE_OPTIONS = [
+  ...CONNECTION_OPTIONS,
+  '--project',
+  '--period',
+  '--compare',
+  '--dashboard',
+  '--branch',
+  '--environment',
+  '--selection',
+  '--owner',
+  '--lang',
+  '--format',
+  '--output',
+  '--fail-on',
+];
 
 /** `7d` and `30d` are shorthands for the rolling periods; anything else is passed through. */
 export function normalizePeriod(raw: string): string {
@@ -89,51 +106,47 @@ export function normalizePeriod(raw: string): string {
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseReportArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[] = []): ReportArgs {
-  const connection = resolveCliConnection(
-    { serverUrl: readOption(argv, '--server-url'), apiKey: readOption(argv, '--api-key') },
-    env,
-    dirs,
-    'piwi report',
-  );
-  if (!connection)
-    throw new Error('No dashboard URL — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
+  const args = readCliArgs(argv, { values: VALUE_OPTIONS });
+  const { serverUrl, apiKey } = connectionFlags(args);
+  const connection = resolveCliConnection({ serverUrl, apiKey }, env, dirs, 'piwi report');
+  if (!connection) throw new Error(NO_DASHBOARD);
 
-  const format = (readOption(argv, '--format') ?? 'md').toLowerCase();
+  const format = (args.value('--format') ?? 'md').toLowerCase();
   if (!(FORMATS as readonly string[]).includes(format)) {
     throw new Error(`--format must be one of ${FORMATS.join(', ')}, got "${format}"`);
   }
-  const dashboard = readOption(argv, '--dashboard') ?? 'executive';
+  const dashboard = args.value('--dashboard') ?? 'executive';
   if (!/^([a-z][a-z0-9-]*|\d+)$/.test(dashboard)) {
     throw new Error(
       `--dashboard must be a dashboard name such as executive, or a saved dashboard's id, got "${dashboard}"`,
     );
   }
-  const lang = readOption(argv, '--lang') ?? null;
+  const lang = args.value('--lang') ?? null;
   // The dashboard knows its languages and refuses the others; only the shape is checked here.
   if (lang !== null && !/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(lang)) {
     throw new Error(`--lang must be a language code such as en or fr, got "${lang}"`);
   }
-  const failOn = readOption(argv, '--fail-on') ?? null;
+  const failOn = args.value('--fail-on') ?? null;
   if (failOn !== null && failOn !== 'bad' && failOn !== 'mixed') {
     throw new Error(`--fail-on must be bad or mixed, got "${failOn}"`);
   }
-  const output = readOption(argv, '--output') ?? null;
+  const output = args.value('--output') ?? null;
   if ((format === 'pdf' || format === 'xlsx') && !output) throw new Error(`A ${format} file needs --output <file>`);
 
   return {
     serverUrl: connection.serverUrl,
     apiKey: connection.apiKey,
-    projects: (readOption(argv, '--project') ?? '')
+    projects: (args.value('--project') ?? '')
       .split(',')
       .map((p) => p.trim())
       .filter(Boolean),
-    period: normalizePeriod(readOption(argv, '--period') ?? '30d'),
-    compare: readOption(argv, '--compare') ?? null,
+    period: normalizePeriod(args.value('--period') ?? '30d'),
+    compare: args.value('--compare') ?? null,
     dashboard,
-    branches: readOption(argv, '--branch') ?? null,
-    environments: readOption(argv, '--environment') ?? null,
-    selection: readOption(argv, '--selection') ?? null,
-    owner: readOption(argv, '--owner') ?? null,
+    branches: args.value('--branch') ?? null,
+    environments: args.value('--environment') ?? null,
+    selection: args.value('--selection') ?? null,
+    owner: args.value('--owner') ?? null,
     lang,
     format: format as ReportArgs['format'],
     output,
@@ -161,27 +174,16 @@ export function failsOn(tone: Tone, failOn: Tone | null): boolean {
 }
 
 /** The verdict's tone of a report: from the JSON bundle, else from the download's `X-Piwi-Verdict` header. */
-export function verdictTone(res: Response, bytes: Uint8Array, format: string): Tone | null {
+export function verdictTone(headers: Headers, bytes: Uint8Array, format: string): Tone | null {
   const tone =
     format === 'json'
       ? (JSON.parse(new TextDecoder().decode(bytes)) as { verdict?: { tone?: string } }).verdict?.tone
-      : res.headers.get('X-Piwi-Verdict');
+      : headers.get('X-Piwi-Verdict');
   return tone === 'good' || tone === 'mixed' || tone === 'bad' ? tone : null;
 }
 
-async function fetchReport(args: ReportArgs, query: URLSearchParams): Promise<Response> {
-  const res = await cliFetch(`${args.serverUrl}/api/reports/preview?${query}`, {
-    headers: args.apiKey ? { 'X-API-Key': args.apiKey } : {},
-  });
-  if (!res.ok) {
-    const body = (await res.json().catch(() => ({}))) as { message?: string };
-    throw new Error(body.message || `Dashboard returned ${res.status}`);
-  }
-  return res;
-}
-
 export async function runQualityReport(argv: string[]): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -189,11 +191,13 @@ export async function runQualityReport(argv: string[]): Promise<number> {
     const args = parseReportArgs(argv, process.env, [process.cwd()]);
     const projectIds: number[] = [];
     for (const project of args.projects) {
-      projectIds.push(await resolveProjectId({ serverUrl: args.serverUrl, apiKey: args.apiKey, project, key: '' }));
+      projectIds.push(await resolveProjectId(args, project));
     }
 
-    const res = await fetchReport(args, reportQuery(args, projectIds, args.format));
-    const bytes = new Uint8Array(await res.arrayBuffer());
+    const query = reportQuery(args, projectIds, args.format);
+    const { bytes, headers } = await dashboardBytes(args, `/api/reports/preview?${query}`, {
+      timeoutMs: REPORT_TIMEOUT_MS,
+    });
     if (args.output) fs.writeFileSync(args.output, bytes);
     else {
       const text = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
@@ -201,7 +205,7 @@ export async function runQualityReport(argv: string[]): Promise<number> {
     }
 
     if (!args.failOn) return EXIT_OK;
-    const tone = verdictTone(res, bytes, args.format);
+    const tone = verdictTone(headers, bytes, args.format);
     if (!tone) throw new Error('the dashboard did not say the verdict; --fail-on needs a newer dashboard');
     if (failsOn(tone, args.failOn)) {
       console.error(`piwi report: the verdict is ${tone}`);

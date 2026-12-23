@@ -172,8 +172,9 @@ describe('runInit', () => {
   it('refuses an unknown or missing --desktop-app mode', async () => {
     scaffoldProject();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(await runInit(['--no-install', '--desktop-app', '--json'], EMPTY_ENV, root)).toBe(1);
-    expect(await runInit(['--no-install', '--desktop-app', 'always'], EMPTY_ENV, root)).toBe(1);
+    expect(await runInit(['--no-install', '--desktop-app', '--json'], EMPTY_ENV, root)).toBe(2);
+    expect(await runInit(['--no-install', '--desktop-app', 'always'], EMPTY_ENV, root)).toBe(2);
+    expect(await runInit(['--no-install', '--desktop-app=always'], EMPTY_ENV, root)).toBe(2);
     const config = fs.readFileSync(path.join(root, 'playwright.config.ts'), 'utf-8');
     expect(config).not.toContain('wrapConfig');
   });
@@ -183,6 +184,55 @@ describe('runInit', () => {
     await runInit(['--no-install', '--api-key', 'pd_secret'], EMPTY_ENV, root);
     expect(fs.readFileSync(path.join(root, '.env'), 'utf-8')).toContain('PIWI_API_KEY=pd_secret');
     expect(fs.readFileSync(path.join(root, '.gitignore'), 'utf-8')).toContain('.env');
+  });
+
+  describe('with a .env that holds a key', () => {
+    const env = () => fs.readFileSync(path.join(root, '.env'), 'utf-8');
+    const steps = (argv: string[], processEnv: NodeJS.ProcessEnv = EMPTY_ENV) => {
+      const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+      return runInit(['--no-install', '--json', ...argv], processEnv, root).then((code) => {
+        expect(code).toBe(0);
+        const plan = JSON.parse(String(log.mock.lastCall?.[0])) as {
+          steps: Array<{ file?: string; status: string; detail: string }>;
+        };
+        return plan.steps.find((step) => step.file === '.env');
+      });
+    };
+    const HELD = 'PIWI_DASHBOARD_URL=https://old.example\r\nPIWI_API_KEY=pd_old\r\n';
+
+    beforeEach(() => {
+      scaffoldProject();
+      write('.env', HELD);
+    });
+
+    it('replaces the key --api-key gives, and the URL --server-url gives', async () => {
+      expect(await steps(['--api-key', 'pd_new'])).toMatchObject({ status: 'updated' });
+      expect(env()).toBe('PIWI_DASHBOARD_URL=https://old.example\r\nPIWI_API_KEY=pd_new\r\n');
+      await steps(['--api-key', 'pd_newer', '--server-url', 'https://new.example']);
+      expect(env()).toBe('PIWI_DASHBOARD_URL=https://new.example\r\nPIWI_API_KEY=pd_newer\r\n');
+    });
+
+    it('takes the dashboard the .env names when nothing else names one', async () => {
+      await steps([]);
+      expect(fs.readFileSync(path.join(root, 'playwright.config.ts'), 'utf-8')).toContain("'https://old.example'");
+    });
+
+    it('never pairs the environment’s key with the URL of the file, and asks for a key for another URL', async () => {
+      const processEnv = { PIWI_API_KEY: 'pd_ci', PIWI_DASHBOARD_URL: 'https://ci.example' };
+      expect(await steps([], processEnv)).toMatchObject({ status: 'already' });
+      expect(await steps(['--server-url', 'https://new.example'])).toMatchObject({
+        status: 'manual',
+        detail: expect.stringContaining('--api-key'),
+      });
+      expect(env()).toBe(HELD);
+    });
+  });
+
+  it('refuses an unknown option, and a --cwd that is no folder', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await runInit(['--no-instal'], EMPTY_ENV, root)).toBe(2);
+    expect(await runInit(['--cwd', 'nowhere'], EMPTY_ENV, root)).toBe(2);
+    expect(error.mock.calls.flat().join('\n')).toMatch(/--cwd names .*nowhere, which is not a folder/);
   });
 
   it.skipIf(process.platform === 'win32')('creates the .env for its owner alone, and keeps the mode of one it finds', async () => {
@@ -200,6 +250,7 @@ describe('runInit', () => {
   it('refuses a dashboard URL that holds a user or a password, and writes nothing', async () => {
     scaffoldProject();
     const before = fs.readdirSync(root);
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     for (const url of [
       'https://user:s3cret@piwi.example.com/',
       'https://user@piwi.example.com',
@@ -207,13 +258,12 @@ describe('runInit', () => {
       'https:user:s3cret@piwi.example.com',
       'user@piwi.example.com:3000/path',
     ]) {
-      const refused = await runInit(['--no-install', '--server-url', url], EMPTY_ENV, root).catch((e: Error) => e);
-      expect((refused as Error).message).toMatch(/holds a user or a password/);
-      expect((refused as Error).message).not.toContain('s3cret');
+      error.mockClear();
+      expect(await runInit(['--no-install', '--server-url', url], EMPTY_ENV, root)).toBe(2);
+      expect(error.mock.calls.flat().join('\n')).toMatch(/holds a user or a password/);
+      expect(error.mock.calls.flat().join('\n')).not.toContain('s3cret');
     }
-    await expect(runInit(['--no-install'], { PIWI_DASHBOARD_URL: 'https://u:p@piwi.example.com' }, root)).rejects.toThrow(
-      /holds a user or a password/,
-    );
+    expect(await runInit(['--no-install'], { PIWI_DASHBOARD_URL: 'https://u:p@piwi.example.com' }, root)).toBe(2);
     expect(fs.readdirSync(root)).toEqual(before);
   });
 

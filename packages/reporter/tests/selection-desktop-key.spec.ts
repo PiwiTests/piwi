@@ -75,4 +75,26 @@ describe('resolveSelection with the desktop app key', () => {
       ['/api/projects/7/selections/smoke/resolve', 'pd_mine'],
     ]);
   });
+
+  it('asks the dashboard the command names, over the options', async () => {
+    const env = {
+      ...run(),
+      PIWI_DESKTOP_KEY: undefined,
+      PIWI_COMMAND_CONNECTION: JSON.stringify({ serverUrl: `http://127.0.0.1:${port}`, apiKey: null }),
+    };
+    await resolveSelection({ env, serverUrl: 'https://config.example', apiKey: 'pd_config', strict: true });
+    expect(seen.map((r) => r.key)).toEqual([undefined]);
+  });
+
+  it('does not ask again in a worker for a selection the run could not resolve', async () => {
+    const env: NodeJS.ProcessEnv = { ...run(), PIWI_DESKTOP_KEY: undefined, PIWI_DASHBOARD_URL: 'http://127.0.0.1:1' };
+    expect(await resolveSelection({ env })).toBeUndefined();
+    // What has the reporter run the whole suite in a shard.
+    expect(env.PIWI_SELECTION_UNREAD).toBe('smoke');
+    env.PIWI_DASHBOARD_URL = run().PIWI_DASHBOARD_URL;
+    expect(await resolveSelection({ env: { ...env, TEST_WORKER_INDEX: '0' } })).toBeUndefined();
+    expect(seen).toEqual([]);
+    expect((await resolveSelection({ env }))?.grep).toBe('smoke');
+    expect(env.PIWI_SELECTION_UNREAD).toBeUndefined();
+  });
 });

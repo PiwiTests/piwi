@@ -1,8 +1,8 @@
 // `withOptimizations`: the public levers, applied to a Playwright config.
-import { join } from 'node:path';
 import type { PlaywrightTestConfig, PlaywrightTestProject } from '@playwright/test';
-import { defaultCacheRoot, privateFolder } from './cache-folder';
-import { enableCompileCache } from './compile-cache';
+import { cacheFolder, cachesOff, evictOldCaches } from './cache-folder';
+import { enableCompileCache, takesCompileCache } from './compile-cache';
+import { turboOff } from './startup-env';
 import type { BlockRule } from './types';
 
 type TraceMode = 'off' | 'on' | 'retain-on-failure' | 'on-first-retry' | 'on-all-retries' | 'retain-on-first-failure';
@@ -13,8 +13,8 @@ type Matcher = string | RegExp | Array<string | RegExp>;
  * - `safe`: nothing a test observes changes. Traces and video for failures or retries only, and failure screenshots.
  * - `fast`: `safe`, plus changes to what the page does: reduced motion and instant animations, and one browser context
  *   per worker, reset between tests.
- * - `max`: `fast`, plus the hooks into Playwright's internals, but `keepStaticCache` and `skipStabilityWait`, which a
- *   project turns on itself.
+ * - `max`: `fast`, plus the hooks into Playwright's internals, but `failFast`, `keepStaticCache` and
+ *   `skipStabilityWait`, which can change a test's result: a project turns them on itself.
  */
 export type Preset = 'safe' | 'fast' | 'max';
 
@@ -38,15 +38,15 @@ export interface Optimizations {
   /**
    * Node's compile cache for the test workers, which shortens their start: `true` caches in the `compile` folder of
    * the cache folder (`node_modules/.cache/piwi-turbo`, else a folder of this user's in the temporary folder, or
-   * `PIWI_TURBO_CACHE_DIR`), and not at all when other users can write to it. The processes the runner
+   * `PIWI_TURBO_CACHE_DIR`), and not at all, with a notice, when other users can write to it. The processes the runner
    * starts (the web server, global setup) use it too. The runner has loaded Playwright before the config:
    * `NODE_COMPILE_CACHE` set in the environment caches its start too. Skipped when `NODE_V8_COVERAGE` or a compile cache
-   * is already set.
+   * is already set, and with `PIWI_TURBO_CACHE=0`.
    */
   compileCache?: boolean | string;
   /**
    * With retries, records video on the first retry instead of `retain-on-failure`, which records every test to keep the
-   * failed ones.
+   * failed ones. A project that sets `retries: 0` keeps `retain-on-failure`.
    */
   videoOnRetry?: boolean;
   /** Emulates `prefers-reduced-motion: reduce`. Changes what the app does when it honors the preference. */
@@ -54,8 +54,8 @@ export interface Optimizations {
   /** Requests every test aborts, typically third-party scripts. Needs `test` from `@piwitests/turbo/test`. */
   blockRequests?: BlockRule[];
   /**
-   * Screenshots of a test's pages when it fails, and none when it passes, in place of `screenshot: 'only-on-failure'`,
-   * which captures every test's pages and keeps the failed ones. Needs `test` from `@piwitests/turbo/test`.
+   * Playwright's screenshots of a failed test (`screenshot: 'only-on-failure'`, which it turns on), without those
+   * Playwright takes as a passing test ends, to delete them. Needs `test` from `@piwitests/turbo/test`.
    */
   failureScreenshots?: boolean;
   /**
@@ -75,9 +75,10 @@ export interface Optimizations {
     /** The backoff of Playwright's retry loop in milliseconds, e.g. `[10, 20, 40, 50]`. Stock: `[20, 50, 100, 100, 500]`. */
     retryIntervals?: number[];
     /**
-     * A failing web-first assertion ends as soon as nothing can change the page before its timeout: no request, timer,
-     * animation frame, interval, socket, worker, running animation or playing media. A test that changes the page from
-     * its own Node code while an assertion waits must leave it off.
+     * A failing web-first assertion ends once nothing can change the page before its timeout: for half a second,
+     * nothing happened in it, and no request, timer, animation frame, interval, message, socket, worker, running
+     * animation or playing media is left. A test that changes the page from its own Node code while an assertion waits
+     * must leave it off. Not part of the `max` preset.
      */
     failFast?: boolean;
     /**
@@ -170,24 +171,14 @@ function applySignIn(config: AnyConfig, signIn: NonNullable<Optimizations['signI
     ...projects.map((item) => ({
       ...item,
       dependencies: [...new Set([...(item.dependencies ?? []), project])],
-      testIgnore: item.testIgnore ?? setup,
+      // A project's own testIgnore stands in for the config's, so what either ignores stays ignored.
+      testIgnore: [item.testIgnore ?? config.testIgnore ?? [], setup].flat(),
       use: { storageState, ...item.use },
     })),
   ];
 }
 
 const EXPERIMENTAL_RETRY_INTERVALS = [10, 20, 40, 50];
-
-/** The `compile` folder of the cache folder, or null when other users can write to it or it has no name. */
-function defaultCompileCache(): string | null {
-  try {
-    const root = defaultCacheRoot();
-    const folder = join(root, 'compile');
-    return privateFolder(root) && privateFolder(folder) ? folder : null;
-  } catch {
-    return null;
-  }
-}
 
 function defined<T extends object>(options: T): Partial<T> {
   return Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as Partial<T>;
@@ -197,6 +188,11 @@ function modeOf(setting: unknown): string | undefined {
   return typeof setting === 'object' && setting !== null
     ? (setting as { mode?: string }).mode
     : (setting as string | undefined);
+}
+
+/** A `trace`, `video` or `screenshot` setting with another mode, keeping the options it has. */
+function withMode(setting: unknown, mode: string): unknown {
+  return typeof setting === 'object' && setting !== null ? { ...setting, mode } : mode;
 }
 
 /**
@@ -219,7 +215,6 @@ export function presetOptions(preset: Preset, config: AnyConfig): Optimizations 
       experimental: {
         fastScreenshots: true,
         retryIntervals: EXPERIMENTAL_RETRY_INTERVALS,
-        failFast: true,
         fastReset: true,
         fastStackTraces: true,
         screenshotMatches: true,
@@ -232,8 +227,12 @@ export function presetOptions(preset: Preset, config: AnyConfig): Optimizations 
   throw new Error(`@piwitests/turbo: unknown preset "${String(preset)}"; use safe, fast or max`);
 }
 
-/** Returns `config` with the given optimizations applied. Every one is off unless named, or part of the preset. */
-export function withOptimizations<T extends AnyConfig>(config: T, given: Optimizations = {}): T {
+/**
+ * Returns `config` with the given optimizations applied. Every one is off unless named, or part of the preset. With
+ * `PIWI_TURBO=0`, only `signIn` is applied: the tests need the session it saves.
+ */
+export function withOptimizations<T extends AnyConfig>(config: T, named: Optimizations = {}): T {
+  const given: Optimizations = turboOff() ? { signIn: named.signIn } : named;
   const preset = given.preset ? presetOptions(given.preset, config) : {};
   // An option left undefined keeps the preset's value: only the options given a value win over it.
   const options: Optimizations = {
@@ -244,26 +243,44 @@ export function withOptimizations<T extends AnyConfig>(config: T, given: Optimiz
   const result: AnyConfig = { ...config, use: { ...config.use } };
   const use = result.use as Record<string, unknown> & { contextOptions?: Record<string, unknown> };
   if (config.projects) result.projects = config.projects.map((project) => ({ ...project }));
-  if (options.trace)
-    use.trace = typeof use.trace === 'object' && use.trace ? { ...use.trace, mode: options.trace } : options.trace;
+  if (options.trace) use.trace = withMode(use.trace, options.trace);
   if (options.lightTraces) {
     const current = use.trace as TraceMode | { mode: TraceMode } | undefined;
     const mode = typeof current === 'object' ? current.mode : (current ?? 'off');
     const snapshots = options.lightTraces === 'actions' ? false : { dom: true, aria: false, screen: false };
     use.trace = { ...(typeof current === 'object' ? current : {}), mode, snapshots, screenshots: false };
   }
-  if (options.videoOnRetry && result.retries && modeOf(use.video) === 'retain-on-failure') {
-    use.video =
-      typeof use.video === 'object' && use.video ? { ...use.video, mode: 'on-first-retry' } : 'on-first-retry';
+  // A project that never retries has no first retry to record: it keeps the traces and the video of its failures.
+  const { video } = use;
+  const videoOnRetry = options.videoOnRetry && result.retries && modeOf(video) === 'retain-on-failure';
+  if (videoOnRetry) use.video = withMode(video, 'on-first-retry');
+  for (const project of result.retries ? (result.projects ?? []) : []) {
+    if (project.retries !== 0) continue;
+    const kept: Record<string, unknown> = videoOnRetry ? { video } : {};
+    if (!given.trace && options.trace === 'on-first-retry') kept.trace = withMode(use.trace, 'retain-on-failure');
+    project.use = { ...kept, ...project.use };
   }
-  if (options.reducedMotion) use.contextOptions = { ...use.contextOptions, reducedMotion: 'reduce' };
+  if (options.reducedMotion) {
+    // A project's contextOptions stand in for the config's. A config or project that sets the preference keeps it, and
+    // the config's holds in its projects.
+    const preference: { reducedMotion?: 'reduce' | 'no-preference' | null } = {
+      reducedMotion: 'reduce',
+      ...config.use?.contextOptions,
+    };
+    use.contextOptions = { ...preference };
+    const { reducedMotion } = preference;
+    for (const project of result.projects ?? []) {
+      const own = project.use?.contextOptions;
+      if (own) project.use = { ...project.use, contextOptions: { reducedMotion, ...own } };
+    }
+  }
   if (options.blockRequests?.length) use.blockRequests = options.blockRequests;
   if (options.instantAnimations) use.instantAnimations = true;
   if (options.reuseContext) use.reuseContextWithReset = true;
-  // turbo's `test` captures in place of Playwright, unless the config asks for every test's screenshots.
-  const screenshot = modeOf(use.screenshot);
-  if (options.failureScreenshots && screenshot !== 'on' && screenshot !== 'on-first-failure')
-    use.failureScreenshots = true;
+  if (options.failureScreenshots) {
+    if ((modeOf(use.screenshot) ?? 'off') === 'off') use.screenshot = withMode(use.screenshot, 'only-on-failure');
+    if (modeOf(use.screenshot) === 'only-on-failure') use.failureScreenshots = true;
+  }
   if (options.signIn) applySignIn(result, options.signIn);
   const experimental = options.experimental ?? {};
   if (experimental.fastScreenshots) use.fastScreenshots = true;
@@ -277,7 +294,12 @@ export function withOptimizations<T extends AnyConfig>(config: T, given: Optimiz
   if (experimental.earlyInjection) use.earlyInjection = true;
   if (experimental.fastTraces) use.fastTraces = true;
   if (experimental.fastActions) use.fastActions = true;
-  const compileCache = options.compileCache === true ? defaultCompileCache() : options.compileCache;
-  if (compileCache) enableCompileCache(compileCache);
+  if (options.compileCache && takesCompileCache() && !cachesOff()) {
+    const folder = options.compileCache === true ? cacheFolder('compile') : options.compileCache;
+    if (folder) enableCompileCache(folder);
+  }
+  // Checked here so that a run says once that it has no caches, not once for each worker.
+  if (experimental.screenshotMatches) cacheFolder('screenshot-matches');
+  if (options.compileCache || experimental.screenshotMatches) evictOldCaches();
   return result as T;
 }

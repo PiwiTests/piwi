@@ -34,9 +34,16 @@ import {
 import { buildLiteralEdit } from '@piwitests/core/locator-edit';
 import type { LocatorIndex } from '@piwitests/core/locator-index';
 import { diffImpactInput } from '@piwitests/core/suspect-lines';
-import { readBaseRef } from '../internal/support/base-ref.js';
+import { ensureBase, readBaseRef } from '../internal/support/base-ref.js';
+import {
+  NO_DASHBOARD,
+  PROJECT_OPTIONS,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+} from '../internal/support/cli-args.js';
 import { isInsideFolder } from '../internal/support/inside-folder.js';
-import { findPlaywrightRoot, resolveCliConnection } from '../internal/support/connection.js';
+import { findPlaywrightRoot, flagsEnv, resolveCliConnection } from '../internal/support/connection.js';
 import {
   fetchCodeIndex,
   fetchImpact,
@@ -44,6 +51,7 @@ import {
   resolveProjectId,
   type ImpactResolution,
 } from '../internal/support/selection-client.js';
+import { keep, readKept } from '../internal/support/piwi-folder.js';
 import { spawnPlaywrightForRun } from './select.js';
 import { originEnv } from '../internal/config/env.js';
 import { printJson } from '../internal/support/terminal.js';
@@ -62,7 +70,8 @@ Usage:
   npx @piwitests/reporter preflight [options] [-- <playwright args>]
 
 Diff:
-  --base <ref>          Diff the working tree against this ref (default HEAD: uncommitted changes)
+  --base <ref>          Diff the working tree against this ref (default HEAD: uncommitted changes),
+                        fetched from its remote when the clone lacks it
   --branch <name>       Compare with this branch's locator index (default: the project's default branch)
   --test-root <dir>     Where call sites resolve (default: the directory of the nearest playwright.config)
   --locale <code>       Translation files of this locale resolve keys first (default en)
@@ -94,61 +103,28 @@ export interface PreflightArgs {
   run: boolean;
   strict: boolean;
   json: boolean;
-  serverUrl: string | undefined;
-  apiKey: string | undefined;
-  project: string | undefined;
-  pkgRunner: string;
+  serverUrl?: string;
+  apiKey?: string;
+  project?: string;
   extra: string[];
 }
 
-const VALUE_FLAGS = new Set([
-  '--base',
-  '--branch',
-  '--test-root',
-  '--locale',
-  '--server-url',
-  '--api-key',
-  '--project',
-]);
-
-function readOption(argv: string[], name: string): string | undefined {
-  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value !== undefined && !value.startsWith('--') ? value : undefined;
-}
+const VALUE_OPTIONS = [...PROJECT_OPTIONS, '--base', '--branch', '--test-root', '--locale'];
+const FLAGS = ['--fix', '--run', '--strict', '--json'];
 
 export function parsePreflightArgs(argv: string[]): PreflightArgs {
-  const dashIndex = argv.indexOf('--');
-  const own = dashIndex === -1 ? argv : argv.slice(0, dashIndex);
-  for (let i = 0; i < own.length; i++) {
-    const tok = own[i]!;
-    const name = tok.split('=')[0]!;
-    if (VALUE_FLAGS.has(name)) {
-      if (!tok.includes('=')) {
-        if (own[i + 1] === undefined || own[i + 1]!.startsWith('--')) throw new Error(`${name} needs a value`);
-        i++;
-      }
-      continue;
-    }
-    if (!['--fix', '--run', '--strict', '--json'].includes(tok)) throw new Error(`unknown argument "${tok}"`);
-  }
+  const args = readCliArgs(argv, { values: VALUE_OPTIONS, flags: FLAGS, playwrightArgs: true });
   return {
-    base: readBaseRef(readOption(own, '--base') ?? 'HEAD'),
-    branch: readOption(own, '--branch') ?? null,
-    testRoot: readOption(own, '--test-root') ?? null,
-    locale: readOption(own, '--locale') ?? 'en',
-    fix: own.includes('--fix'),
-    run: own.includes('--run'),
-    strict: own.includes('--strict'),
-    json: own.includes('--json'),
-    serverUrl: readOption(own, '--server-url'),
-    apiKey: readOption(own, '--api-key'),
-    project: readOption(own, '--project'),
-    pkgRunner: 'npx',
-    extra: dashIndex === -1 ? [] : argv.slice(dashIndex + 1),
+    base: readBaseRef(args.value('--base') ?? 'HEAD'),
+    branch: args.value('--branch') ?? null,
+    testRoot: args.value('--test-root') ?? null,
+    locale: args.value('--locale') ?? 'en',
+    fix: args.has('--fix'),
+    run: args.has('--run'),
+    strict: args.has('--strict'),
+    json: args.has('--json'),
+    ...connectionFlags(args),
+    extra: args.extra,
   };
 }
 
@@ -172,16 +148,6 @@ function tryGit(cwd: string, args: string[]): string | undefined {
 }
 
 const TEST_FILE = /(?:^|\/)[^/]+\.(?:spec|test)\.[cm]?[jt]sx?$/;
-
-/** The connection from flags, the environment, the workspace `.env`, then the desktop app. */
-function resolveConnection(args: PreflightArgs, env: NodeJS.ProcessEnv, dirs: string[]): PiwiConnection | null {
-  return resolveCliConnection(
-    { serverUrl: args.serverUrl, apiKey: args.apiKey, project: args.project },
-    env,
-    dirs,
-    'piwi preflight',
-  );
-}
 
 /**
  * Translation values by key, for templates whose key changed. Files of the
@@ -230,7 +196,7 @@ function readText(file: string): string | undefined {
 
 // ── The index and its cache ──────────────────────────────────────────────────
 
-const CACHE_FILE = path.join('.piwi', 'locator-index.json');
+const CACHE_FILE = 'locator-index.json';
 
 interface CachedIndex {
   savedAt: string;
@@ -239,32 +205,6 @@ interface CachedIndex {
 
 function cacheKey(connection: PiwiConnection, branch: string | null): string {
   return `${connection.serverUrl}|${connection.project}|${branch ?? ''}`;
-}
-
-function readCache(root: string, key: string): CachedIndex | null {
-  try {
-    const store = JSON.parse(fs.readFileSync(path.join(root, CACHE_FILE), 'utf-8')) as Record<string, CachedIndex>;
-    return store[key] ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function writeCache(root: string, key: string, index: LocatorIndex): void {
-  const file = path.join(root, CACHE_FILE);
-  try {
-    let store: Record<string, CachedIndex> = {};
-    try {
-      store = JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, CachedIndex>;
-    } catch {
-      // No cache yet.
-    }
-    store[key] = { savedAt: new Date().toISOString(), index };
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify(store));
-  } catch {
-    // A cache write failure never fails the command.
-  }
 }
 
 /**
@@ -499,7 +439,7 @@ export async function runPreflight(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
 ): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -519,8 +459,10 @@ export async function runPreflight(
   }
   const testRoot = path.resolve(cwd, args.testRoot ?? findPlaywrightRoot(cwd, repoRoot) ?? cwd);
 
+  let base: string;
   let files: DiffFile[];
   try {
+    base = ensureBase(args.base, repoRoot);
     files = parseUnifiedDiff(
       git(repoRoot, [
         'diff',
@@ -530,7 +472,7 @@ export async function runPreflight(
         '--no-ext-diff',
         '--src-prefix=a/',
         '--dst-prefix=b/',
-        args.base,
+        base,
         '--',
       ]),
     );
@@ -539,9 +481,10 @@ export async function runPreflight(
     return EXIT_ERROR;
   }
 
-  const connection = resolveConnection(args, env, [...new Set([testRoot, cwd, repoRoot])]);
+  const folders = [...new Set([testRoot, cwd, repoRoot])];
+  const connection = resolveCliConnection(args, env, folders, 'piwi preflight');
   if (!connection) {
-    console.error('piwi preflight: no dashboard URL — pass --server-url, set PIWI_DASHBOARD_URL, or run piwi init');
+    console.error(`piwi preflight: ${NO_DASHBOARD}`);
     return EXIT_ERROR;
   }
 
@@ -551,18 +494,17 @@ export async function runPreflight(
   let fromCache: string | null = null;
   let projectId: number | null = null;
   try {
-    projectId = await resolveProjectId({ ...connection, key: '' });
+    projectId = await resolveProjectId(connection, connection.project);
     index = await fetchLocatorIndex(connection, projectId, args.branch);
-    writeCache(testRoot, key, index);
+    const kept: CachedIndex = { savedAt: new Date().toISOString(), index };
+    keep(testRoot, CACHE_FILE, key, kept);
   } catch (e) {
-    const cached = readCache(testRoot, key);
+    const cached = readKept<CachedIndex>(testRoot, CACHE_FILE, key);
     if (!cached) {
       console.error(`piwi preflight: ${(e as Error).message}, and there is no cached index`);
       return EXIT_ERROR;
     }
-    console.error(
-      `piwi preflight: dashboard unreachable, using the index cached ${cached.savedAt} — ${(e as Error).message}`,
-    );
+    console.error(`piwi preflight: ${(e as Error).message}, using the index cached ${cached.savedAt}`);
     index = cached.index;
     fromCache = cached.savedAt;
   }
@@ -570,9 +512,9 @@ export async function runPreflight(
   const anchors = extractDiffAnchors(files, {
     testIdAttributes: index.testIdAttributes ?? undefined,
     isTestFile: (file) => TEST_FILE.test(file),
-    translations: translationLookup(repoRoot, args.base, args.locale),
+    translations: translationLookup(repoRoot, base, args.locale),
     readFile: (file, side) =>
-      side === 'new' ? readText(path.join(repoRoot, file)) : tryGit(repoRoot, ['show', `${args.base}:${file}`]),
+      side === 'new' ? readText(path.join(repoRoot, file)) : tryGit(repoRoot, ['show', `${base}:${file}`]),
   });
   const found = predictLocatorBreaks(anchors, index, { reach: await loadReach(connection, projectId, args.branch) });
   const replacementsOf = new Map<PreflightBreak, Array<[string, string]>>();
@@ -597,8 +539,9 @@ export async function runPreflight(
   if (projectId !== null && (changed.length || (args.run && breakSpecs.length))) {
     try {
       impact = await fetchImpact(
-        { ...connection, key: 'impact', format: 'args', pkgRunner: args.pkgRunner },
+        connection,
         projectId,
+        { format: 'args' },
         args.run ? [...new Set([...changed, ...breakSpecs])] : changed,
         changes,
       );
@@ -646,8 +589,9 @@ export async function runPreflight(
       console.error('piwi preflight: no test reaches this change — nothing to run');
       return code;
     }
-    const runCode = await spawnPlaywrightForRun(args.pkgRunner, [...runArgs, ...args.extra], {
+    const runCode = await spawnPlaywrightForRun('npx', [...runArgs, ...args.extra], {
       ...env,
+      ...flagsEnv(args, connection),
       ...originEnv('preflight'),
     });
     if (runCode !== 0) code = EXIT_BREAKS;

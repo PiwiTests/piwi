@@ -19,10 +19,12 @@ dependency graph:
 npx @piwitests/reporter run impact --base origin/main
 ```
 
+In a checkout of one commit, as a CI job starts from, the command fetches the base on its own.
+
 It fails safe, widening to the full suite with a warning, when a changed file maps to no test (a stylesheet too,
 unless [CSS coverage](/features/css-coverage) maps it) or only through source frames, which miss passing tests. A
 docs-only change runs nothing. `piwi select impact` prints the Playwright arguments instead of running them, for a job
-that passes them to `playwright test`: nothing when the run widens, and `--pass-with-no-tests --grep-invert .` when no
+that [passes them to `playwright test`](/reference/cli#select-run): nothing when the run widens, and `--pass-with-no-tests --grep-invert .` when no
 test is impacted, under which Playwright runs none and passes.
 [`piwi preflight --run`](/features/preflight) runs the same tests along with those of the locators the change breaks.
 

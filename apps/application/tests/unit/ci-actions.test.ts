@@ -355,6 +355,23 @@ describe('ciActionsProblem', () => {
       '"Lone" needs a name and a complete target.',
     );
     expect(ciActionsProblem({ enabled: true, github: {} })).toBeNull();
+    const custom = (template: string) => ({
+      actions: [
+        {
+          id: 'c',
+          name: 'Custom',
+          target: {
+            type: 'ci-server',
+            preset: 'custom',
+            custom: { request: { method: 'POST', path: 'run', body: { type: 'json', template } } },
+          },
+        },
+      ],
+    });
+    expect(ciActionsProblem(custom('{{args}}'))).toBeNull();
+    expect(ciActionsProblem(custom('{{arg}}'))).toBe(
+      '"Custom": The CI server request names an unknown placeholder {{arg}}',
+    );
     expect(ciActionsProblem({ actions: [github(), gitlab()] })).toBeNull();
   });
 
@@ -387,6 +404,25 @@ describe('ciActionsProblem', () => {
     expect(ciActionsProblem({ actions: [github({ name: 'n'.repeat(81) })] })).toContain('80');
     expect(ciActionsProblem({ actions: [github({ name: 'n'.repeat(80) })] })).toBeNull();
     expect(ciActionsProblem({ actions: [github({ environment: 'e'.repeat(81) })] })).toContain('80');
+  });
+
+  test('refuses inputs on a custom request, which would send none', () => {
+    const custom = (inputs: unknown) => ({
+      id: 'custom',
+      name: 'Custom',
+      target: {
+        type: 'ci-server',
+        preset: 'custom',
+        fields: {},
+        custom: { auth: 'none', request: { method: 'POST', path: 'run', body: { type: 'json', template: '{}' } } },
+      },
+      inputs,
+      accepts: ['tests'],
+    });
+    expect(ciActionsProblem({ actions: [custom([])] })).toBeNull();
+    expect(ciActionsProblem({ actions: [custom([{ name: 'TARGET_ENV', kind: 'fixed', value: 'qa' }])] })).toBe(
+      '"Custom": A Custom request sends no inputs: write them in its body or query.',
+    );
   });
 
   test('refuses an input name the CI cannot take', () => {

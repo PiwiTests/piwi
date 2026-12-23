@@ -1,9 +1,9 @@
-import { chmodSync, mkdtempSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { PlaywrightTestConfig } from '@playwright/test';
-import { withOptimizations } from '../src/config';
+import { withOptimizations, type Optimizations } from '../src/config';
 
 describe('withOptimizations', () => {
   test('leaves a config alone without options', () => {
@@ -21,6 +21,58 @@ describe('withOptimizations', () => {
     expect(result.use?.trace).toBe('retain-on-failure');
     expect(result.use?.contextOptions).toEqual({ locale: 'fr-FR', reducedMotion: 'reduce' });
     expect((result.use as Record<string, unknown>).blockRequests).toEqual(['**/analytics.js']);
+  });
+
+  test("sets reduced motion under a project's own contextOptions, unless it has a preference", () => {
+    const { use, projects } = withOptimizations<PlaywrightTestConfig>(
+      {
+        projects: [
+          { name: 'french', use: { contextOptions: { locale: 'fr-FR' } } },
+          { name: 'animations', use: { contextOptions: { reducedMotion: 'no-preference' } } },
+          { name: 'plain', use: { locale: 'de-DE' } },
+        ],
+      },
+      { reducedMotion: true },
+    );
+    expect(use?.contextOptions).toEqual({ reducedMotion: 'reduce' });
+    expect(projects!.map((project) => project.use?.contextOptions)).toEqual([
+      { locale: 'fr-FR', reducedMotion: 'reduce' },
+      { reducedMotion: 'no-preference' },
+      undefined,
+    ]);
+  });
+
+  test("keeps the config's preference in a project with contextOptions of its own", () => {
+    const { use, projects } = withOptimizations<PlaywrightTestConfig>(
+      {
+        use: { contextOptions: { reducedMotion: 'no-preference' } },
+        projects: [
+          { name: 'french', use: { contextOptions: { locale: 'fr-FR' } } },
+          { name: 'still', use: { contextOptions: { reducedMotion: 'reduce' } } },
+        ],
+      },
+      { preset: 'fast' },
+    );
+    expect(use?.contextOptions).toEqual({ reducedMotion: 'no-preference' });
+    expect(projects!.map((project) => project.use?.contextOptions)).toEqual([
+      { locale: 'fr-FR', reducedMotion: 'no-preference' },
+      { reducedMotion: 'reduce' },
+    ]);
+  });
+
+  test('keeps the setup files out of a project that ignores files of its own', () => {
+    const result = withOptimizations<PlaywrightTestConfig>(
+      {
+        testIgnore: '**/drafts/**',
+        projects: [{ name: 'plain' }, { name: 'own', testIgnore: ['**/slow/**', /visual/] }],
+      },
+      { signIn: { storageState: 'state.json', setup: '**/*.login.ts' } },
+    );
+    expect(result.projects!.map((project) => project.testIgnore)).toEqual([
+      undefined,
+      ['**/drafts/**', '**/*.login.ts'],
+      ['**/slow/**', /visual/, '**/*.login.ts'],
+    ]);
   });
 
   test('adds a setup project every project depends on', () => {
@@ -105,6 +157,27 @@ describe('presets', () => {
     expect(result.use?.trace).toBe('on-first-retry');
   });
 
+  test('safe keeps the traces and video of the failures of a project that never retries', () => {
+    const result = withOptimizations<PlaywrightTestConfig>(
+      {
+        retries: 2,
+        use: { trace: { mode: 'on', sources: false }, video: 'retain-on-failure' },
+        projects: [
+          { name: 'retries' },
+          { name: 'never', retries: 0 },
+          { name: 'own', retries: 0, use: { trace: 'off' } },
+        ],
+      },
+      { preset: 'safe' },
+    );
+    expect(result.use).toMatchObject({ trace: { mode: 'on-first-retry', sources: false }, video: 'on-first-retry' });
+    expect(result.projects!.map((project) => project.use)).toEqual([
+      undefined,
+      { trace: { mode: 'retain-on-failure', sources: false }, video: 'retain-on-failure' },
+      { trace: 'off', video: 'retain-on-failure' },
+    ]);
+  });
+
   test('fast adds reduced motion, instant animations and context reuse', () => {
     const result = withOptimizations<PlaywrightTestConfig>({}, { preset: 'fast' });
     expect(result.use).toMatchObject({
@@ -115,12 +188,11 @@ describe('presets', () => {
     expect(result.use).not.toHaveProperty('retryIntervals');
   });
 
-  test('max adds every hook but keepStaticCache and skipStabilityWait', () => {
+  test("max adds every hook but those that can change a test's result", () => {
     const result = withOptimizations<PlaywrightTestConfig>({}, { preset: 'max' });
     expect(result.use).toMatchObject({
       fastScreenshots: true,
       retryIntervals: [10, 20, 40, 50],
-      failFast: true,
       fastReset: true,
       fastStackTraces: true,
       screenshotMatches: true,
@@ -129,24 +201,12 @@ describe('presets', () => {
       fastActions: true,
       instantAnimations: true,
     });
-    expect(result.use).not.toHaveProperty('keepStaticCache');
-    expect(result.use).not.toHaveProperty('skipStabilityWait');
+    for (const own of ['failFast', 'keepStaticCache', 'skipStabilityWait']) expect(result.use).not.toHaveProperty(own);
   });
 
-  test('skipStabilityWait joins max when named', () => {
-    const result = withOptimizations<PlaywrightTestConfig>(
-      {},
-      { preset: 'max', experimental: { skipStabilityWait: true } },
-    );
-    expect(result.use).toMatchObject({ skipStabilityWait: true, fastActions: true });
-  });
-
-  test('keepStaticCache joins max when named', () => {
-    const result = withOptimizations<PlaywrightTestConfig>(
-      {},
-      { preset: 'max', experimental: { keepStaticCache: true } },
-    );
-    expect(result.use).toMatchObject({ keepStaticCache: true, fastReset: true });
+  test.each(['failFast', 'keepStaticCache', 'skipStabilityWait'])('%s joins max when named', (name) => {
+    const result = withOptimizations<PlaywrightTestConfig>({}, { preset: 'max', experimental: { [name]: true } });
+    expect(result.use).toMatchObject({ [name]: true, fastActions: true });
   });
 
   test('turns reuse off when asked, whatever the preset', () => {
@@ -171,13 +231,13 @@ describe('presets', () => {
   test('keeps the preset where an option is left undefined', () => {
     const result = withOptimizations<PlaywrightTestConfig>(
       { use: { trace: 'on' } },
-      { preset: 'max', trace: undefined, instantAnimations: undefined, experimental: { failFast: undefined } },
+      { preset: 'max', trace: undefined, instantAnimations: undefined, experimental: { fastActions: undefined } },
     );
     expect(result.use).toMatchObject({
       trace: 'retain-on-failure',
       instantAnimations: true,
       fastScreenshots: true,
-      failFast: true,
+      fastActions: true,
     });
   });
 
@@ -188,6 +248,17 @@ describe('presets', () => {
     );
     expect(result.use?.screenshot).toEqual({ mode: 'on', fullPage: true });
     expect(result.use).not.toHaveProperty('failureScreenshots');
+  });
+
+  test('turns the screenshots of failed tests on when failureScreenshots is named', () => {
+    const result = withOptimizations<PlaywrightTestConfig>(
+      { use: { screenshot: { mode: 'off', fullPage: true } } },
+      { failureScreenshots: true },
+    );
+    expect(result.use).toMatchObject({
+      screenshot: { mode: 'only-on-failure', fullPage: true },
+      failureScreenshots: true,
+    });
   });
 
   test('records video in object form on the first retry, with its options', () => {
@@ -287,7 +358,34 @@ describe('compileCache', () => {
     vi.stubEnv('NODE_DISABLE_COMPILE_CACHE', undefined);
     vi.stubEnv('NODE_COMPILE_CACHE', undefined);
     vi.stubEnv('NODE_V8_COVERAGE', join(tmpdir(), 'coverage'));
+    const root = mkdtempSync(join(tmpdir(), 'piwi-turbo-root-'));
+    vi.stubEnv('PIWI_TURBO_CACHE_DIR', root);
     withOptimizations({}, { compileCache: true });
     expect(process.env.NODE_COMPILE_CACHE).toBeUndefined();
+    expect(existsSync(join(root, 'compile'))).toBe(false);
   });
+
+  test('stays off with PIWI_TURBO_CACHE=0, in the cache folder or in a folder given', () => {
+    vi.stubEnv('NODE_DISABLE_COMPILE_CACHE', undefined);
+    vi.stubEnv('NODE_V8_COVERAGE', undefined);
+    vi.stubEnv('NODE_COMPILE_CACHE', undefined);
+    vi.stubEnv('PIWI_TURBO_CACHE', '0');
+    withOptimizations({}, { compileCache: true });
+    withOptimizations({}, { compileCache: join(tmpdir(), 'given') });
+    expect(process.env.NODE_COMPILE_CACHE).toBeUndefined();
+  });
+});
+
+test('leaves the config as it is with PIWI_TURBO=0, but for the sign-in its tests need', () => {
+  vi.stubEnv('PIWI_TURBO', '0');
+  try {
+    const config: PlaywrightTestConfig = { retries: 1, use: { trace: 'on' }, projects: [{ name: 'a' }] };
+    const signIn = { setup: 'auth.setup.ts', storageState: 'state.json' };
+    const named: Optimizations = { preset: 'max', blockRequests: ['**/ads/**'], signIn };
+    expect(withOptimizations(config, { ...named, signIn: undefined })).toEqual(config);
+    expect(withOptimizations(config, named)).toEqual(withOptimizations(config, { signIn }));
+    expect(withOptimizations(config, named).projects).toHaveLength(2);
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

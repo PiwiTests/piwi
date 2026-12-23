@@ -176,7 +176,9 @@ describe('piwi flake on a test that fails when /api/slow is slow', () => {
 
     const planRequest = dashboard.requests.find((r) => r.url.startsWith('/api/test-cases/42/flake-plan'))!;
     expect(planRequest.url).toMatch(/record=true/);
-    const post = dashboard.requests.find((r) => r.method === 'POST')!;
+    const post = dashboard.requests.find((r) => r.url.endsWith('/flake-lab/results'))!;
+    // The runs of the arms go where the command's own --server-url says.
+    expect(dashboard.requests.some((r) => r.url.startsWith('/api/test-runs/'))).toBe(true);
     const body = JSON.parse(post.body);
     expect(body.experimentId).toBe('1');
     expect(body.arms).toEqual([

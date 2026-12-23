@@ -6,6 +6,7 @@ import { requireAuth } from '../../utils/auth';
 import { setAppSetting, deleteAppSetting } from '../../utils/app-settings';
 import { getAutoHealSettings } from '../../utils/heal/settings';
 import { AUTO_HEAL_KEY, DEFAULT_AUTO_HEAL, resolveAutoHealSettings, type AutoHealSettings } from '#shared/auto-heal';
+import { publicSiteUrl } from '#shared/site-url';
 
 defineRouteMeta({
   openAPI: {
@@ -38,6 +39,6 @@ export default eventHandler(async (event) => {
   return {
     settings,
     defaults: DEFAULT_AUTO_HEAL,
-    siteUrlConfigured: Boolean(process.env.PIWI_SITE_URL?.trim()),
+    siteUrlConfigured: publicSiteUrl() !== null,
   };
 });

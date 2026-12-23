@@ -8,6 +8,7 @@ export default defineConfig({
   testDir: '.',
   outputDir: process.env.CLI_PROJECT_OUTPUT,
   reporter: 'line',
+  globalTeardown: process.env.CLI_PROJECT_TEARDOWN ? './teardown.ts' : undefined,
   projects: [
     { name: 'setup', testMatch: 'setup.check.ts' },
     { name: 'main', testMatch: 'main.check.ts', dependencies: ['setup'] },

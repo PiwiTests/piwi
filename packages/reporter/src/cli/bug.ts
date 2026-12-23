@@ -10,24 +10,23 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { originEnv } from '../internal/config/env.js';
-import { failureDetail } from '../internal/transport/http-client.js';
 import {
-  cliFetch,
-  connectionFolders,
-  failedAnswerText,
-  gitRoot,
-  resolveCliConnection,
-} from '../internal/support/connection.js';
+  CONNECTION_OPTIONS,
+  NO_DASHBOARD,
+  connectionFlags,
+  readCliArgs,
+  wantsHelp,
+} from '../internal/support/cli-args.js';
+import { connectionFolders, flagsEnv, gitRoot, resolveCliConnection } from '../internal/support/connection.js';
+import { DashboardError, dashboardJson } from '../internal/support/dashboard-request.js';
+import { escapeRegex } from '../internal/support/escape-regex.js';
 import { isInsideFolder } from '../internal/support/inside-folder.js';
 import { writeData } from '../internal/support/terminal.js';
-import { resolvePlaywrightCli, spawnPlaywright } from '../internal/support/playwright-spawn.js';
+import { resolvePlaywrightCli, spawnPlaywright, stoppedBySignal } from '../internal/support/playwright-spawn.js';
 
 const EXIT_OK = 0;
 const EXIT_RUN_FAILED = 1;
 const EXIT_ERROR = 2;
-/** The lowest exit code of a Playwright stopped by a signal, as `spawnPlaywright` reports it. */
-const STOPPED_BY_SIGNAL = 128;
-const REQUEST_TIMEOUT_MS = 30_000;
 /** The file names a spec the dashboard writes can take. */
 const SPEC_FILE = /\.(spec|test)\.[cm]?[jt]sx?$/;
 
@@ -66,52 +65,34 @@ export interface BugArgs {
   mode: 'commit' | 'run';
   serverUrl: string;
   apiKey: string | null;
-}
-
-const VALUE_FLAGS = new Set(['--out', '--server-url', '--api-key']);
-
-function readOption(argv: string[], name: string): string | undefined {
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value !== undefined && !value.startsWith('--') ? value : undefined;
+  /** The variables the command's own flags give the run it starts. */
+  runEnv: NodeJS.ProcessEnv;
 }
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseBugArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[] = []): BugArgs {
-  let idText: string | undefined;
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i]!;
-    if (token.startsWith('--')) {
-      if (VALUE_FLAGS.has(token)) i++;
-      continue;
-    }
-    idText = token;
-    break;
-  }
-  const id = Number((idText ?? '').replace(/^#/, ''));
-  if (!idText || !Number.isInteger(id) || id <= 0) throw new Error('No bug report id — usage: piwi bug <id>');
-  for (const flag of VALUE_FLAGS) {
-    if (argv.includes(flag) && readOption(argv, flag) === undefined) throw new Error(`${flag} expects a value`);
-  }
-  const connection = resolveCliConnection(
-    { serverUrl: readOption(argv, '--server-url'), apiKey: readOption(argv, '--api-key') },
-    env,
-    dirs,
-    'piwi bug',
-  );
-  if (!connection) throw new Error('No dashboard — pass --server-url or set PIWI_DASHBOARD_URL (environment or .env)');
-  const out = readOption(argv, '--out') ?? null;
-  const write = argv.includes('--write') || out !== null;
+  const args = readCliArgs(argv, {
+    values: [...CONNECTION_OPTIONS, '--out'],
+    flags: ['--write', '--no-run', '--force', '--run-mode'],
+    positionals: 1,
+  });
+  const id = Number((args.positionals[0] ?? '').replace(/^#/, ''));
+  if (!Number.isInteger(id) || id <= 0) throw new Error('No bug report id — usage: piwi bug <id>');
+  const flags = connectionFlags(args);
+  const connection = resolveCliConnection(flags, env, dirs, 'piwi bug');
+  if (!connection) throw new Error(NO_DASHBOARD);
+  const out = args.value('--out') ?? null;
+  const write = args.has('--write') || out !== null;
   return {
     id,
     write,
     out,
-    run: write && !argv.includes('--no-run'),
-    force: argv.includes('--force'),
-    mode: argv.includes('--run-mode') ? 'run' : 'commit',
+    run: write && !args.has('--no-run'),
+    force: args.has('--force'),
+    mode: args.has('--run-mode') ? 'run' : 'commit',
     serverUrl: connection.serverUrl,
     apiKey: connection.apiKey,
+    runEnv: flagsEnv(flags, connection),
   };
 }
 
@@ -130,25 +111,14 @@ async function fetchBugSpec(
   specDir?: string,
 ): Promise<BugSpec> {
   const dir = specDir !== undefined ? `&specDir=${encodeURIComponent(specDir)}` : '';
-  const url = `${args.serverUrl}/api/bug-reports/${args.id}/spec?mode=${args.mode}${dir}`;
-  let res: Response;
+  let body: Partial<BugSpec>;
   try {
-    res = await cliFetch(url, {
-      headers: args.apiKey ? { 'X-API-Key': args.apiKey } : {},
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-    });
+    body = await dashboardJson(args, `/api/bug-reports/${args.id}/spec?mode=${args.mode}${dir}`);
   } catch (e) {
-    throw new Error(`could not reach ${args.serverUrl} (${(e as Error).message})`);
+    if (e instanceof DashboardError && e.status === 404)
+      throw new Error(`no bug report #${args.id} on ${args.serverUrl}`);
+    throw e;
   }
-  if (res.status === 404) throw new Error(`no bug report #${args.id} on ${args.serverUrl}`);
-  if (res.status === 401) throw new Error('the dashboard refused the API key (401)');
-  if (res.status === 403) {
-    const contentType = res.headers.get('content-type') ?? undefined;
-    const detail = failureDetail({ text: await res.text().catch(() => ''), headers: { 'content-type': contentType } });
-    throw new Error(`the dashboard refused the request (403)${detail ? `: ${detail}` : ''}`);
-  }
-  if (!res.ok) throw new Error(await failedAnswerText(`the dashboard answered ${res.status}`, res));
-  const body = (await res.json()) as Partial<BugSpec>;
   if (typeof body.code !== 'string' || typeof body.path !== 'string') throw new Error('the dashboard sent no spec');
   return { code: body.code, path: body.path, warnings: Array.isArray(body.warnings) ? body.warnings : [] };
 }
@@ -173,8 +143,7 @@ function folderInRepository(root: string, dir: string): string | undefined {
 
 /** The `playwright test` filter for one file: its folder and name, escaped, either separator. */
 function fileFilter(file: string): string {
-  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return `${escape(path.basename(path.dirname(file)))}[\\\\/]${escape(path.basename(file))}$`;
+  return `${escapeRegex(path.basename(path.dirname(file)))}[\\\\/]${escapeRegex(path.basename(file))}$`;
 }
 
 /** Run the written spec, stamped as a `bug` run of report `id`. */
@@ -187,14 +156,13 @@ export async function runBug(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
 ): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
   let args: BugArgs;
   try {
-    // With --server-url the connection takes nothing from a .env, so the folders are not looked up.
-    args = parseBugArgs(argv, env, readOption(argv, '--server-url') ? [] : connectionFolders(cwd));
+    args = parseBugArgs(argv, env, connectionFolders(cwd));
   } catch (e) {
     console.error(`piwi bug: ${(e as Error).message}\n\n${USAGE}`);
     return EXIT_ERROR;
@@ -240,9 +208,9 @@ export async function runBug(
   console.error(`piwi bug: wrote ${shown}`);
   if (!args.run) return EXIT_OK;
 
-  const code = await runPlaywright(file, cwd, args.id, env);
+  const code = await runPlaywright(file, cwd, args.id, { ...env, ...args.runEnv });
   if (code === EXIT_ERROR && !resolvePlaywrightCli(cwd)) return EXIT_ERROR;
-  if (code >= STOPPED_BY_SIGNAL) return EXIT_ERROR;
+  if (stoppedBySignal(code)) return EXIT_ERROR;
   if (code === 0) {
     console.error(
       args.mode === 'commit'

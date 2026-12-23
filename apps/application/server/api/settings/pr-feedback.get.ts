@@ -3,6 +3,7 @@ import { requireAuth } from '../../utils/auth';
 import { getPrFeedbackSettings } from '../../utils/scm/pr-feedback-settings';
 import { githubAppStatus } from '../../utils/scm/github-app';
 import { DEFAULT_PR_FEEDBACK } from '#shared/pr-feedback';
+import { publicSiteUrl } from '#shared/site-url';
 
 defineRouteMeta({
   openAPI: {
@@ -21,7 +22,7 @@ export default eventHandler(async (event) => {
   return {
     settings,
     defaults: DEFAULT_PR_FEEDBACK,
-    siteUrlConfigured: Boolean(process.env.PIWI_SITE_URL?.trim()),
+    siteUrlConfigured: publicSiteUrl() !== null,
     githubApp: githubAppStatus(),
   };
 });

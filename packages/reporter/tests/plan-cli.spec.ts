@@ -290,6 +290,25 @@ describe('planned runs', () => {
     dashboard({ up: false });
     expect(await runPlannedRun(['--plan', '9', '--shard', '2/3'], env)).toBe(0);
     expect(spawned()[0]!.args).toEqual([]);
+    expect(spawned()[0]!.env.PIWI_SHARD).toBe('2/3');
+  });
+
+  it('exits 2 for a key or a project the dashboard does not know', async () => {
+    dashboard({ status: 401 });
+    expect(await runPlannedRun(['full', '--reuse'], env)).toBe(2);
+    dashboard();
+    expect(await runPlannedRun(['--plan', '9', '--project', 'other'], env)).toBe(2);
+    expect(await runPlannedRun(['--plan', '9', '--project', '999'], env)).toBe(2);
+    expect(console.error).toHaveBeenLastCalledWith(expect.stringContaining('no project 999 on this dashboard'));
+    dashboard({ status: 403 });
+    expect(await runPlannedRun(['full', '--reuse', '--project', '999'], env)).toBe(2);
+    expect(spawned()).toEqual([]);
+  });
+
+  it('runs the whole suite for a plan that a project given by its id does not have', async () => {
+    dashboard({ status: 404 });
+    expect(await runPlannedRun(['--plan', '9', '--project', '7'], env)).toBe(0);
+    expect(spawned()[0]!.args).toEqual([]);
   });
 
   it('exits 2 instead with --strict', async () => {

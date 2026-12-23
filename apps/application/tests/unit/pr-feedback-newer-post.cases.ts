@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { normalizeGitUrl } from '../../server/utils/scm/git-url';
 import {
+  hasLaterPostOnCommit,
   hasNewerPostOnPullRequest,
   readPrFeedbackPost,
   recordedCommentIds,
@@ -9,12 +10,14 @@ import {
 import type { DbClient } from '../../server/database';
 
 /**
- * The cases of `hasNewerPostOnPullRequest`, run on each dialect. `insertRuns` creates a project and the given runs
- * and returns the project id.
+ * The cases of `hasNewerPostOnPullRequest` and `hasLaterPostOnCommit`, run on each dialect. `insertRuns` creates a
+ * project and the given runs, on one commit when it is named, and returns the project id.
  */
-export function newerPostCases(setup: () => { db: DbClient; insertRuns: (ids: number[]) => Promise<number> }) {
+export function newerPostCases(
+  setup: () => { db: DbClient; insertRuns: (ids: number[], commit?: string) => Promise<number> },
+) {
   async function post(projectId: number, runId: number, repositoryUrl: string, prNumber: number) {
-    await recordPrFeedbackPost(setup().db, { projectId, runId, repositoryUrl, prNumber });
+    await recordPrFeedbackPost(setup().db, { projectId, runId, repositoryUrl, prNumber, outcome: 'success' });
   }
   async function hasNewer(runId: number) {
     const stored = await readPrFeedbackPost(setup().db, runId);
@@ -51,11 +54,42 @@ export function newerPostCases(setup: () => { db: DbClient; insertRuns: (ids: nu
     expect(await hasNewer(402)).toBe(false);
   });
 
+  test('a gate’s status posted for a later run says nothing of the comment', async () => {
+    const projectId = await setup().insertRuns([451, 452]);
+    const repositoryUrl = 'https://github.com/acme/shop';
+    await post(projectId, 451, repositoryUrl, 10);
+    await recordPrFeedbackPost(setup().db, {
+      projectId,
+      runId: 452,
+      repositoryUrl,
+      prNumber: 10,
+      statuses: ['piwi/tests/gate'],
+    });
+    expect(await hasNewer(451)).toBe(false);
+    await recordPrFeedbackPost(setup().db, { projectId, runId: 452, repositoryUrl, commentId: '61' });
+    expect(await hasNewer(451)).toBe(true);
+  });
+
   test('a post that names no pull request has none later', async () => {
     const projectId = await setup().insertRuns([501, 502]);
     await recordPrFeedbackPost(setup().db, { projectId, runId: 501, repositoryUrl: 'https://github.com/acme/shop' });
     await post(projectId, 502, 'https://github.com/acme/shop', 11);
     expect(await hasNewer(501)).toBe(false);
+  });
+
+  test('on one commit, the run that posted first after another has the last word, on a pull request or none', async () => {
+    const projectId = await setup().insertRuns([551, 552, 553, 554], 'a'.repeat(40));
+    const repositoryUrl = 'https://github.com/acme/shop';
+    const isLater = async (runId: number) =>
+      hasLaterPostOnCommit(setup().db, (await readPrFeedbackPost(setup().db, runId))!);
+    await post(projectId, 552, repositoryUrl, 14);
+    await post(projectId, 551, 'git@github.com:Acme/Shop.git', 14);
+    expect([await isLater(552), await isLater(551)]).toEqual([true, false]);
+    for (const runId of [554, 553])
+      await recordPrFeedbackPost(setup().db, { projectId, runId, repositoryUrl, outcome: 'success' });
+    expect([await isLater(554), await isLater(553)]).toEqual([true, false]);
+    await recordPrFeedbackPost(setup().db, { projectId, runId: 554, repositoryUrl, outcome: 'failure' });
+    expect(await isLater(553)).toBe(false);
   });
 
   test('the comments recorded on a pull request are listed for its repository alone', async () => {

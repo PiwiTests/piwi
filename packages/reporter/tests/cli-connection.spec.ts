@@ -6,7 +6,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { desktopTokenProof } from '@piwitests/core/desktop-proof';
-import { cliFetch, connectionFolders, resolveCliConnection } from '../src/internal/support/connection.js';
+import { cliFetch, connectionFolders, flagsEnv, resolveCliConnection } from '../src/internal/support/connection.js';
 import { fetchPlan } from '../src/internal/support/selection-client.js';
 
 describe('resolveCliConnection', () => {
@@ -148,6 +148,34 @@ describe('resolveCliConnection', () => {
         ?.apiKey,
     ).toBe('pd_flag');
     expect(error).not.toHaveBeenCalled();
+  });
+});
+
+describe('flagsEnv', () => {
+  const connection = (apiKey: string | null) => ({ serverUrl: 'https://dash.example', apiKey });
+  const handed = (env: NodeJS.ProcessEnv) => JSON.parse(env.PIWI_COMMAND_CONNECTION ?? 'null') as unknown;
+
+  it('gives a started run what the flags name, and nothing without one', () => {
+    expect(flagsEnv({}, connection('k'))).toEqual({});
+    const env = flagsEnv({ serverUrl: 'https://dash.example', apiKey: 'k', project: 'web' }, connection('k'));
+    expect(env).toMatchObject({
+      PIWI_DASHBOARD_URL: 'https://dash.example',
+      PIWI_API_KEY: 'k',
+      PIWI_PROJECT_NAME: 'web',
+    });
+    expect(handed(env)).toEqual({ serverUrl: 'https://dash.example', apiKey: 'k', project: 'web' });
+  });
+
+  it('hands a URL with no key as one, and takes the other credentials out', () => {
+    const env = flagsEnv({ serverUrl: 'https://dash.example/' }, connection(null));
+    expect(handed(env)).toEqual({ serverUrl: 'https://dash.example', apiKey: null });
+    for (const name of ['PIWI_API_KEY', 'PIWI_USERNAME', 'PIWI_PASSWORD']) {
+      expect(name in env && env[name] === undefined).toBe(true);
+    }
+  });
+
+  it('leaves out a project id, which is no name, and a key the connection did not take', () => {
+    expect(flagsEnv({ project: '7', apiKey: 'mine' }, connection('app'))).toEqual({});
   });
 });
 

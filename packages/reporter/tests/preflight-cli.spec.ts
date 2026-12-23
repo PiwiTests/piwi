@@ -176,8 +176,8 @@ describe('parsePreflightArgs', () => {
   });
 
   it('refuses an unknown flag and a flag missing its value', () => {
-    expect(() => parsePreflightArgs(['--fixx'])).toThrow(/unknown argument/);
-    expect(() => parsePreflightArgs(['--base'])).toThrow(/--base needs a value/);
+    expect(() => parsePreflightArgs(['--fixx'])).toThrow(/unknown option --fixx/);
+    expect(() => parsePreflightArgs(['--base'])).toThrow(/--base expects a value/);
     expect(() => parsePreflightArgs(['--base=--output=x'])).toThrow(/--base must name a git ref/);
     expect(() => parsePreflightArgs(['--base', '-O'])).toThrow(/--base must name a git ref/);
   });
@@ -265,6 +265,12 @@ describe('piwi preflight', () => {
     expect(changes?.every((c) => /^[0-9a-f]{40}$/.test(c.blob))).toBe(true);
     expect(spawn).toHaveBeenCalledWith('npx', ['tests/checkout.spec.ts:3', '--headed'], {
       ...ENV,
+      PIWI_DASHBOARD_URL: url,
+      PIWI_API_KEY: undefined,
+      PIWI_USERNAME: undefined,
+      PIWI_PASSWORD: undefined,
+      PIWI_PROJECT_NAME: 'Acme Mugs',
+      PIWI_COMMAND_CONNECTION: JSON.stringify({ serverUrl: url, apiKey: null, project: 'Acme Mugs' }),
       PIWI_ORIGIN: 'preflight',
     });
     spawn.mockResolvedValueOnce(1);
@@ -369,7 +375,7 @@ describe('piwi preflight', () => {
 
   it('exits 2 with no dashboard and outside a repository', async () => {
     expect(await runPreflight([], ENV, dir)).toBe(2);
-    expect(err.join('\n')).toContain('no dashboard URL');
+    expect(err.join('\n')).toContain('No dashboard URL');
     const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-nogit-'));
     try {
       expect(await runPreflight([], ENV, bare)).toBe(2);

@@ -399,6 +399,21 @@ describe('no endpoint paths in prose', () => {
   });
 });
 
+describe('code examples of the piwi command line', () => {
+  const skills = readdirSync(join(repoRoot, 'packages/reporter/templates/skills')).map(
+    (skill) => `packages/reporter/templates/skills/${skill}/SKILL.md`,
+  );
+  test.each([...docsPages, 'README.md', 'packages/reporter/README.md', ...skills])(
+    '%s names the package, since npx alone fetches an unrelated piwi',
+    (page) => {
+      const examples = [...read(page).matchAll(FENCED_CODE)].map((m) => m[0]).join('\n');
+      expect(examples, `write \`npx @piwitests/reporter <command>\` in the examples of ${page}`).not.toMatch(
+        /\bnpx (?:-\S+ )*piwi(?![\w-])/,
+      );
+    },
+  );
+});
+
 describe('hand-written reference pages match the code', () => {
   // These pages list what a code list holds but are written by hand, because
   // the code has no descriptions to generate them from. Each check fails when

@@ -4,14 +4,14 @@
  * quoting), else through the package runner; a package manager runs with
  * arguments the caller fixed. Shared by every `piwi` command that starts one.
  */
-import { spawn, spawnSync, type StdioOptions } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess, type StdioOptions } from 'node:child_process';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 /** The exit code a command that could not start Playwright returns. */
-const COULD_NOT_START = 2;
+export const COULD_NOT_START = 2;
 
 /**
  * The exit code of a child that ended with `code` or was stopped by `signal`: its own code, else 128 plus the signal's
@@ -21,6 +21,40 @@ export function childExitCode(code: number | null, signal: NodeJS.Signals | null
   if (code !== null) return code;
   const number = signal ? os.constants.signals[signal] : undefined;
   return number === undefined ? COULD_NOT_START : 128 + number;
+}
+
+/** Whether an exit code is that of a program a signal stopped, as {@link childExitCode} and Playwright report it. */
+export function stoppedBySignal(code: number): boolean {
+  return code > 128;
+}
+
+/** The signals that end a command, and with it the program it runs. */
+const ENDING_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
+/**
+ * Wait for a program a command started, and resolve with its exit code ({@link childExitCode}); `failed` hears why it
+ * could not start. Until then a signal that would end this process is passed on to the program instead, so neither it
+ * nor what it started outlives the command. Ctrl+C reaches the program from the terminal by itself, so it is passed on
+ * only without one: a second SIGINT makes Playwright leave without closing its browsers.
+ */
+export function waitForChild(child: ChildProcess, failed: (error: Error) => void): Promise<number> {
+  const terminal = process.platform === 'win32' || process.stdin.isTTY || process.stdout.isTTY || process.stderr.isTTY;
+  const listeners = ENDING_SIGNALS.map((signal) => {
+    const listener = () => {
+      if (signal !== 'SIGINT' || !terminal) child.kill(signal);
+    };
+    process.on(signal, listener);
+    return { signal, listener };
+  });
+  return new Promise<number>((resolve) => {
+    child.on('error', (error) => {
+      failed(error);
+      resolve(COULD_NOT_START);
+    });
+    child.on('exit', (code, signal) => resolve(childExitCode(code, signal)));
+  }).finally(() => {
+    for (const { signal, listener } of listeners) process.off(signal, listener);
+  });
 }
 
 /**
@@ -121,23 +155,16 @@ export function spawnPlaywright(
     return Promise.resolve(COULD_NOT_START);
   }
   const output = options.output ?? 'inherit';
-  let fd: number | null = output === 'inherit' ? null : fs.openSync(output.file, 'a');
+  const fd = output === 'inherit' ? null : fs.openSync(output.file, 'a');
   const stdio: StdioOptions = fd === null ? 'inherit' : ['ignore', fd, fd];
   const child = spawn(invocation.file, invocation.args, { stdio, env, cwd });
-  return new Promise((resolve) => {
-    const done = (code: number) => {
-      if (fd !== null) fs.closeSync(fd);
-      fd = null;
-      resolve(code);
-    };
-    child.on('error', (err) => {
-      console.error(`${label}: could not start Playwright — ${err.message}`);
-      done(COULD_NOT_START);
-    });
-    child.on('exit', (code, signal) => {
-      if (signal) console.error(`${label}: Playwright was stopped by ${signal}`);
-      done(childExitCode(code, signal));
-    });
+  child.on('exit', (_code, signal) => {
+    if (signal) console.error(`${label}: Playwright was stopped by ${signal}`);
+  });
+  return waitForChild(child, (error) =>
+    console.error(`${label}: could not start Playwright — ${error.message}`),
+  ).finally(() => {
+    if (fd !== null) fs.closeSync(fd);
   });
 }
 

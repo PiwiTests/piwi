@@ -15,11 +15,12 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 | `workflows/reusable-e2e-desktop.yml`       | called by `ci.yml`, on demand                | the desktop shell's Rust tests (also with the `runner` feature) and E2E smoke test, on macOS, from `ci.yml`'s build |
 | `workflows/reusable-perf.yml`              | called by `ci.yml`                           | the performance suite on the pull request's build and its base commit's, in the job summary and an artifact         |
 | `workflows/perf-comment.yml`               | completed `ci.yml` runs of pull requests     | posts the performance comparison as one comment on the pull request, forks included                                 |
+| `workflows/retry-unstarted.yml`            | completed `ci.yml` and `release.yml` runs    | runs a job again that GitHub found no machine for, twice at most                                                    |
 | `workflows/pr-lint.yml`                    | pull requests                                | `commitlint` (every commit), `title` (the PR title) and `actionlint`                                                |
 | `workflows/docs.yml`                       | pushes to `main` that change them, on demand | builds the docs and the demo and deploys them to GitHub Pages                                                       |
 | `workflows/release-please.yml`             | pushes to `main`                             | the release PR, and the tag once it merges; the previous release stays GitHub's latest                              |
-| `workflows/release.yml`                    | release tags, on demand, PRs                 | every publication, through the `reusable-publish-*.yml` below; a PR run publishes none                              |
-| `workflows/reusable-publish-npm.yml` | called by `release.yml` | `@piwitests/reporter`, `@piwitests/server` (from the shared build), `@piwitests/turbo`, `@piwitests/instrumentation-nitro` |
+| `workflows/release.yml`                    | release tags, every night, on demand, PRs    | every publication, through the `reusable-publish-*.yml` below; off a tag, a dry run that publishes none             |
+| `workflows/reusable-publish-npm.yml`       | called by `release.yml`, twice               | the npm packages: the server from the shared build, the others without waiting for it                               |
 | `workflows/reusable-publish-container.yml` | called by `release.yml`, `edge.yml`          | the multi-arch server image (see [The container image](#the-container-image))                                       |
 | `workflows/reusable-publish-nuget.yml`     | called by `release.yml`                      | the instrumentation NuGet packages                                                                                  |
 | `workflows/reusable-publish-desktop.yml`   | called by `release.yml`                      | the desktop installers, from the shared build, attached to the GitHub release, which then becomes the latest        |
@@ -41,9 +42,13 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 
 - The `changes` job reads which areas a change touches (`dorny/paths-filter`), and each job runs for the areas it
   covers. A change to `.github/workflows/`, `.github/actions/` or `.node-version` runs them all.
-- A change to a JavaScript workspace (`js`) runs the six check jobs at once:
+- On `main`, one run goes at a time. A push that lands meanwhile waits, and gives way to a later one. `changes` then
+  reads what changed since the last commit whose run passed, so the run that goes checks the pushes that gave way too,
+  and the ones whose run failed, whose jobs may never have started.
+- A change to a JavaScript workspace (`js`) runs the six checks at once:
   - `Format, lint and typecheck`: oxfmt, oxlint and the type check of every workspace, then knip;
-  - `Dashboard unit tests`, on the docs reference pages it generates first, with the coverage comment;
+  - `Dashboard unit tests`, in two shards, on the docs reference pages it generates first; on a pull request
+    `Dashboard coverage` merges the shards' coverage (Vitest's blob reports) and posts the coverage comment;
   - `Reporter tests`, under `xvfb-run`, then the integration runs of the AI steps and of the capture fixtures, with the
     coverage comment;
   - `Reporter tests (Playwright floor)`: the reporter's typecheck and the same suite on the oldest Playwright the
@@ -55,6 +60,8 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
   - `Package tests`: core, picker-dom (unit and in a browser), the run model, the editor service, turbo (unit, and
     its hooks against the installed Playwright), the VS Code and browser extensions' unit tests, and the showcase's
     cut.
+- A change to `packages/turbo` (`turbo`) also runs its compatibility suite on each version of its `TESTED_VERSIONS` but
+  the locked one, one after the other in the `Turbo (other tested Playwrights)` job.
 - The agent guides' test (`apps/application/tests/unit/agent-guides.test.ts`) runs in `Dashboard unit tests` with
   every unit test; a change that touches only guides (`AGENTS.md`, `ARCHITECTURE.md`, `CLAUDE.md`), `adr/`,
   `proposals/` or a file the guides link to outside the `js` paths (the root Markdown files,
@@ -67,11 +74,15 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
     `s3 + postgres`), all four on `main`;
   - the package smoke test: Linux on a pull request, plus Windows, macOS, Linux on Node 26, two Linux legs on the
     reporter's Playwright floor and on the latest Playwright release, and a Linux leg that runs the suite on Bun
-    (`--runtime bun`) when it changes the packages or their dependencies, and all seven on `main`.
+    (`--runtime bun`) when it changes the packages or their dependencies, and all seven on `main`. Each installs the
+    packed server, reporter, shards and turbo, and runs the reporter's CLI (`gate`, `report`, `shards merge`) and
+    `piwi-turbo` too.
+- The `nitro` job also builds and starts a Nitro server on the packed `@piwitests/instrumentation-nitro`
+  (`scripts/nitro-smoke.mjs`).
 - A change to Piwi Runner's host or window, the shared `packages/run-ui` layer, the run model, the editor service,
-  core or the catalog and text checks of `shared/` (`runner`) runs the `Piwi Runner` job: the layer's and the app's
-  unit tests, the host's bundle and the window's static build, then the built window in French and German
-  (`runner:e2e`). Neither the signing nor the installers are built there.
+  core, the picker overlay or the catalog and text checks of `shared/` (`runner`) runs the `Piwi Runner` job: the
+  layer's and the app's unit tests, the host's bundle and the window's static build, then the built window in French
+  and German (`runner:e2e`). Neither the signing nor the installers are built there.
 - The JetBrains Plugin Verifier runs on two IDEs for a pull request and on four on `main`, where the plugin job also
   writes the Gradle cache.
 - Some jobs run on pull requests only: the extension, VS Code and desktop suites, the docs build, the container image
@@ -100,6 +111,18 @@ The release process, seen from a maintainer, is in [`CONTRIBUTING.md`](../CONTRI
 - On `main` it pushes `edge` to GHCR (`edge.yml`). Anywhere else it builds both architectures and pushes nothing.
 - The linux/amd64 image is started on an empty data folder and must answer `/api/health` (`container-health`) before
   any tag moves.
+
+## The result of a release
+
+- `release.yml` also runs every night on `main`, without publishing, so a change that breaks the packaging of an
+  installer shows before the tag that would ship it.
+- The `result` job of `release.yml` runs `scripts/release-result.mjs` once every target has ended, in a dry run too. It
+  reads the run's jobs and, on a tag, the files of the GitHub release, and lists in the job summary each
+  store whose step failed, each job GitHub found no machine for, and each installer of
+  `apps/application/shared/app-downloads.mjs` the release lacks. Any of them fails it.
+- A store skipped because its secrets are not set is named without failing.
+- The `manifest` job of `reusable-publish-runner.yml` fails when `latest-runner.json` has no entry for one of the three
+  systems, once it has published the entries there are.
 
 ## Editor extension changelogs
 

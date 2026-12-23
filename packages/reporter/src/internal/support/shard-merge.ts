@@ -11,14 +11,13 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { sanitizeShardSplit, shardSplitDivergence } from '@piwitests/core/shard-split-report';
 import type { WireShardSplit } from '../../types/wire.js';
+import { MAX_SHARDS } from './shard-info.js';
 import { SHARD_RECORD_VERSION } from './shard-record.js';
 
 /** How many of a test's latest durations a timings file keeps. */
 export const MERGE_WINDOW = 20;
 /** How many days a test stays in the file after the last record that named it. */
 export const DROP_AFTER_DAYS = 30;
-/** The most shards a record may name. */
-const MAX_SHARD_TOTAL = 1000;
 /** The timings file version this command writes. */
 export const TIMINGS_FILE_VERSION = 1;
 
@@ -103,7 +102,7 @@ export function readShardRecord(value: unknown, source: string): MergedRecord | 
   if (!isRecord(value) || value.kind !== 'shard-record' || value.version !== SHARD_RECORD_VERSION) return null;
   const { shardIndex, shardTotal, ci, startedAt, endedAt, status, tests } = value;
   if (!isCount(shardIndex) || !isCount(shardTotal) || shardIndex < 1 || shardIndex > shardTotal) return null;
-  if (shardTotal > MAX_SHARD_TOTAL) return null;
+  if (shardTotal > MAX_SHARDS) return null;
   if (!Array.isArray(tests) || typeof endedAt !== 'string' || typeof startedAt !== 'string') return null;
   const read = tests.map(readRecordTest);
   if (read.some((test) => test === null)) return null;

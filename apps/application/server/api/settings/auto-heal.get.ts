@@ -2,6 +2,7 @@ import { getDatabase } from '../../database';
 import { requireAuth } from '../../utils/auth';
 import { getAutoHealSettings } from '../../utils/heal/settings';
 import { DEFAULT_AUTO_HEAL } from '#shared/auto-heal';
+import { publicSiteUrl } from '#shared/site-url';
 
 defineRouteMeta({
   openAPI: {
@@ -19,6 +20,6 @@ export default eventHandler(async (event) => {
   return {
     settings: await getAutoHealSettings(db),
     defaults: DEFAULT_AUTO_HEAL,
-    siteUrlConfigured: Boolean(process.env.PIWI_SITE_URL?.trim()),
+    siteUrlConfigured: publicSiteUrl() !== null,
   };
 });

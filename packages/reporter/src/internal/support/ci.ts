@@ -19,30 +19,50 @@ export function detectCi(env: NodeJS.ProcessEnv | Record<string, string | undefi
   );
 }
 
-/** A CI provider's id for the current pipeline and, where it exposes one, for the current job. */
-interface CiIds {
-  run: string;
+/** The CI pipeline a process runs in, and the job where the provider names one. */
+export interface CiPipeline {
+  provider: string;
+  pipeline: string;
+  /** The attempt, from 1, where the provider counts them: of the pipeline on GitHub Actions, else of the job. */
+  attempt: number | null;
   job: string | null;
 }
 
-/** Detect the current pipeline and job from well-known environment variables. Returns null outside CI. */
-function detectCiIds(env: NodeJS.ProcessEnv): CiIds | null {
+/** An attempt a provider counts from 1; null when it gives none. */
+function attemptOf(value: string | undefined): number | null {
+  const attempt = value ? Number(value) : NaN;
+  return Number.isInteger(attempt) && attempt > 0 ? attempt : null;
+}
+
+/** The current pipeline and job from well-known environment variables. Null outside CI. */
+export function detectCiPipeline(env: NodeJS.ProcessEnv): CiPipeline | null {
+  const found = (provider: string, pipeline: string, job?: string, attempt: number | null = null): CiPipeline => ({
+    provider,
+    pipeline,
+    attempt,
+    job: job || null,
+  });
   if (env.GITHUB_ACTIONS && env.GITHUB_RUN_ID) {
-    // A re-run keeps the run id and counts up the attempt.
-    const run = env.GITHUB_RUN_ATTEMPT ? `${env.GITHUB_RUN_ID}-${env.GITHUB_RUN_ATTEMPT}` : env.GITHUB_RUN_ID;
-    return { run, job: env.GITHUB_JOB || null };
+    return found('github', env.GITHUB_RUN_ID, env.GITHUB_JOB, attemptOf(env.GITHUB_RUN_ATTEMPT));
   }
-  if (env.GITLAB_CI && env.CI_PIPELINE_ID) return { run: env.CI_PIPELINE_ID, job: env.CI_JOB_ID || null };
-  if (env.CIRCLECI && env.CIRCLE_WORKFLOW_ID) return { run: env.CIRCLE_WORKFLOW_ID, job: env.CIRCLE_BUILD_NUM || null };
-  if (env.TRAVIS && env.TRAVIS_BUILD_ID) return { run: env.TRAVIS_BUILD_ID, job: env.TRAVIS_JOB_ID || null };
-  if (env.TF_BUILD && env.BUILD_BUILDID) return { run: env.BUILD_BUILDID, job: env.SYSTEM_JOBID || null };
-  if (env.JENKINS_URL && env.BUILD_ID) return { run: env.BUILD_ID, job: null };
-  if (env.BUILDKITE_BUILD_ID) return { run: env.BUILDKITE_BUILD_ID, job: env.BUILDKITE_JOB_ID || null };
-  if (env.TEAMCITY_BUILD_ID) return { run: env.TEAMCITY_BUILD_ID, job: null };
-  if (env.BITBUCKET_BUILD_NUMBER) return { run: env.BITBUCKET_BUILD_NUMBER, job: env.BITBUCKET_STEP_UUID || null };
-  if (env.SEMAPHORE_WORKFLOW_ID) return { run: env.SEMAPHORE_WORKFLOW_ID, job: env.SEMAPHORE_JOB_ID || null };
-  if (env.APPVEYOR_BUILD_ID) return { run: env.APPVEYOR_BUILD_ID, job: env.APPVEYOR_JOB_ID || null };
-  if (env.DRONE_BUILD_NUMBER) return { run: env.DRONE_BUILD_NUMBER, job: null };
+  if (env.GITLAB_CI && env.CI_PIPELINE_ID) return found('gitlab', env.CI_PIPELINE_ID, env.CI_JOB_ID);
+  if (env.CIRCLECI && env.CIRCLE_WORKFLOW_ID) return found('circleci', env.CIRCLE_WORKFLOW_ID, env.CIRCLE_BUILD_NUM);
+  if (env.TRAVIS && env.TRAVIS_BUILD_ID) return found('travis', env.TRAVIS_BUILD_ID, env.TRAVIS_JOB_ID);
+  if (env.TF_BUILD && env.BUILD_BUILDID) {
+    return found('azure', env.BUILD_BUILDID, env.SYSTEM_JOBID, attemptOf(env.SYSTEM_JOBATTEMPT));
+  }
+  if (env.JENKINS_URL && env.BUILD_ID) return found('jenkins', env.BUILD_ID);
+  if (env.BUILDKITE_BUILD_ID) {
+    // Buildkite counts a job's retries, from 0.
+    const retries = env.BUILDKITE_RETRY_COUNT;
+    const attempt = retries && /^\d+$/.test(retries) ? Number(retries) + 1 : null;
+    return found('buildkite', env.BUILDKITE_BUILD_ID, env.BUILDKITE_JOB_ID, attempt);
+  }
+  if (env.TEAMCITY_BUILD_ID) return found('teamcity', env.TEAMCITY_BUILD_ID);
+  if (env.BITBUCKET_BUILD_NUMBER) return found('bitbucket', env.BITBUCKET_BUILD_NUMBER, env.BITBUCKET_STEP_UUID);
+  if (env.SEMAPHORE_WORKFLOW_ID) return found('semaphore', env.SEMAPHORE_WORKFLOW_ID, env.SEMAPHORE_JOB_ID);
+  if (env.APPVEYOR_BUILD_ID) return found('appveyor', env.APPVEYOR_BUILD_ID, env.APPVEYOR_JOB_ID);
+  if (env.DRONE_BUILD_NUMBER) return found('drone', env.DRONE_BUILD_NUMBER);
   return null;
 }
 
@@ -59,7 +79,10 @@ export function resolveRunLabel(
   env: NodeJS.ProcessEnv = process.env,
 ): string | null {
   if (configured) return configured;
-  const ci = detectCiIds(env);
+  const ci = detectCiPipeline(env);
   if (!ci) return null;
-  return !sharded && ci.job ? `${ci.run}|${ci.job}` : ci.run;
+  // A re-run on GitHub Actions keeps the run's id and counts up its attempt.
+  const attempt = ci.provider === 'github' ? env.GITHUB_RUN_ATTEMPT : undefined;
+  const run = attempt ? `${ci.pipeline}-${attempt}` : ci.pipeline;
+  return !sharded && ci.job ? `${run}|${ci.job}` : run;
 }

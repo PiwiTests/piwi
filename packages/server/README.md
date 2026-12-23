@@ -22,8 +22,37 @@ Then open `http://localhost:3000`.
 
 The server creates a `.data/` directory **in your current working directory** to hold the
 SQLite database (`.data/piwi.db`) and file storage (`.data/storage/` — HTML reports,
-traces, attachments). Run the command from the same directory each time to keep your data,
-or install it as a dependency and add a script:
+traces, attachments). Name a folder of its own to keep your data wherever you start it from:
+
+```bash
+npx @piwitests/server --data-dir ./piwi-data
+```
+
+| Option | Description |
+|---|---|
+| `--port <port>` | The port to listen on (default: `PORT`, else `3000`) |
+| `--host <address>` | The address to listen on (default: `HOST`, else `127.0.0.1`) |
+| `--data-dir <dir>` | The folder of the database (`piwi.db`) and the files (`storage/`), created when missing |
+| `-v`, `--version` | Print the version |
+| `-h`, `--help` | Show the options |
+
+`piwi-server` exits with `2` on an option it does not know or a port that is none, and with `1` when it cannot start,
+such as on a port another program has.
+
+## Keep an instance: pin its version
+
+`npx @piwitests/server` can fetch a newer release than the one your data comes from. A new version migrates the
+database as it starts, and an older one does not run on it afterwards, so name the version:
+
+<!-- x-release-please-start-version -->
+
+```bash
+npx @piwitests/server@0.86.0
+```
+
+<!-- x-release-please-end -->
+
+or install it as a dependency, pinned by your lockfile, and add a script:
 
 ```bash
 npm install @piwitests/server
@@ -37,10 +66,13 @@ npm install @piwitests/server
 }
 ```
 
+Before you move to a newer version, stop the server and [back up](https://piwitests.dev/operate/backup-restore) its
+data folder: the backup is the only way back ([upgrading](https://piwitests.dev/operate/upgrading)).
+
 ## Configuration
 
-All configuration is via environment variables (same as the Docker image). `PORT`
-(default `3000`) sets the listen port; everything else is a `PIWI_*` variable
+Everything but the options above is an environment variable, the same as the Docker image's. `PORT`
+(default `3000`) sets the listen port too; the others are `PIWI_*` variables
 documented — with its default and whether the Settings UI can override it — in the
 [configuration reference](https://piwitests.dev/reference/configuration). Most deployments set at
 least `PIWI_SECRET_KEY`, the master key for encrypting secrets stored in the database
@@ -85,8 +117,10 @@ Playwright project and point it at this server — see the
 [Runs window](https://piwitests.dev/features/desktop-runs-window#without-the-desktop-app): every worker's page live
 and the run's timeline. That command loads this package's `runs` module from the project, or fetches this package
 with `npx` after asking; `piwi-server runs` is the form it runs then. The server it starts reads none of the shell's
-`PIWI_*` settings, and nothing is kept after the command ends. While the desktop app runs, the command hands the run
-to the app's own Runs window instead, and starts no server.
+`PIWI_*` settings, and nothing is kept after the command ends. In CI, or with its output
+going to no terminal, the window closes with the run. While the desktop app runs, the command hands the
+run to the app's own Runs window instead, and starts no server. It exits with the run's own code, and with `2` when it
+ran nothing.
 
 ## License
 

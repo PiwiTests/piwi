@@ -144,6 +144,43 @@ export default defineConfig({
     expect(edit.text).toContain("export default wrapConfig(\n  defineConfig({ testDir: './tests', use: { baseURL } })");
   });
 
+  const wrap = (source: string) => wrapPlaywrightConfig(source, { projectName: 'shop' });
+
+  it.each([
+    ['a parenthesis in a string', "defineConfig({ name: 'a) b', other: \"(\" })"],
+    ['a string holding an escaped quote', "defineConfig({ name: 'it\\'s ) here' })"],
+    ['a parenthesis in a template, and in what it substitutes', 'defineConfig({ name: `a) ${fn({ a: `)${1}` })} (` })'],
+    ['a parenthesis in a regex literal', 'defineConfig({ testMatch: /\\)[/)]\\(\\(/, a: (4 / 2) / 1 })'],
+    ['a regex literal after a keyword', 'defineConfig({ grep: (() => { return /\\)/ })() })'],
+    ['a parenthesis in a comment', 'defineConfig({ /* ) */ a: 1, // )\n })'],
+  ])('finds the end of the call past %s', (_case, call) => {
+    const edit = wrap(`import { defineConfig } from '@playwright/test'\n\nexport default ${call};\n`);
+    expect(edit.status).toBe('updated');
+    expect(edit.text).toContain(`export default wrapConfig(\n  ${call},\n  {`);
+    expect(edit.text.endsWith(')\n;\n') || edit.text.endsWith(');\n')).toBe(true);
+  });
+
+  it('wraps the export, not a string that shows one', () => {
+    const shown = "const help = 'export default defineConfig({ a: 1 })';\n";
+    const edit = wrap(`${shown}export default defineConfig({ b: 2 })\n`);
+    expect(edit.text).toContain(shown);
+    expect(edit.text).toContain('wrapConfig(\n  defineConfig({ b: 2 }),');
+  });
+
+  it('keeps Windows line endings', () => {
+    const edit = wrap(CLEAN_CONFIG.replace(/\n/g, '\r\n'));
+    expect(edit.status).toBe('updated');
+    expect(edit.text.replace(/\r\n/g, '')).not.toMatch(/[\r\n]/);
+  });
+
+  it('shows a CommonJS config how to wrap itself with require', () => {
+    const { status, detail } = wrap("const { defineConfig } = require('@playwright/test')\nmodule.exports = defineConfig({})\n");
+    expect(status).toBe('manual');
+    expect(detail).toContain("const { wrapConfig } = require('@piwitests/reporter')");
+    expect(detail).toContain('module.exports = wrapConfig(defineConfig(');
+    expect(wrap('export default { testDir: "." }\n').detail).toContain("import { wrapConfig } from '@piwitests/reporter'");
+  });
+
   it('escapes a quote in the project name so the literal stays valid', () => {
     const edit = wrapPlaywrightConfig(CLEAN_CONFIG, { projectName: "o'brien" });
     expect(edit.text).toContain("projectName: 'o\\'brien',");
@@ -176,6 +213,15 @@ describe('upsertEnvKeys', () => {
     expect(text).toBe(existing);
   });
 
+  it('replaces the value of a key it is told to, on its own line alone', () => {
+    const text = 'A=1\r\n  export PIWI_API_KEY = old\r\nPIWI_API_KEY=\r\nB=2\r\n';
+    expect(upsertEnvKeys(text, [['PIWI_API_KEY', 'pd_$&new'], ['C', '3']], ['PIWI_API_KEY'])).toEqual({
+      text: 'A=1\r\n  export PIWI_API_KEY =pd_$&new\r\nPIWI_API_KEY=pd_$&new\r\nB=2\r\nC=3\r\n',
+      added: ['C'],
+      replaced: ['PIWI_API_KEY'],
+    });
+  });
+
   it('recognizes a key set with export, or with spaces around the =', () => {
     const existing = 'export PIWI_API_KEY=pd_existing\nPIWI_DASHBOARD_URL = http://x\n';
     const { text, added } = upsertEnvKeys(existing, [
@@ -197,6 +243,10 @@ describe('ensureGitignoreEntry', () => {
     const { text, added } = ensureGitignoreEntry('node_modules\n');
     expect(added).toBe(true);
     expect(text).toBe('node_modules\n.env\n');
+  });
+
+  it('keeps Windows line endings', () => {
+    expect(ensureGitignoreEntry('dist\r\n', '.env').text).toBe('dist\r\n.env\r\n');
   });
 
   it('does nothing when .env is already ignored', () => {

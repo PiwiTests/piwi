@@ -72,7 +72,7 @@ const JENKINS_DETACHED = 'detached';
  *   1. `PIWI_BRANCH` — explicit operator override.
  *   2. CI provider branch variables, in the same provider precedence
  *      `collectCiMetadata` uses (Jenkins → GitHub → GitLab → CircleCI → Travis →
- *      Azure), plus Bitbucket. Pull-request source-branch variables win over
+ *      Azure), plus Bitbucket and Buildkite. Pull-request source-branch variables win over
  *      the plain ref so a PR build records the branch under test. A Jenkins job
  *      outside a multibranch pipeline names its branch in the GitHub Pull
  *      Request Builder's `ghprbSourceBranch`, else in the Git plugin's
@@ -106,6 +106,7 @@ export function resolveScmBranch(env: Env, gitBranch?: string): string | undefin
   else if (env.TRAVIS) provider = pick('TRAVIS_PULL_REQUEST_BRANCH', 'TRAVIS_BRANCH');
   else if (env.TF_BUILD) provider = pick('SYSTEM_PULLREQUEST_SOURCEBRANCH', 'BUILD_SOURCEBRANCHNAME');
   else if (env.BITBUCKET_BUILD_NUMBER) provider = pick('BITBUCKET_BRANCH');
+  else if (env.BUILDKITE) provider = pick('BUILDKITE_BRANCH');
   if (provider) return normalizeRef(provider);
 
   const trimmed = gitBranch?.trim();
@@ -114,23 +115,58 @@ export function resolveScmBranch(env: Env, gitBranch?: string): string | undefin
   return undefined;
 }
 
+type ReadFile = (file: string) => string;
+const readText: ReadFile = (file) => fs.readFileSync(file, 'utf8');
+
+/** What a GitHub Actions event names of the pull request or the merge group a job runs for. */
+interface GithubEvent {
+  action?: unknown;
+  pull_request?: { number?: unknown; head?: { sha?: unknown } };
+  merge_group?: { base_ref?: unknown };
+}
+
+/** The event that started a GitHub Actions job; null elsewhere, and when it cannot be read. */
+function githubEvent(env: Env, readFile: ReadFile): GithubEvent | null {
+  if (!env.GITHUB_ACTIONS || !env.GITHUB_EVENT_PATH) return null;
+  try {
+    const event: unknown = JSON.parse(readFile(env.GITHUB_EVENT_PATH));
+    return event && typeof event === 'object' ? event : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The pull request a GitHub Actions job tests. `GITHUB_REF` names it (`refs/pull/<n>/merge`), but for a
+ * `pull_request_target` job, whose event does (one for a pull request that is closed tests none), and for a merge
+ * queue's, whose branch does: `gh-readonly-queue/<base>/pr-<n>-<commit>`.
+ */
+function githubPrNumber(env: Env, readFile: ReadFile): string | undefined {
+  const fromRef = env.GITHUB_REF?.match(
+    /^refs\/(?:pull\/(\d+)\/(?:merge|head)|heads\/gh-readonly-queue\/.+\/pr-(\d+)-)/,
+  );
+  if (fromRef) return fromRef[1] ?? fromRef[2];
+  const event = env.GITHUB_EVENT_NAME === 'pull_request_target' ? githubEvent(env, readFile) : null;
+  return event && event.action !== 'closed' ? String(event.pull_request?.number) : undefined;
+}
+
 /**
  * Capture the pull-request number where the CI provider exposes it, so PR
  * feedback can look the PR up exactly instead of guessing by source branch.
- * GitHub carries it inside `GITHUB_REF` as `refs/pull/<n>/merge`; the others
- * expose a dedicated variable. Returned as a string to sit beside the other
- * string-valued SCM fields.
+ * CircleCI gives the pull request's address, the others a variable of its own.
+ * Returned as a string to sit beside the other string-valued SCM fields.
  */
-export function resolveScmPrNumber(env: Env): string | undefined {
-  const githubRef = env.GITHUB_ACTIONS ? env.GITHUB_REF?.match(/^refs\/pull\/(\d+)\/(?:merge|head)$/) : undefined;
+export function resolveScmPrNumber(env: Env, readFile: ReadFile = readText): string | undefined {
   const raw =
-    githubRef?.[1] ??
+    (env.GITHUB_ACTIONS ? githubPrNumber(env, readFile) : undefined) ??
     env.CI_MERGE_REQUEST_IID ??
     env.BITBUCKET_PR_ID ??
     env.SYSTEM_PULLREQUEST_PULLREQUESTNUMBER ??
     env.CHANGE_ID ??
     env.ghprbPullId ??
-    env.TRAVIS_PULL_REQUEST;
+    env.TRAVIS_PULL_REQUEST ??
+    env.BUILDKITE_PULL_REQUEST ??
+    env.CIRCLE_PULL_REQUEST?.match(/\/(\d+)\/?$/)?.[1];
   const trimmed = raw?.trim();
   return trimmed && /^\d+$/.test(trimmed) ? trimmed : undefined;
 }
@@ -148,19 +184,8 @@ function fullSha(value: unknown): string | undefined {
  * GitLab's merged results pipelines do the same. Read from the event payload (`pull_request.head.sha` in
  * `GITHUB_EVENT_PATH`) and from `CI_MERGE_REQUEST_SOURCE_BRANCH_SHA`; undefined elsewhere.
  */
-export function resolveScmHeadSha(
-  env: Env,
-  readFile: (file: string) => string = (file) => fs.readFileSync(file, 'utf8'),
-): string | undefined {
-  if (env.GITHUB_ACTIONS) {
-    if (!env.GITHUB_EVENT_PATH) return undefined;
-    try {
-      const event = JSON.parse(readFile(env.GITHUB_EVENT_PATH)) as { pull_request?: { head?: { sha?: unknown } } };
-      return fullSha(event?.pull_request?.head?.sha);
-    } catch {
-      return undefined;
-    }
-  }
+export function resolveScmHeadSha(env: Env, readFile: ReadFile = readText): string | undefined {
+  if (env.GITHUB_ACTIONS) return fullSha(githubEvent(env, readFile)?.pull_request?.head?.sha);
   if (env.GITLAB_CI) return fullSha(env.CI_MERGE_REQUEST_SOURCE_BRANCH_SHA);
   return undefined;
 }
@@ -190,24 +215,28 @@ export function repositoryRootPath(top: string, configDir: string): string | und
  *
  *   1. `PIWI_BASE_BRANCH` — explicit operator override.
  *   2. The CI provider's pull-request target variable, in the same provider
- *      precedence `resolveScmBranch` uses. Only pull-request builds carry one;
- *      a plain push build resolves nothing.
+ *      precedence `resolveScmBranch` uses, or the branch a GitHub merge queue
+ *      merges into. Only pull-request and merge queue builds carry one; a plain
+ *      push build resolves nothing.
  *
  * Returns `undefined` outside a pull-request build — the dashboard then falls
  * back to the project's default branch.
  */
-export function resolveScmBaseBranch(env: Env): string | undefined {
+export function resolveScmBaseBranch(env: Env, readFile: ReadFile = readText): string | undefined {
   const override = env.PIWI_BASE_BRANCH?.trim();
   if (override) return override;
 
   let target: string | undefined;
   if (env.JENKINS_URL) target = env.CHANGE_TARGET ?? env.ghprbTargetBranch;
-  else if (env.GITHUB_ACTIONS) target = env.GITHUB_BASE_REF;
-  else if (env.GITLAB_CI) target = env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME;
+  else if (env.GITHUB_ACTIONS) {
+    const queued = env.GITHUB_EVENT_NAME === 'merge_group' && githubEvent(env, readFile)?.merge_group?.base_ref;
+    target = env.GITHUB_BASE_REF || (typeof queued === 'string' ? queued : undefined);
+  } else if (env.GITLAB_CI) target = env.CI_MERGE_REQUEST_TARGET_BRANCH_NAME;
   else if (env.TRAVIS)
     target = env.TRAVIS_PULL_REQUEST && env.TRAVIS_PULL_REQUEST !== 'false' ? env.TRAVIS_BRANCH : undefined;
   else if (env.TF_BUILD) target = env.SYSTEM_PULLREQUEST_TARGETBRANCH;
   else if (env.BITBUCKET_BUILD_NUMBER) target = env.BITBUCKET_PR_DESTINATION_BRANCH;
+  else if (env.BUILDKITE) target = env.BUILDKITE_PULL_REQUEST_BASE_BRANCH;
 
   const trimmed = target?.trim();
   return trimmed ? normalizeRef(trimmed) : undefined;
@@ -428,6 +457,12 @@ export function collectCiMetadata(env: Env = process.env): Record<string, string
     if (env.BITBUCKET_REPO_FULL_NAME) {
       ci.buildUrl = `https://bitbucket.org/${env.BITBUCKET_REPO_FULL_NAME}/pipelines/results/${env.BITBUCKET_BUILD_NUMBER}`;
     }
+  } else if (env.BUILDKITE) {
+    ci.provider = 'Buildkite';
+    ci.buildNumber = env.BUILDKITE_BUILD_NUMBER;
+    ci.buildUrl = env.BUILDKITE_BUILD_URL;
+    ci.jobId = env.BUILDKITE_JOB_ID;
+    ci.jobName = env.BUILDKITE_LABEL;
   } else if (env.CI) {
     ci.provider = 'Unknown CI';
     ci.detected = true;

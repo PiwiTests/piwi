@@ -18,7 +18,7 @@ import { healActions, projects } from '../../database/schema';
 import { createScmProvider } from '../scm';
 import { emitNotification } from '../notifications/emit';
 import { recordOutcome } from '../outcomes';
-import { getAutoHealSettings, resolveHealSiteUrl } from './settings';
+import { getAutoHealSettings } from './settings';
 import { applyLineEdit } from '#shared/heal-edit';
 import { buildHealPrBody, buildHealPrTitle } from '#shared/heal-pr';
 import { HEAL_COMMIT_TRAILER } from '#shared/commit-trailers';
@@ -32,6 +32,7 @@ import {
   OUTBOX_MAX_ATTEMPTS,
   OUTBOX_SWEEPABLE_STATUSES,
 } from '../outbox';
+import { publicSiteUrl } from '#shared/site-url';
 
 const MAX_ATTEMPTS = OUTBOX_MAX_ATTEMPTS;
 
@@ -136,7 +137,7 @@ export async function sweepHealActions(db: DbClient): Promise<{ opened: number; 
   // A master-switch flip to off should stop pending actions from firing.
   if (!settings.enabled) return { opened, failed, skipped };
 
-  const siteUrl = resolveHealSiteUrl();
+  const siteUrl = publicSiteUrl();
   const due = await db
     .select()
     .from(healActions)

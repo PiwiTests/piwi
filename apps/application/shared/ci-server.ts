@@ -408,7 +408,8 @@ export function resolveCiServerTarget(input: unknown): CiServerTarget | null {
 
 /**
  * Why a CI server target from a request cannot be saved, or null when it can:
- * a base URL that is not an http(s) URL, or a target that cannot dispatch.
+ * a base URL that is not an http(s) URL, a target that cannot dispatch, or a
+ * Custom request that names a placeholder there is none of.
  */
 export function ciServerTargetProblem(input: unknown): string | null {
   const rawBaseUrl = isRecord(input) ? input.baseUrl : undefined;
@@ -426,7 +427,15 @@ export function ciServerTargetProblem(input: unknown): string | null {
   if (sendsFlakeLab(input) && !ciServerRequestTemplate(target, 'flakeLab')) {
     return 'The CI server Flake Lab request cannot dispatch: it needs its required fields';
   }
+  const unknown = target.custom ? unknownCiPlaceholder(target.custom) : null;
+  if (unknown) return `The CI server request names an unknown placeholder {{${unknown}}}`;
   return null;
+}
+
+/** The first `{{name}}` of a Custom target's requests that names no placeholder, or null, read as a dispatch does. */
+export function unknownCiPlaceholder(custom: NonNullable<CiServerTarget['custom']>): string | null {
+  const names = [...JSON.stringify([custom.rerun, custom.flakeLab]).matchAll(PLACEHOLDER)].map((match) => match[1]!);
+  return names.find((name) => !(CI_TEMPLATE_PLACEHOLDERS as readonly string[]).includes(name)) ?? null;
 }
 
 /** Whether a payload names a Flake Lab request: a Custom one, or a preset part with a field filled in. */
@@ -452,11 +461,25 @@ export function ciServerRequestTemplate(
   return template ? { auth: definition.auth, template } : null;
 }
 
-/** The target a preset becomes once customized: a Custom target sending exactly the preset's requests. */
-export function customizeCiServerTarget(target: CiServerTarget): CiServerTarget {
+/**
+ * The target a preset becomes once customized: a Custom target sending exactly
+ * the preset's requests, with the action's `inputs` written in their form
+ * bodies, since a Custom action has none of its own. They are part of the
+ * template there, so a `{{name}}` in one is a placeholder.
+ */
+export function customizeCiServerTarget(
+  target: CiServerTarget,
+  inputs: [name: string, value: string][] = [],
+): CiServerTarget {
   if (target.preset === 'custom') return target;
-  const rerun = ciServerRequestTemplate(target, 'rerun');
-  const flakeLab = ciServerRequestTemplate(target, 'flakeLab');
+  const withInputs = (request: ReturnType<typeof ciServerRequestTemplate>) => {
+    const body = request?.template.body;
+    if (!request || body?.type !== 'form') return request;
+    const template = { ...request.template, body: { ...body, fields: [...body.fields, ...inputs] } };
+    return { ...request, template };
+  };
+  const rerun = withInputs(ciServerRequestTemplate(target, 'rerun'));
+  const flakeLab = withInputs(ciServerRequestTemplate(target, 'flakeLab'));
   return {
     preset: 'custom',
     ...(target.baseUrl ? { baseUrl: target.baseUrl } : {}),

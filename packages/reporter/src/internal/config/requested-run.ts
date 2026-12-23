@@ -76,4 +76,5 @@ export function applyRequestedRunEnv(env: NodeJS.ProcessEnv): void {
   delete env.PIWI_API_KEY;
   delete env.PIWI_USERNAME;
   delete env.PIWI_PASSWORD;
+  delete env.PIWI_COMMAND_CONNECTION;
 }

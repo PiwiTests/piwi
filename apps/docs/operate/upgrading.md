@@ -90,6 +90,17 @@ services:
 The available tag patterns — and the GHCR mirror — are in
 [Deployment → Available tags](./deployment#available-tags).
 
+`npx @piwitests/server` without a version can fetch a newer release and migrate your data with no backup taken. Name
+the version there too, stop the server and back its data folder up before you name the next:
+
+<!-- x-release-please-start-version -->
+
+```bash
+npx @piwitests/server@0.86.0
+```
+
+<!-- x-release-please-end -->
+
 ## Verifying the upgrade landed
 
 Three ways, in increasing order of automation:

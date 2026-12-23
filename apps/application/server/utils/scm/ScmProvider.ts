@@ -104,11 +104,37 @@ export const MAX_SCM_FILES = 30;
 export const MAX_SCM_FILES_TOTAL = 300;
 /** The most items GitHub, GitLab and Bitbucket list in one page. */
 export const HOST_MAX_PAGE_SIZE = 100;
+/** The most branches a provider lists. */
+export const MAX_SCM_BRANCHES = 1000;
 export const MAX_PATCH_PER_FILE = 100_000;
 export const MAX_RAW_DIFF_BYTES = 200_000;
 /** Cap on a single file's content fetched via fetchFileAtRef. */
 export const MAX_FILE_BYTES = 200_000;
 export const FETCH_TIMEOUT_MS = 10_000;
+
+/**
+ * A host's list read page by page, up to `limit` items. `fetchPage` asks for one page, numbered from 1. `complete` is
+ * false when a later page failed: the items before it are the answer, which is then not one to cache. Null when the
+ * host refuses the first page; throws when it cannot be reached for it.
+ */
+export async function readPages<T>(
+  limit: number,
+  fetchPage: (page: number, perPage: number) => Promise<Response>,
+): Promise<{ items: T[]; complete: boolean } | null> {
+  const perPage = Math.min(limit, HOST_MAX_PAGE_SIZE);
+  const items: T[] = [];
+  for (let page = 1; items.length < limit; page++) {
+    const res = await fetchPage(page, perPage).catch((e) => {
+      if (page === 1) throw e;
+      return null;
+    });
+    if (!res?.ok) return page === 1 ? null : { items, complete: false };
+    const listed = (await res.json()) as T[];
+    items.push(...listed);
+    if (listed.length < perPage) break;
+  }
+  return { items: items.slice(0, limit), complete: true };
+}
 
 /**
  * A blob response's text, or null when it is longer than {@link MAX_FILE_BYTES}
@@ -177,6 +203,13 @@ export interface ScmListedComment {
   body: string;
   /** The account that wrote it, in the form {@link ScmProvider.fetchOwnAccount} names one; null when the host did not say. */
   author: string | null;
+}
+
+/** A pull request's comments, as far as the host gave them. */
+export interface ScmCommentList {
+  comments: ScmListedComment[];
+  /** False when some were not read: a page failed, or the thread runs past the pages read. */
+  complete: boolean;
 }
 
 /** A commit status (GitHub "status", GitLab "commit status", Bitbucket "build status"). */
@@ -295,6 +328,7 @@ export abstract class ScmProvider {
     return fileUrl(this.webUrl, ref, path, line);
   }
 
+  /** The repository's branches, at most `limit` ({@link MAX_SCM_BRANCHES} by default). */
   abstract listBranches(limit?: number): Promise<string[]>;
   abstract listCommits(limit?: number, branch?: string): Promise<ScmCommitDetail[]>;
   /**
@@ -437,10 +471,11 @@ export abstract class ScmProvider {
    * The id of the comment a post edits: among those that carry `marker`, else among those that carry `adopt`, one
    * recorded as Piwi's, else the first the token's own account wrote; null when there is none. Anybody can write a
    * marker in a comment, so one by another account, or by an author the host does not name, is never edited. Throws
-   * when the account could not be read: the comment may be Piwi's, and posting another would duplicate it.
+   * when posting another could duplicate Piwi's: the account could not be read, or none was found in a list that is
+   * not complete, where a comment that carries `adopt` is not taken over either.
    */
   protected async ownComment(
-    comments: readonly ScmListedComment[],
+    { comments, complete }: ScmCommentList,
     marker: string,
     { adopt, recorded = [] }: ScmCommentTarget,
   ): Promise<number | null> {
@@ -450,7 +485,7 @@ export abstract class ScmProvider {
       account ??= this.accountGate ? this.accountGate(read) : read();
       return account;
     };
-    for (const wanted of adopt ? [marker, adopt] : [marker]) {
+    for (const wanted of adopt && complete ? [marker, adopt] : [marker]) {
       const carrying = comments.filter((c) => c.body.includes(wanted));
       const known = carrying.find((c) => recorded.includes(String(c.id)));
       if (known) return known.id;
@@ -459,6 +494,7 @@ export abstract class ScmProvider {
       const mine = self === null ? undefined : carrying.find((c) => c.author === self);
       if (mine) return mine.id;
     }
+    if (!complete) throw new Error("the pull request's comments could not all be read");
     return null;
   }
 

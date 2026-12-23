@@ -237,6 +237,7 @@ describe('refreshing a commit’s feedback once its coverage changed', () => {
       runId: 6,
       repositoryUrl: 'https://github.com/Acme/Shop',
       prNumber: 10,
+      commentId: '78',
     });
     await refreshCommitPrFeedback(db as never, 1, D);
     expect(computeRunChangeCoverage).not.toHaveBeenCalled();

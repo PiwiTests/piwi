@@ -30,6 +30,13 @@ describe('findOwnPackageJson', () => {
     expect(findOwnPackageJson(distDir)?.root).toBe(pkgRoot);
   });
 
+  it('resolves two levels up — the bundled dist/cli/index.js layout', () => {
+    const pkgRoot = makeFakePackageRoot('9.9.9');
+    const cliDir = path.join(pkgRoot, 'dist', 'cli');
+    fs.mkdirSync(cliDir, { recursive: true });
+    expect(findOwnPackageJson(cliDir)).toEqual({ version: '9.9.9', root: pkgRoot });
+  });
+
   it('resolves three levels up — the unbundled src/internal/support layout', () => {
     const pkgRoot = makeFakePackageRoot('9.9.9');
     const srcDir = path.join(pkgRoot, 'src', 'internal', 'support');

@@ -28,12 +28,18 @@ The branch is resolved through a fallback chain so a CI pull-request build never
 `HEAD` git reports on a detached checkout: an explicit `PIWI_BRANCH` override, then the CI provider's
 branch variables (`GITHUB_HEAD_REF`/`GITHUB_REF_NAME`, `CI_MERGE_REQUEST_SOURCE_BRANCH_NAME`/
 `CI_COMMIT_REF_NAME`, `CIRCLE_BRANCH`, Jenkins' `CHANGE_BRANCH`/`BRANCH_NAME`/`ghprbSourceBranch`, then the Git
-plugin's `GIT_LOCAL_BRANCH`/`GIT_BRANCH` without its remote, and the equivalents for Travis, Azure and Bitbucket),
+plugin's `GIT_LOCAL_BRANCH`/`GIT_BRANCH` without its remote, and the equivalents for Travis, Azure, Bitbucket and Buildkite),
 then the local git checkout. On a pull-request build the target branch (`GITHUB_BASE_REF`,
 `CI_MERGE_REQUEST_TARGET_BRANCH_NAME`, `TRAVIS_BRANCH` on a Travis pull-request build, `SYSTEM_PULLREQUEST_TARGETBRANCH`,
-`BITBUCKET_PR_DESTINATION_BRANCH`, `CHANGE_TARGET`/`ghprbTargetBranch`, or `PIWI_BASE_BRANCH` to name it yourself) is
+`BITBUCKET_PR_DESTINATION_BRANCH`, `BUILDKITE_PULL_REQUEST_BASE_BRANCH`, `CHANGE_TARGET`/`ghprbTargetBranch`, the
+branch a GitHub merge queue merges into, or `PIWI_BASE_BRANCH` to name it yourself) is
 recorded as the run's **base branch**, which [baselines](/guide/concepts#baseline-last-green-run) fall
 back to when the branch has no history of its own.
+
+The pull-request number comes from the CI provider's variable, or from the pull request's address on CircleCI
+(`CIRCLE_PULL_REQUEST`). On GitHub Actions it comes from `GITHUB_REF`, from the branch of a merge queue
+(`gh-readonly-queue/main/pr-42-…`), and from the event of a `pull_request_target` job, unless that pull request is
+closed.
 
 ### CI information
 
@@ -48,8 +54,9 @@ When `collectCiInfo` is enabled (default), the reporter auto-detects:
 | Travis CI       | Build number, build URL, job number                       |
 | Azure Pipelines | Build number, build ID, build URL, job name               |
 | Bitbucket Pipelines | Build number, build URL, pipeline UUID, step UUID, repository |
+| Buildkite       | Build number, build URL, job ID, job label                |
 
-These seven platforms get rich per-provider fields. The **run label** that ties [sharded](/guide/ci#sharding) runs together comes from the provider's build id: `GITHUB_RUN_ID`, `CI_PIPELINE_ID`, `CIRCLE_WORKFLOW_ID`, `TRAVIS_BUILD_ID`, `BUILD_BUILDID`, `BUILD_ID`, `BUILDKITE_BUILD_ID`, `TEAMCITY_BUILD_ID`, `BITBUCKET_BUILD_NUMBER`, `SEMAPHORE_WORKFLOW_ID`, `APPVEYOR_BUILD_ID` or `DRONE_BUILD_NUMBER`; set `runLabel` when your CI is not among them.
+These eight platforms get rich per-provider fields. The **run label** that ties [sharded](/guide/ci#sharding) runs together comes from the provider's build id: `GITHUB_RUN_ID`, `CI_PIPELINE_ID`, `CIRCLE_WORKFLOW_ID`, `TRAVIS_BUILD_ID`, `BUILD_BUILDID`, `BUILD_ID`, `BUILDKITE_BUILD_ID`, `TEAMCITY_BUILD_ID`, `BITBUCKET_BUILD_NUMBER`, `SEMAPHORE_WORKFLOW_ID`, `APPVEYOR_BUILD_ID` or `DRONE_BUILD_NUMBER`; set `runLabel` when your CI is not among them.
 
 ### Run origin
 

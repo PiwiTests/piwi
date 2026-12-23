@@ -2,7 +2,6 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { shardRecordCi } from '../src/internal/support/shard-record.js';
 import { loadShardsPackage, readTimingsJson } from '../src/internal/support/shard-timings.js';
 
 const folders: string[] = [];
@@ -71,24 +70,5 @@ describe('readTimingsJson', () => {
       json: { kind: 'timings' },
       hash: '10a96ae89aaa639afc15e4b08d7966ff57620617ec46e4c914cd346ea97c62e2',
     });
-  });
-});
-
-describe('shardRecordCi', () => {
-  it('names the pipeline, attempt and job of each CI provider it knows, and none elsewhere', () => {
-    expect(
-      shardRecordCi({ GITHUB_ACTIONS: 'true', GITHUB_RUN_ID: '42', GITHUB_RUN_ATTEMPT: '2', GITHUB_JOB: 'e2e' }),
-    ).toEqual({ provider: 'github', pipeline: '42', attempt: 2, job: 'e2e' });
-    expect(shardRecordCi({ GITLAB_CI: 'true', CI_PIPELINE_ID: '7', CI_JOB_ID: '9' })).toEqual({
-      provider: 'gitlab',
-      pipeline: '7',
-      attempt: null,
-      job: '9',
-    });
-    expect(shardRecordCi({ TF_BUILD: 'True', BUILD_BUILDID: '5', SYSTEM_JOBATTEMPT: 'x' })).toMatchObject({
-      provider: 'azure',
-      attempt: null,
-    });
-    expect(shardRecordCi({ GITHUB_RUN_ID: '42' })).toBeNull();
   });
 });

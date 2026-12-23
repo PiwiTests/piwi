@@ -29,10 +29,10 @@
 // They wrap private internals, so they install only on the Playwright versions they were tested with, check the shape
 // of what they wrap, and throw instead of falling back when anything differs.
 import { createHash } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { appendFileSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { defaultCacheRoot, privateFolder } from './cache-folder';
+import { cacheFolder } from './cache-folder';
 import { cacheVerdict } from './static-cache';
 import { TESTED_VERSIONS } from './versions';
 
@@ -176,6 +176,16 @@ export function checkVersion(version: string, allowUntested = false): void {
   );
 }
 
+/**
+ * A function's source as the shape checks read it: without the numbers esbuild adds to a variable another one's name
+ * collides with (`progress2`, `arg: arg2`), which differ from one build of the same code to the next.
+ */
+export function sourceOf(fn: unknown): string {
+  return String(fn)
+    .replace(/(?<![.\w$])([A-Za-z_$][\w$]*?)\d+(?![\w$])/g, '$1')
+    .replace(/(?<![.\w$])([\w$]+): \1(?![\w$])/g, '$1');
+}
+
 /** Requires from the playwright-core instance the installed @playwright/test runs on. */
 function playwrightCore(): { version: string; load: NodeJS.Require } {
   const fromTest = createRequire(require.resolve('@playwright/test'));
@@ -197,32 +207,48 @@ class FailFastError extends Error {
 }
 
 const IDLE_CHECK_MS = 250;
+/**
+ * How long a page must look idle, with nothing happening in it, before an assertion ends: long enough for a message,
+ * an event or a frame on its way, which no tracker shows, to arrive.
+ */
+const IDLE_FOR_MS = 500;
 const NO_INFLIGHT_REQUESTS = "Playwright's frames no longer keep their requests in flight in _inflightRequests";
 
-/** Whether nothing in `frame`'s page can change it within `remaining` milliseconds. */
-async function pageIsIdle(frame: ServerPage, remaining: number): Promise<boolean> {
+/** The calls from a page into Node code (`exposeFunction`, `exposeBinding`) that have not returned, by page. */
+const bindingCalls = new WeakMap<object, number>();
+
+/**
+ * What the pages of `frame`'s context have been through, when nothing can change them within `remaining` milliseconds:
+ * the same text at two polls means that nothing happened in between. `undefined` when something can change them.
+ */
+async function idleMark(frame: ServerPage, remaining: number): Promise<string | undefined> {
   // Every page of the context: a popup or another tab can post to the page, or change what it shows.
-  const frames: ServerPage[] = frame._page.browserContext.pages().flatMap((page: ServerPage) => page.frames());
+  const pages: ServerPage[] = frame._page.browserContext.pages();
+  if (pages.some((page) => bindingCalls.get(page))) return undefined;
+  const frames: ServerPage[] = pages.flatMap((page) => page.frames());
   // Checked as the hook installs: a frame without it here is reported at the next test, and this assertion waits.
   if (frames.some((each) => !(each._inflightRequests instanceof Set))) {
     state.error ??= new IncompatibleError(NO_INFLIGHT_REQUESTS);
-    return false;
+    return undefined;
   }
-  if (frames.some((each) => each._inflightRequests.size)) return false;
-  const checks = frames.map(async (each) => {
+  if (frames.some((each) => each._inflightRequests.size)) return undefined;
+  const checks = frames.map(async (each): Promise<number | false> => {
     const context = await each.context('main');
     const injected = await context.injectedScript();
     return await injected.evaluate(
       (_: unknown, ms: number) =>
-        (globalThis as { __piwiTurboIdle?: (ms: number) => boolean }).__piwiTurboIdle?.(ms) === true,
+        (globalThis as { __piwiTurboIdle?: (ms: number) => number | false }).__piwiTurboIdle?.(ms) ?? false,
       remaining,
     );
   });
-  const timeout = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), IDLE_CHECK_MS));
+  const timeout = new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), IDLE_CHECK_MS));
   try {
-    return await Promise.race([Promise.all(checks).then((results) => results.every(Boolean)), timeout]);
+    return await Promise.race([
+      Promise.all(checks).then((marks) => (marks.includes(false) ? undefined : marks.join())),
+      timeout,
+    ]);
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -236,12 +262,24 @@ function hookFailFast(frame: ServerPage, proto: ServerPage): void {
   ) {
     throw new IncompatibleError("Playwright's frame has no expect/_expectInternal/isNonRetriableError");
   }
-  const source = String(expect);
+  const source = sourceOf(expect);
   if (!source.includes('retryWithProgressAndBackoff') || !source.includes('_expectInternal')) {
     throw new IncompatibleError("Playwright's frame.expect no longer polls through _expectInternal");
   }
+  const pageProto = Object.getPrototypeOf(frame._page);
+  const onBindingCalled = pageProto.onBindingCalled as ((...args: unknown[]) => Promise<void>) | undefined;
+  if (typeof onBindingCalled !== 'function' || !sourceOf(onBindingCalled).includes('await PageBinding.dispatch('))
+    throw new IncompatibleError("Playwright's server Page no longer awaits a binding's call in onBindingCalled()");
+  pageProto.onBindingCalled = async function (this: ServerPage, ...args: unknown[]) {
+    bindingCalls.set(this, (bindingCalls.get(this) ?? 0) + 1);
+    try {
+      return await onBindingCalled.apply(this, args);
+    } finally {
+      bindingCalls.set(this, bindingCalls.get(this)! - 1);
+    }
+  };
   const startedAt = new WeakMap<object, number>();
-  const idleStreak = new WeakMap<object, number>();
+  const idle = new WeakMap<object, { mark: string; since: number }>();
   proto.expect = function (this: ServerPage, progress: Progress, ...rest: unknown[]) {
     startedAt.set(progress, Date.now());
     return expect.call(this, progress, ...rest);
@@ -258,14 +296,14 @@ function hookFailFast(frame: ServerPage, proto: ServerPage): void {
     if (!state.failFast || noAbort || result.matches !== options.isNot) return result;
     const started = startedAt.get(progress);
     const remaining = progress.timeout && started !== undefined ? started + progress.timeout - Date.now() : Infinity;
-    if (!(await pageIsIdle(this, remaining))) {
-      idleStreak.set(progress, 0);
+    const mark = await idleMark(this, remaining);
+    const before = idle.get(progress);
+    if (mark === undefined) {
+      idle.delete(progress);
       return result;
     }
-    // Idle on two polls in a row: an event that was on its way has had a poll to land.
-    const streak = (idleStreak.get(progress) ?? 0) + 1;
-    idleStreak.set(progress, streak);
-    if (streak < 2) return result;
+    if (before?.mark !== mark) idle.set(progress, { mark, since: Date.now() });
+    if (before?.mark !== mark || Date.now() - before.since < IDLE_FOR_MS) return result;
     state.counters.failedFast++;
     (progress as { log?: (message: string) => void }).log?.(
       '  @piwitests/turbo: nothing can change the page before the timeout, failing now',
@@ -313,7 +351,7 @@ const sha1 = (data: Buffer | string) => createHash('sha1').update(data).digest('
  * version: in memory, and in the cache folder when only this user can write to it.
  */
 export const screenshotMatchStore = {
-  /** The cache folder; `defaultCacheRoot()` unless set. */
+  /** The cache folder that holds it; the run's own unless set. */
   root: undefined as string | undefined,
   folder: undefined as string | null | undefined,
   known: new Map<string, Set<string>>(),
@@ -325,8 +363,7 @@ export const screenshotMatchStore = {
   },
   directory(): string | null {
     if (this.folder === undefined) {
-      const root = this.root ?? defaultCacheRoot();
-      this.folder = privateFolder(root) ? join(root, 'screenshot-matches') : null;
+      this.folder = cacheFolder('screenshot-matches', this.root) ?? null;
     }
     return this.folder;
   },
@@ -348,22 +385,42 @@ export const screenshotMatchStore = {
     hashes.add(hash);
     const folder = this.directory();
     try {
-      if (folder) {
-        mkdirSync(folder, { recursive: true });
-        appendFileSync(join(folder, key), `${hash}\n`);
-      }
+      if (folder) appendFileSync(join(folder, key), `${hash}\n`);
     } catch {}
   },
 };
 
 type ScreenshotOptions = { expected?: Buffer; isNot?: boolean; locator?: { frame: ServerPage; selector: string } };
 
+/** Names what the store holds: another number leaves the captures remembered under this one aside. */
+const MATCH_FORMAT = '2';
+
 /** The key of a baseline and the options of its comparison; the options that are objects only shape the capture. */
 function matchKey(version: string, options: ScreenshotOptions): string {
   const primitives = Object.entries(options)
     .filter(([, value]) => value === null || typeof value !== 'object')
     .sort(([a], [b]) => (a < b ? -1 : 1));
-  return sha1([version, sha1(options.expected!), JSON.stringify(primitives)].join('\0'));
+  return sha1([MATCH_FORMAT, version, sha1(options.expected!), JSON.stringify(primitives)].join('\0'));
+}
+
+/** The first capture of each screenshot assertion in progress, by its options, and the captures it has asked for. */
+const firstCaptures = new WeakMap<object, { capture: Buffer | undefined; asked: number }>();
+/** The classes whose captures are hooked. */
+const captureClasses = new WeakSet<object>();
+
+/** Gives an assertion its first capture, when it is known, the first time the assertion asks for one. */
+function hookCapture(owner: ServerPage, method: string): void {
+  const proto = Object.getPrototypeOf(owner);
+  if (captureClasses.has(proto)) return;
+  const capture = proto[method] as ((...args: unknown[]) => Promise<Buffer>) | undefined;
+  if (typeof capture !== 'function') throw new IncompatibleError(`Playwright's screenshots have no ${method}()`);
+  // The assertion's options are the last argument, the same object all along: assertions on one page can overlap.
+  proto[method] = async function (this: ServerPage, ...args: unknown[]) {
+    const first = firstCaptures.get(args[args.length - 1] as object);
+    if (first && ++first.asked === 1 && first.capture) return first.capture;
+    return capture.apply(this, args);
+  };
+  captureClasses.add(proto);
 }
 
 /**
@@ -383,38 +440,33 @@ function hookScreenshotMatches(Page: ServerPage, version: string): void {
     // The capture Playwright's first attempt takes: the element's, or the page's after the pre-action checks.
     const owner = options.locator ? options.locator.frame : this.screenshotter;
     const method = options.locator ? 'rafrafTimeoutScreenshotElementWithProgress' : 'screenshotPage';
-    const capture = owner?.[method] as ((...args: unknown[]) => Promise<Buffer>) | undefined;
-    if (typeof capture !== 'function') throw new IncompatibleError(`Playwright's screenshots have no ${method}()`);
-    let first: Buffer | undefined;
+    hookCapture(owner, method);
+    let capture: Buffer | undefined;
     try {
-      if (options.locator) first = await capture.call(owner, progress, options.locator.selector, 0, options);
+      if (options.locator) capture = await owner[method](progress, options.locator.selector, 0, options);
       else {
         await this.performActionPreChecks(progress);
-        first = await capture.call(owner, progress, options);
+        capture = await owner[method](progress, options);
       }
     } catch {}
     const key = matchKey(version, options);
-    const hash = first && sha1(first);
-    if (first && hash && (first.equals(options.expected) || screenshotMatchStore.hashes(key).has(hash))) {
+    const hash = capture && sha1(capture);
+    if (capture && hash && (capture.equals(options.expected) || screenshotMatchStore.hashes(key).has(hash))) {
       state.counters.screenshotMatches++;
       return {};
     }
     // Playwright's comparison takes the capture above as its first, and its own after that.
-    let captures = 0;
-    owner[method] = async function (...args: unknown[]) {
-      captures++;
-      if (captures === 1 && first) return first;
-      return capture.apply(owner, args);
-    };
+    const first = { capture, asked: 0 };
+    firstCaptures.set(options, first);
     try {
       const result = await expectScreenshot.call(this, progress, options);
-      if (first && hash && captures === 1) {
+      if (hash && first.asked === 1) {
         screenshotMatchStore.add(key, hash);
         state.counters.rememberedScreenshots++;
       }
       return result;
     } finally {
-      delete owner[method];
+      firstCaptures.delete(options);
     }
   };
 }
@@ -605,13 +657,13 @@ function hookContextReset(core: ServerPage): void {
     | undefined;
   if (typeof resetForReuse !== 'function' || typeof setStorageState !== 'function')
     throw new IncompatibleError("Playwright's server BrowserContext has no resetForReuse()/setStorageState()");
-  if (!String(setStorageState).includes('this.clearCache()'))
+  if (!sourceOf(setStorageState).includes('this.clearCache()'))
     throw new IncompatibleError("Playwright's context reset no longer clears the HTTP cache through clearCache()");
   const setStorage = setStorageState;
-  const reset = String(resetForReuse);
-  const blank = reset.indexOf('gotoImpl(progress2, "about:blank", {})');
-  const storage = reset.indexOf('setStorageState(progress2, this._options.storageState, "resetForReuse")');
-  if (blank < 0 || storage < blank || !String(setStorageState).includes('this._origins'))
+  const reset = sourceOf(resetForReuse);
+  const blank = reset.indexOf('gotoImpl(progress, "about:blank", {})');
+  const storage = reset.indexOf('setStorageState(progress, this._options.storageState, "resetForReuse")');
+  if (blank < 0 || storage < blank || !sourceOf(setStorageState).includes('this._origins'))
     throw new IncompatibleError("Playwright's context reset no longer runs the steps fastReset expects");
   // fastReset: whether the next test asks for the context options the last one had, which the tab's own reset applies
   // again otherwise, and whether the test left the clock's or WebAuthn's page scripts, which leave the context only after
@@ -721,7 +773,7 @@ const pageScriptsLeft = new WeakMap<object, boolean>();
 function pageScriptsInstalled(context: ServerPage): boolean {
   const clockScripts = context.clock?._initScripts;
   const credentials = context.credentials;
-  const dispose = String(credentials?.dispose);
+  const dispose = sourceOf(credentials?.dispose);
   if (!Array.isArray(clockScripts) || !dispose.includes('this._initScript') || !dispose.includes('this._binding'))
     throw new IncompatibleError(
       "Playwright's clock and WebAuthn credentials no longer keep their page scripts as read",
@@ -748,11 +800,11 @@ function untouchedEmulation(page: ServerPage): boolean {
  */
 function hookPageReset(Page: ServerPage): void {
   const reset = Page.prototype.resetForReuse as ((progress: unknown) => Promise<void>) | undefined;
-  const source = String(reset);
+  const source = sourceOf(reset);
   if (
     typeof reset !== 'function' ||
-    !source.includes('gotoImpl(progress2, "about:blank", {})') ||
-    !source.includes('this.delegate.resetForReuse(progress2)') ||
+    !source.includes('gotoImpl(progress, "about:blank", {})') ||
+    !source.includes('this.delegate.resetForReuse(progress)') ||
     !['_emulatedSize', '_emulatedMedia', '_extraHTTPHeaders'].every((field) => source.includes(`this.${field} =`))
   ) {
     throw new IncompatibleError("Playwright's page reset no longer loads about:blank, then resets emulation and input");
@@ -789,7 +841,7 @@ function registryOf(context: ServerPage): string {
  */
 function hookInjectedScript(proto: ServerPage): void {
   const injectedScript = proto.injectedScript as (() => Promise<ServerPage>) | undefined;
-  const source = String(injectedScript);
+  const source = sourceOf(injectedScript);
   if (
     typeof injectedScript !== 'function' ||
     !source.includes('selectorsRegistry._engines') ||
@@ -883,13 +935,13 @@ function hookContextRace(context: ServerPage): void {
   const race = owner?.raceAgainstContextDestroyed as ((promise: Promise<unknown>) => Promise<unknown>) | undefined;
   const scope = context?._contextDestroyedScope;
   const scopeRace = scope && Object.getPrototypeOf(scope)._race;
-  const scopeSource = String(scopeRace);
+  const scopeSource = sourceOf(scopeRace);
   // 1.64 and 1.65 format the stack at once (`new Error().stack`), 1.66 keeps the error and formats it as it clones it.
   const capture = scopeSource.indexOf('new Error()');
   if (
     typeof race !== 'function' ||
-    !String(race).includes('this._contextDestroyedScope.race(promise)') ||
-    !String(Object.getPrototypeOf(scope).race).includes('return this._race(') ||
+    !sourceOf(race).includes('this._contextDestroyedScope.race(promise)') ||
+    !sourceOf(Object.getPrototypeOf(scope).race).includes('return this._race(') ||
     typeof scopeRace !== 'function' ||
     capture < 0
   ) {
@@ -942,7 +994,7 @@ function hookCallRunners(core: ServerPage): void {
 
 function hookCallRunner(proto: ServerPage): void {
   const run = proto?.run as ((task: (progress: unknown) => unknown, timeout?: number) => Promise<unknown>) | undefined;
-  const source = String(run);
+  const source = sourceOf(run);
   const prepared = source.indexOf('new TimeoutError(');
   const started = source.indexOf('await task(');
   // The error is made before the task starts, and the run awaits nothing before the task.
@@ -1092,19 +1144,19 @@ function hookSnapshots(tracing: ServerPage): void {
     | ((progress: ServerPage, sdkObject: ServerPage, phase: string) => Promise<void>)
     | undefined;
   const onBeforeCall = proto?.onBeforeCall as ((...args: unknown[]) => Promise<void>) | undefined;
-  const captureSource = String(capture);
+  const captureSource = sourceOf(capture);
   if (
     typeof capture !== 'function' ||
     typeof onBeforeCall !== 'function' ||
-    !String(onBeforeCall).includes('return this._captureSnapshot(progress2, sdkObject, "before")') ||
-    !String(proto.onAfterCall).includes('return this._captureSnapshot(progress2, sdkObject, "after")') ||
-    !String(proto.onBeforeInputAction).includes('return this._captureSnapshot(progress2, sdkObject, "action")') ||
-    !captureSource.includes('this._snapshotter.captureSnapshot(page, progress2.metadata.id, phase') ||
+    !sourceOf(onBeforeCall).includes('return this._captureSnapshot(progress, sdkObject, "before")') ||
+    !sourceOf(proto.onAfterCall).includes('return this._captureSnapshot(progress, sdkObject, "after")') ||
+    !sourceOf(proto.onBeforeInputAction).includes('return this._captureSnapshot(progress, sdkObject, "action")') ||
+    !captureSource.includes('this._snapshotter.captureSnapshot(page, progress.metadata.id, phase') ||
     !captureSource.includes('const options = this._state?.options;') ||
     !captureSource.includes('options?.snapshotScreen') ||
     !captureSource.includes('options?.snapshotAria') ||
     !captureSource.includes('this._captureCoverage(') ||
-    !String(proto._captureCoverage).includes('this._coverageRecorder')
+    !sourceOf(proto._captureCoverage).includes('this._coverageRecorder')
   ) {
     throw new IncompatibleError(
       "Playwright's trace recorder no longer takes its DOM snapshots the way fastTraces expects",
@@ -1164,7 +1216,7 @@ function hookElementHandle(handle: ServerPage): void {
   if (typeof evaluateInUtility !== 'function' || typeof proto._performPointerAction !== 'function') {
     throw new IncompatibleError("Playwright's element handle has no evaluateInUtility/_performPointerAction");
   }
-  if (!String(proto._performPointerAction).includes('checkElementStates(node, elementStates2')) {
+  if (!sourceOf(proto._performPointerAction).includes('checkElementStates(node, elementStates')) {
     throw new IncompatibleError("Playwright's pointer action no longer checks its element states in one call");
   }
   proto.evaluateInUtility = function (this: ServerPage, fn: unknown, arg: unknown) {
@@ -1197,12 +1249,12 @@ function hookPreviews(handle: ServerPage, proto: ServerPage): void {
   if (
     typeof initialize !== 'function' ||
     typeof setCallback !== 'function' ||
-    !String(handle.constructor).includes('this._initializePreview()')
+    !sourceOf(handle.constructor).includes('this._initializePreview()')
   )
     throw new IncompatibleError("Playwright's element handles no longer ask for their preview as they are created");
   const page = handle._page ? Object.getPrototypeOf(handle._page) : undefined;
   const fileChooserOpened = page?._onFileChooserOpened as ((opened: ServerPage) => Promise<void>) | undefined;
-  if (typeof fileChooserOpened !== 'function' || !String(fileChooserOpened).includes('new FileChooser(handle'))
+  if (typeof fileChooserOpened !== 'function' || !sourceOf(fileChooserOpened).includes('new FileChooser(handle'))
     throw new IncompatibleError("Playwright's page no longer makes a file chooser of the element handle it is given");
   proto._initializePreview = function (this: ServerPage) {
     if (!state.fastActions || this._context?.world !== 'utility') return initialize.call(this);
@@ -1238,18 +1290,18 @@ function hookClickPoint(proto: ServerPage): void {
     | ((progress: unknown, rect: unknown) => Promise<unknown>)
     | undefined;
   const clickablePoint = proto._clickablePoint as ((progress: unknown) => Promise<unknown>) | undefined;
-  const action = String(perform);
+  const action = sourceOf(perform);
   const scrolled = action.lastIndexOf('await doScrollIntoView(');
   if (
     typeof scroll !== 'function' ||
     typeof clickablePoint !== 'function' ||
     !action.includes('return await this._scrollRectIntoViewIfNeeded(') ||
     scrolled < 0 ||
-    action.indexOf('await this._clickablePoint(progress2)') < scrolled ||
+    action.indexOf('await this._clickablePoint(progress)') < scrolled ||
     action.split('await doScrollIntoView(').length !== 3 ||
     !/if \(this\._frame\.parentFrame\(\)\) \{\s*await doScrollIntoView\(/.test(action) ||
-    !String(scroll).includes('this._page.delegate.scrollRectIntoViewIfNeeded(this, rect)') ||
-    !String(clickablePoint).includes('this._page.delegate.getContentQuads(this)')
+    !sourceOf(scroll).includes('this._page.delegate.scrollRectIntoViewIfNeeded(this, rect)') ||
+    !sourceOf(clickablePoint).includes('this._page.delegate.getContentQuads(this)')
   )
     throw new IncompatibleError("Playwright's pointer action no longer scrolls, then asks for its click point");
   proto._performPointerAction = async function (this: ServerPage, ...args: unknown[]) {
@@ -1325,17 +1377,17 @@ function hookLookup(frame: ServerPage, retryIfNotConnected: unknown): void {
     | undefined;
   if (typeof callOnSelectorHandle !== 'function' || typeof proto._callOnSelectorInternal !== 'function')
     throw new IncompatibleError("Playwright's frame selectors have no callOnSelectorHandle/_callOnSelectorInternal");
-  const internal = String(proto._callOnSelectorInternal);
-  const reader = String(retryIfNotConnected);
+  const internal = sourceOf(proto._callOnSelectorInternal);
+  const reader = sourceOf(retryIfNotConnected);
   if (
-    !internal.includes('functionText: String(pageFunction), arg: arg2') ||
-    !internal.includes('injected2.eval("(" + params2.functionText + ")")') ||
-    !internal.includes('func({ injected: injected2, elements') ||
-    !internal.includes('}, params2.arg)')
+    !internal.includes('functionText: String(pageFunction), arg') ||
+    !internal.includes('injected.eval("(" + params.functionText + ")")') ||
+    !internal.includes('func({ injected, elements') ||
+    !internal.includes('}, params.arg)')
   )
     throw new IncompatibleError("Playwright's selector calls no longer pass their function and argument to the page");
   if (
-    !LOOKUP_RESULT.test(reader) ||
+    !LOOKUP_RESULT.test(String(retryIfNotConnected)) ||
     !reader.includes('.evaluate((r) => ({ log: r.log, success: r.success, box: r.box }))') ||
     !reader.includes('.evaluateHandle((r) => r.element)')
   )
@@ -1462,7 +1514,7 @@ function hookFrame(frame: ServerPage): void {
   if (typeof original !== 'function' || typeof proto.retryWithProgressAndTimeouts !== 'function') {
     throw new IncompatibleError("Playwright's frame has no retryWithProgressAndBackoff/retryWithProgressAndTimeouts");
   }
-  if (!original.toString().includes(STOCK_BACKOFF))
+  if (!sourceOf(original).includes(STOCK_BACKOFF))
     throw new IncompatibleError(`Playwright's retry backoff is not ${STOCK_BACKOFF}`);
   proto.retryWithProgressAndBackoff = function retryWithProgressAndBackoff(
     this: ServerPage,
@@ -1525,7 +1577,7 @@ function hookChromiumSession(page: ServerPage): void {
   const delegate = page.delegate;
   const session = delegate?._mainFrameSession?._client;
   if (!session) throw new IncompatibleError("Chromium's page has no main frame CDP session");
-  if (!String(delegate.takeScreenshot).includes('"Page.captureScreenshot"')) {
+  if (!sourceOf(delegate.takeScreenshot).includes('"Page.captureScreenshot"')) {
     throw new IncompatibleError("Chromium's screenshot no longer calls Page.captureScreenshot");
   }
   const proto = Object.getPrototypeOf(session);
@@ -1533,7 +1585,7 @@ function hookChromiumSession(page: ServerPage): void {
   if (typeof original !== 'function') throw new IncompatibleError("Chromium's CDP session has no send()");
   // fastStackTraces: with each command, Playwright prepares the error of its failure, whose stack only a failed
   // command reports. The command is written and the error made before send() returns.
-  const source = String(original);
+  const source = sourceOf(original);
   if (!source.includes('new ProtocolError("error"') || source.includes('await '))
     throw new IncompatibleError("Chromium's CDP session no longer prepares a command's error as it sends it");
   proto.send = function send(this: ServerPage, method: string, params?: Record<string, unknown>) {
@@ -1572,8 +1624,8 @@ function hookPointerReset(delegate: ServerPage): void {
   if (mouse?._client !== client || touchscreen?._client !== client)
     throw new IncompatibleError("Chromium's raw mouse and touchscreen no longer use the page's CDP session");
   const reset = Object.getPrototypeOf(delegate).resetForReuse as ((progress: unknown) => Promise<void>) | undefined;
-  const source = String(reset);
-  if (!source.includes('this.rawMouse.move(progress2, -1, -1') || source.split('await ').length !== 2)
+  const source = sourceOf(reset);
+  if (!source.includes('this.rawMouse.move(progress, -1, -1') || source.split('await ').length !== 2)
     throw new IncompatibleError("Chromium's page reset no longer only moves the mouse away");
   const inputs: Array<[object, string[]]> = [
     [Object.getPrototypeOf(mouse), ['move', 'down', 'up', 'wheel']],
@@ -1681,7 +1733,7 @@ export function installFastStackTraces({ allowUntested = process.env.PIWI_TURBO_
   const { version, load } = playwrightCore();
   checkVersion(version, allowUntested);
   const sourceMapped = Error.prepareStackTrace;
-  if (typeof sourceMapped !== 'function' || !String(sourceMapped).includes('wrapCallSite(stack[')) {
+  if (typeof sourceMapped !== 'function' || !sourceOf(sourceMapped).includes('wrapCallSite(stack[')) {
     throw new IncompatibleError("the worker's stack traces are not formatted by source-map-support");
   }
   const wrapCallSite = (load('playwright-core/lib/utilsBundle') as { sourceMapSupport?: { wrapCallSite?: unknown } })

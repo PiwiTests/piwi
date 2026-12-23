@@ -46,9 +46,9 @@ describe('parseDeclareArgs', () => {
       '--status is failed, timedout or interrupted',
     );
     expect(() => parseDeclareArgs(['--reason', 'x', '--verbose', ...CONNECTION], {})).toThrow(
-      'Unknown option --verbose',
+      'unknown option --verbose',
     );
-    expect(() => parseDeclareArgs(['--reason'], {})).toThrow('--reason needs a value');
+    expect(() => parseDeclareArgs(['--reason'], {})).toThrow('--reason expects a value');
   });
 
   it('cuts the reason to what the dashboard keeps', () => {

@@ -10,6 +10,23 @@ export function parseShardSpec(raw: string | null | undefined): ShardInfo | null
   return current >= 1 && current <= total && total > 1 ? { current, total } : null;
 }
 
+/** The most shards a run splits into, as the dashboard takes them. */
+export const MAX_SHARDS = 1000;
+
+/**
+ * A command's `--shard` value as `i/n`, shard `i` of `n`; null when none is given. Throws on anything else, a
+ * shard outside the run included.
+ */
+export function readShardOption(raw: string | undefined): string | null {
+  if (raw === undefined) return null;
+  const match = raw.trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+  const [index, total] = [Number(match?.[1]), Number(match?.[2])];
+  if (!match || index < 1 || index > total || total > MAX_SHARDS) {
+    throw new Error(`--shard expects shard i of n as "i/n", such as 2/4, up to ${MAX_SHARDS} shards; got "${raw}"`);
+  }
+  return `${index}/${total}`;
+}
+
 /**
  * The shard this Playwright process runs: Playwright's own `--shard`, else the
  * `i/n` `piwi run --shard` leaves in `PIWI_SHARD`. Null for a run that is not

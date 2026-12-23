@@ -6,6 +6,7 @@ import {
   truncatePatch,
   MAX_SCM_FILES_TOTAL,
   MAX_FILE_BYTES,
+  MAX_SCM_BRANCHES,
   FETCH_TIMEOUT_MS,
   type RerunDispatchRequest,
   type RerunDispatchResult,
@@ -443,7 +444,7 @@ export class LocalGitProvider extends ScmProvider {
     return out.ok ? out.stdout.trim() || null : null;
   }
 
-  async listBranches(limit = 100): Promise<string[]> {
+  async listBranches(limit = MAX_SCM_BRANCHES): Promise<string[]> {
     const prefixes = ['refs/heads/', `refs/remotes/${this.remote}/`];
     const out = await this.git(['for-each-ref', '--sort=-committerdate', '--format=%(refname)', ...prefixes]);
     const names = new Set<string>();

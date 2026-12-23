@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  authoringServer,
   extendPiwiAi,
   missMessage,
   parseAiMode,
@@ -42,6 +43,28 @@ describe('readPositiveInt', () => {
     expect(readPositiveInt('')).toBeUndefined();
     expect(readPositiveInt('-5')).toBeUndefined();
     expect(readPositiveInt('abc')).toBeUndefined();
+  });
+});
+
+describe('authoringServer', () => {
+  // What a config or a fixtures file that loads a .env leaves in the worker.
+  const loaded = { PIWI_DASHBOARD_URL: 'https://file.example', PIWI_API_KEY: 'pd_file' };
+
+  it('reads the environment of a run no command started', () => {
+    expect(authoringServer(loaded)).toEqual({
+      serverUrl: 'https://file.example',
+      apiKey: 'pd_file',
+      desktopToken: null,
+    });
+    expect(authoringServer({ ...loaded, PIWI_DESKTOP_KEY: '1' }).desktopToken).toBe('pd_file');
+  });
+
+  it('never gives a key loaded in the worker to the server a command names', () => {
+    const named = { serverUrl: 'https://flag.example', apiKey: null as string | null };
+    const env = () => ({ ...loaded, PIWI_COMMAND_CONNECTION: JSON.stringify(named) });
+    expect(authoringServer(env())).toMatchObject({ serverUrl: 'https://flag.example', apiKey: null });
+    named.apiKey = 'pd_flag';
+    expect(authoringServer(env())).toMatchObject({ serverUrl: 'https://flag.example', apiKey: 'pd_flag' });
   });
 });
 

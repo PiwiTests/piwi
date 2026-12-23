@@ -5,7 +5,10 @@ export type BlockRule = string | RegExp | ((url: URL) => boolean);
 export interface TurboOptions {
   /** Requests to abort in every context of the test. */
   blockRequests: BlockRule[];
-  /** Screenshots of the test's pages when it fails, and none when it passes. */
+  /**
+   * Playwright's screenshots of a failed test (`only-on-failure`), without those it takes of the pages of a passing
+   * test's `context`.
+   */
   failureScreenshots: boolean;
   /** Chromium: CSS transitions and animations, and Web Animations, run 1000 times faster. */
   instantAnimations: boolean;

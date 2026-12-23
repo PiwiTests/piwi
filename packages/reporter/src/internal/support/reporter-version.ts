@@ -5,11 +5,11 @@ let cachedVersion: string | null = null;
 
 /**
  * Candidate locations of this package's own `package.json`, relative to a
- * directory inside the package. One level up covers the published, bundled
- * `dist/index.js` (tsup inlines this module flat under `dist/`); three levels
- * up covers running straight from `src/internal/support/` in dev/tests.
+ * directory inside the package: tsup inlines this module into each entry, so
+ * one level up covers `dist/index.js`, two `dist/cli/index.js`, and three
+ * `dist/internal/capture/capture-fixtures.js` and `src/internal/support/`.
  */
-const CANDIDATE_OFFSETS = ['..', '../../..'];
+const CANDIDATE_OFFSETS = ['..', '../..', '../../..'];
 
 /**
  * Find this package's own `package.json` starting from `fromDir`, verifying

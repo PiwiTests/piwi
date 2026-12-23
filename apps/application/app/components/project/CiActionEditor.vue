@@ -380,6 +380,7 @@ function submit() {
             :job-items="jobItems"
             :field-items="fieldItems"
             :jobs-loading="listing.jobsLoading.value"
+            @customized="(names) => (draft.inputs = draft.inputs.filter((row) => !names.includes(row.name.trim())))"
           />
         </div>
         <CiListingStatus

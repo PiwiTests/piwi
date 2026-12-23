@@ -53,6 +53,11 @@ What the package does to a user's run, process by process.
   token) turns the reporter off for the run. Its workers get the same: `applyRequestedRunEnv` writes their
   variables last, in `applyOptionsToEnv` (each worker loads the config again) and in `onBegin`, and takes the
   config's server and credentials out of their environment (`tests/requested-run.spec.ts`).
+- A run a `piwi` command starts (`run`, `probe`, `flake`, `preflight --run`, `bug`) with `--server-url`, `--api-key` or
+  `--project` (`internal/config/command-connection.ts`): `flagsEnv` hands it `PIWI_COMMAND_CONNECTION`, as JSON the URL
+  with the key that goes with it or `null`, and the project's name. `resolveOptions` takes them over the config's
+  options, the environment, the `.env` and the desktop app, `applyRunOverrides` writes them last for the global setup
+  and the workers, and `resolveSelection` reads them too (`tests/command-connection.spec.ts`).
 - The capture fixtures for a spec that does not take them (`internal/capture/live-fixtures.ts`): in a worker of a run a
   hub follows (`runChannelRef`: the desktop app, an editor, `npx piwi runs`), `wrapConfig` gives the tests made from
   `test` of `@playwright/test` the capture fixtures as the worker loads the config, before any spec, unless
@@ -919,7 +924,9 @@ What the package does to a user's run, process by process.
   all of them, `run_start` to the editor whose workspace holds the spec, any other call to the host of its run. An
   editor is a host only while its run channel is a socket of this user's (`stillServing`, as for a terminal's run).
   Each request to the desktop app's `/mcp` follows a proof of its own (`RouterHost.proves`), and the agent's
-  `notifications/cancelled` aborts the host's request; `tests/mcp-router.spec.ts`.
+  `notifications/cancelled` aborts the host's request; `tests/mcp-router.spec.ts`. `serveMcp` ends with the agent's
+  standard input, a call under way cancelled at its host after a second, and `--verbose` says on stderr which hosts
+  are found and which fail; `tests/mcp-cli.spec.ts`.
 
 ## Two processes, two paths
 
@@ -1241,8 +1248,12 @@ src/
                 folder: owner-only, checked before they are read), source-snippet, worker-index, errors,
                 test-run-edits, plan-skip, shard-split (what `preprocess` changes of the run),
                 selection-client, selection-env, shard-info, aria-sampling,
-                run-mode, test-paths, reporter-version, connection (the
-                commands' dashboard), playwright-spawn (how commands start
+                run-mode, test-paths, reporter-version, cli-args (how a command
+                reads its arguments), connection (the commands' dashboard),
+                dashboard-request (their requests to it: time limit, retries,
+                errors), base-ref (the base a diff reads, fetched when the
+                clone lacks it), piwi-folder (what commands keep in `.piwi/`),
+                playwright-config-file, playwright-spawn (how commands start
                 `playwright test` and package managers),
                 base-url-check (the `checkBaseUrl` check of the global setup and `preprocess`),
                 file-filter-projects (the projects the file filters leave with no test file),

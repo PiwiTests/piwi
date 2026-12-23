@@ -19,6 +19,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { classifyInstalledSkill, readSkillStamp, stampSkill } from '@piwitests/core/skill-stamp';
 import type { StepResult } from './report.js';
+import { readCliArgs, wantsHelp, type CliArgs } from '../internal/support/cli-args.js';
+import { existingFolder } from '../internal/support/inside-folder.js';
 import { printJson } from '../internal/support/terminal.js';
 
 /** The setup skill drives this very command; the rest act on a run's results. */
@@ -102,7 +104,7 @@ export interface InstallSkillsOptions {
   templatesDir: string;
   /** Absolute project root the skill directory is created under. */
   root: string;
-  /** Skill-directory path relative to `root` (e.g. `.claude/skills`). */
+  /** The skill directory (e.g. `.claude/skills`), read from `root`; an absolute one stays as it is. */
   skillsDir: string;
   slugs: ReadonlyArray<string>;
   /** Overwrite an existing SKILL.md instead of skipping it. */
@@ -120,7 +122,7 @@ export function installSkills(opts: InstallSkillsOptions): StepResult[] {
     const step = `skill:${slug}`;
     const source = templatePath(opts.templatesDir, slug);
     const relDest = path.join(opts.skillsDir, slug, 'SKILL.md');
-    const dest = path.join(opts.root, relDest);
+    const dest = path.resolve(opts.root, relDest);
 
     if (!fs.existsSync(source)) {
       results.push({ step, status: 'error', detail: `no template found for "${slug}"` });
@@ -188,37 +190,38 @@ Options for "add":
 Skills: ${ALL_SKILLS.join(', ')}
 `.trim();
 
-function readOption(argv: string[], name: string): string | undefined {
-  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value && !value.startsWith('--') ? value : undefined;
-}
-
-/** Slugs passed as positional args (everything before the first `--flag`). */
-function positionalSlugs(argv: string[]): string[] {
-  const slugs: string[] = [];
-  for (const arg of argv) {
-    if (arg.startsWith('--')) break;
-    slugs.push(arg);
-  }
-  return slugs;
-}
-
 /** Run `piwi skills`. Returns the process exit code rather than calling exit. */
 export function runSkills(argv: string[], templatesDir: string, cwd: string = process.cwd()): number {
   const [sub, ...rest] = argv;
 
-  if (sub === undefined || sub === '-h' || sub === '--help') {
+  if (sub === undefined || wantsHelp(argv)) {
     console.log(USAGE);
     return 0;
   }
 
+  const failed = (message: string): number => {
+    console.error(`piwi skills: ${message}\n`);
+    console.error(USAGE);
+    return 2;
+  };
+  if (sub !== 'list' && sub !== 'add') return failed(`unknown command "${sub}"`);
+  let args: CliArgs;
+  let root: string;
+  try {
+    args = readCliArgs(
+      rest,
+      sub === 'list'
+        ? { flags: ['--json'] }
+        : { values: ['--dir', '--cwd'], flags: ['--force', '--dry-run', '--json'], positionals: Infinity },
+    );
+    root = existingFolder(path.resolve(cwd, args.value('--cwd') ?? '.'), '--cwd');
+  } catch (error) {
+    return failed((error as Error).message);
+  }
+
   if (sub === 'list') {
     const infos = listSkills(templatesDir);
-    if (rest.includes('--json')) {
+    if (args.has('--json')) {
       printJson(infos);
     } else {
       console.log('Available Piwi skills:\n');
@@ -227,34 +230,22 @@ export function runSkills(argv: string[], templatesDir: string, cwd: string = pr
     return 0;
   }
 
-  if (sub === 'add') {
-    const requested = positionalSlugs(rest);
-    const unknown = requested.filter((slug) => !ALL_SKILLS.includes(slug as (typeof ALL_SKILLS)[number]));
-    if (unknown.length) {
-      console.error(`piwi skills: unknown skill(s): ${unknown.join(', ')}\n`);
-      console.error(USAGE);
-      return 2;
-    }
+  const requested = args.positionals;
+  const unknown = requested.filter((slug) => !ALL_SKILLS.includes(slug as (typeof ALL_SKILLS)[number]));
+  if (unknown.length) return failed(`unknown skill(s): ${unknown.join(', ')}`);
 
-    const results = installSkills({
-      templatesDir,
-      root: path.resolve(readOption(rest, '--cwd') ?? cwd),
-      skillsDir: readOption(rest, '--dir') ?? DEFAULT_SKILLS_DIR,
-      slugs: requested.length ? requested : ALL_SKILLS,
-      force: rest.includes('--force'),
-      dryRun: rest.includes('--dry-run'),
-    });
+  const results = installSkills({
+    templatesDir,
+    root,
+    skillsDir: args.value('--dir') ?? DEFAULT_SKILLS_DIR,
+    slugs: requested.length ? requested : ALL_SKILLS,
+    force: args.has('--force'),
+    dryRun: args.has('--dry-run'),
+  });
 
-    if (rest.includes('--json')) {
-      printJson(results);
-    } else {
-      for (const result of results)
-        console.log(`  [${result.status}] ${result.file ?? result.step} — ${result.detail}`);
-    }
-    return results.some((r) => r.status === 'error') ? 2 : 0;
+  if (args.has('--json')) printJson(results);
+  else {
+    for (const result of results) console.log(`  [${result.status}] ${result.file ?? result.step} — ${result.detail}`);
   }
-
-  console.error(`piwi skills: unknown command "${sub}"\n`);
-  console.error(USAGE);
-  return 2;
+  return results.some((r) => r.status === 'error') ? 2 : 0;
 }

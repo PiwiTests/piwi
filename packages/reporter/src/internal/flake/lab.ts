@@ -19,6 +19,7 @@ import {
   type FlakePlanTest,
 } from '@piwitests/core/flake-plan';
 import { flakeArmVerdict, flakeFixVerified, type FlakeVerdict } from '@piwitests/core/flake-verdict';
+import { escapeRegex } from '../support/escape-regex.js';
 
 export { FLAKE_BATCH_RUNS, estimateFlakeSessionMs as estimateMs } from '@piwitests/core/flake-plan';
 
@@ -198,10 +199,6 @@ export function nextBatch(count: ArmCount, arm: Pick<LabArm, 'runs' | 'stopAt'>)
 }
 
 /** Escape a string for a regular expression. */
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 /**
  * The `--grep` that selects one test by its describe path and title: Playwright
  * matches it against the project, file, describe titles and title joined by

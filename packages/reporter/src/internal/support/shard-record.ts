@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import type { TestCase } from '@playwright/test/reporter';
 import type { WireShardSplit } from '../../types/wire.js';
+import type { CiPipeline } from './ci.js';
 
 /** The record format version this reporter writes. */
 export const SHARD_RECORD_VERSION = 1;
@@ -30,15 +31,6 @@ export interface ShardRecordTest {
   retries: number;
 }
 
-/** The CI pipeline and attempt a shard ran in. */
-export interface ShardRecordCi {
-  provider: string;
-  pipeline: string;
-  /** The pipeline's attempt, from 1, where the provider counts them. */
-  attempt: number | null;
-  job: string | null;
-}
-
 export interface ShardRecord {
   kind: 'shard-record';
   version: typeof SHARD_RECORD_VERSION;
@@ -47,7 +39,8 @@ export interface ShardRecord {
   /** How the shard was split; null when it is not known (a shard that failed before any test ran, or one whose
    * preprocess failed once Playwright's sharding was taken). */
   split: WireShardSplit | null;
-  ci: ShardRecordCi | null;
+  /** The CI pipeline and attempt the shard ran in; null outside CI. */
+  ci: CiPipeline | null;
   startedAt: string;
   endedAt: string;
   /** The status Playwright gave the shard's run. */
@@ -58,35 +51,6 @@ export interface ShardRecord {
 /** The record's path for shard `current` of `total`. */
 export function shardRecordPath(configDir: string, current: number, total: number): string {
   return path.join(configDir, SHARD_RECORD_DIR, `shard-${current}-of-${total}.json`);
-}
-
-/** The CI pipeline and attempt of `env`; null outside the CI providers that name a pipeline. */
-export function shardRecordCi(env: NodeJS.ProcessEnv): ShardRecordCi | null {
-  if (env.GITHUB_ACTIONS && env.GITHUB_RUN_ID) {
-    const attempt = Number(env.GITHUB_RUN_ATTEMPT);
-    return {
-      provider: 'github',
-      pipeline: env.GITHUB_RUN_ID,
-      attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : null,
-      job: env.GITHUB_JOB || null,
-    };
-  }
-  if (env.GITLAB_CI && env.CI_PIPELINE_ID) {
-    return { provider: 'gitlab', pipeline: env.CI_PIPELINE_ID, attempt: null, job: env.CI_JOB_ID || null };
-  }
-  if (env.CIRCLECI && env.CIRCLE_WORKFLOW_ID) {
-    return { provider: 'circleci', pipeline: env.CIRCLE_WORKFLOW_ID, attempt: null, job: env.CIRCLE_BUILD_NUM || null };
-  }
-  if (env.TF_BUILD && env.BUILD_BUILDID) {
-    const attempt = Number(env.SYSTEM_JOBATTEMPT);
-    return {
-      provider: 'azure',
-      pipeline: env.BUILD_BUILDID,
-      attempt: Number.isInteger(attempt) && attempt > 0 ? attempt : null,
-      job: env.SYSTEM_JOBID || null,
-    };
-  }
-  return null;
 }
 
 /** A test's final attempt, as its record keeps it. */

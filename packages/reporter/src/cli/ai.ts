@@ -3,20 +3,20 @@
  *
  *   piwi ai check   read-only hygiene scan, exit-code gated for CI
  *   piwi ai resolve author missing entries (requires a configured authoring model)
- *   piwi ai prune   delete orphaned/dormant entries (phase 2)
  *
- * Only `check` runs offline; `resolve`/`prune` are surfaced here so the command
- * shape is stable, and report clearly when their engine is not wired in a build.
+ * Only `check` runs offline.
  */
 import * as path from 'node:path';
 import { checkAiTree, hasBlockingFindings, type CheckFinding } from '../internal/ai/check.js';
 import { DEFAULT_AI_DIR } from '../internal/ai/keys.js';
+import { readCliArgs, wantsHelp } from '../internal/support/cli-args.js';
+import { existingFolder } from '../internal/support/inside-folder.js';
 import { spawnPlaywright } from '../internal/support/playwright-spawn.js';
 import { printJson } from '../internal/support/terminal.js';
 
 const EXIT_OK = 0; // scan clean / help
 const EXIT_ISSUES = 1; // hygiene issues found (gates CI)
-const EXIT_ERROR = 2; // bad args / command not available
+const EXIT_ERROR = 2; // bad args, or Playwright could not start
 
 const USAGE = `
 Usage: piwi ai <command> [options]
@@ -26,7 +26,6 @@ Commands:
            duplicate templates. Read-only; exits 1 when issues are found.
   resolve  Author missing entries by running the suite in resolve mode against
            the configured authoring server (forces --workers=1).
-  prune    Delete orphaned/dormant entries.
 
 Options (check):
   --dir <name>   Entry directory name per spec        (env PIWI_AI_DIR, default ${DEFAULT_AI_DIR})
@@ -43,28 +42,9 @@ Options (resolve):
 Exit codes:
   0  clean (or --help)
   1  hygiene issues found
-  2  bad arguments / command unavailable
+  2  bad arguments
+  resolve exits with Playwright's own code
 `.trim();
-
-/** Read a `--flag value` / `--flag=value` option without swallowing the next flag. */
-function readOption(argv: string[], name: string): string | undefined {
-  const withEquals = argv.find((arg) => arg.startsWith(`${name}=`));
-  if (withEquals) return withEquals.slice(name.length + 1);
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value && !value.startsWith('--') ? value : undefined;
-}
-
-/** Collect every value of a repeatable `--flag value` / `--flag=value` option. */
-function readAll(argv: string[], name: string): string[] {
-  const values: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i].startsWith(`${name}=`)) values.push(argv[i].slice(name.length + 1));
-    else if (argv[i] === name && argv[i + 1] && !argv[i + 1].startsWith('--')) values.push(argv[++i]);
-  }
-  return values;
-}
 
 function formatFinding(finding: CheckFinding): string {
   const mark = finding.severity === 'error' ? '✖' : '⚠';
@@ -73,18 +53,20 @@ function formatFinding(finding: CheckFinding): string {
 
 /** `piwi ai check` — scan and gate. */
 export function runCheck(argv: string[], env: NodeJS.ProcessEnv): number {
-  const root = path.resolve(readOption(argv, '--cwd') ?? process.cwd());
-  const dir = readOption(argv, '--dir') ?? env.PIWI_AI_DIR ?? DEFAULT_AI_DIR;
-
+  let json: boolean;
   let findings: CheckFinding[];
   try {
+    const args = readCliArgs(argv, { values: ['--dir', '--cwd'], flags: ['--json'] });
+    json = args.has('--json');
+    const root = existingFolder(path.resolve(args.value('--cwd') ?? '.'), '--cwd');
+    const dir = args.value('--dir') ?? env.PIWI_AI_DIR ?? DEFAULT_AI_DIR;
     findings = checkAiTree(root, { dir });
   } catch (error) {
     console.error(`piwi ai check: ${(error as Error).message}`);
     return EXIT_ERROR;
   }
 
-  if (argv.includes('--json')) {
+  if (json) {
     printJson({ findings });
   } else if (findings.length === 0) {
     console.log('piwi ai check: no issues found.');
@@ -104,32 +86,40 @@ export interface ResolveInvocation {
   env: NodeJS.ProcessEnv;
 }
 
-/** Build the resolve-mode `playwright test` arguments and environment from CLI args. */
+/** Build the resolve-mode `playwright test` arguments and environment from CLI args; throws on a bad one. */
 export function buildResolveInvocation(argv: string[], env: NodeJS.ProcessEnv): ResolveInvocation {
+  const cli = readCliArgs(argv, { values: ['--grep', '--project'], lists: ['--env'], flags: ['--update-ai'] });
   const args: string[] = [];
-  const grep = readOption(argv, '--grep');
+  const grep = cli.value('--grep');
   if (grep) args.push('--grep', grep);
-  const project = readOption(argv, '--project');
+  const project = cli.value('--project');
   if (project) args.push('--project', project);
   // Authoring is race-free by construction: one worker, first-writer-wins.
   args.push('--workers=1');
 
   const childEnv: NodeJS.ProcessEnv = { ...env, PIWI_AI: 'resolve' };
-  if (argv.includes('--update-ai')) childEnv.PIWI_AI_UPDATE = 'true';
-  for (const pair of readAll(argv, '--env')) {
+  if (cli.has('--update-ai')) childEnv.PIWI_AI_UPDATE = 'true';
+  for (const pair of cli.list('--env')) {
     const eq = pair.indexOf('=');
-    if (eq > 0) childEnv[pair.slice(0, eq)] = pair.slice(eq + 1);
+    if (eq < 1) throw new Error(`--env expects NAME=value, got "${pair}"`);
+    childEnv[pair.slice(0, eq)] = pair.slice(eq + 1);
   }
   return { args, env: childEnv };
 }
 
 /** `piwi ai resolve` — run the suite in resolve mode so misses get authored + committed. */
-function runResolve(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+async function runResolve(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
+  let invocation: ResolveInvocation;
+  try {
+    invocation = buildResolveInvocation(argv, env);
+  } catch (error) {
+    console.error(`piwi ai resolve: ${(error as Error).message}\n\n${USAGE}`);
+    return EXIT_ERROR;
+  }
   if (!env.PIWI_DASHBOARD_URL) {
     console.error('piwi ai resolve: set PIWI_DASHBOARD_URL (the authoring server) before resolving.');
-    return Promise.resolve(EXIT_ERROR);
+    return EXIT_ERROR;
   }
-  const invocation = buildResolveInvocation(argv, env);
   return spawnPlaywright(invocation.args, invocation.env, { command: 'piwi ai resolve' });
 }
 
@@ -137,7 +127,7 @@ function runResolve(argv: string[], env: NodeJS.ProcessEnv): Promise<number> {
 export async function runAi(argv: string[], env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const [sub, ...rest] = argv;
 
-  if (sub === undefined || sub === '-h' || sub === '--help') {
+  if (sub === undefined || wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
@@ -147,11 +137,6 @@ export async function runAi(argv: string[], env: NodeJS.ProcessEnv = process.env
       return runCheck(rest, env);
     case 'resolve':
       return runResolve(rest, env);
-    case 'prune':
-      console.error(
-        'piwi ai prune: not available in this build yet. `piwi ai check` lists orphaned entries: delete their files by hand, and re-author a non-canonical one with `piwi ai resolve --update-ai`.',
-      );
-      return EXIT_ERROR;
     default:
       console.error(`piwi ai: unknown command "${sub}"\n`);
       console.error(USAGE);

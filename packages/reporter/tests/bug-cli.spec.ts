@@ -35,6 +35,7 @@ describe('parseBugArgs', () => {
       mode: 'commit',
       serverUrl: 'https://dash.example',
       apiKey: 'k',
+      runEnv: {},
     });
     expect(
       parseBugArgs(['37', '--out', 'a.spec.ts', '--no-run', '--run-mode'], { PIWI_DASHBOARD_URL: 'x' }),
@@ -236,7 +237,9 @@ describe('runBug', () => {
       vi.fn(async () => new Response('{"message":"Unauthorized"}', { status: 401 })),
     );
     expect(await runBug(['37'], { PIWI_DASHBOARD_URL: 'https://dash.example' })).toBe(2);
-    expect(String(error.mock.calls[0]?.[0])).toContain('refused the API key (401)');
+    expect(String(error.mock.calls[0]?.[0])).toContain(
+      'the dashboard answered 401: Unauthorized (pass --api-key or set PIWI_API_KEY)',
+    );
 
     const reason = 'With authentication off, this dashboard answers only on its local addresses';
     const plain = { status: 403, headers: { 'content-type': 'text/plain; charset=utf-8' } };
@@ -245,7 +248,7 @@ describe('runBug', () => {
       vi.fn(async () => new Response(reason, plain)),
     );
     expect(await runBug(['37'], { PIWI_DASHBOARD_URL: 'https://dash.example' })).toBe(2);
-    expect(String(error.mock.calls[1]?.[0])).toContain(`refused the request (403): ${reason}`);
+    expect(String(error.mock.calls[1]?.[0])).toContain(`the dashboard answered 403: ${reason}`);
     expect(String(error.mock.calls[1]?.[0])).not.toContain('API key');
   });
 

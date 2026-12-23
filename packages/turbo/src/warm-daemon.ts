@@ -1,19 +1,25 @@
 // The `piwi-turbo --warm` daemon: keeps one warm runner ready, hands it the next command whose caller sends the
 // token and whose environment, folder and terminal the runner was loaded for, streams its output back, and readies
-// another. It exits after WARM_IDLE_MS with no run and no request, or when asked.
+// another. It exits after WARM_IDLE_MS with no run and no request, when asked, or when the contact file names another
+// daemon: the commands it runs end first.
 import { fork, type ChildProcess } from 'node:child_process';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { appendFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createConnection, createServer, type Socket } from 'node:net';
-import { join } from 'node:path';
+import { appendFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { connect, createServer, type Socket } from 'node:net';
+import { dirname, join } from 'node:path';
 import { envRefusal } from './spare';
 import {
+  FORWARDED_SIGNALS,
+  isRunRequest,
+  newSocket,
   onMessages,
+  readContact,
   RUNNER_TERMINAL,
   send,
   TERMINAL_VARIABLE,
   WARM_IDLE_MS,
   type RunnerMessage,
+  type RunRequest,
   type Terminal,
   type WarmContact,
   type WarmRequest,
@@ -21,15 +27,12 @@ import {
 
 /** What the command that starts the daemon tells it. */
 export interface DaemonConfig {
+  folder: string;
   contactFile: string;
   logFile?: string;
-  /** The POSIX socket to listen on; without it, a pipe with a name no one can guess. */
-  socket?: string;
   cli: string;
   terminal: Terminal;
 }
-
-type RunRequest = Extract<WarmRequest, { type: 'run' }>;
 
 interface Runner {
   child: ChildProcess;
@@ -40,27 +43,42 @@ interface Runner {
   ready: Promise<boolean>;
 }
 
+/** A command the daemon answers: the runner that has it, and what its caller sent it before it had one. */
+interface Call {
+  child?: ChildProcess;
+  signal?: NodeJS.Signals;
+  /** Called when a signal arrives or the caller goes away before the runner has the command. */
+  abandon?: () => void;
+}
+
 /** How long a request waits for a runner that is still loading. */
 const LOAD_WAIT_MS = 10_000;
+/** How long a connection may take to send its request. */
+const REQUEST_WAIT_MS = 10_000;
+/** How long the output of a run that has exited is waited for: a process it left behind may hold it open. */
+const OUTPUT_WAIT_MS = 1_000;
+/** How often the daemon checks that the contact file still names it. */
+const CONTACT_CHECK_MS = 5_000;
 /** The package's own variables a runner reads as it starts, outside what its loading recorded. */
-const OWN_VARIABLE = /^PIWI_TURBO_(?!DEBUG$)/;
+const OWN_VARIABLE = /^PIWI_TURBO_(?!(DEBUG|NOTICES)$)/;
 
 const config = JSON.parse(process.env.PIWI_TURBO_WARM_DAEMON ?? 'null') as DaemonConfig | null;
 if (!config) process.exit(1);
 delete process.env.PIWI_TURBO_WARM_DAEMON;
 
 const token = randomBytes(24).toString('hex');
-const address = config.socket ?? `\\\\.\\pipe\\piwi-turbo-${randomBytes(16).toString('hex')}`;
+const address = newSocket(config.folder);
 const log = (message: string) => {
-  if (config.logFile) appendFileSync(config.logFile, `${new Date().toISOString()} ${message}\n`);
+  try {
+    if (config.logFile) appendFileSync(config.logFile, `${new Date().toISOString()} ${process.pid} ${message}\n`);
+  } catch {}
 };
 let runner: Runner | undefined;
-const running = new Set<ChildProcess>();
+const calls = new Set<Call>();
 let idle: NodeJS.Timeout | undefined;
 
 /** Starts a runner for the next command, loaded with this environment, folder and terminal. */
 function warm(env: NodeJS.ProcessEnv, cwd: string, terminal: Terminal): void {
-  runner?.child.kill();
   const child = fork(join(__dirname, 'warm-runner.js'), [], {
     cwd,
     env: {
@@ -81,18 +99,21 @@ function warm(env: NodeJS.ProcessEnv, cwd: string, terminal: Terminal): void {
       log(`runner ${child.pid} ready`);
       resolve(true);
     });
-    child.once('exit', () => resolve(false));
+    const gone = () => {
+      if (runner === next) runner = undefined;
+      resolve(false);
+    };
+    child.once('exit', gone);
+    // A runner that could not start, in a folder that is gone for one, sends no exit.
+    child.on('error', gone);
   });
-  child.on('exit', () => {
-    if (runner === next) runner = undefined;
-  });
-  child.on('error', () => {});
   runner = next;
 }
 
 /** Why the runner cannot run this command, or `undefined` when it can. */
 function refusal(ready: Runner, request: RunRequest): string | undefined {
-  if (!ready.reads) return 'the warm runner had not loaded';
+  if (!ready.reads || ready.child.exitCode !== null || ready.child.signalCode !== null)
+    return 'the warm runner had not loaded';
   if (JSON.stringify(ready.terminal) !== JSON.stringify(request.terminal)) return 'the terminal changed';
   if (ready.reads.cwd && ready.cwd !== request.cwd) return 'the working folder changed';
   for (const key of new Set([...Object.keys(ready.env), ...Object.keys(request.env)]))
@@ -100,33 +121,32 @@ function refusal(ready: Runner, request: RunRequest): string | undefined {
   return envRefusal(ready.env, ready.reads.env, request.env, new Set([TERMINAL_VARIABLE]));
 }
 
-/** Asks a run to stop as Ctrl+C does: a signal on POSIX, a message the runner turns into one on Windows. */
-function interrupt(child: ChildProcess): void {
+/** Passes a signal on to a run: the signal itself on POSIX, a message the runner turns into Ctrl+C on Windows. */
+function deliver(child: ChildProcess, signal: NodeJS.Signals): void {
   if (process.platform === 'win32' && child.connected) child.send({ type: 'interrupt' } satisfies RunnerMessage);
-  else child.kill('SIGINT');
+  else child.kill(signal);
 }
 
+/** Whether the contact file names this daemon. */
+const inCharge = () => readContact(config.contactFile)?.token === token;
+
 let stopping = false;
-async function stop(): Promise<void> {
+/** Takes no command from here on, and exits once those it runs have ended and their callers have their output. */
+function stop(reason: string): void {
   if (stopping) return;
   stopping = true;
+  log(`stopping: ${reason}`);
   clearTimeout(idle);
-  server.close();
+  if (inCharge()) rmSync(config!.contactFile, { force: true });
   runner?.child.kill();
-  for (const child of running) interrupt(child);
-  const closed = [...running].map((child) => new Promise((resolve) => child.once('close', resolve)));
-  await Promise.race([Promise.all(closed), new Promise((resolve) => setTimeout(resolve, 10_000))]);
-  for (const child of running) child.kill();
-  rmSync(config!.contactFile, { force: true });
-  if (config!.socket) rmSync(config!.socket, { force: true });
-  log('stopped');
-  process.exit(0);
+  // Closed once every connection has: Node removes the socket's file with it.
+  server.close(() => process.exit(0));
 }
 
 /** Restarts the countdown to the daemon's exit, which waits while a command runs. */
 function resetIdle(): void {
   clearTimeout(idle);
-  if (!running.size) idle = setTimeout(() => void stop(), WARM_IDLE_MS);
+  if (!calls.size) idle = setTimeout(() => stop('no command came'), WARM_IDLE_MS);
 }
 
 function validToken(given: unknown): boolean {
@@ -135,38 +155,56 @@ function validToken(given: unknown): boolean {
   return received.length === expected.length && timingSafeEqual(received, expected);
 }
 
-async function run(socket: Socket, request: RunRequest): Promise<void> {
+/** Has a call's command run in a warm runner, or tells its caller to run it. */
+async function run(socket: Socket, request: RunRequest, call: Call): Promise<void> {
   // The runner belongs to this request from here: another one arriving meanwhile finds none.
   const candidate = runner;
   runner = undefined;
-  if (candidate && !candidate.reads)
-    await Promise.race([candidate.ready, new Promise((resolve) => setTimeout(resolve, LOAD_WAIT_MS))]);
-  const reason = candidate ? refusal(candidate, request) : 'no warm runner';
-  if (!candidate || reason) {
-    log(`cold: ${reason}`);
-    send(socket, { type: 'cold', reason: reason ?? 'no warm runner' });
-    socket.end();
-    candidate?.child.kill();
-    if (!runner) warm(request.env, request.cwd, request.terminal);
-    return;
-  }
-  const { child } = candidate;
-  running.add(child);
-  clearTimeout(idle);
-  runOf.set(socket, child);
-  send(socket, { type: 'started', pid: child.pid ?? 0 });
-  child.stdout?.on('data', (data: Buffer) => send(socket, { type: 'out', fd: 1, data: data.toString('base64') }));
-  child.stderr?.on('data', (data: Buffer) => send(socket, { type: 'out', fd: 2, data: data.toString('base64') }));
-  child.once('close', (code, signal) => {
-    running.delete(child);
-    send(socket, { type: 'exit', code: code ?? (signal ? 130 : 1) });
+  const end = () => {
+    calls.delete(call);
     socket.end();
     resetIdle();
     if (!runner && !stopping) warm(request.env, request.cwd, request.terminal);
-  });
-  // A caller that goes away interrupts its run.
-  socket.once('close', () => {
-    if (running.has(child)) interrupt(child);
+  };
+  if (candidate && !candidate.reads) {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([
+      candidate.ready,
+      new Promise<void>((resolve) => {
+        call.abandon = resolve;
+        timer = setTimeout(resolve, LOAD_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+  if (call.signal || socket.destroyed) {
+    log(`${call.signal ?? 'the caller went away'} before the command ran`);
+    candidate?.child.kill();
+    send(socket, { type: 'exit', code: null, signal: call.signal ?? 'SIGINT' });
+    return end();
+  }
+  const reason = candidate ? refusal(candidate, request) : 'none is ready';
+  if (!candidate || reason) {
+    log(`cold: ${reason}`);
+    candidate?.child.kill();
+    send(socket, { type: 'cold', reason: reason! });
+    return end();
+  }
+  const { child } = candidate;
+  call.child = child;
+  send(socket, { type: 'started', pid: child.pid ?? 0 });
+  child.stdout?.on('data', (data: Buffer) => send(socket, { type: 'out', fd: 1, data: data.toString('base64') }));
+  child.stderr?.on('data', (data: Buffer) => send(socket, { type: 'out', fd: 2, data: data.toString('base64') }));
+  child.once('exit', (code, signal) => {
+    let ended = false;
+    const finish = () => {
+      if (ended) return;
+      ended = true;
+      send(socket, { type: 'exit', code, signal });
+      end();
+    };
+    child.once('close', finish);
+    setTimeout(finish, OUTPUT_WAIT_MS);
   });
   child.send({
     type: 'run',
@@ -178,56 +216,82 @@ async function run(socket: Socket, request: RunRequest): Promise<void> {
   log(`ran ${request.args.join(' ')} in ${child.pid}`);
 }
 
-/** The runner each connection's run went to: a signal on a connection goes to its run alone. */
-const runOf = new WeakMap<Socket, ChildProcess>();
-
 const server = createServer((socket) => {
-  let requested = false;
-  let signals = 0;
+  let call: Call | undefined;
   socket.on('error', () => {});
+  socket.setTimeout(REQUEST_WAIT_MS, () => {
+    if (!call) socket.destroy();
+  });
+  // A caller that goes away interrupts its run.
+  socket.once('close', () => {
+    if (call?.child) deliver(call.child, 'SIGINT');
+    else call?.abandon?.();
+  });
   onMessages<WarmRequest>(socket, (request) => {
     if (request.type === 'signal') {
-      const child = runOf.get(socket);
-      // A second Ctrl+C ends the run at once.
-      if (child && signals++) child.kill();
-      else if (child) interrupt(child);
-      return;
+      if (!call || !FORWARDED_SIGNALS.includes(request.signal)) return;
+      if (call.child) return deliver(call.child, request.signal);
+      call.signal = request.signal;
+      return call.abandon?.();
     }
     if (!validToken(request.token)) {
       log('refused a request without the token');
       socket.destroy();
-      return;
-    }
-    resetIdle();
-    if (request.type === 'stop') {
+    } else if (request.type === 'run' && isRunRequest(request) && !call) {
+      if (stopping) {
+        send(socket, { type: 'cold', reason: 'it is stopping' });
+        socket.end();
+        return;
+      }
+      call = {};
+      calls.add(call);
+      clearTimeout(idle);
+      void run(socket, request, call);
+    } else if (request.type === 'status' || request.type === 'stop') {
+      send(socket, { type: 'runs', count: calls.size });
       socket.end();
-      void stop();
-      return;
+      if (request.type === 'stop') stop('asked to');
+    } else {
+      log('refused a request it does not know');
+      socket.destroy();
     }
-    if (requested || stopping) return;
-    requested = true;
-    void run(socket, request);
   });
 });
 
-server.once('listening', () => {
-  writeFileSync(config.contactFile, JSON.stringify({ address, token } satisfies WarmContact), { mode: 0o600 });
-  log(`listening on ${address}`);
-  resetIdle();
-  warm(process.env, process.cwd(), config.terminal);
-});
-
-function listen(retry: boolean): void {
-  server.once('error', (error: NodeJS.ErrnoException) => {
-    if (error.code !== 'EADDRINUSE' || !retry || !config!.socket) process.exit(0);
-    // A socket file left by a daemon that is gone: remove it, unless a daemon answers on it.
-    const probe = createConnection(config!.socket);
-    probe.once('connect', () => process.exit(0));
-    probe.once('error', () => {
-      rmSync(config!.socket!, { force: true });
-      listen(false);
-    });
+/** Whether a daemon answers at this address. */
+function answers(at: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = connect(at);
+    probe.once('connect', () => resolve(true));
+    probe.once('error', () => resolve(false));
+    probe.once('close', () => resolve(false));
+    probe.once('connect', () => probe.destroy());
   });
-  server.listen(address);
 }
-listen(true);
+
+server.once('error', () => process.exit(0));
+server.listen(address, async () => {
+  const { contactFile } = config;
+  const last = readContact(contactFile);
+  if (last && (await answers(last.address))) return server.close(() => process.exit(0));
+  // The socket of a daemon that was killed.
+  if (last && dirname(last.address) === config.folder) rmSync(last.address, { force: true });
+  // Two daemons that start at once both get here: the file names the last one, and the other one's next check stops it.
+  const contact: WarmContact = { address, token, pid: process.pid, cli: config.cli };
+  const written = `${contactFile}.${process.pid}`;
+  writeFileSync(written, JSON.stringify(contact), { mode: 0o600 });
+  renameSync(written, contactFile);
+  log(`listening on ${address}`);
+  setInterval(() => {
+    if (!inCharge()) stop('the contact file does not name this daemon');
+  }, CONTACT_CHECK_MS);
+  resetIdle();
+  if (!runner) warm(process.env, process.cwd(), config.terminal);
+});
+// Ended by a signal: the runner exits, or interrupts its run, as its channel to this process closes.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const)
+  process.once(signal, () => {
+    if (inCharge()) rmSync(config.contactFile, { force: true });
+    server.close();
+    process.exit(0);
+  });

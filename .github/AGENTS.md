@@ -9,6 +9,9 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **One required check.** A new check is a job of `ci.yml` (or a reusable workflow it calls) listed in the `needs` of
   `CI result`, never a separate required check. A job skipped by its `if` counts as passed, but a workflow its `paths`
   filter never started stays pending: gate jobs on `needs.changes.outputs.*`, not workflows on `paths`.
+- **`CI result` names the results it accepts, `success` and `skipped`, never the ones it refuses**: GitHub has more of
+  them than it documents, such as `abandoned`, a job with a leg it found no machine for
+  (`apps/application/tests/unit/ci-workflows.test.ts`).
 - **A job that runs on some events and not others is never a required check of the same name** in another run on the
   same commit: branch protection reads the latest run of a check. `pr-lint.yml` runs every job on every event for this
   reason.
@@ -30,7 +33,7 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **A pull request from a fork runs `ci.yml` with a read-only token.** A comment that must reach those pull requests
   goes in an artifact, posted by a `workflow_run` workflow (`perf-comment.yml`, which finds `ci.yml` by its `name`)
   that checks out nothing, interpolates no artifact or head field into a script, and posts only on an open pull
-  request whose head is the measured commit. The coverage comments of `app-unit` and `reporter` post from `ci.yml`,
+  request whose head is the measured commit. The coverage comments of `app-coverage` and `reporter` post from `ci.yml`,
   so they reach same-repository pull requests only.
 - **Publish only from a release tag.** A publishing step runs when `github.ref` is a `v*` tag (`TAG_BUILD`), or `main`
   for the `edge` image. Anywhere else the workflow builds and packs, so a pull request can run it.
@@ -67,6 +70,9 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   Piwi Runner's legs (`reusable-publish-runner.yml`) and its `latest-runner.json` hold nothing back: a failed Runner leg
   leaves the latest release without that package until it is re-run. tauri-action gets the release's id, never its
   tag: given a tag, it rewrites the release's name and empties its body.
+- **A step that publishes to a store is named `Publish to <store>`, and a new target of `release.yml` joins the `needs` of its `result`
+  job**: `scripts/release-result.mjs` tells a store that failed, or that was skipped for want of its secrets, by them
+  (`ci-workflows.test.ts` checks the `needs`).
 - **The bundled server fits Windows' MAX_PATH.** The installers fail on a file whose installed path is longer than 259
   characters, so `ci.yml`'s `build` job runs `apps/desktop/scripts/check-path-lengths.mjs` on the server it builds. The
   usual cause is a dependency installed in two versions, one nested under the other.
@@ -91,8 +97,11 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
 - **Readable.** A `name` on every step, and a `name:` on every workflow that says what it does.
 - **Superseded pull-request runs cancelled.** A workflow that runs on pull requests has
   `concurrency: { group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}, cancel-in-progress: true }`
-  (`release.yml` cancels its pull-request runs only, never a tag's). A reusable workflow has none: there
-  `github.workflow` is the caller's name, so its group would collide with the caller's and cancel the run.
+  (`release.yml` and `ci.yml` cancel their pull-request runs only, never a tag's or `main`'s). A reusable workflow has
+  none: there `github.workflow` is the caller's name, so its group would collide with the caller's and cancel the run.
+- **A run of `ci.yml` on `main` answers for every push since the last one that passed**: pushes that land during a run
+  give way to the latest, and a failed run may hold jobs that never started, so `changes` compares with the last commit
+  whose run passed, never with the commit before the push.
 - **Artifacts expire.** An explicit `retention-days` on every artifact: 1 day for the ones jobs hand to each other, 3
   for `release.yml`'s server bundle, which **Re-run failed jobs** needs in the following days, and for `ci.yml`'s blob
   reports, 7 for the packages a maintainer uploads to a store by hand when its publish fails (the packages and
@@ -109,5 +118,6 @@ design record these rules follow, with its measurements: [`adr/ci-workflows.md`]
   every target builds and packs, and nothing is published.
 - **The other workflows never run on a pull request** (`docs.yml`, `edge.yml`, `release-please.yml`,
   `release-notes.yml`, `live-jira.yml`, `nightly-vscode.yml`, `nightly-showcase.yml`, `playwright-next.yml`, and
-  `perf-comment.yml`, which runs from the default branch only): actionlint is the only check a change to them gets before it merges, with
-  `perf-suite.test.ts` for `perf-comment.yml`'s marker and the workflow name it follows.
+  `perf-comment.yml` and `retry-unstarted.yml`, which run from the default branch only): actionlint is the only check a
+  change to them gets before it merges, with `perf-suite.test.ts` for `perf-comment.yml`'s marker and the workflow name
+  it follows, and `ci-workflows.test.ts` for the names `retry-unstarted.yml` follows.

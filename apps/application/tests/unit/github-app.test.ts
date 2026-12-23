@@ -441,6 +441,28 @@ describe('the summary comment', () => {
     expect((await post([[{ id: 35, body: MARKER }]])).wrote).toBe(`POST ${COMMENTS}`);
   });
 
+  test('posts no second comment when the thread could not all be read', async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ id: 100 + i, body: 'chatter', user: STRANGER }));
+    const readThenFail = async (page: Listed[]) => {
+      const { calls, impl } = fakeFetch([
+        ['GET', `${COMMENTS}?per_page=100&page=1`, json(page)],
+        ['GET', COMMENTS, json({}, 502)],
+        ['GET', 'https://api.github.com/user', json({ login: PIWI.login })],
+        ['PATCH', `${COMMENT}/`, json({ id: 1 })],
+        ['POST', COMMENTS, json({ id: 999 }, 201)],
+      ]);
+      vi.stubGlobal('fetch', impl);
+      await new GitHubProvider('acme/shop', 'tok').postPullRequestComment(5, MARKER, MARKER, { adopt: LEGACY });
+      return calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.url}`);
+    };
+    expect(await readThenFail(full)).toEqual([]);
+    // Its own comment may be on the page that failed, so the one to adopt stays as it is.
+    expect(await readThenFail([{ id: 40, body: LEGACY, user: PIWI }, ...full.slice(1)])).toEqual([]);
+    expect(await readThenFail([{ id: 41, body: MARKER, user: PIWI }, ...full.slice(1)])).toEqual([
+      `PATCH ${COMMENT}/41`,
+    ]);
+  });
+
   test('knows an App’s comment by its bot account, which its token cannot ask for', async () => {
     const provider = new GitHubProvider('acme/shop', 'ghs_token').asApp(undefined, 'Piwi-CI');
     const { wrote, reads } = await post(

@@ -75,8 +75,8 @@ configuration: the SQLite database and `.data/` are created when the server star
 - `npm run knip` (root) lists unused files, exports, types and dependencies, and undeclared imports, across every JS
   workspace. A standalone entry point it cannot infer goes in [`knip.ts`](knip.ts). CI's `Format, lint and typecheck`
   job fails on a finding.
-- `node scripts/package-smoke.mjs <dir>` installs the packed `@piwitests/server` and `@piwitests/reporter` tarballs into
-  a new project and reports a run through them (the script header shows how to pack them); CI's `package-smoke` job.
+- `node scripts/package-smoke.mjs <dir>` installs the packed server, reporter, shards and turbo tarballs into a new
+  project and reports runs through them (the script header shows how to pack them); CI's `package-smoke` job.
 - From `integrations/aspnetcore/`: `dotnet test PiwiTests.Instrumentation.slnx` (needs the .NET 10 SDK).
 
 **Run checks once, at the end**: typecheck, lint, format check and the tests covering your change, before the final

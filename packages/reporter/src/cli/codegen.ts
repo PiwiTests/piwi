@@ -15,7 +15,9 @@ import { renderSpec, type CodegenOptions, type CodegenResult } from '@piwitests/
 import type { TestFunctionEntry } from '@piwitests/core/function-match';
 import { canonicalLocator } from '@piwitests/core/locator-chain';
 import { parseSteps, sessionFromSteps, type PiwiSteps } from '@piwitests/core/steps';
-import { cliFetch, connectionFolders, failedAnswerText, resolveCliConnection } from '../internal/support/connection.js';
+import { PROJECT_OPTIONS, connectionFlags, readCliArgs, wantsHelp } from '../internal/support/cli-args.js';
+import { connectionFolders, resolveCliConnection } from '../internal/support/connection.js';
+import { dashboardJson } from '../internal/support/dashboard-request.js';
 import { resolveProjectId } from '../internal/support/selection-client.js';
 import { writeData } from '../internal/support/terminal.js';
 
@@ -24,7 +26,6 @@ const EXIT_ERROR = 2;
 
 /** A steps file is small; anything larger is not one. */
 const MAX_STEPS_FILE_BYTES = 5 * 1024 * 1024;
-const REQUEST_TIMEOUT_MS = 30_000;
 
 const USAGE = `
 piwi codegen — turn a steps file into a Playwright spec
@@ -75,79 +76,34 @@ export interface CodegenArgs {
   offline: boolean;
 }
 
-const VALUE_FLAGS = new Set([
-  '--out',
-  '--title',
-  '--test-import',
-  '--fail-reason',
-  '--tag',
-  '--project',
-  '--server-url',
-  '--api-key',
-]);
-
-function readOption(argv: string[], name: string): string | undefined {
-  const index = argv.indexOf(name);
-  if (index === -1) return undefined;
-  const value = argv[index + 1];
-  return value !== undefined && !value.startsWith('--') ? value : undefined;
-}
-
-function readAll(argv: string[], name: string): string[] {
-  const values: string[] = [];
-  argv.forEach((token, i) => {
-    const value = argv[i + 1];
-    if (token === name && value !== undefined && !value.startsWith('--')) values.push(value);
-  });
-  return values;
-}
-
-function findFile(argv: string[]): string | undefined {
-  for (let i = 0; i < argv.length; i++) {
-    const token = argv[i]!;
-    if (token.startsWith('--')) {
-      if (VALUE_FLAGS.has(token)) i++;
-      continue;
-    }
-    return token;
-  }
-  return undefined;
-}
+const VALUE_OPTIONS = [...PROJECT_OPTIONS, '--out', '--title', '--test-import', '--fail-reason'];
+const FLAGS = ['--force', '--body', '--absolute-urls', '--no-url-checks', '--env-values', '--fail', '--offline'];
 
 /** Parse the arguments; the connection falls back to the `.env` of `dirs`, then the desktop app. */
 export function parseCodegenArgs(argv: string[], env: NodeJS.ProcessEnv, dirs: string[] = []): CodegenArgs {
-  const file = findFile(argv);
+  const args = readCliArgs(argv, { values: VALUE_OPTIONS, lists: ['--tag'], flags: FLAGS, positionals: 1 });
+  const [file] = args.positionals;
   if (!file) throw new Error('No steps file — usage: piwi codegen <steps.json>');
-  for (const flag of VALUE_FLAGS) {
-    if (argv.includes(flag) && readOption(argv, flag) === undefined) throw new Error(`${flag} expects a value`);
-  }
-  const connection = resolveCliConnection(
-    {
-      serverUrl: readOption(argv, '--server-url'),
-      apiKey: readOption(argv, '--api-key'),
-      project: readOption(argv, '--project'),
-    },
-    env,
-    dirs,
-    'piwi codegen',
-  );
+  const flags = connectionFlags(args);
+  const connection = resolveCliConnection(flags, env, dirs, 'piwi codegen');
+  const failReason = args.value('--fail-reason') ?? null;
   return {
     file,
-    out: readOption(argv, '--out') ?? null,
-    force: argv.includes('--force'),
-    body: argv.includes('--body'),
-    title: readOption(argv, '--title') ?? null,
-    testImport: readOption(argv, '--test-import') ?? null,
-    absoluteUrls: argv.includes('--absolute-urls'),
-    urlChecks: !argv.includes('--no-url-checks'),
-    envValues: argv.includes('--env-values'),
-    fail: argv.includes('--fail') || argv.includes('--fail-reason'),
-    failReason: readOption(argv, '--fail-reason') ?? null,
-    tags: readAll(argv, '--tag'),
-    project: connection?.project ?? readOption(argv, '--project') ?? env.PIWI_PROJECT_NAME ?? '',
+    out: args.value('--out') ?? null,
+    force: args.has('--force'),
+    body: args.has('--body'),
+    title: args.value('--title') ?? null,
+    testImport: args.value('--test-import') ?? null,
+    absoluteUrls: args.has('--absolute-urls'),
+    urlChecks: !args.has('--no-url-checks'),
+    envValues: args.has('--env-values'),
+    fail: args.has('--fail') || failReason !== null,
+    failReason,
+    tags: args.list('--tag'),
+    project: connection?.project ?? flags.project ?? '',
     serverUrl: connection?.serverUrl ?? '',
     apiKey: connection?.apiKey ?? null,
-    offline: argv.includes('--offline'),
+    offline: args.has('--offline'),
   };
 }
 
@@ -181,16 +137,6 @@ export function renderStepsFile(text: string, args: CodegenArgs, project: Projec
   return renderSpec(sessionFromSteps(parsed.steps), codegenOptions(args, parsed.steps, project));
 }
 
-function authHeaders(apiKey: string | null): Record<string, string> {
-  return apiKey ? { 'X-API-Key': apiKey } : {};
-}
-
-async function fetchJson(url: string, apiKey: string | null): Promise<unknown> {
-  const res = await cliFetch(url, { headers: authHeaders(apiKey), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-  if (!res.ok) throw new Error(await failedAnswerText(`${new URL(url).pathname} answered ${res.status}`, res));
-  return res.json();
-}
-
 function listOf(body: unknown, key: string): unknown[] {
   if (Array.isArray(body)) return body;
   const value = (body as Record<string, unknown> | null)?.[key];
@@ -198,16 +144,10 @@ function listOf(body: unknown, key: string): unknown[] {
 }
 
 async function loadProjectContext(args: CodegenArgs): Promise<ProjectContext> {
-  const projectId = await resolveProjectId({
-    serverUrl: args.serverUrl,
-    apiKey: args.apiKey,
-    project: args.project,
-    key: '',
-  });
-  const base = `${args.serverUrl}/api/projects/${projectId}`;
+  const projectId = await resolveProjectId(args, args.project);
   const [functions, index] = await Promise.all([
-    fetchJson(`${base}/test-functions`, args.apiKey),
-    fetchJson(`${base}/locator-index`, args.apiKey),
+    dashboardJson<unknown>(args, `/api/projects/${projectId}/test-functions`),
+    dashboardJson<unknown>(args, `/api/projects/${projectId}/locator-index`),
   ]);
   const catalog = listOf(functions, 'testFunctions')
     .map((row) => (row as { entry?: TestFunctionEntry }).entry)
@@ -226,15 +166,13 @@ export async function runCodegen(
   env: NodeJS.ProcessEnv = process.env,
   cwd: string = process.cwd(),
 ): Promise<number> {
-  if (argv.includes('-h') || argv.includes('--help')) {
+  if (wantsHelp(argv)) {
     console.log(USAGE);
     return EXIT_OK;
   }
   let args: CodegenArgs;
   try {
-    // With --server-url and a project the connection takes nothing from a .env, so the folders are not looked up.
-    const given = readOption(argv, '--server-url') && (readOption(argv, '--project') || env.PIWI_PROJECT_NAME);
-    args = parseCodegenArgs(argv, env, given ? [] : connectionFolders(cwd));
+    args = parseCodegenArgs(argv, env, connectionFolders(cwd));
   } catch (e) {
     console.error(`piwi codegen: ${(e as Error).message}\n\n${USAGE}`);
     return EXIT_ERROR;
@@ -250,10 +188,7 @@ export async function runCodegen(
       return EXIT_ERROR;
     }
     try {
-      const report = (await fetchJson(`${args.serverUrl}/api/bug-reports/${bugId}`, args.apiKey)) as {
-        title?: string;
-        steps?: unknown;
-      };
+      const report = await dashboardJson<{ title?: string; steps?: unknown }>(args, `/api/bug-reports/${bugId}`);
       text = JSON.stringify({ ...(report.steps as object), title: report.title ?? null });
     } catch (e) {
       console.error(`piwi codegen: bug report #${bugId}: ${(e as Error).message}`);

@@ -1,10 +1,20 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, describe, expect, test } from 'vitest';
+import { dirname, join } from 'node:path';
+import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cacheKey, isCachedModule } from '../src/code-cache';
 import { spareRefusal, type ForkRequest, type SpareStart } from '../src/spare';
-import { cacheRoot, privateFolder } from '../src/cache-folder';
+import {
+  cacheFolder,
+  cacheProblems,
+  cacheRoot,
+  cacheSizes,
+  clearCaches,
+  defaultCacheRoot,
+  evictOldCaches,
+  prepareFolder,
+  userFolder,
+} from '../src/cache-folder';
 import { recordReads } from '../src/env-reads';
 import { codeCacheFolder, isCodeCacheFolder, runsWorkers } from '../src/startup-env';
 
@@ -68,32 +78,136 @@ describe('spareRefusal', () => {
 describe('cacheRoot', () => {
   test('uses the nearest node_modules above the folder', () => {
     const exists = (path: string) => path === join('/repo', 'node_modules');
-    expect(cacheRoot(join('/repo', 'packages', 'app'), exists, '/tmp', '1000')).toBe(
+    expect(cacheRoot(join('/repo', 'packages', 'app'), exists)).toBe(
       join('/repo', 'node_modules', '.cache', 'piwi-turbo'),
     );
   });
 
   test("falls back to a folder of the user's own in the temporary folder", () => {
-    expect(cacheRoot(join('/repo', 'app'), () => false, '/tmp', '1000')).toBe(join('/tmp', 'piwi-turbo-1000'));
+    expect(cacheRoot(join('/repo', 'app'), () => false)).toBe(userFolder(tmpdir()));
   });
 });
 
-describe('privateFolder', () => {
+describe('prepareFolder', () => {
   const getuid = process.getuid;
   const root = mkdtempSync(join(tmpdir(), 'piwi-turbo-folder-'));
   afterEach(() => {
     process.getuid = getuid;
   });
+  afterAll(() => rmSync(root, { recursive: true, force: true }));
 
   test('takes a folder it creates, and refuses a link to one, with or without user ids', () => {
     mkdirSync(join(root, 'elsewhere'), { mode: 0o700 });
     symlinkSync(join(root, 'elsewhere'), join(root, 'link'), 'junction');
     for (const uid of [getuid, undefined]) {
       process.getuid = uid;
-      expect(privateFolder(join(root, 'own'))).toBe(true);
-      expect(privateFolder(join(root, 'link'))).toBe(false);
+      expect(prepareFolder(join(root, 'own'))).toBeUndefined();
+      expect(prepareFolder(join(root, 'link'))).toBe(`${join(root, 'link')} is a link`);
     }
+  });
+
+  test('says whose folder it is, or why there is none', () => {
+    writeFileSync(join(root, 'file'), '');
+    expect(prepareFolder(join(root, 'file'))).toMatch(/is not a folder$/);
+    expect(prepareFolder(join(root, 'file', 'below'))).toMatch(/cannot be created \(\w+\)$/);
+    process.getuid = () => 123_456;
+    expect(prepareFolder(join(root, 'own'))).toMatch(/belongs to another user$/);
+  });
+});
+
+describe('the caches', () => {
+  let root: string;
+  const code = codeCacheFolder('1.64.1');
+  /** One file of each cache, and files turbo did not write. */
+  const own = [
+    join('compile', 'v24.11.0-x64-5eec1c6e-0', 'a.cache'),
+    join('code', code, 'b.bin'),
+    join('early-browser', `${'c'.repeat(16)}.json`),
+    join('screenshot-matches', 'd'.repeat(40)),
+  ];
+  const others = [join('code', 'my-project', 'index.ts'), join('compile', 'notes.txt'), 'other.txt'];
+  const left = () => [...own, ...others].filter((file) => existsSync(join(root, file)));
+  const age = (file: string, days: number) => {
+    const then = new Date(Date.now() - days * 24 * 60 * 60_000);
+    utimesSync(join(root, file), then, then);
+  };
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'piwi-turbo-caches-'));
+    vi.stubEnv('PIWI_TURBO_CACHE_DIR', root);
+    vi.stubEnv('PIWI_TURBO_CACHE', undefined);
+    for (const file of [...own, ...others]) {
+      mkdirSync(dirname(join(root, file)), { recursive: true, mode: 0o700 });
+      writeFileSync(join(root, file), 'four');
+    }
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  test('are measured and cleared without a file turbo did not write', () => {
+    expect(cacheSizes(root)).toEqual({ compile: 4, code: 4, 'early-browser': 4, 'screenshot-matches': 4 });
+    expect(clearCaches(root)).toBe(16);
+    expect(left()).toEqual(others);
+  });
+
+  test('lose what no run has written for 30 days, once a day', () => {
+    for (const file of [own[0], own[3], ...others]) age(file, 31);
+    age(own[1], 29);
+    evictOldCaches();
+    expect(left()).toEqual([own[1], own[2], ...others]);
+    age(own[1], 31);
+    evictOldCaches();
+    expect(left()).toContain(own[1]);
+    evictOldCaches(Date.now() + 25 * 60 * 60_000);
+    expect(left()).not.toContain(own[1]);
+  });
+
+  test('are given no folder with PIWI_TURBO_CACHE=0', () => {
+    expect(cacheFolder('code')).toBe(join(root, 'code'));
+    vi.stubEnv('PIWI_TURBO_CACHE', '0');
+    for (const name of ['compile', 'code', 'early-browser', 'screenshot-matches'] as const)
+      expect(cacheFolder(name)).toBeUndefined();
+  });
+
+  test('take a folder others may write to only where no other user can enter the one above', () => {
+    if (!process.getuid) return;
+    vi.stubEnv('PIWI_TURBO_NOTICES', undefined);
+    chmodSync(join(root, 'code'), 0o775);
+    expect(cacheFolder('code')).toBe(join(root, 'code'));
+    expect(cacheProblems(root)).toEqual({});
+
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      chmodSync(root, 0o755);
+      const why = `other users can write to ${join(root, 'code')}`;
+      expect(cacheFolder('code')).toBeUndefined();
+      expect(cacheProblems(root)).toEqual({ code: why });
+      expect(clearCaches(root)).toBe(12);
+      expect(left()).toContain(own[1]);
+    } finally {
+      write.mockRestore();
+    }
+  });
+
+  test('are kept in the folder of an empty PIWI_TURBO_CACHE_DIR as in that of an unset one', () => {
+    vi.stubEnv('PIWI_TURBO_CACHE_DIR', '');
+    expect(defaultCacheRoot()).toBe(cacheRoot(process.cwd()));
+  });
+
+  test('say once in a run that another user could write to their folder', () => {
+    if (!process.getuid) return;
+    chmodSync(root, 0o777);
+    vi.stubEnv('PIWI_TURBO_NOTICES', undefined);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+    try {
+      expect(cacheFolder('code')).toBeUndefined();
+      expect(cacheFolder('compile')).toBeUndefined();
+      expect(write.mock.calls).toEqual([[`[piwi-turbo] runs without its caches: other users can write to ${root}\n`]]);
+    } finally {
+      write.mockRestore();
+    }
   });
 });
 

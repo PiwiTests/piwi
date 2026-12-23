@@ -59,6 +59,7 @@ import { mergeEntityLinkMetadata } from './entity-links';
 import { buildClusterIssue } from './documents';
 import { filedByName } from './create';
 import { loadTrackerRun, runDrivesWrites, type TrackerRun } from './tracker-run';
+import { publicSiteUrl } from '#shared/site-url';
 
 /** Everything a policy needs: the writable link, the binding, and the ticket language. */
 interface PolicyContext {
@@ -67,12 +68,6 @@ interface PolicyContext {
   locale: IssueLocale;
   titlePrefix: string | null;
   clusterUrl: string | null;
-}
-
-/** The dashboard base URL, trailing slash trimmed, or null when unset. */
-function siteBase(): string | null {
-  const raw = process.env.PIWI_SITE_URL?.trim();
-  return raw ? raw.replace(/\/$/, '') : null;
 }
 
 /** Whether Piwi may write to a link's ticket for a project: it has a key and sits on the bound connection. */
@@ -90,7 +85,7 @@ async function policyContext(db: DbClient, clusterId: number, projectId: number)
   const binding = await readProjectIntegration(db, projectId);
   if (!writableLink(link, binding)) return null;
   const connection = await getConnectionRow(db, link.connectionId);
-  const base = siteBase();
+  const base = publicSiteUrl();
   return {
     link,
     binding,
@@ -376,7 +371,7 @@ export async function enqueueDescriptionUpdate(
   const built = await buildClusterIssue(db, facts.clusterId, {
     ...(meta.include ?? binding.include),
     locale: meta.locale ?? ctx.locale,
-    siteUrl: siteBase(),
+    siteUrl: publicSiteUrl(),
     shareUrl: meta.shareUrl ?? null,
     automatic: meta.automatic ?? null,
     comment: meta.comment ?? null,
@@ -471,7 +466,7 @@ export async function enqueueMergePolicies(
   const victimLink = await getClusterTrackerLink(db, facts.victimId);
   const connection = await getConnectionRow(db, binding.connectionId);
   const locale = bindingLocale(binding, connection?.config ?? null);
-  const base = siteBase();
+  const base = publicSiteUrl();
 
   if (writableLink(victimLink, binding) && survivorLink?.key) {
     const document = buildMergeComment(locale, {

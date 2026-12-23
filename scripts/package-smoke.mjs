@@ -1,20 +1,24 @@
 #!/usr/bin/env node
 // Smoke test for the npm packages, run the way a user runs them: installs the packed
-// @piwitests/server and @piwitests/reporter tarballs into a new project, starts the
+// @piwitests/server, reporter, shards and turbo tarballs into a new project, starts the
 // dashboard with `npx @piwitests/server`, runs a small Playwright suite through the
-// reporter, then checks the run and the dashboard pages. CI packs the tarballs on Linux
-// and runs this on Linux, macOS and Windows (`package-smoke` in .github/workflows/ci.yml).
+// reporter, then checks the run and the dashboard pages. It also gates and reports on that
+// run with the reporter's CLI, runs a suite in two balanced shards, and one through
+// `piwi-turbo`. CI packs the tarballs on Linux and runs this on Linux, macOS and Windows
+// (`package-smoke` in .github/workflows/ci.yml).
 //
 // Usage:
 //   node scripts/package-smoke.mjs <dir> [--playwright <release>] [--runtime <node|bun>]
 //
-// <dir> holds the two tarballs. The suite runs on the Playwright version the repository locks, or on the release
+// <dir> holds the four tarballs. The suite runs on the Playwright version the repository locks, or on the release
 // `--playwright` names: `floor`, the oldest one the reporter supports, a dist-tag such as `latest`, or a version
-// (scripts/playwright-floor.mjs). It runs on Node, or with `--runtime bun` through `bunx --bun playwright test`, so
-// the runner, the reporter and the workers with the capture fixtures run on the Bun on the PATH; the server and the
-// installs stay on Node and npm. From the repository root, after building the reporter and the application, pack them
-// into an existing <dir>:
-//   npm pack --workspace @piwitests/server --workspace @piwitests/reporter --pack-destination <dir>
+// (scripts/playwright-floor.mjs); one older than balanced shards or than turbo's support leaves their part out. It
+// runs on Node, or with `--runtime bun` through `bunx --bun playwright test`, so the runner, the reporter and the
+// workers with the capture fixtures run on the Bun on the PATH; the server, the installs and the other commands stay
+// on Node and npm. From the repository root, after building the application, the reporter, the shards and turbo, pack
+// them into an existing <dir>:
+//   npm pack --workspace @piwitests/server --workspace @piwitests/reporter --workspace @piwitests/turbo --pack-destination <dir>
+//   npm pack ./packages/shards/dist --pack-destination <dir>
 //
 // The project lives in the OS temp directory, so nothing resolves from the workspace's
 // node_modules: a file missing from a tarball fails here the way it fails for a user.
@@ -27,7 +31,7 @@ import readline from 'node:readline';
 import { spawn, spawnSync } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { playwrightRelease } from './playwright-floor.mjs';
+import { playwrightRelease, rangeFloor } from './playwright-floor.mjs';
 
 const PROJECT_NAME = 'package-smoke';
 const SERVER_READY_TIMEOUT_MS = 180_000;
@@ -37,11 +41,11 @@ const isWindows = process.platform === 'win32';
 const repoRoot = path.resolve(import.meta.dirname, '..');
 
 const usage = `Usage:
-  node scripts/package-smoke.mjs <dir holding piwitests-server-*.tgz and piwitests-reporter-*.tgz> [--playwright <floor|latest|next|x.y.z>] [--runtime <node|bun>]`;
+  node scripts/package-smoke.mjs <dir holding the server, reporter, shards and turbo tarballs> [--playwright <floor|latest|next|x.y.z>] [--runtime <node|bun>]`;
 
 /** The runtimes the suite runs on, and the command that runs it on each. */
 const RUNTIMES = {
-  node: { label: 'Node', command: 'npx', args: ['--no', 'playwright', 'test'] },
+  node: { label: 'Node', command: 'npx', args: ['--no', '--', 'playwright', 'test'] },
   bun: { label: 'Bun', command: 'bunx', args: ['--bun', '--no-install', 'playwright', 'test'] },
 };
 
@@ -65,6 +69,27 @@ test('fails on purpose', () => {
 
 test.skip('is skipped', () => {});
 `;
+
+// Two suites of their own, each beside its config: the shards', split by the timings file its config names, and turbo's,
+// whose test takes the package's fixtures. They open no page either.
+const SHARDS_SPEC = `import { test } from '@playwright/test';
+
+for (const title of ['one', 'two', 'three', 'four']) test(title, () => {});
+`;
+const TURBO_SPEC = `import { test, expect } from '@piwitests/turbo/test';
+
+test('runs in a worker', () => {
+  expect(process.env.TEST_WORKER_INDEX).toBeDefined();
+});
+`;
+
+/** The oldest Playwright that balances shards, and the oldest one turbo's peer range admits. */
+const SHARDS_FLOOR = '1.62.0';
+const TURBO_FLOOR = rangeFloor(
+  JSON.parse(fs.readFileSync(path.join(repoRoot, 'packages/turbo/package.json'), 'utf8')).peerDependencies[
+    '@playwright/test'
+  ],
+);
 
 const log = (message) => console.log(`[package-smoke] ${message}`);
 
@@ -98,6 +123,22 @@ export default wrapConfig(defineConfig({ testDir: 'tests' }), {
 });
 `,
     'tests/smoke.spec.ts': SPEC,
+    'shards/playwright.config.ts': `import { defineConfig } from '@playwright/test';
+import { wrapConfig } from '@piwitests/reporter';
+
+export default wrapConfig(defineConfig({ testDir: '.', fullyParallel: true }), {
+  enabled: false,
+  balanceShards: 'strict',
+  shardTimings: 'timings.json',
+});
+`,
+    'shards/shards.spec.ts': SHARDS_SPEC,
+    'turbo/playwright.config.ts': `import { defineConfig } from '@playwright/test';
+import { withOptimizations } from '@piwitests/turbo';
+
+export default withOptimizations(defineConfig({ testDir: '.' }), { preset: 'fast' });
+`,
+    'turbo/turbo.spec.ts': TURBO_SPEC,
   };
   for (const [name, content] of Object.entries(files)) {
     const file = path.join(projectDir, name);
@@ -146,7 +187,7 @@ function freePort() {
 }
 
 function startServer(projectDir, port) {
-  const child = spawn(commandLine('npx', ['--no', '@piwitests/server']), {
+  const child = spawn(commandLine('npx', ['--no', '--', '@piwitests/server']), {
     cwd: projectDir,
     env: cleanEnv({ PORT: String(port) }),
     shell: true,
@@ -236,7 +277,9 @@ async function waitForSettledRun(baseUrl, runId) {
     await delay(1_000);
   }
   if (lastError) {
-    throw new Error(`GET /api/test-runs/${runId} kept failing: ${lastError.message} (${lastError.cause ?? 'no cause'})`);
+    throw new Error(
+      `GET /api/test-runs/${runId} kept failing: ${lastError.message} (${lastError.cause ?? 'no cause'})`,
+    );
   }
   throw new Error(`run ${runId} was still active after ${RUN_SETTLED_TIMEOUT_MS / 1000}s`);
 }
@@ -244,6 +287,80 @@ async function waitForSettledRun(baseUrl, runId) {
 function expectEqual(actual, expected, what) {
   if (actual !== expected) {
     throw new Error(`${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+  }
+}
+
+/** Whether a version is `floor` or later, its pre-releases included. */
+function atLeast(version, floor) {
+  const [a, b] = [version, floor].map((v) => v.split('-')[0].split('.').map(Number));
+  const at = a.findIndex((part, i) => part !== b[i]);
+  return at === -1 || a[at] > b[at];
+}
+
+/**
+ * Runs a command of the project and returns what it printed; throws when it exits with another code than `status`.
+ * After `--`, npx leaves the command's options to it: `npx --no <command> --help` prints npm's own help.
+ */
+function expectExit(projectDir, args, status, extraEnv = {}) {
+  const result = run('npx', ['--no', '--', ...args], {
+    cwd: projectDir,
+    env: { ...reporterEnv('node'), ...extraEnv },
+    stdio: 'pipe',
+    encoding: 'utf8',
+  });
+  const output = `${result.stdout}${result.stderr}`;
+  if (result.status !== status) {
+    throw new Error(`npx ${args.join(' ')} exited with code ${result.status} instead of ${status}:\n${output}`);
+  }
+  return output;
+}
+
+// The commands a CI job runs after its tests, on the run the suite reported: it has one failed test.
+function checkRunCommands(projectDir, baseUrl) {
+  log('Gating and reporting on the run with the reporter CLI');
+  const gate = ['@piwitests/reporter', 'gate', '--server-url', baseUrl, '--max-failed'];
+  expectExit(projectDir, [...gate, '1'], 0);
+  expectExit(projectDir, [...gate, '0'], 1);
+  const report = ['@piwitests/reporter', 'report', '--server-url', baseUrl, '--project', PROJECT_NAME];
+  const markdown = expectExit(projectDir, report, 0);
+  if (!markdown.includes(PROJECT_NAME)) throw new Error(`piwi report does not name ${PROJECT_NAME}:\n${markdown}`);
+}
+
+// Two shards that split the suite with @piwitests/shards, `'strict'` failing one that cannot load it, then the check
+// that they split it the same way. The first merge has no record to read and writes an empty timings file.
+function checkShards(projectDir) {
+  log('Running a suite in two balanced shards');
+  const merge = ['@piwitests/reporter', 'shards', 'merge'];
+  expectExit(projectDir, [...merge, 'tests', '--out', 'shards/timings.json'], 0);
+  for (const shard of ['1/2', '2/2']) {
+    expectExit(projectDir, ['playwright', 'test', '--config', 'shards', `--shard=${shard}`], 0);
+  }
+  const next = 'shards/next-timings.json';
+  expectExit(projectDir, [...merge, 'shards/piwi-shards', '--out', next, '--include-local', '--check'], 0);
+  const { tests } = JSON.parse(fs.readFileSync(path.join(projectDir, next), 'utf8'));
+  expectEqual(tests.length, 4, 'tests in the timings file the shards make');
+}
+
+// `piwi-turbo`: a first run that fills its caches, one that reads them, then runs on the warm daemon the first of them
+// starts, until the runner it loads ahead takes one.
+async function checkTurbo(projectDir) {
+  log('Running a suite through piwi-turbo');
+  const turbo = (...args) => {
+    const output = expectExit(projectDir, ['piwi-turbo', ...args, '--config', 'turbo'], 0, { PIWI_TURBO_DEBUG: '1' });
+    if (!output.includes('1 passed')) throw new Error(`piwi-turbo ${args.join(' ')} ran no test:\n${output}`);
+    return output;
+  };
+  turbo('test');
+  turbo('test');
+  try {
+    let output = turbo('--warm', 'test');
+    for (let attempt = 1; !/warm runner \d+ runs the command/.test(output); attempt++) {
+      if (attempt > 10) throw new Error(`no warm runner took a run:\n${output}`);
+      await delay(1_000);
+      output = turbo('--warm', 'test');
+    }
+  } finally {
+    run('npx', ['--no', '--', 'piwi-turbo', '--warm-stop'], { cwd: projectDir });
   }
 }
 
@@ -258,7 +375,11 @@ function runtimeVersion(runtime) {
 async function smoke(tarballDir, projectDir, { playwright, runtime }, onServer) {
   const serverTarball = findTarball(tarballDir, 'piwitests-server-');
   const reporterTarball = findTarball(tarballDir, 'piwitests-reporter-');
+  const shardsTarball = findTarball(tarballDir, 'piwitests-shards-');
+  const turboTarball = findTarball(tarballDir, 'piwitests-turbo-');
   const playwrightVersion = playwright ? playwrightRelease(playwright) : lockedVersion('@playwright/test');
+  const balancesShards = atLeast(playwrightVersion, SHARDS_FLOOR);
+  const takesTurbo = atLeast(playwrightVersion, TURBO_FLOOR);
   const { label, command, args } = RUNTIMES[runtime];
   const suiteRuntime = `${label} ${runtimeVersion(runtime)}`;
   const port = await freePort();
@@ -267,12 +388,11 @@ async function smoke(tarballDir, projectDir, { playwright, runtime }, onServer) 
   log(`Project: ${projectDir}`);
   writeProject(projectDir, baseUrl);
 
-  log(
-    `Installing ${path.basename(serverTarball)}, ${path.basename(reporterTarball)} and @playwright/test@${playwrightVersion}`,
-  );
+  const packages = [serverTarball, reporterTarball, shardsTarball, ...(takesTurbo ? [turboTarball] : [])];
+  log(`Installing ${packages.map((file) => path.basename(file)).join(', ')} and @playwright/test@${playwrightVersion}`);
   const install = run(
     'npm',
-    ['install', '--no-audit', '--no-fund', serverTarball, reporterTarball, `@playwright/test@${playwrightVersion}`],
+    ['install', '--no-audit', '--no-fund', ...packages, `@playwright/test@${playwrightVersion}`],
     { cwd: projectDir },
   );
   if (install.status !== 0) throw new Error(`npm install exited with code ${install.status}`);
@@ -280,14 +400,8 @@ async function smoke(tarballDir, projectDir, { playwright, runtime }, onServer) 
   const reporterVersion = installedVersion(projectDir, '@piwitests/reporter');
 
   log('Running the reporter CLI');
-  const cli = run('npx', ['--no', '@piwitests/reporter', '--help'], {
-    cwd: projectDir,
-    stdio: 'pipe',
-    encoding: 'utf8',
-  });
-  if (cli.status !== 0 || !cli.stdout.includes('Usage:')) {
-    throw new Error(`npx @piwitests/reporter --help exited with code ${cli.status}:\n${cli.stdout}${cli.stderr}`);
-  }
+  const cli = expectExit(projectDir, ['@piwitests/reporter', '--version'], 0);
+  expectEqual(cli.trim(), reporterVersion, 'the version the reporter CLI prints');
 
   log(`Starting the server with npx @piwitests/server on port ${port}`);
   const server = startServer(projectDir, port);
@@ -312,6 +426,10 @@ async function smoke(tarballDir, projectDir, { playwright, runtime }, onServer) 
   expectEqual(testRun.skippedTests, 1, 'skipped tests in the run');
   expectEqual(testRun.reporterVersion, reporterVersion, 'the reporter version the run records');
   await expectPage(output.runUrl, 'the run page');
+
+  checkRunCommands(projectDir, baseUrl);
+  if (balancesShards) checkShards(projectDir);
+  if (takesTurbo) await checkTurbo(projectDir);
 
   if (!fs.existsSync(path.join(projectDir, '.data', 'piwi.db'))) {
     throw new Error('the server did not create .data/piwi.db in the directory it was started from');

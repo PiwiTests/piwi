@@ -85,6 +85,8 @@ async function startDashboard(upload: Parameters<typeof startServerOnTestPort>[0
   });
 }
 
+vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
+
 describe('parseCoverageUploadArgs', () => {
   it('reads the patterns, the suite and the connection, flags before the environment', () => {
     const args = parseCoverageUploadArgs(
@@ -127,7 +129,7 @@ describe('parseCoverageUploadArgs', () => {
       /project/,
     );
     expect(() => parseCoverageUploadArgs(['a.xml', '--suite', 'unit', '--dry-run', '--nope'], EMPTY_ENV)).toThrow(
-      /Unknown option --nope/,
+      /unknown option --nope/,
     );
     expect(() =>
       parseCoverageUploadArgs(['a.xml', '--suite', 'unit', '--format', 'xml', '--dry-run'], EMPTY_ENV),
@@ -325,7 +327,7 @@ describe('uploadCoverage', () => {
       PIWI_DASHBOARD_URL: server.url,
       PIWI_PROJECT_NAME: 'shop',
     } as never);
-    await expect(uploadCoverage(args, EMPTY_ENV, repo)).rejects.toThrow(/refused the upload \(403\): Insufficient/);
+    await expect(uploadCoverage(args, EMPTY_ENV, repo)).rejects.toThrow(/answered 403: Insufficient/);
   });
 
   it('says the dashboard’s own sentence when it refuses a part as read-only', async () => {
@@ -345,7 +347,7 @@ describe('uploadCoverage', () => {
       PIWI_PROJECT_NAME: 'shop',
     } as never);
     await expect(uploadCoverage(args, EMPTY_ENV, repo)).rejects.toThrow(
-      'The dashboard refused the upload (409): This instance is read-only: changes and uploads are refused until it is writable again.',
+      'the dashboard answered 409: This instance is read-only: changes and uploads are refused until it is writable again.',
     );
   });
 });
@@ -393,7 +395,7 @@ describe('runCoverage', () => {
     expect(last(stdout)).toMatch(/^Uploaded unit-front/);
     status = 403;
     expect(await runCoverage(upload(), env, repo)).toBe(2);
-    expect(last(stderr)).toMatch(/refused the upload \(403\)/);
+    expect(last(stderr)).toMatch(/the dashboard answered 403/);
   });
 
   it('says in one line when a newer commit superseded the commit, and still exits 0', async () => {
@@ -414,7 +416,7 @@ describe('runCoverage', () => {
     server = await startDashboard((req) => req.raw.socket.destroy());
     const env = { PIWI_DASHBOARD_URL: server.url, PIWI_PROJECT_NAME: 'shop' } as never;
     expect(await runCoverage(upload(), env, repo)).toBe(2);
-    expect(last(stderr)).toContain(`piwi coverage upload: Could not reach the dashboard at ${server.url}: `);
+    expect(last(stderr)).toContain(`piwi coverage upload: could not reach ${server.url}: `);
   });
 
   it('exits 2 outside a git checkout', async () => {

@@ -5,9 +5,11 @@
 // server is started (a fresh access token, a temporary data folder), opens its Runs window in an app window of the
 // project's own Playwright Chromium, the token in its cookie, and runs `playwright test` once on a copy of the
 // folder's config that loads the reporter by path, its workers attached to the server's run channel. The window
-// stays open after the run until it is closed; the copy, the server and its data go as the command ends. While the
-// desktop app runs, the run goes to the app's own run channel instead, under a ref that asks the app to open its Runs
-// window (`desktopHub`), and the command starts neither a server nor a window.
+// stays open after the run until it is closed, or closes with a run nobody attends (`unattendedBy`); the copy, the
+// server and its data go as the command ends. An error it throws is a command that could not run: its callers exit with
+// 2, apart from the run's own exit code. While the desktop app runs, the run goes to the app's own run channel instead,
+// under a ref that asks the app to open its Runs window (`desktopHub`), and the command starts neither a server nor a
+// window.
 'use strict'
 
 const { spawn } = require('node:child_process')
@@ -18,6 +20,7 @@ const { createRequire } = require('node:module')
 const net = require('node:net')
 const os = require('node:os')
 const path = require('node:path')
+const { pathToFileURL } = require('node:url')
 
 /** The version of this module's API, which the reporter's `piwi runs` checks before calling `runs`. */
 const RUNS_API = 2
@@ -34,10 +37,10 @@ const CONFIG_NAMES = [
 
 const REPORTER_PACKAGE = '@piwitests/reporter'
 const SERVER_START_MS = 60_000
+/** How long the server and the window have to end on their own as the command does. */
+const STOP_MS = 5_000
 /** The signals that end the command: the window and the server go after the run. */
 const SIGNALS = process.platform === 'win32' ? ['SIGINT', 'SIGTERM'] : ['SIGINT', 'SIGTERM', 'SIGHUP']
-/** The signals the command passes on to the run: a terminal's Ctrl+C reaches the run itself, as its group's. */
-const PASSED_ON = new Set(['SIGTERM', 'SIGHUP'])
 /**
  * How the ref of a run handed to the desktop app begins: `RUNS_WINDOW_REF_PREFIX` of `@piwitests/core/run-channel`,
  * which the app reads to open its Runs window as the run begins.
@@ -54,6 +57,12 @@ const LOOPBACK_URL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\]):\d+\//
 
 function log(message) {
   console.log(`[piwi runs] ${message}`)
+}
+
+/** Says what the person at the terminal must do, on the output that goes there. */
+function tell(message) {
+  if (process.stdout.isTTY) log(message)
+  else console.error(`[piwi runs] ${message}`)
 }
 
 /**
@@ -90,14 +99,36 @@ function envIs(value, values) {
   return typeof value === 'string' && values.includes(value.trim().toLowerCase())
 }
 
+/** The variables a CI job is told by, whatever they hold, as the reporter's `detectCi` reads them. */
+const CI_VARIABLES = [
+  'JENKINS_URL',
+  'GITHUB_ACTIONS',
+  'GITLAB_CI',
+  'CIRCLECI',
+  'TRAVIS',
+  'TF_BUILD',
+  'BITBUCKET_BUILD_NUMBER',
+  'TEAMCITY_VERSION',
+  'CODEBUILD_BUILD_ID',
+  'bamboo_buildKey',
+]
+
+/** Whether the environment is a CI job's: one of `CI_VARIABLES`, or `CI` set to anything but `false` or `0`. */
+function runsInCi(env) {
+  return CI_VARIABLES.some((name) => env[name]) || !!(env.CI && env.CI.toLowerCase() !== 'false' && env.CI !== '0')
+}
+
 /**
  * Why the run goes to no desktop app, in a few words, by the reporter's rules for a run started in a terminal
- * (`terminalRunSkip`): `PIWI_EDITOR=off`, CI, Playwright's Inspector, its debugger or UI mode; null when it may.
+ * (`terminalRunSkip`, which `server-runs.test.ts` holds this to): `PIWI_EDITOR=off`, a run channel or a launcher the
+ * environment names, CI, Playwright's Inspector, its debugger or UI mode; null when it may.
  */
 function desktopSkip(env, rest) {
-  if (envIs(env.PIWI_EDITOR, ['off', 'false', '0', 'no'])) return `PIWI_EDITOR=${env.PIWI_EDITOR.trim()}`
-  if (env.CI && !envIs(env.CI, ['false', '0'])) return 'running under CI'
-  if (env.PWDEBUG && !envIs(env.PWDEBUG, ['0', 'false', 'console'])) return "Playwright's Inspector runs it"
+  if (envIs(env.PIWI_EDITOR, ['off', 'false', '0', 'no'])) return `PIWI_EDITOR=${env.PIWI_EDITOR.trim().toLowerCase()}`
+  if (env.PIWI_RUN_CHANNEL !== undefined) return 'the run names its PIWI_RUN_CHANNEL'
+  if (env.PIWI_ORIGIN) return 'a launcher started the run'
+  if (runsInCi(env)) return 'running under CI'
+  if (env.PWDEBUG && !['0', 'false', 'console'].includes(env.PWDEBUG)) return "Playwright's Inspector runs it"
   const flag = (name) => rest.some((arg) => arg === name || arg.startsWith(`${name}=`))
   if (['--debug', '--ui', '--ui-host', '--ui-port'].some(flag)) return "Playwright's debugger or UI mode runs it"
   return null
@@ -112,9 +143,42 @@ function runsWindowRef(pid, now, attended) {
   return `${RUNS_WINDOW_REF_PREFIX}${pid}-${now}${attended ? '' : UNATTENDED_REF_SUFFIX}`
 }
 
-/** Whether a person attends the run: its output goes to a terminal, or `PIWI_EDITOR=on` says so. */
-function attendedRun(env) {
-  return !!(process.stdout.isTTY || process.stderr.isTTY) || envIs(env.PIWI_EDITOR, ['on', 'true', '1', 'yes'])
+/**
+ * Why nobody attends the command, in a few words: a CI job, or an output that goes to no `terminal` without
+ * `PIWI_EDITOR=on`. Null when a person does, and may stop at a failure and keep the window open after the run.
+ */
+function unattendedBy(env, terminal = !!(process.stdout.isTTY || process.stderr.isTTY)) {
+  if (runsInCi(env)) return 'running under CI'
+  if (terminal || envIs(env.PIWI_EDITOR, ['on', 'true', '1', 'yes'])) return null
+  return 'its output goes to no terminal: PIWI_EDITOR=on keeps the window open'
+}
+
+/** The exit code of a process `signal` ended, as a shell reports it: 128 plus the signal's number. */
+const signalExitCode = (signal) => 128 + (os.constants.signals[signal] ?? 0)
+
+/**
+ * Hears the signals that end the command, until `stop`. `signal` is the first one, and `heard` resolves with it. Each
+ * goes on to the run `follow` names, but a Ctrl+C where there is a terminal, which sends it to the run itself.
+ */
+function hearSignals() {
+  const terminal =
+    process.platform === 'win32' || process.stdin.isTTY || process.stdout.isTTY || process.stderr.isTTY
+  let suite = null
+  let hear
+  const heard = new Promise((resolve) => (hear = resolve))
+  const signals = {
+    signal: null,
+    heard,
+    follow: (child) => (suite = child),
+    stop: () => SIGNALS.forEach((name) => process.off(name, onSignal)),
+  }
+  const onSignal = (signal) => {
+    signals.signal ??= signal
+    if (suite && running(suite) && !(signal === 'SIGINT' && terminal)) suite.kill(signal)
+    hear(signal)
+  }
+  for (const name of SIGNALS) process.on(name, onSignal)
+  return signals
 }
 
 /** Whether a process of this user runs with this id. */
@@ -362,13 +426,13 @@ const running = (child) => child.exitCode === null && child.signalCode === null
 /**
  * This package's server, as the desktop app starts its own: loopback, a fresh token, data in `dataDir`. Off Windows it
  * leads a process group of its own, so the terminal's Ctrl+C reaches the run alone and the command ends the server
- * after it.
+ * after it. Its standard input stays open as long as the command runs (`serve`).
  */
 function startServer(dataDir, port, token) {
-  const child = spawn(process.execPath, [path.join(__dirname, 'piwi-server.mjs')], {
+  const child = spawn(process.execPath, [__filename, 'serve', dataDir], {
     cwd: dataDir,
     env: serverEnv(dataDir, port, token),
-    stdio: ['ignore', 'pipe', 'pipe'],
+    stdio: ['pipe', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
   })
   let output = ''
@@ -378,6 +442,36 @@ function startServer(dataDir, port, token) {
   child.stdout.on('data', keep)
   child.stderr.on('data', keep)
   return { child, output: () => output }
+}
+
+/**
+ * The server's own process (`startServer`): this package's launcher, until standard input closes. The command holds the
+ * other end, so the server goes, with `dataDir`, when the command is killed outright too: `STOP_MS` later, once the
+ * window's Chromium, which ends as well then, writes no more of its profile there.
+ */
+function serve(dataDir) {
+  process.stdin.on('close', () => {
+    setTimeout(() => {
+      try {
+        fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5 })
+      } finally {
+        process.exit(0)
+      }
+    }, STOP_MS)
+  })
+  process.stdin.resume()
+  process.argv.splice(2)
+  return import(pathToFileURL(path.join(__dirname, 'piwi-server.mjs')).href)
+}
+
+/** Ends the server, by force once `STOP_MS` passed: a connection left open holds its own end back. */
+async function stopServer(child) {
+  if (!running(child)) return
+  const exited = new Promise((resolve) => child.once('exit', resolve))
+  child.kill()
+  const force = setTimeout(() => child.kill('SIGKILL'), STOP_MS)
+  await exited
+  clearTimeout(force)
 }
 
 /** The headers of the challenge a server that holds the token answers with its proof (`@piwitests/core/desktop-proof`). */
@@ -439,6 +533,21 @@ async function runChannelOf(origin, token) {
   return body.runChannel
 }
 
+const NO_DISPLAY =
+  'this machine has no display to open the Runs window on: run the command in a desktop session, or on a virtual ' +
+  'display (xvfb-run npx @piwitests/reporter runs)'
+
+/** Why the window's Chromium did not start, from Playwright's error: what to do about it, else what it printed. */
+function windowProblem(message) {
+  if (/executable doesn't exist/i.test(message)) {
+    return "the project's Playwright has no Chromium for the Runs window: npx playwright install chromium"
+  }
+  if (/without having a XServer running|Missing X server/i.test(message)) return NO_DISPLAY
+  // What follows is Playwright's log of the launch, the browser's whole command line first.
+  const printed = message.split(/^Call log:/m)[0].trim()
+  return `the Runs window's Chromium did not start: ${printed.slice(0, 2000)}`
+}
+
 /** The Runs window: an app window of the project's Chromium, the token in its cookie. */
 async function openWindow(playwright, profileDir, origin, token) {
   let context
@@ -453,9 +562,7 @@ async function openWindow(playwright, profileDir, origin, token) {
       args: ['--app=data:text/html,', '--window-size=1280,860'],
     })
   } catch (error) {
-    throw new Error(
-      `the window's Chromium did not start (${error.message.split('\n')[0]}): install it with npx playwright install chromium`,
-    )
+    throw new Error(windowProblem(error.message))
   }
   try {
     await context.addCookies([
@@ -483,16 +590,13 @@ function windowClosed(context) {
   })
 }
 
-/** Runs `playwright test`; `onChild` hears the process, to pass a signal on. Resolves to its exit code. */
-function runSuite(cli, copy, rest, cwd, env, onChild) {
-  return new Promise((resolve) => {
+/** Runs `playwright test`, `signals` passed on to it. Resolves to its exit code. */
+function runSuite(cli, copy, rest, cwd, env, signals) {
+  return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cli, 'test', '--config', copy, ...rest], { cwd, env, stdio: 'inherit' })
-    onChild(child)
-    child.on('error', (error) => {
-      console.error(`[piwi runs] playwright test did not start: ${error.message}`)
-      resolve(1)
-    })
-    child.on('exit', (code, signal) => resolve(code ?? (signal ? 130 : 0)))
+    signals.follow(child)
+    child.on('error', (error) => reject(new Error(`playwright test did not start: ${error.message}`)))
+    child.on('exit', (code, signal) => resolve(code ?? signalExitCode(signal)))
   })
 }
 
@@ -502,12 +606,8 @@ function runSuite(cli, copy, rest, cwd, env, onChild) {
  * exit code.
  */
 async function runInDesktop(playwright, copy, rest, cwd, desktop) {
-  let suite = null
-  const onSignal = (signal) => {
-    if (suite && running(suite) && PASSED_ON.has(signal)) suite.kill(signal)
-  }
+  const signals = hearSignals()
   const removeCopy = () => fs.rmSync(copy.file, { force: true })
-  for (const signal of SIGNALS) process.on(signal, onSignal)
   process.on('exit', removeCopy)
   try {
     fs.writeFileSync(copy.file, copy.text)
@@ -515,12 +615,12 @@ async function runInDesktop(playwright, copy, rest, cwd, desktop) {
     const env = {
       ...process.env,
       PIWI_RUN_CHANNEL: desktop.runChannel,
-      PIWI_RUN_REF: runsWindowRef(process.pid, Date.now(), attendedRun(process.env)),
+      PIWI_RUN_REF: runsWindowRef(process.pid, Date.now(), !unattendedBy(process.env)),
     }
     if (desktop.send && !env.PIWI_EDITOR_SEND) env.PIWI_EDITOR_SEND = desktop.send
-    return await runSuite(playwright.cli, copy.file, rest, cwd, env, (child) => (suite = child))
+    return await runSuite(playwright.cli, copy.file, rest, cwd, env, signals)
   } finally {
-    for (const signal of SIGNALS) process.off(signal, onSignal)
+    signals.stop()
     process.off('exit', removeCopy)
     removeCopy()
   }
@@ -528,7 +628,8 @@ async function runInDesktop(playwright, copy, rest, cwd, desktop) {
 
 /**
  * Run `piwi runs` in `cwd` with `args` (the command's own and `playwright test`'s), loading the reporter from
- * `reporter`, its entry file, when given; resolves to the run's exit code.
+ * `reporter`, its entry file, when given; resolves to the run's exit code, or to 128 plus the number of the signal that
+ * ended the command before the run. Throws when the server, the window or the run did not start.
  */
 async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
   const parsed = parseRunsArgs(args)
@@ -541,68 +642,69 @@ async function runs({ cwd = process.cwd(), args = [], reporter = null } = {}) {
   if (skip && desktopHub()) log(`the run opens a window of its own, not the desktop app's: ${skip}`)
   if (desktop) return runInDesktop(playwright, configCopy(config, reporterEntry), parsed.rest, cwd, desktop)
 
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-runs-'))
+  // Chromium takes its display from these two: without either, no window opens.
+  if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) throw new Error(NO_DISPLAY)
+
   const token = `pd_${randomBytes(24).toString('hex')}`
   const port = await freePort()
   const origin = `http://127.0.0.1:${port}`
   const copy = configCopy(config, reporterEntry)
+  const unattended = unattendedBy(process.env)
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'piwi-runs-'))
   let server = null
   let context = null
-  let interrupted = false
-  let suite = null
-  let wake = () => {}
-  const onSignal = (signal) => {
-    interrupted = true
-    if (suite && running(suite) && PASSED_ON.has(signal)) suite.kill(signal)
-    wake()
-  }
+  const signals = hearSignals()
   const removeCopy = () => fs.rmSync(copy.file, { force: true })
-  for (const signal of SIGNALS) process.on(signal, onSignal)
   process.on('exit', removeCopy)
 
   try {
     log('starting the server')
     server = startServer(dataDir, port, token)
-    await waitForServer(origin, server, token)
+    await Promise.race([waitForServer(origin, server, token), signals.heard])
+    if (signals.signal) return signalExitCode(signals.signal)
     const runChannel = await runChannelOf(origin, token)
-    if (interrupted) return 130
+    if (signals.signal) return signalExitCode(signals.signal)
     context = await openWindow(playwright.load(), path.join(dataDir, 'window'), origin, token)
-    if (interrupted) return 130
+    if (signals.signal) return signalExitCode(signals.signal)
 
     fs.writeFileSync(copy.file, copy.text)
     const env = {
       ...process.env,
       PIWI_RUN_CHANNEL: runChannel,
-      PIWI_RUN_REF: `terminal-${process.pid}-${Date.now()}`,
+      PIWI_RUN_REF: `terminal-${process.pid}-${Date.now()}${unattended ? UNATTENDED_REF_SUFFIX : ''}`,
     }
     // The run's results go to the window's server, unless the environment names a server of its own.
     if (!env.PIWI_DASHBOARD_URL) {
       env.PIWI_DASHBOARD_URL = origin
       env.PIWI_API_KEY = token
     }
-    const code = await runSuite(playwright.cli, copy.file, parsed.rest, cwd, env, (child) => (suite = child))
+    const code = await runSuite(playwright.cli, copy.file, parsed.rest, cwd, env, signals)
     removeCopy()
 
-    if (!interrupted && context.pages().length > 0) {
-      log('the run ended: close the Runs window, or press Ctrl+C, to finish')
-      await Promise.race([windowClosed(context), new Promise((resolve) => (wake = resolve))])
+    if (!signals.signal && context.pages().length > 0) {
+      if (unattended) log(`the run ended, and its window closes, nobody attending the command (${unattended})`)
+      else {
+        tell('the run ended: close the Runs window, or press Ctrl+C, to finish')
+        await Promise.race([windowClosed(context), signals.heard])
+      }
     }
     return code
   } finally {
-    for (const signal of SIGNALS) process.off(signal, onSignal)
     process.off('exit', removeCopy)
     removeCopy()
-    await context?.close().catch(() => {})
-    if (server && running(server.child)) {
-      const exited = new Promise((resolve) => server.child.once('exit', resolve))
-      server.child.kill()
-      await exited
+    if (context) {
+      await Promise.race([
+        context.close().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, STOP_MS).unref()),
+      ])
     }
+    if (server) await stopServer(server.child)
     try {
       fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 })
     } catch (error) {
       log(`could not remove ${dataDir}: ${error.message}`)
     }
+    signals.stop()
   }
 }
 
@@ -619,5 +721,9 @@ module.exports = {
   moduleKind,
   serverEnv,
   tokenProof,
+  unattendedBy,
   waitForServer,
+  windowProblem,
 }
+
+if (require.main === module && process.argv[2] === 'serve' && process.argv[3]) serve(process.argv[3])
