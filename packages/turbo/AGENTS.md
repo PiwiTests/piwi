@@ -16,7 +16,7 @@ tsup to `dist/`, and its benchmark in `bench/` (repository only: plain `.mjs` sc
 - **`failFast` errs on waiting**: what it cannot count (`src/idle-tracker.ts`) must keep an assertion going, and a page
   that changed since the last poll is not idle. A new way for a page to change itself gets a case in the `fail fast`
   tests of `tests/e2e/hooks.spec.ts`; a hook that can change a test's result stays out of `max`.
-- **The experimental hooks fail loudly** (`src/hooks.ts`): a Playwright version outside `TESTED_VERSIONS`, an internal
+- **The experimental hooks fail loudly** (`src/hooks/`): a Playwright version outside `TESTED_VERSIONS`, an internal
   with another shape, or a browser outside the worker throws; never add a silent fallback. A shape check reads the
   internal through `sourceOf`, which leaves out the numbers a bundler adds to a name.
 - **A Playwright version joins `TESTED_VERSIONS` by hand**, once `npm run turbo:test:e2e` and the benchmark pass on it
@@ -27,6 +27,8 @@ tsup to `dist/`, and its benchmark in `bench/` (repository only: plain `.mjs` sc
   in `bench/workload/bench.config.mjs`.
 - **Only `src/test.ts` imports the hooks**: tsup bundles each entry on its own, and the hooks' `state` must exist once
   per worker.
+- **`src/hooks/` holds a module per lever**, or per Playwright class several levers share, and `install.ts` puts them in:
+  `state.ts` keeps only the levers a test turns on, the counters and the first error, and a hook keeps the rest itself.
 - **`piwi-turbo` (`src/cli.ts`) sets its caches up and starts the spare worker before anything loads Playwright**: it
   imports no module that loads `@playwright/test`. `code-cache.ts`, `spare-worker.ts`, `warm-daemon.ts` and
   `warm-runner.ts` stay tsup entries, since other processes load them by path from `dist/`.

@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { checkVersion, sourceOf, validIntervals } from '../src/hooks';
+import { checkVersion, sourceOf } from '../src/hooks/playwright';
+import { validIntervals } from '../src/hooks/retries';
 import { TESTED_VERSIONS } from '../src/versions';
 
 test('accepts only tested Playwright versions, unless told otherwise', () => {

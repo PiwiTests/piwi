@@ -1,4 +1,4 @@
-import { state } from '../../src/hooks';
+import { state } from '../../src/hooks/state';
 import { expect, test } from '../../src/test';
 import { defineIsolationTests } from './reuse-isolation';
 
