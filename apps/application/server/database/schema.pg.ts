@@ -2628,7 +2628,7 @@ export const gateEvaluations = pgTable(
       .$defaultFn(() => new Date()),
     prState: text('pr_state'), // 'open' | 'merged' | 'closed'; null until the sweep reads it
     prSettledAt: timestamp('pr_settled_at', { mode: 'date' }), // when the host last updated the merged or closed pull request
-    overridden: boolean('overridden').notNull().default(false), // merged while its last gate evaluation failed
+    overridden: boolean('overridden').notNull().default(false), // merged while this failed evaluation still stood
     escapedRunId: integer('escaped_run_id').references(() => testRuns.id, { onDelete: 'set null' }), // the default-branch run where a caught cluster failed again
     checkedAt: timestamp('checked_at', { mode: 'date' }), // the sweep's last look; null = never looked at
   },

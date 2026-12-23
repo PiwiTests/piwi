@@ -82,6 +82,12 @@ interface RunSeed {
   origin?: string;
   incident?: boolean;
   repositoryUrl?: string;
+  /** The suite the run reports. */
+  suite?: string;
+  /** The commit it ran on; one of its own by default. */
+  commit?: string;
+  /** The pull request's head commit, when the run is on a merge commit. */
+  headSha?: string;
   /** Cluster ids this run fails in. */
   failsIn?: number[];
 }
@@ -91,11 +97,13 @@ async function insertRun(seed: RunSeed = {}): Promise<number> {
   const branch = seed.branch ?? 'feature/x';
   const metadata = {
     scm: {
-      commit: `c${id}`,
+      commit: seed.commit ?? `c${id}`,
+      ...(seed.headSha ? { headSha: seed.headSha } : {}),
       branch,
       remoteUrl: seed.repositoryUrl ?? REPO,
       ...(seed.prNumber != null ? { prNumber: seed.prNumber } : {}),
     },
+    ...(seed.suite ? { suite: seed.suite } : {}),
     ...(seed.origin ? { piwiOrigin: { kind: seed.origin } } : {}),
     ...(seed.incident ? { incident: { rule: 'connection-refused', reason: 'staging refused', host: 'staging' } } : {}),
   };
@@ -400,6 +408,84 @@ describe('the pull-request state sweep', () => {
 
     expect(await refreshGatePullRequests(db as never, { now })).toMatchObject({ merged: 1, overrides: 1 });
     expect(await evaluationRow(failed.id)).toMatchObject({ overridden: true });
+  });
+
+  describe('which failure still stands at the merge', () => {
+    interface Step {
+      result: Parameters<typeof evaluate>[1];
+      policy: Record<string, unknown>;
+      commit?: string;
+      headSha?: string;
+      suite?: string;
+      clusterIds?: number[];
+    }
+    /** Merges a pull request after `steps`, and returns the index of the evaluation recorded as overridden. */
+    async function overriddenAmong(prNumber: number, steps: Step[]): Promise<number | null> {
+      const ids: number[] = [];
+      for (const { result, policy, commit = 'head', headSha, suite, clusterIds } of steps) {
+        const run = await insertRun({ prNumber, commit, headSha, suite });
+        ids.push((await evaluate(run, result, { policy, clusterIds })).id);
+      }
+      scm.prs[prNumber] = { state: 'merged', updatedAt: new Date(T0 + 50 * HOUR).toISOString() };
+      const { overrides } = await refreshGatePullRequests(db as never, { now });
+      const rows = await Promise.all(ids.map(evaluationRow));
+      expect(rows.filter((row) => row.overridden)).toHaveLength(overrides);
+      const index = rows.findIndex((row) => row.overridden);
+      return index === -1 ? null : index;
+    }
+    const tests = { maxFailed: 0 };
+    const leaks = { maxNewLeaks: 0 };
+
+    test('another policy that passed on the same commit leaves it standing', async () => {
+      const steps: Step[] = [
+        { result: FAILED, policy: tests },
+        { result: PASSED, policy: leaks },
+      ];
+      expect(await overriddenAmong(30, steps)).toBe(0);
+      expect(await overriddenAmong(31, [...steps, { result: PASSED, policy: { maxFailed: 5 } }])).toBe(0);
+    });
+
+    test('the same policy evaluated again decides, whatever its verdict', async () => {
+      const failed: Step = { result: FAILED, policy: tests };
+      const other: Step = { result: PASSED, policy: leaks };
+      expect(await overriddenAmong(30, [failed, { result: PASSED, policy: tests }, other])).toBeNull();
+      expect(await overriddenAmong(31, [failed, { result: INCONCLUSIVE, policy: tests }, other])).toBeNull();
+      expect(await overriddenAmong(32, [failed, failed, other])).toBe(1);
+    });
+
+    test('a new commit starts over, so a corrected policy answers for the one it replaces', async () => {
+      const typo: Step = { result: FAILED, policy: { requireTags: ['smok'] }, commit: 'first' };
+      const fixed: Step = { result: PASSED, policy: { requireTags: ['smoke'] }, commit: 'second' };
+      expect(await overriddenAmong(30, [typo, fixed])).toBeNull();
+      // Warn-only rules alone gate no commit.
+      expect(await overriddenAmong(31, [typo, { ...fixed, policy: { maxUncoveredChanges: 0 } }])).toBe(0);
+    });
+
+    test('the runs of one head commit are one commit, whatever merge commit each checked out', async () => {
+      const headSha = 'a'.repeat(40);
+      const steps: Step[] = [
+        { result: FAILED, policy: tests, commit: 'merge-1', headSha },
+        { result: PASSED, policy: leaks, commit: 'merge-2', headSha },
+      ];
+      expect(await overriddenAmong(30, steps)).toBe(0);
+    });
+
+    test('a suite does not answer for another one', async () => {
+      const failed: Step = { result: FAILED, policy: tests, suite: 'smoke', commit: 'first' };
+      const passed: Step = { result: PASSED, policy: tests, commit: 'second' };
+      expect(await overriddenAmong(30, [failed, { ...passed, suite: 'visual' }, passed])).toBe(0);
+      expect(await overriddenAmong(31, [failed, { ...passed, suite: 'smoke' }, passed])).toBeNull();
+    });
+
+    test('of several, the newest that caught new regressions is recorded, and only that one', async () => {
+      const [smoke, api, visual]: Step[] = ['smoke', 'api', 'visual'].map((suite) => ({
+        result: FAILED,
+        policy: tests,
+        suite,
+      }));
+      expect(await overriddenAmong(30, [smoke!, { ...api!, clusterIds: [7] }, visual!])).toBe(1);
+      expect(await overriddenAmong(31, [smoke!, api!, visual!])).toBe(2);
+    });
   });
 
   test('an inconclusive last evaluation, on an incident run, is no override', async () => {

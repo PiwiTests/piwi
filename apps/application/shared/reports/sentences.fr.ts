@@ -160,7 +160,7 @@ const METRIC_LABELS: Record<MetricId, [label: string, definition: string]> = {
   ],
   'gate-overrides': [
     'Barrière contournée',
-    'Pull requests fusionnées dans la période alors que leur dernière évaluation de la barrière avait échoué.',
+    'Pull requests fusionnées dans la période alors qu’une évaluation en échec de la barrière tenait toujours.',
   ],
   'flakes-verified-fixed': [
     'Instabilités corrigées vérifiées',

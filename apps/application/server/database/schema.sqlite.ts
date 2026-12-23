@@ -2661,7 +2661,7 @@ export const gateEvaluations = sqliteTable(
       .$defaultFn(() => new Date()),
     prState: text('pr_state'), // 'open' | 'merged' | 'closed'; null until the sweep reads it
     prSettledAt: integer('pr_settled_at', { mode: 'timestamp_ms' }), // when the host last updated the merged or closed pull request
-    overridden: integer('overridden', { mode: 'boolean' }).notNull().default(false), // merged while its last gate evaluation failed
+    overridden: integer('overridden', { mode: 'boolean' }).notNull().default(false), // merged while this failed evaluation still stood
     escapedRunId: integer('escaped_run_id').references(() => testRuns.id, { onDelete: 'set null' }), // the default-branch run where a caught cluster failed again
     checkedAt: integer('checked_at', { mode: 'timestamp_ms' }), // the sweep's last look; null = never looked at
   },
