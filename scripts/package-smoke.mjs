@@ -4,7 +4,7 @@
 // dashboard with `npx @piwitests/server`, runs a small Playwright suite through the
 // reporter, then checks the run and the dashboard pages. It also gates and reports on that
 // run with the reporter's CLI, runs a suite in two balanced shards, and one through
-// `piwi-turbo`. CI packs the tarballs on Linux and runs this on Linux, macOS and Windows
+// `piwi-turbo`, then uploads a unit suite's coverage. CI packs the tarballs on Linux and runs this on Linux, macOS and Windows
 // (`package-smoke` in .github/workflows/ci.yml).
 //
 // Usage:
@@ -372,6 +372,40 @@ function runtimeVersion(runtime) {
   return result.stdout.trim();
 }
 
+// `piwi coverage upload`, on a checkout with one commit: the report's path resolves to its tracked file, and the
+// dashboard stores it. A report that names no file of the checkout exits 1.
+async function checkCoverageUpload(projectDir, baseUrl, projectId) {
+  log("Uploading a unit suite's coverage with the reporter CLI");
+  const files = {
+    'src/cart.js': 'export const total = (prices) => prices.reduce((sum, price) => sum + price, 0);\n',
+    'coverage/lcov.info': 'TN:\nSF:src/cart.js\nDA:1,3\nLF:1\nLH:1\nend_of_record\n',
+    'coverage/elsewhere.info': 'TN:\nSF:src/missing.js\nDA:1,3\nLF:1\nLH:1\nend_of_record\n',
+  };
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(projectDir, name)), { recursive: true });
+    fs.writeFileSync(path.join(projectDir, name), content);
+  }
+  const identity = ['-c', 'user.name=Package smoke', '-c', 'user.email=smoke@example.com', '-c', 'commit.gpgsign=false'];
+  for (const args of [
+    ['init', '--quiet', '--initial-branch=main'],
+    ['add', 'src/cart.js'],
+    [...identity, 'commit', '--quiet', '--message', 'cart'],
+  ]) {
+    const git = run('git', args, { cwd: projectDir });
+    if (git.status !== 0) throw new Error(`git ${args.join(' ')} exited with code ${git.status}`);
+  }
+
+  const upload = ['@piwitests/reporter', 'coverage', 'upload'];
+  const target = ['--suite', 'unit', '--server-url', baseUrl, '--project', PROJECT_NAME, '--branch', 'main'];
+  expectExit(projectDir, [...upload, 'coverage/lcov.info', ...target], 0);
+  expectExit(projectDir, [...upload, 'coverage/elsewhere.info', ...target], 1);
+  const response = await get(`${baseUrl}/api/projects/${projectId}/coverage-reports`);
+  const { items } = await response.json();
+  expectEqual(items?.length, 1, 'coverage reports on the dashboard');
+  expectEqual(items[0].suite, 'unit', 'the suite of the coverage report');
+  expectEqual(items[0].files, 1, 'files of the coverage report');
+}
+
 async function smoke(tarballDir, projectDir, { playwright, runtime }, onServer) {
   const serverTarball = findTarball(tarballDir, 'piwitests-server-');
   const reporterTarball = findTarball(tarballDir, 'piwitests-reporter-');
@@ -430,6 +464,7 @@ async function smoke(tarballDir, projectDir, { playwright, runtime }, onServer) 
   checkRunCommands(projectDir, baseUrl);
   if (balancesShards) checkShards(projectDir);
   if (takesTurbo) await checkTurbo(projectDir);
+  await checkCoverageUpload(projectDir, baseUrl, testRun.projectId);
 
   if (!fs.existsSync(path.join(projectDir, '.data', 'piwi.db'))) {
     throw new Error('the server did not create .data/piwi.db in the directory it was started from');
