@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { projects, testRuns, testRunsCases, type TestRunsCase } from '../database/schema';
 import type { DbClient as DB } from '../database';
 import { resolveRunBranch } from './run-branch';
@@ -6,7 +6,7 @@ import { resolveDefaultBranch } from './scm/default-branch';
 import { FALLBACK_DEFAULT_BRANCH } from './scm/git-url';
 import { selectBaselineRun } from './branch-baseline';
 import { resolveFallbackBranch } from '#shared/handlers/baseline-scope';
-import { eligibleRunSql, incidentRunSql } from '#shared/run-eligibility';
+import { eligibleRunSql, incidentRunSql, LOCAL_RUN_ORIGINS, runOriginIn } from '#shared/run-eligibility';
 import {
   finalAttempts,
   flakyFinalAttempts,
@@ -73,22 +73,24 @@ async function previousOutcomes(db: DB, runIds: number[], executions: Execution[
 
 /**
  * The failures among `failing` that are not new: the test's previous result on
- * the run's own branch failed already, or its previous result since the
- * baseline did, there or on the baseline's branch. The own branch is read past
- * the baseline when that one ran on another branch: a green run of `main` says
- * nothing about a failure a feature branch still has. The earlier runs read are
- * the ones whose failures count as occurrences, in the run's environment, an
- * environment incident left out.
+ * the run's own branch and environment failed already, or its previous result
+ * since the baseline did, on the baseline's branch too. The own history is read
+ * past the baseline, which may come from another branch or environment: a green
+ * run of `main`, or of production, says nothing about a failure a feature
+ * branch, or staging, still has. The earlier runs read are the ones whose
+ * failures count as occurrences, an environment incident left out, and a
+ * developer's own runs only for a developer's own run.
  */
 async function alreadyFailing(
   db: DB,
-  run: { id: number; projectId: number; startTime: Date; environment: string | null },
+  run: { id: number; projectId: number; startTime: Date; environment: string | null; origin: string | null },
   branch: string | null,
   baseline: { startTime: Date; branch: string | null },
   failing: Execution[],
 ): Promise<Set<number>> {
   const known = new Set<number>();
   if (failing.length === 0) return known;
+  const ownRun = (LOCAL_RUN_ORIGINS as readonly string[]).includes(run.origin ?? '');
   const earlierRuns = async (...scope: Array<SQL | undefined>): Promise<number[]> => {
     const rows = await db
       .select({ id: testRuns.id })
@@ -101,6 +103,7 @@ async function alreadyFailing(
           run.environment ? eq(testRuns.environment, run.environment) : undefined,
           eligibleRunSql('cluster-occurrences'),
           sql`NOT ${incidentRunSql(testRuns.metadata)}`,
+          ownRun ? undefined : sql`NOT ${runOriginIn(testRuns.origin, LOCAL_RUN_ORIGINS)}`,
           ...scope,
         ),
       )
@@ -114,9 +117,8 @@ async function alreadyFailing(
     }
   };
 
-  if (branch && branch !== baseline.branch) {
-    markKnown(await previousOutcomes(db, await earlierRuns(eq(testRuns.branch, branch)), failing));
-  }
+  const ownBranch = branch ? eq(testRuns.branch, branch) : isNull(testRuns.branch);
+  markKnown(await previousOutcomes(db, await earlierRuns(ownBranch), failing));
   const branches = [branch, baseline.branch].filter((name): name is string => name != null);
   const unsettled = failing.filter((execution) => !known.has(execution.id));
   if (unsettled.length > 0) {
@@ -148,6 +150,7 @@ export async function computeRegressionSignals(db: DB, runId: number): Promise<v
       startTime: testRuns.startTime,
       branch: testRuns.branch,
       environment: testRuns.environment,
+      origin: testRuns.origin,
       metadata: testRuns.metadata,
     })
     .from(testRuns)

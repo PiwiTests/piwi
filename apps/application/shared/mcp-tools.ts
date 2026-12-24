@@ -402,7 +402,7 @@ export const MCP_TOOL_DEFS = [
       'Prefer it over assembling `get_cluster`, `get_cluster_diagnosis` and `get_locator_healing` yourself. It carries:',
       [
         'the diagnosis and its validated patch',
-        'ranked locator replacements, each with its file and line and a ready-to-apply `edit`: the rewritten line plus a unified diff `git apply` accepts',
+        'ranked locator replacements, each with its file and line and a ready-to-apply `edit`: the rewritten line plus a unified diff for `git apply --ignore-whitespace`',
         'the failing tests and the owning team',
         '`suspectLines`: the top five changed lines since the last green run that the failing tests executed, with their files, line ranges and scores, so you know where to look first (`available: false` with a `reason` when the tests recorded no coverage or the diff could not be read)',
         '`verify`: the `command` that runs the failing tests by file and title (so it still matches once your fix moves lines), the `cases` it names (each test at the line and in the project of its latest failure, the tests a CI re-run runs), `leftOut`, the tests the command cannot name (empty unless a test’s file path or title cannot be passed on: run those yourself), the `expectation` (what the dashboard records once they pass, so you can confirm the fix landed) and the `commitTrailer` to put in your commit message',
@@ -844,7 +844,7 @@ export const MCP_TOOL_DEFS = [
     capability: 'locator-healing',
     description: md(
       'Get ranked replacements for a failing execution’s broken locator, with a ready-to-apply edit.',
-      'Use it when fixing a broken selector. It returns the failing locator, the recommended durable fix and up to eight alternatives from each source (a rename in the source diff, a prior success, an element match, the ARIA snapshot), with `location` (`file:line:col`), the failing `sourceLine` and `edit`: the rewritten line plus a unified diff `git apply` accepts.',
+      'Use it when fixing a broken selector. It returns the failing locator, the recommended durable fix and up to eight alternatives from each source (a rename in the source diff, a prior success, an element match, the ARIA snapshot), with `location` (`file:line:col`), the failing `sourceLine` and `edit`: the rewritten line plus a unified diff for `git apply --ignore-whitespace`.',
       'It returns `{ applicable: false, reason }` when the locator resolved and the failure came after it, or the error is a navigation error: do not rewrite the selector then.',
     ),
     inputSchema: {

@@ -3624,6 +3624,8 @@ function finalAttemptsOf(rows) {
   return [...finals.values()];
 }
 
+/** A developer's own runs (`LOCAL_RUN_ORIGINS`, `shared/run-eligibility.ts`). */
+const LOCAL_RUN_ORIGINS = ['local', 'desktop', 'editor'];
 /** The run origins fix verification never reads (`RUN_USES['fix-verification']`): lab, investigation and private runs. */
 const NOT_VERIFYING_ORIGINS = new Set(['flake-lab', 'probe', 'bisect', 'reproduce', 'request']);
 
@@ -3631,7 +3633,7 @@ const NOT_VERIFYING_ORIGINS = new Set(['flake-lab', 'probe', 'bisect', 'reproduc
  * Whether the result `row` of `run` is no new failure, as `alreadyFailing` (`server/utils/compute-regression-signals.ts`)
  * reads it: the test failed in the newest earlier run of the run's own branch that ran it, or in the newest one since
  * the baseline, on that branch or the baseline's, in its environment. A failure an editor's run, a bisect step or an
- * environment incident saw counts for nothing.
+ * environment incident saw counts for nothing, nor one of a developer's own run for a run that is not one.
  */
 function failedInPreviousRun(run, baseline, row, rowsByRun) {
   const earlier = TEST_RUNS.filter(
@@ -3642,7 +3644,8 @@ function failedInPreviousRun(run, baseline, row, rowsByRun) {
       (!run.environment || r.environment === run.environment) &&
       r.origin !== 'editor' &&
       !NOT_VERIFYING_ORIGINS.has(r.origin) &&
-      !r.metadata?.incident,
+      !r.metadata?.incident &&
+      (LOCAL_RUN_ORIGINS.includes(run.origin) || !LOCAL_RUN_ORIGINS.includes(r.origin)),
   ).sort((a, b) => b.start_time - a.start_time || b.id - a.id);
   const failedInNewestOf = (runs) => {
     for (const candidate of runs) {
@@ -3658,7 +3661,7 @@ function failedInPreviousRun(run, baseline, row, rowsByRun) {
       r.start_time > baseline.start_time && (!run.branch || r.branch === run.branch || r.branch === baseline.branch),
   );
   return (
-    (run.branch !== baseline.branch && failedInNewestOf(earlier.filter((r) => r.branch === run.branch))) ||
+    failedInNewestOf(earlier.filter((r) => (r.branch ?? null) === (run.branch ?? null))) ||
     failedInNewestOf(sinceBaseline)
   );
 }
@@ -3692,8 +3695,6 @@ function signalRegressions(runs) {
     }
   }
 }
-signalRegressions(TEST_RUNS);
-const SIGNALED_RUN_IDS = new Set(TEST_RUNS.map((run) => run.id));
 
 // ── Interrupted tests (post-processing, rng-free) ───────────────────────────
 // A run that reached its max failures stops as its last failing test ends:
@@ -3799,6 +3800,10 @@ const SIGNALED_RUN_IDS = new Set(TEST_RUNS.map((run) => run.id));
     );
   }
 }
+
+// The interrupted tests have their final status: each run's signals can be read.
+signalRegressions(TEST_RUNS);
+const SIGNALED_RUN_IDS = new Set(TEST_RUNS.map((run) => run.id));
 
 // ── Demo media (screenshots, trace, video, visual diff) ────────────────────
 // Real binaries live in public/demo/{screenshots,traces,videos} (committed to
@@ -4236,7 +4241,6 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
   let regressedIn = null;
   let flakeEvidence = null;
   let retryPassed = false;
-  let accidental = false;
   // The runs in a row since the last failure that passed every test of the cluster at the first attempt, by branch.
   let quietRuns = new Map();
   const passedOnRetry = (row) => row.status === 'passed' && (row.passed_after_failure ?? row.retries > 0);
@@ -4309,7 +4313,7 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
     const touched = changedFiles?.some((file) => diagnosedFiles.some((d) => samePath(file, d))) ?? false;
     // A flaky cluster's tests pass by accident: without the diagnosed change, it takes several quiet runs in a row.
     const cameBack = verification === 'regressed' && landedAs !== 'diagnosis-verified';
-    accidental = !touched && (flakeEvidence != null || cameBack || retryPassed);
+    const accidental = !touched && (flakeEvidence != null || cameBack || retryPassed);
     const inARow = quietRuns.get(run.branch) ?? [];
     if (accidental && inARow.length < FLAKY_FIX_RUNS) continue;
     fix = accidental ? inARow.at(-FLAKY_FIX_RUNS) : run;
@@ -4318,10 +4322,9 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
     regressedIn = null;
     landings.push({ run, landedAs, range, changedFiles, caseIds: [...failedIn.keys()] });
   }
-  // No commit is named for a flaky cluster, nor for a fix nothing identified once the failure came back.
-  const unidentified = accidental || (verification === 'regressed' && landedAs !== 'diagnosis-verified');
-  const fixCommit = fix && !unidentified ? fix.commit_sha : null;
+  // Only the diagnosis identifies a fix here, and only an identified fix names its commit.
   const fixIdentified = fix ? Number(landedAs === 'diagnosis-verified') : null;
+  const fixCommit = fixIdentified ? fix.commit_sha : null;
   return { fix, fixCommit, fixIdentified, landedAs, verification, regressedIn, flakeEvidence, landings };
 }
 
@@ -10052,7 +10055,6 @@ const CI_DISPATCHES = [];
           fix_landed_run_id: replay.fix.id,
           fix_landed_at: replay.fix.start_time,
           fix_commit: replay.fixCommit,
-          fix_identified: replay.fixIdentified,
           fix_identified: replay.fixIdentified,
           time_to_resolution_ms: (replay.fix.start_time - firstStart) * 1000,
           fix_verification: replay.verification,

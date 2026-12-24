@@ -117,9 +117,9 @@ test.describe.serial('Fix verification', () => {
       .toBe(runId);
 
     const fixed = (await clusters(request, projectId)).find((c) => c.fixLandedRunId != null)!;
-    expect(fixed.fixCommit).toBe('bbbbbbb1');
-    // No SCM is reachable in this test, so the diff cannot corroborate the
-    // diagnosis — "stopped failing" is the honest verdict.
+    // No SCM is reachable in this test, so nothing identifies the fix: "stopped
+    // failing" is the honest verdict, and no commit is credited.
+    expect(fixed.fixCommit).toBeNull();
     expect(fixed.fixVerification).toBe('stopped-failing');
     expect(fixed.timeToResolutionMs).toBeGreaterThan(0);
   });
@@ -213,7 +213,7 @@ test.describe.serial('Fix verification', () => {
 
     // No SCM is reachable in this test, so "stopped failing" is the honest
     // verdict — but the filtered run was enough to record it.
-    expect(await refunds()).toMatchObject({ fixCommit: 'eeeeeee1', fixVerification: 'stopped-failing' });
+    expect(await refunds()).toMatchObject({ fixCommit: null, fixVerification: 'stopped-failing' });
   });
 
   // A failure that already came back after an unidentified fix passes by

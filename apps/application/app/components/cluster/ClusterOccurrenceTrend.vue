@@ -60,25 +60,32 @@ const lines = computed<TrendLine[]>(() => [
     points: buckets.value.map((b) => ({ date: b.date, value: b.tests })),
   },
 ]);
+// The failure stopped at the fix, or by itself when nothing identified one.
+const fixLabel = computed(() => (trend.value?.fixIdentified ? 'Fix landed' : 'Stopped failing'));
 const marks = computed(() => {
   const t = trend.value;
   const out: Array<{ date: string; label: string; color: string }> = [];
-  if (t?.fixLandedAt) out.push({ date: t.fixLandedAt, label: 'Fix landed', color: STATUS_PALETTE.passed.color });
+  if (t?.fixLandedAt) out.push({ date: t.fixLandedAt, label: fixLabel.value, color: STATUS_PALETTE.passed.color });
   if (t?.regressedAt)
-    out.push({ date: t.regressedAt, label: 'Failed again after the fix', color: STATUS_PALETTE.failed.color });
+    out.push({
+      date: t.regressedAt,
+      label: t.fixIdentified ? 'Failed again after the fix' : 'Failed again',
+      color: STATUS_PALETTE.failed.color,
+    });
   return out;
 });
 const legend = computed(() => [
   { color: STATUS_PALETTE.failed.color, label: 'Occurrences' },
-  ...(trend.value?.fixLandedAt ? [{ color: STATUS_PALETTE.passed.color, label: 'Fix landed' }] : []),
+  ...(trend.value?.fixLandedAt ? [{ color: STATUS_PALETTE.passed.color, label: fixLabel.value }] : []),
 ]);
 const subtitle = computed(() => {
   const t = trend.value;
   if (!t) return undefined;
   const total = t.buckets.reduce((n, b) => n + b.occurrences, 0);
   const count = `${total} occurrence${total === 1 ? '' : 's'}`;
-  if (t.regressedAt) return `${count} · failed again after its fix`;
-  if (t.fixLandedAt) return `${count} · no occurrence since its fix`;
+  if (t.regressedAt)
+    return `${count} · ${t.fixIdentified ? 'failed again after its fix' : 'stopped, then failed again'}`;
+  if (t.fixLandedAt) return `${count} · ${t.fixIdentified ? 'no occurrence since its fix' : 'stopped failing'}`;
   return count;
 });
 const exportData = computed(() => ({

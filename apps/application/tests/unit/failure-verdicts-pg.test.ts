@@ -23,7 +23,7 @@ describe.skipIf(!postgresUrl)('failure verdicts on PostgreSQL', async () => {
   const { default: postgres } = await import('postgres');
   const { drizzle } = await import('drizzle-orm/postgres-js');
   const { migrate } = await import('drizzle-orm/postgres-js/migrator');
-  const { and, eq, gte } = await import('drizzle-orm');
+  const { and, eq, gte, isNotNull } = await import('drizzle-orm');
   const schema = await import('../../server/database/schema.pg');
   const { isFlakyCluster, quietRunsInARow } = await import('../../server/utils/cluster-flakiness');
   const { mayHaveFlakeSuspects } = await import('../../shared/handlers/flake-profile');
@@ -218,5 +218,19 @@ describe.skipIf(!postgresUrl)('failure verdicts on PostgreSQL', async () => {
       ...{ 10: false, 11: true, 12: true, 13: false },
       ...{ 20: null, 21: true, 22: false, 23: true, 24: false, 25: true },
     });
+
+    // The run of cluster 24's attempt is deleted since: the attempt still identified the fix. No other commit stays.
+    await db
+      .update(schema.handbackOutcomes)
+      .set({ runId: null })
+      .where(eq(schema.handbackOutcomes.dedupeKey, 'attempt-24'));
+    const commits = readdirSync(migrationsFolder).find((name) => name.endsWith('_commits_of_identified_fixes.sql'))!;
+    await client.unsafe(readFileSync(`${migrationsFolder}/${commits}`, 'utf8'));
+    const kept = await db
+      .select({ id: schema.failureClusters.id })
+      .from(schema.failureClusters)
+      .where(and(gte(schema.failureClusters.id, 20), isNotNull(schema.failureClusters.fixCommit)))
+      .orderBy(schema.failureClusters.id);
+    expect(kept.map((row) => row.id)).toEqual([23, 24, 25]);
   });
 });

@@ -116,16 +116,18 @@ Failures per day, week or month since first seen, marking the **fix landed**; th
 
 ## Did the fix work?
 
-When a run executes every test of a cluster and all pass, Piwi records the fix (run, commit, time open) and a verdict:
+When a run executes every test of a cluster and all pass, Piwi records it (run, time open) with a verdict:
 
-- **Stopped failing**: the tests pass again, and nothing says which change did it.
+- **Stopped failing**: the tests pass again.
 - **Diagnosis verified**: the commits since the last failing run touched a file the
   [suggested patch](./ai-diagnosis#validated-patches) named.
-- **Regressed**: the cluster fails again. The commit of the fix that did not hold is named only when a verified
-  diagnosis, a [reported fix attempt](./fix-plans) or a merged [auto-heal PR](./auto-heal) identified it.
+- **Regressed**: the cluster fails again.
+
+**A commit is named as the fix, and its author told, only when something identified it**: a verified diagnosis, a
+[reported fix attempt](./fix-plans) or a merged [auto-heal PR](./auto-heal).
 
 **A flaky cluster**, whose tests passed on a retry or at the failing commit, or which regressed with no fix identified,
-needs **5 passing runs in a row** on one branch and names no commit, unless one of those identified it.
+needs one of those or **5 passing runs in a row** on one branch, and is dated at the first of them.
 
 <figure>
   <img src="/screenshots/ci-rerun-last-run.png" alt="A cluster's Verify section: its last re-run, dispatched to Jenkins, links the run that answered it, which passed">

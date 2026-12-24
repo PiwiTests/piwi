@@ -21,14 +21,14 @@
  * (`cluster-occurrences`), is reopened the same way, and emits
  * `cluster.regressed` with no fix run; an ignored cluster stays ignored.
  *
- * A pass is weak evidence for a flaky cluster (`cluster-flakiness.ts`), whose
- * tests pass by accident: unless something identifies the fix (the diagnosed
- * files, a reported fix attempt, an auto-heal pull request), its failure counts
- * as stopped only after `FLAKY_FIX_RUNS` quiet runs in a row, dated at the first
- * of them, with no commit recorded and nothing on the pull request. Whether a
- * fix was identified is stored as it lands (`fixIdentified`). A failure that
- * comes back keeps the commit of its fix only when it was: a pass that did not
- * last names no commit and writes to no author.
+ * Tests that pass again do not say which change did it. Whether something
+ * identified the fix (the diagnosed files, a reported fix attempt, an auto-heal
+ * pull request) is stored as it lands (`fixIdentified`): only then is the run's
+ * commit recorded as the fix, on the cluster and in what people are told, and
+ * its author notified. A pass is weaker evidence still for a flaky cluster
+ * (`cluster-flakiness.ts`): with no fix identified, its failure counts as
+ * stopped only after `FLAKY_FIX_RUNS` quiet runs in a row, dated at the first of
+ * them, and the pull request does not claim it.
  *
  * A quiet run counts as a fix only when it could have carried one: it started
  * after the run the cluster last failed in, its commit differs from the commit
@@ -494,7 +494,6 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
         fixLandedRunId: failureClusters.fixLandedRunId,
         fixLandedAt: failureClusters.fixLandedAt,
         fixCommit: failureClusters.fixCommit,
-        fixIdentified: failureClusters.fixIdentified,
       })
       .from(failureClusters)
       .where(
@@ -525,11 +524,11 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
       });
       if (verdict === 'other-branch') continue;
       try {
-        const fixCommit = cluster.fixIdentified ? cluster.fixCommit : null;
+        const { fixCommit } = cluster;
         // Recorded once: a run verified at the same time may have recorded it.
         const marked = await db
           .update(failureClusters)
-          .set({ fixVerification: 'regressed', fixCommit, updatedAt: new Date() })
+          .set({ fixVerification: 'regressed', updatedAt: new Date() })
           .where(and(eq(failureClusters.id, cluster.id), ne(failureClusters.fixVerification, 'regressed')))
           .returning({ id: failureClusters.id });
         if (marked.length === 0) continue;
@@ -861,8 +860,8 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
         verification === 'diagnosis-verified' ||
         healPr != null ||
         (await landedFixAttempts(db, landed).catch(() => [])).length > 0;
-      // A flaky cluster's tests pass by accident: with no fix identified, one pass is none, and nothing names a commit.
-      // Its failure stopped in the first of the quiet runs in a row.
+      // A flaky cluster's tests pass by accident: with no fix identified, its failure stopped in the first of several
+      // quiet runs in a row, not at one pass.
       const accidental = !fixIdentified && (await isFlakyCluster(db, cluster.id));
       let landing = thisRun;
       if (accidental) {
@@ -880,7 +879,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
         if (quietRuns.length < FLAKY_FIX_RUNS) continue;
         landing = quietRuns.at(-1)!;
       }
-      const fixCommit = accidental ? null : currentCommit;
+      const fixCommit = fixIdentified ? currentCommit : null;
 
       // Both ends are run start times, so the number means "how long the suite
       // was broken" rather than mixing a wall-clock row timestamp with a reported
@@ -992,7 +991,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
       await enqueueFixPolicies(db, {
         clusterId: cluster.id,
         projectId: run.projectId,
-        runId,
+        runId: landing.id,
         commit: fixCommit,
         verification,
       }).catch((e) => console.error('[integrations] fix policy failed', e));

@@ -247,6 +247,33 @@ describe('computeRegressionSignals', () => {
       expect(await flaggedRuns(1)).toEqual([2]);
     });
 
+    test('is no news in an environment that has it, whatever another one passes meanwhile', async () => {
+      const staging = { environment: 'staging' };
+      const production = { environment: 'production' };
+      for (const id of [1, 3, 5, 7]) await finish(id, { 1: 'passed', 2: 'passed' }, production);
+      for (const id of [2, 4, 6, 8]) await finish(id, { 1: 'failed', 2: 'failed' }, staging);
+      expect(await flaggedRuns(1)).toEqual([2]);
+    });
+
+    test('is no news in runs without a branch, whatever main passes meanwhile', async () => {
+      await finish(1, { 1: 'passed' });
+      await finish(2, { 1: 'failed' }, { branch: null });
+      await finish(3, { 1: 'passed' });
+      await finish(4, { 1: 'failed' }, { branch: null });
+      expect(await flaggedRuns(1)).toEqual([2]);
+    });
+
+    test('is new in CI when a developer’s own run had it first, and no news the other way round', async () => {
+      const own = { origin: 'local' };
+      const ci = { origin: 'ci' };
+      await finish(1, { 1: 'passed', 2: 'passed' }, ci);
+      await finish(2, { 1: 'failed', 2: 'passed' }, own);
+      await finish(3, { 1: 'failed', 2: 'failed' }, ci);
+      await finish(4, { 1: 'failed', 2: 'failed' }, own);
+      expect(await flaggedRuns(1)).toEqual([2, 3]);
+      expect(await flaggedRuns(2)).toEqual([3]);
+    });
+
     test('is new right after an environment incident that failed everything', async () => {
       await finish(1, { 1: 'passed', 2: 'passed' });
       await finish(

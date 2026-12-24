@@ -397,30 +397,26 @@ describe('mayHaveFlakeSuspects', () => {
     ).toBe(true);
   });
 
-  test('says yes for a test that passed on a retry, whatever its runs did since', async () => {
-    const RETRIED = 8;
-    await db
-      .insert(schema.testCases)
-      .values({ id: RETRIED, projectId: 1, title: 'retried', filePath: 'retry.spec.ts' });
-    const runs = [1, 2, 3, 4];
-    const starts = await db
+  test('says no for a test that flaked once long before it broke', async () => {
+    const BLIP = 8;
+    await db.insert(schema.testCases).values({ id: BLIP, projectId: 1, title: 'blip', filePath: 'blip.spec.ts' });
+    const byStart = await db
       .select({ id: schema.testRuns.id })
       .from(schema.testRuns)
-      .where(sql`${schema.testRuns.id} IN (1, 2, 3, 4)`)
+      .where(sql`${schema.testRuns.id} <= 12`)
       .orderBy(schema.testRuns.startTime);
-    expect(starts).toHaveLength(runs.length);
-    await db.insert(schema.testRunsCases).values(
-      starts.map((run, i) => ({
-        testRunId: run.id,
-        testCaseId: RETRIED,
-        status: i === 0 ? 'passed' : 'failed',
-        retries: i === 0 ? 1 : 0,
-        passedAfterFailure: i === 0,
-        duration: 1_000,
-        createdAt: new Date(NOW.getTime() - DAY),
-      })),
-    );
-    expect(await mayHaveFlakeSuspects(db as never, RETRIED, { now: NOW })).toBe(true);
+    const attempt = (testRunId: number, status: string) => ({
+      testRunId,
+      testCaseId: BLIP,
+      status,
+      duration: 1_000,
+      createdAt: new Date(NOW.getTime() - DAY),
+    });
+    // One failure, 6 passes, then 5 failures in a row.
+    await db
+      .insert(schema.testRunsCases)
+      .values(byStart.map((run, i) => attempt(run.id, i === 0 || i >= 7 ? 'failed' : 'passed')));
+    expect(await mayHaveFlakeSuspects(db as never, BLIP, { now: NOW })).toBe(false);
   });
 
   test('says no, as the profile finds, without a pass or with fewer than 3 failures in the window', async () => {

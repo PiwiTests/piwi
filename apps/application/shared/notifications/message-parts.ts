@@ -246,7 +246,8 @@ export function eventHeadline(event: NotificationEvent, payload: NotificationPay
     }
     case 'cluster.fixed': {
       const p = payload as ClusterFixedPayload;
-      return text(`Fixed · ${p.projectName}`, clusterOutcome('cluster.fixed', p).headline, [clusterTitle(p)]);
+      const label = p.verification === 'stopped-failing' && !p.commit ? 'Stopped failing' : 'Fixed';
+      return text(`${label} · ${p.projectName}`, clusterOutcome('cluster.fixed', p).headline, [clusterTitle(p)]);
     }
     case 'cluster.regressed': {
       const p = payload as ClusterRegressedPayload;

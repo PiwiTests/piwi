@@ -360,7 +360,7 @@ export const failureClusters = pgTable(
     // "did my fix work?" is answered rather than merely asked.
     fixLandedRunId: integer('fix_landed_run_id'), // the run in which every affected test passed again
     fixLandedAt: timestamp('fix_landed_at', { mode: 'date' }),
-    fixCommit: text('fix_commit'), // commit of that run, when the reporter recorded one; null when nothing identified the fix of a flaky cluster, or of one that failed again
+    fixCommit: text('fix_commit'), // commit of that run, when something identified the fix (fix_identified) and the reporter recorded one
     fixIdentified: boolean('fix_identified'), // true when the diagnosis, a reported fix attempt or an auto-heal pull request identified the fix as it landed
     timeToResolutionMs: bigint('time_to_resolution_ms', { mode: 'number' }), // first seen → fix landed, in ms (exceeds 32-bit int range past 24.8 days)
     fixVerification: text('fix_verification'), // 'stopped-failing' | 'diagnosis-verified' | 'regressed'
@@ -734,14 +734,18 @@ export const testRunsCases = pgTable(
       .where(sql`stderr_payload_id IS NOT NULL`),
     // Partial indexes over the few rows the capability probes and the run list
     // look for, so finding one, or proving there is none, never reads every
-    // execution. A query uses one only when it repeats the condition with
-    // literals (shared/handlers/setup-status.ts, shared/utils/skip-kind.ts).
+    // execution, and over the new regressions the inbox follows. A query uses
+    // one only when it repeats the condition with literals
+    // (shared/handlers/setup-status.ts, shared/utils/skip-kind.ts).
     passedAriaIdx: index('idx_trc_passed_aria')
       .on(table.testRunId)
       .where(sql`status = 'passed' AND (aria_snapshot_payload_id IS NOT NULL OR aria_snapshot IS NOT NULL)`),
     passedAfterFailureIdx: index('idx_trc_passed_after_failure')
       .on(table.testRunId)
       .where(sql`passed_after_failure = true`),
+    newRegressionIdx: index('idx_trc_new_regression')
+      .on(table.testCaseId)
+      .where(sql`is_new_regression = 1`),
     skippedIdx: index('idx_trc_skipped')
       .on(table.testRunId)
       .where(sql`status = 'skipped'`),

@@ -30,7 +30,7 @@ function verificationWord(locale: IssueLocale, verification: FixCommentVerificat
 
 /**
  * "Fix landed in run #N (commit abc123, diagnosis-verified) — every affected test passed.", or, for tests that
- * stopped failing with no commit to name, "Stopped failing — every affected test passed in run #N, …".
+ * stopped failing with no commit to name, "Stopped failing — every affected test has passed since run #N.".
  */
 export function buildFixComment(
   locale: IssueLocale,

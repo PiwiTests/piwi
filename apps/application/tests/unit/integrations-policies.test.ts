@@ -44,7 +44,7 @@ describe('policy comment builders', () => {
     );
     expect(md).toContain('run #7');
     expect(md).toContain('Stopped failing');
-    expect(md).toContain('no fix identified');
+    expect(md).not.toContain('Fix');
     expect(md).not.toContain('commit');
     expect(md).not.toContain('Open in Piwi');
   });
@@ -61,7 +61,7 @@ describe('policy comment builders', () => {
       buildFixComment('fr', { runNumber: 9, commit: null, verification: 'stopped-failing', clusterUrl: null }),
     );
     expect(stopped).toContain('A cessé d’échouer');
-    expect(stopped).toContain('sans correctif identifié');
+    expect(stopped).not.toContain('Correctif');
   });
 
   test('regression comment', () => {

@@ -3,7 +3,7 @@
  * has been quiet: what fix verification asks before it takes a passing run for
  * a fix.
  */
-import { and, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { failureClusters, testRuns, testRunsCases } from '../database/schema';
 import { eligibleRunSql } from '#shared/run-eligibility';
 import { flakyResultSql } from '#shared/handlers/test-case-aggregates';
@@ -15,7 +15,7 @@ import type { DbClient } from '../database';
 
 /** Runs whose results are read at once, newest first. */
 const RUNS_BATCH = 10;
-/** Runs read at most to count the quiet ones. */
+/** Runs that ran one of the tests, read at most to count the quiet ones. */
 const RUNS_LIMIT = 50;
 
 /**
@@ -27,6 +27,7 @@ const RUNS_LIMIT = 50;
 export async function isFlakyCluster(db: DbClient, clusterId: number): Promise<boolean> {
   const [cluster] = await db
     .select({
+      projectId: failureClusters.projectId,
       flakeEvidenceRunId: failureClusters.flakeEvidenceRunId,
       fixVerification: failureClusters.fixVerification,
       fixIdentified: failureClusters.fixIdentified,
@@ -36,23 +37,15 @@ export async function isFlakyCluster(db: DbClient, clusterId: number): Promise<b
   if (!cluster) return false;
   if (cluster.flakeEvidenceRunId != null) return true;
   if (cluster.fixVerification === 'regressed' && !cluster.fixIdentified) return true;
-  const inCluster = eq(testRunsCases.failureClusterId, clusterId);
+  // From the project's retry passes: they are few, where a large cluster has many occurrences.
   const [retryPass] = await db
     .select({ id: testRunsCases.id })
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
     .where(
       and(
+        eq(testRuns.projectId, cluster.projectId),
         flakyResultSql(),
-        inArray(
-          testRunsCases.testCaseId,
-          db.select({ id: testRunsCases.testCaseId }).from(testRunsCases).where(inCluster),
-        ),
-        inArray(
-          testRunsCases.testRunId,
-          db.select({ id: testRunsCases.testRunId }).from(testRunsCases).where(inCluster),
-        ),
-        // The unary plus keeps the cluster's index out of it: the run's rows are fewer than a large cluster's.
         sql`EXISTS (
           SELECT 1 FROM test_runs_cases failed
           WHERE failed.test_run_id = ${testRunsCases.testRunId}
@@ -103,6 +96,12 @@ export async function quietRunsInARow(
           input.branch ? eq(testRuns.branch, input.branch) : isNull(testRuns.branch),
           input.lastFailedAt ? gt(testRuns.startTime, input.lastFailedAt) : undefined,
           eligibleRunSql('fix-verification'),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(testRunsCases)
+              .where(and(eq(testRunsCases.testRunId, testRuns.id), inArray(testRunsCases.testCaseId, testCaseIds))),
+          ),
         ),
       )
       .orderBy(desc(testRuns.startTime), desc(testRuns.id))

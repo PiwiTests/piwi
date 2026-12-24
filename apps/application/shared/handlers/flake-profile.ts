@@ -27,7 +27,6 @@ import { requestRouteKey } from '../utils/route';
 import { notLabRun } from './probes';
 import { eligibleRunSql } from '../run-eligibility';
 import { TERMINAL_STATUSES } from './projects';
-import { flakyResultSql } from './test-case-aggregates';
 import type { DrizzleDB } from './db';
 import { topFlakeSuspect, type FlakeSuspectResult } from '../flake-lab';
 import { median } from '../utils/stats';
@@ -755,16 +754,13 @@ function windowAttempts(testCaseId: number, defaultBranch: string | null, since:
 }
 
 /**
- * Whether a test's history can name a suspect of a flake, from one query. Each
- * Playwright project is read on its own: the test comes and goes there when it
- * passed on a retry, passed and failed at one commit or in one run, or passed
- * in a run that started after one it failed in. A suspect needs at least
- * {@link FLAKE_SUSPECT_MIN_FAILURES} failures in the projects where it does. A
- * test that passed, then failed in every later run, broke: what differs between
- * its passes and its failures is the change that broke it, not a flake's cause.
- *
- * Reads the whole window without the attempt cap, so a test it turns down for
- * its counts has no suspect in its profile either.
+ * Whether a test's history holds enough failures of a flake to look for a
+ * suspect, from one query: {@link FLAKE_SUSPECT_MIN_FAILURES} failures that the
+ * test passed after, in the same Playwright project, or that it had at a commit
+ * where it passed too. The failures since its last pass count for nothing at
+ * another commit: a test that only fails since then broke, whatever flakes it
+ * had before, and what differs between its passes and its failures is the change
+ * that broke it.
  */
 export async function mayHaveFlakeSuspects(
   db: DrizzleDB,
@@ -778,37 +774,35 @@ export async function mayHaveFlakeSuspects(
     .where(eq(testCases.id, testCaseId));
   if (!tc) return false;
   const passed = sql`${testRunsCases.status} = 'passed'`;
-  const perCommit = await db
+  const perRun = await db
     .select({
       browserName: testRunsCases.browserName,
       commit: testRuns.commit,
+      startTime: testRuns.startTime,
       failures: sql<number>`SUM(CASE WHEN ${passed} THEN 0 ELSE 1 END)`.mapWith(Number),
       passes: sql<number>`SUM(CASE WHEN ${passed} THEN 1 ELSE 0 END)`.mapWith(Number),
-      retryPasses: sql<number>`SUM(CASE WHEN ${flakyResultSql()} THEN 1 ELSE 0 END)`.mapWith(Number),
-      firstFailure: sql<Date | null>`MIN(CASE WHEN ${passed} THEN NULL ELSE ${testRuns.startTime} END)`.mapWith(
-        testRuns.startTime,
-      ),
-      lastPass: sql<Date | null>`MAX(CASE WHEN ${passed} THEN ${testRuns.startTime} END)`.mapWith(testRuns.startTime),
     })
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
     .where(windowAttempts(testCaseId, tc.defaultBranch, windowStart(opts.now ?? new Date())))
-    .groupBy(testRunsCases.browserName, testRuns.commit);
+    .groupBy(testRunsCases.browserName, testRuns.id, testRuns.commit, testRuns.startTime);
 
-  const byProject = new Map<string, typeof perCommit>();
-  for (const row of perCommit) {
-    const rows = byProject.get(row.browserName ?? '');
-    if (rows) rows.push(row);
-    else byProject.set(row.browserName ?? '', [row]);
+  // Per project, when it last passed and the commits it passed at.
+  const passesByProject = new Map<string, { last: number; commits: Set<string> }>();
+  for (const run of perRun) {
+    if (run.passes === 0) continue;
+    const project = run.browserName ?? '';
+    const passes = passesByProject.get(project) ?? { last: -Infinity, commits: new Set() };
+    passes.last = Math.max(passes.last, run.startTime.getTime());
+    if (run.commit != null) passes.commits.add(run.commit);
+    passesByProject.set(project, passes);
   }
   let failures = 0;
-  for (const rows of byProject.values()) {
-    const firstFailure = Math.min(...rows.map((row) => row.firstFailure?.getTime() ?? Infinity));
-    const lastPass = Math.max(...rows.map((row) => row.lastPass?.getTime() ?? -Infinity));
-    const comesAndGoes =
-      lastPass >= firstFailure ||
-      rows.some((row) => row.retryPasses > 0 || (row.commit != null && row.passes > 0 && row.failures > 0));
-    if (comesAndGoes) failures += rows.reduce((sum, row) => sum + row.failures, 0);
+  for (const run of perRun) {
+    const passes = passesByProject.get(run.browserName ?? '');
+    if (!passes) continue;
+    const passedSince = passes.last >= run.startTime.getTime();
+    if (passedSince || (run.commit != null && passes.commits.has(run.commit))) failures += run.failures;
   }
   return failures >= FLAKE_SUSPECT_MIN_FAILURES;
 }
