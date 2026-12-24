@@ -18,7 +18,7 @@ import type {
   PerfettoTrace,
   TraceEvent,
 } from './types';
-import { layOutRunRows } from '../run-phases';
+import { isRunPhaseStep, layOutRunRows } from '../run-phases';
 import { shownWorkerNumber, workerNumber } from '../worker-lane';
 
 /** Chrome trace color names keyed by execution/step status. */
@@ -221,7 +221,8 @@ export function buildPerfettoTrace(input: PerfettoRunInput, options: PerfettoBui
   }
 
   // The run's phases, and the steps named in them, on threads of their own in their shard's process.
-  const firstTestAt = Math.min(...input.executions.map((ex) => num(ex.startedAt, Infinity)), Infinity);
+  let firstTestAt = Infinity;
+  for (const ex of input.executions) firstTestAt = Math.min(firstTestAt, num(ex.startedAt, Infinity));
   for (const [shardIndex, { phases, steps }] of layOutRunRows(input.setupSteps ?? [], firstTestAt).byShard) {
     const pid = pidOf({ shardIndex });
     shardByPid.set(pid, shardIndex);
@@ -249,7 +250,7 @@ export function buildPerfettoTrace(input: PerfettoRunInput, options: PerfettoBui
   // each on the thread that process ran on, in the first shard that ran it,
   // matching the workers timeline.
   for (const step of input.setupSteps ?? []) {
-    if (step.workerIndex == null || !Number.isFinite(step.workerIndex)) continue;
+    if (step.workerIndex == null || !Number.isFinite(step.workerIndex) || isRunPhaseStep(step)) continue;
     const { pid, tid } = trackByWorkerIndex.get(step.workerIndex) ?? { pid: 0, tid: step.workerIndex };
     shardByPid.set(pid, shardByPid.get(pid) ?? null);
     registerTrack(pid, tid);

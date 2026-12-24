@@ -10913,7 +10913,7 @@ signalRegressions(TEST_RUNS.filter((run) => !SIGNALED_RUN_IDS.has(run.id)));
           setupMs,
           testsEndMs,
           endMs: testsEndMs + teardownMs,
-          testsFailed: own.some((row) => row.status === 'failed'),
+          testsFailed: finalAttemptsOf(own).some((row) => ['failed', 'timedout'].includes(row.status)),
           shardIndex,
         }),
       );

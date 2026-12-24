@@ -56,46 +56,68 @@ export interface RunRowSteps<T> {
   stepLanes: number;
 }
 
-/** How far from the run's tests one of its steps can start: one measured elsewhere may come with another clock's time. */
-const RUN_STEP_REACH_MS = 24 * 60 * 60 * 1000;
+/** How far from what the run did before it a phase can start; one further away came in another unit of time. */
+const PHASE_REACH_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How far outside the run's phases a named step can be: one measured elsewhere may come with another clock's time, off
+ * by a time zone.
+ */
+const STEP_REACH_MS = 30 * 60 * 1000;
 
 /**
  * The run's phases and the steps named in them, by shard (null for a run that is not sharded), with the earliest start
  * among them (Infinity when there are none): the Run rows of the workers timeline and of the Perfetto export.
- * `firstTestAt` is the first test's start in epoch ms, Infinity for a run stopped before its tests, which goes by its
- * first phase's. The hooks of the workers among `setupSteps` are left out.
+ * `firstTestAt` is the first test's start in epoch ms, Infinity for a run stopped before its tests. The steps take at
+ * most `maxLanes` lanes; past them, one shares the lane that frees up first. The hooks of the workers among
+ * `setupSteps` are left out.
  */
 export function layOutRunRows<
   T extends { category: string; phase?: string; startedAt: number; duration: number; shardIndex?: number | null },
->(setupSteps: readonly T[], firstTestAt: number): { byShard: Map<number | null, RunRowSteps<T>>; start: number } {
+>(
+  setupSteps: readonly T[],
+  firstTestAt: number,
+  maxLanes = Infinity,
+): { byShard: Map<number | null, RunRowSteps<T>>; start: number } {
   const timed = setupSteps
     .filter((step) => isRunPhaseStep(step) && Number.isFinite(step.startedAt))
     .sort((a, b) => a.startedAt - b.startedAt || (b.duration || 0) - (a.duration || 0));
-  const near = Number.isFinite(firstTestAt)
-    ? firstTestAt
-    : (timed.find((step) => step.category === 'phase') ?? timed[0])?.startedAt;
+  const phases = timed.filter((step) => step.category === 'phase');
+  const endOf = (step: T) => step.startedAt + (step.duration || 0);
+
+  let first = Number.isFinite(firstTestAt) ? firstTestAt : ((phases[0] ?? timed[0])?.startedAt ?? Infinity);
+  let last = first;
+  const near = (step: T, reach: number) => endOf(step) >= first - reach && step.startedAt <= last + reach;
   const byShard = new Map<number | null, RunRowSteps<T>>();
-  /** Where each lane of a shard's steps ends. */
-  const laneEnds = new Map<number | null, number[]>();
   let start = Infinity;
-  for (const step of timed) {
-    if (Math.abs(step.startedAt - near!) > RUN_STEP_REACH_MS) continue;
+  const rowOf = (step: T): RunRowSteps<T> => {
     start = Math.min(start, step.startedAt);
     const shard = step.shardIndex ?? null;
     let row = byShard.get(shard);
     if (!row) {
       row = { phases: [], steps: [], stepLanes: 0 };
       byShard.set(shard, row);
-      laneEnds.set(shard, []);
     }
-    if (step.category === 'phase') {
-      row.phases.push(step);
-      continue;
-    }
-    const ends = laneEnds.get(shard)!;
-    const free = ends.findIndex((end) => end <= step.startedAt);
-    const lane = free === -1 ? ends.length : free;
-    ends[lane] = step.startedAt + (step.duration || 0);
+    return row;
+  };
+
+  for (const phase of phases) {
+    if (!near(phase, PHASE_REACH_MS)) continue;
+    first = Math.min(first, phase.startedAt);
+    last = Math.max(last, endOf(phase));
+    rowOf(phase).phases.push(phase);
+  }
+
+  /** Where each lane of a shard's steps ends. */
+  const laneEnds = new Map<RunRowSteps<T>, number[]>();
+  for (const step of timed) {
+    if (step.category === 'phase' || !near(step, STEP_REACH_MS)) continue;
+    const row = rowOf(step);
+    const ends = laneEnds.get(row) ?? [];
+    laneEnds.set(row, ends);
+    let lane = ends.findIndex((end) => end <= step.startedAt);
+    if (lane < 0) lane = ends.length < maxLanes ? ends.length : ends.indexOf(Math.min(...ends));
+    ends[lane] = Math.max(ends[lane] ?? 0, endOf(step));
     row.steps.push({ step, lane });
     row.stepLanes = ends.length;
   }

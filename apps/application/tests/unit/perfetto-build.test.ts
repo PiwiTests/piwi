@@ -246,6 +246,24 @@ describe('buildPerfettoTrace', () => {
     expect(order(seed!.tid)).toBeLessThan(order(1));
   });
 
+  test('places a phase that names a worker process once, on the thread of the run', () => {
+    const input = sampleRun();
+    const startedAt = input.run.startTime! - 3000;
+    const own = { status: 'passed', workerIndex: 0, shardIndex: 1 };
+    input.setupSteps = [
+      { title: 'Global setup', category: 'phase', phase: 'setup', startedAt, duration: 2900, ...own },
+    ];
+    const { traceEvents } = buildPerfettoTrace(input, { scope: 'run' });
+    expect(traceEvents.filter((e) => e.name.includes('Global setup'))).toHaveLength(1);
+  });
+
+  test('takes a run of more executions than a call takes arguments', () => {
+    const input = sampleRun();
+    const [execution] = input.executions;
+    input.executions = Array.from({ length: 200_000 }, () => ({ ...execution!, steps: [], attachments: [] }));
+    expect(buildPerfettoTrace(input, { scope: 'run' }).traceEvents.length).toBeGreaterThan(200_000);
+  });
+
   test('places suite-level setup steps on the thread of their worker process', () => {
     const { traceEvents } = buildPerfettoTrace(sampleRun(), { scope: 'run' });
     const setup = traceEvents.find((e) => e.name.startsWith('[setup]'))!;

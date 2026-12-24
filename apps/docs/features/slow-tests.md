@@ -19,8 +19,8 @@ Average and **P90** duration over time, so a few slow outliers don't hide a real
 average is a tail getting worse). Read the percentile, not the average: a handful of slow outliers move it and barely
 move the mean, and the outliers decide how long a shard takes. **Slowest tests** ranks the top offenders by duration.
 
-A run's total duration starts at its tests: its **global setup** and **global teardown** have a line each, once the
-reporter [measured them](./setup-teardown-time).
+A run's total duration starts at its tests: it leaves its **global setup** out and counts its **global teardown**. Each
+has a line of its own, once the reporter [measured them](./setup-teardown-time).
 
 <figure>
   <img src="/screenshots/performance-trends.png" alt="Performance tab showing the duration trend chart and slowest-tests table">
@@ -72,6 +72,7 @@ held and serialized time in **Locks**, and shows the **Worker distribution**, ho
 
 - **Run**: the row above the workers, one per shard: the global setup, the tests as a whole, the global teardown and
   the end of the other reporters, with the [steps named in them](./setup-teardown-time#name-the-steps) under it.
+  Click a phase to zoom in on it.
 - **Hooks**: hatched over each test's bar, setup (`beforeAll`, `beforeEach`, fixtures) at the start,
   teardown (`afterEach`, `afterAll`, worker cleanup) at the end. A failed hook is dark red and counted in
   the header, even with **Show hooks** off; hover it for the hooks, times and error,

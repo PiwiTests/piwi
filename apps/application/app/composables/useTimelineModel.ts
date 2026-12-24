@@ -11,7 +11,7 @@ import { isFlakyExecution } from '#shared/utils/test-counts';
 import { isEndedAtStop } from '#shared/utils/skip-kind';
 import { workerLane } from '#shared/worker-lane';
 import { runningUsualDurationTest, usualDurationKey } from '#shared/stuck-tests';
-import { layOutRunRows, type RunPhaseName } from '#shared/run-phases';
+import { isRunPhaseStep, layOutRunRows, type RunPhaseName } from '#shared/run-phases';
 
 /**
  * What a timeline bar represents; drives rendering, filtering and header counts.
@@ -146,6 +146,9 @@ export interface TimelineItem {
   /** The shard whose phases they are — items of a sharded run's Run rows only. */
   shardIndex?: number | null;
 }
+
+/** The most lanes the steps of a Run row take, so the workers stay in sight; past them, a step shares one. */
+const MAX_RUN_STEP_LANES = 6;
 
 /** A Run row: the phases of the run, or of one shard, on its first lane, and the steps named in them under it. */
 export interface RunRow {
@@ -675,6 +678,7 @@ export function useTimelineModel(props: TimelineModelInput): {
     layOutRunRows(
       processes.value.length > 0 && !Number.isFinite(firstTestAt.value) ? [] : (props.setupSteps ?? []),
       firstTestAt.value,
+      MAX_RUN_STEP_LANES,
     ),
   );
 
@@ -895,7 +899,7 @@ export function useTimelineModel(props: TimelineModelInput): {
     if (props.setupSteps && props.setupSteps.length > 0) {
       props.setupSteps.forEach((step, setupIndex) => {
         const workerIndex = step.workerIndex;
-        if (workerIndex == null || workerIndex < 0) return;
+        if (workerIndex == null || workerIndex < 0 || isRunPhaseStep(step)) return;
         const lane = laneByWorker.get(workerIndex);
         if (!lane) return;
 

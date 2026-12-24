@@ -413,7 +413,7 @@ export const PROJECTS_ANCHORS = [
     pages: ['/projects/[id]'],
     reveal: [{ query: { tab: 'performance' } }],
     describes:
-      'The Performance trend chart: the average and P90 test durations and the global setup time of each of the last 20 to 200 runs, with markers.',
+      'The Performance trend chart: the average and P90 test durations and the setup and teardown time of each of the last 20 to 200 runs.',
     help: 'project.performance',
     doc: 'features/slow-tests#duration-trends',
     sample: { route: '/projects/1?tab=performance', expect: PROJECT_1 },

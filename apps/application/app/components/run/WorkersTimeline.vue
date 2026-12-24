@@ -922,6 +922,7 @@ function selectSpanTest(tail: SpanTail): void {
           @select="emit('selectTestCase', $event)"
           @toggle-expand="toggleExpand($event)"
           @inspect-hook="inspectHook"
+          @frame="zoomToRange($event.start, $event.start + $event.duration)"
           @hover="onBarEnter"
           @move="onBarMove"
           @leave="onBarLeave"

@@ -418,6 +418,20 @@ describe('useTimelineModel', () => {
       ...extra,
     });
 
+    test('are drawn once when they name a worker process', () => {
+      const { timelineData } = model([caseAt(13_000)], stepsOf(phase('setup', 10_000, 3000, { workerIndex: 0 })));
+      expect(timelineData.value.filter((item) => item.start === 0).map((item) => item.kind)).toEqual(['phase']);
+    });
+
+    test('leave the workers in sight however many steps run at the same time', () => {
+      const parallel = Array.from({ length: 60 }, (_, i) =>
+        phase(`Step ${i}`, 10_000 + i, 2000, { category: 'step', phase: 'setup' }),
+      );
+      const { runRows, timelineData } = model([caseAt(13_000)], stepsOf(phase('setup', 10_000, 3000), ...parallel));
+      expect(runRows.value[0]!.laneSpan).toBe(7);
+      expect(timelineData.value.filter((item) => item.kind === 'run-step')).toHaveLength(60);
+    });
+
     test('sit on a Run row above the workers, which start at the setup', () => {
       const { timelineData, runRows, workerRows, laneCount, maxTime, origin } = model(
         [caseAt(13_000), caseAt(13_500, { workerIndex: 1 })],

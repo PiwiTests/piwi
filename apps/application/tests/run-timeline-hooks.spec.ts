@@ -265,5 +265,15 @@ test.describe('Run timeline phases', () => {
     await page.mouse.move(seed.x + seed.width / 2, seed.y + seed.height / 2);
     await expect(page.getByTestId('timeline-tooltip')).toContainText('Seed database');
     await expect(page.getByTestId('timeline-tooltip')).toContainText('in Global setup');
+
+    // A click on a phase fills the timeline with it.
+    const tests = timeline.locator('[data-timeline-phase][data-phase="tests"]').first();
+    const before = (await tests.boundingBox())!.width;
+    await tests.click();
+    await expect.poll(async () => (await tests.boundingBox())!.width).toBeGreaterThan(before * 1.3);
+
+    // The run's own duration, which starts at its tests, is among its details.
+    await page.getByRole('button', { name: 'Details' }).click();
+    await expect(page.getByTestId('run-total-duration')).toHaveText(/Duration\s*3\.5s/);
   });
 });

@@ -4,16 +4,18 @@
  */
 import { runPhaseDurations } from '#shared/run-phases';
 import { storableRunDuration } from './run-duration';
+import { storableText } from './storable-values';
 
 const stored = (duration: number | null): number | null => (duration === null ? null : storableRunDuration(duration));
 
-/** The columns a run's steps outside any test go to; none of them for a run that sent no step. */
-export function runStepColumns(setupSteps: unknown[] | null | undefined): {
+/** The columns a run's steps outside any test go to, read from untrusted input; none of them for no list of steps. */
+export function runStepColumns(sent: unknown): {
   setupSteps?: unknown[];
   setupDuration?: number | null;
   teardownDuration?: number | null;
 } {
-  if (!setupSteps) return {};
+  if (!Array.isArray(sent)) return {};
+  const setupSteps = storableText(sent.filter((step) => step !== null && typeof step === 'object'));
   const { setup, teardown } = runPhaseDurations(setupSteps);
   return { setupSteps, setupDuration: stored(setup), teardownDuration: stored(teardown) };
 }

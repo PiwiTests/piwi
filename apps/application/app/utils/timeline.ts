@@ -83,7 +83,7 @@ const PHASE_STYLES: Record<RunPhaseName, PhaseStyle> = {
   teardown: { fill: '#7c3aed', fillOpacity: 0.9, label: 'fill-white' },
   reporters: { fill: '#475569', fillOpacity: 0.9, label: 'fill-white' },
 };
-const FAILED_PHASE_STYLE: PhaseStyle = { fill: '#dc2626', fillOpacity: 0.9, label: 'fill-white' };
+const FAILED_PHASE_STYLE: PhaseStyle = { fill: STATUS_PALETTE.failed.color, fillOpacity: 0.9, label: 'fill-white' };
 
 /** How a phase, or a step named in one, is drawn: red when it failed, but for the tests, whose own bars say it. */
 export function timelinePhaseStyle(phase: RunPhaseName | undefined, failed: boolean): PhaseStyle {
@@ -95,6 +95,11 @@ export function timelinePhaseStyle(phase: RunPhaseName | undefined, failed: bool
 export function timelineRunStepColor(phase: RunPhaseName | undefined, failed: boolean): string {
   if (failed) return FAILED_PHASE_STYLE.fill;
   return phase === 'tests' ? '#64748b' : PHASE_STYLES[phase ?? 'tests'].fill;
+}
+
+/** The dot of a phase or of a named step in a tooltip: its bar's color, never see-through. */
+export function timelineRunRowColor(kind: 'phase' | 'run-step', phase: RunPhaseName | undefined, failed: boolean) {
+  return timelineRunStepColor(phase, failed && !(kind === 'phase' && phase === 'tests'));
 }
 
 /** What each phase of a run is, for its tooltip. */

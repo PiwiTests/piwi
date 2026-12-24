@@ -51,8 +51,8 @@ An oversized per-test timeout bills you only when the test fails. The **Performa
 duration, and the outgrown `test.slow()` marks, each with a tighter value and the time it reclaims.
 
 <figure>
-  <img src="/screenshots/performance-trends.png" alt="Project Performance tab showing the duration trend chart with total, average and percentile series and timeline markers, above the slowest-tests table">
-  <figcaption>The Performance tab: average and percentile duration over time, then the ranked slowest tests.</figcaption>
+  <img src="/screenshots/performance-trends.png" alt="Project Performance tab showing the duration trend chart with total, average, percentile, global setup and global teardown series and timeline markers, above the slowest-tests table">
+  <figcaption>The Performance tab: average and percentile duration over time, with the global setup's and teardown's, then the ranked slowest tests.</figcaption>
 </figure>
 
 Read the [percentile line](/features/slow-tests#duration-trends), not the average.

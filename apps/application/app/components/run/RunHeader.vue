@@ -290,7 +290,7 @@ const phaseFacts = computed(() => {
   const sharded = (run.shardTotal ?? 0) > 1;
   const titles = {
     setup: 'The config’s global setup, before the tests: the run’s duration starts after it',
-    tests: `From the start of the workers to the end of the last test. The run’s duration, its teardown included: ${formatDuration(run.duration)}`,
+    tests: 'From the start of the workers to the end of the last test',
     teardown: 'The config’s global teardown, after the last test',
   };
   return (['setup', 'tests', 'teardown'] as const).flatMap((phase) => {
@@ -799,6 +799,14 @@ function onLabelKeydown(e: KeyboardEvent) {
         </button>
       </div>
       <div class="flex items-center gap-x-3 gap-y-1 flex-wrap">
+        <span
+          v-if="phaseFacts.length > 0 && testRun?.duration"
+          class="inline-flex items-center gap-1"
+          title="From the start of the tests to the end of the run, its teardown included"
+          data-testid="run-total-duration"
+        >
+          <span class="text-muted">Duration</span><DurationValue :ms="testRun.duration" class="font-medium" no-title />
+        </span>
         <span v-if="testRun?.avgTestDuration" class="inline-flex items-center gap-1">
           <span class="text-muted">Avg</span><DurationValue :ms="testRun.avgTestDuration" class="font-medium" />
         </span>

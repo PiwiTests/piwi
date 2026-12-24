@@ -15,9 +15,10 @@ job's total. Piwi measures the config's `globalSetup` and `globalTeardown`, and 
 ## Where it shows
 
 - **The run's header** gives the three times in place of the run's duration: **Setup 5.6s · Tests 50s · Teardown 570ms**.
+  The duration moves to its **Details**.
 - **The run's [Timeline](./slow-tests#the-run-s-timeline)** draws a **Run** row above the workers: the setup, the tests
-  as a whole, the teardown, and the end of the reporters listed before Piwi's. The named steps are under it, side by
-  side when they ran at the same time.
+  as a whole, the teardown, and the end of the reporters listed before Piwi's. The named steps are under it, one below
+  the other when they ran at the same time. Click a phase to zoom in on it: a long setup leaves its tests little room.
 - **The project's Performance tab** draws a line for each in the [duration trends](./slow-tests#duration-trends), and
   the `get_performance_trend` [MCP tool](/reference/mcp-tools) returns them (`setupDuration`, `teardownDuration`).
 - **The [Perfetto trace](./offline-export#perfetto-trace)** of a run has a thread for the phases and one for the steps.
@@ -38,8 +39,8 @@ named steps still show, without the setup and teardown around them.
 
 ## Name the steps
 
-Call `piwiStep` from a global setup, a global teardown or another reporter. It returns what the function returns; a
-function that throws leaves its step failed, and the error goes on to Playwright:
+Call `piwiStep` from a global setup, a global teardown or another reporter. Its promise resolves to what the function
+returns; a function that throws leaves its step failed, and the error goes on to Playwright:
 
 ```typescript
 // global-setup.ts
@@ -62,6 +63,11 @@ piwiStep('Build the app', { duration: 41_200 })
 
 - **In a test, a hook or a fixture**, `piwiStep` runs the function and records nothing: use Playwright's `test.step`.
 - **A reporter listed after Piwi's** names the steps of its end too late: list Piwi last.
+- **A step named before the run begins**, in the config file or in a reporter's constructor, is left out.
+- **A step measured elsewhere** can begin before the run. The timeline leaves out one that ended more than 30 minutes
+  before the run or began more than 30 minutes after it, as another machine's clock may say.
+- **A setup or a teardown that is stopped**, by an error, <kbd>Ctrl</kbd>+<kbd>C</kbd> or `globalTimeout`, is shown as
+  failed, up to the moment it stopped.
 - **Starting and stopping a `webServer`** is not measured.
 - **A run reported by `merge-reports`** has none of these times: other processes ran its setup.
 - A run keeps its last 500 steps, each title cut to 200 characters, with what may be a secret hidden.

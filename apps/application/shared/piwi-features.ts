@@ -402,7 +402,7 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
       {
         title: 'Setup & teardown time',
         summary:
-          'How long the global setup and the global teardown took, which the run’s duration leaves out, with the steps you name in them.',
+          'How long the global setup took, which the run’s duration leaves out, and the global teardown, with the steps you name in them.',
         needs: [],
         where: 'Run → Timeline; Project → Performance; MCP',
         doc: 'features/setup-teardown-time',

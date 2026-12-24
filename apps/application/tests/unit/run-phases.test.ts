@@ -86,6 +86,16 @@ describe('runStepColumns', () => {
     expect(runStepColumns(null)).toEqual({});
     expect(runStepColumns(undefined)).toEqual({});
   });
+
+  test('takes nothing that is no list, and drops what is no step', () => {
+    expect(runStepColumns({ a: 1 })).toEqual({});
+    expect(runStepColumns([null, 7, beforeAll]).setupSteps).toEqual([beforeAll]);
+  });
+
+  test('stores a title PostgreSQL refuses without what it refuses', () => {
+    const [step] = runStepColumns([named('Seed\0 \ud83d', 0, 1)]).setupSteps as SetupStepEvent[];
+    expect(step!.title).toBe('Seed \ufffd');
+  });
 });
 
 describe('layOutRunRows', () => {
@@ -121,10 +131,45 @@ describe('layOutRunRows', () => {
     expect(layOutRunRows([], Infinity)).toEqual({ byShard: new Map(), start: Infinity });
   });
 
-  test('leaves out a step more than a day from the run’s tests', () => {
-    const seconds = { ...named('In seconds', 0, 10), startedAt: Math.round(T0 / 1000) };
-    const { byShard, start } = layOutRunRows([phase('setup', -100, 100), seconds], T0);
+  const HOUR = 60 * 60 * 1000;
+
+  test('leaves out a step of another clock, and a phase in another unit of time', () => {
+    const seconds = Math.round(T0 / 1000);
+    const { byShard, start } = layOutRunRows(
+      [
+        phase('setup', -100, 100),
+        { ...phase('teardown', 0, 10), startedAt: seconds },
+        { ...named('In seconds', 0, 10), startedAt: seconds },
+        named('Another time zone', -HOUR, 10),
+        named('Yet to come', 2 * HOUR, 10),
+      ],
+      T0,
+    );
     expect(start).toBe(T0 - 100);
+    expect(byShard.get(null)!.phases).toHaveLength(1);
     expect(byShard.get(null)!.steps).toEqual([]);
+  });
+
+  test('keeps a step that began long before the run and ended in it', () => {
+    const { byShard, start } = layOutRunRows([phase('setup', -100, 100), named('Build', -2 * HOUR, 2 * HOUR - 50)], T0);
+    expect(start).toBe(T0 - 2 * HOUR);
+    expect(byShard.get(null)!.steps).toHaveLength(1);
+  });
+
+  test('keeps the teardown of a run of more than a day, with its steps', () => {
+    const row = layOutRunRows(
+      [phase('tests', 0, 25 * HOUR), phase('teardown', 25 * HOUR, 1000), named('Drop database', 25 * HOUR + 10, 500)],
+      T0,
+    ).byShard.get(null)!;
+    expect(row.phases.map((step) => step.title)).toEqual(['tests', 'teardown']);
+    expect(row.steps).toHaveLength(1);
+  });
+
+  test('shares the lane that frees up first past the most lanes it may take', () => {
+    const steps = [named('a', 0, 300), named('b', 10, 100), named('c', 20, 200), named('d', 150, 10)];
+    const row = layOutRunRows(steps, T0, 2).byShard.get(null)!;
+    expect(row.stepLanes).toBe(2);
+    expect(row.steps.map(({ lane }) => lane)).toEqual([0, 1, 1, 1]);
+    expect(layOutRunRows(steps, T0).byShard.get(null)!.stepLanes).toBe(3);
   });
 });

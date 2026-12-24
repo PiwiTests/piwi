@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { RUN_PHASE_LABELS } from '#shared/run-phases';
 import { isGapKind, isHookKind, type TimelineItem } from '~/composables/useTimelineModel';
 import {
   TIMELINE_GHOST_STYLE,
@@ -38,6 +39,8 @@ const emit = defineEmits<{
   toggleExpand: [id: number];
   /** A hook section was clicked: open its test's steps on the hook. */
   inspectHook: [item: TimelineItem];
+  /** A phase of the run was clicked: zoom in on it. */
+  frame: [item: TimelineItem];
   hover: [item: TimelineItem, event: MouseEvent];
   move: [event: MouseEvent];
   leave: [];
@@ -200,11 +203,11 @@ const stepLabel = computed<string | null>(() => {
 
 const phaseStyle = computed(() => timelinePhaseStyle(props.item.phase, props.item.status === 'failed'));
 
-/** A phase's label: its name and its duration, its name alone when the bar has no room for both, none in a short one. */
+/** A phase's label: the longest its bar has room for, from its name and its duration to its short name; else none. */
 const phaseLabel = computed<string | null>(() => {
-  const { title, duration } = props.item;
+  const { title, duration, phase } = props.item;
   const fits = (text: string) => text.length * LABEL_CHAR_PX + 8 <= props.width;
-  return [`${title} · ${formatTimelineTime(duration)}`, title].find(fits) ?? null;
+  return [`${title} · ${formatTimelineTime(duration)}`, title, RUN_PHASE_LABELS[phase!]].find(fits) ?? null;
 });
 
 function onClick(): void {
@@ -302,12 +305,12 @@ function onTestClick(): void {
         :height="runPhaseHeight"
         :rx="3"
         :ry="3"
-        :fill="phaseStyle.fill"
-        :fill-opacity="phaseStyle.fillOpacity"
-        class="cursor-default"
+        :style="{ fill: phaseStyle.fill, fillOpacity: phaseStyle.fillOpacity }"
+        class="cursor-zoom-in"
         data-timeline-phase
         :data-phase="item.phase"
         :data-status="item.status"
+        @click="emit('frame', item)"
       />
       <text
         v-if="phaseLabel"
@@ -327,7 +330,7 @@ function onTestClick(): void {
         :height="stepBox.height"
         :rx="2"
         :ry="2"
-        :fill="stepFill"
+        :style="{ fill: stepFill }"
         class="opacity-90"
         :class="cursorClass"
         :data-timeline-run-step="item.kind === 'run-step' ? '' : undefined"
