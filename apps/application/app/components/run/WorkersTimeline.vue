@@ -186,6 +186,7 @@ const {
   settledData,
   hooksByTest,
   workerRows,
+  runRows,
   laneCount,
   maxTime,
   origin,
@@ -356,9 +357,17 @@ const bandLayout = computed(() =>
     .filter((entry) => entry.height > 0),
 );
 
+/** A Run row's lines are as low as their bars. */
+const RUN_LINE_HEIGHTS = {
+  phases: TIMELINE_LAYOUT.runPhaseHeight + TIMELINE_LAYOUT.runGap,
+  steps: TIMELINE_LAYOUT.runStepHeight + TIMELINE_LAYOUT.runGap,
+};
+
 /** Where each lane, band and strip sits. */
 const rowsLayout = computed(() =>
   layOutTimelineRows(workerRows.value, {
+    runRows: runRows.value,
+    runLineHeights: RUN_LINE_HEIGHTS,
     bandHeights: new Map(bandLayout.value.map((entry) => [entry.band.firstLane, entry.height])),
     tailHeights: new Map(
       shownSpanRows.value.map((row) => [row.lane, row.levels * (TIMELINE_LAYOUT.tailHeight + TIMELINE_LAYOUT.tailGap)]),
@@ -859,6 +868,7 @@ function selectSpanTest(tail: SpanTail): void {
 
         <TimelineGrid
           :worker-rows="workerRows"
+          :run-rows="runRows"
           :tick-marks="tickMarks"
           :content-width="contentWidth"
           :shard-total="shardTotal"
@@ -912,6 +922,7 @@ function selectSpanTest(tail: SpanTail): void {
           @select="emit('selectTestCase', $event)"
           @toggle-expand="toggleExpand($event)"
           @inspect-hook="inspectHook"
+          @frame="zoomToRange($event.start, $event.start + $event.duration)"
           @hover="onBarEnter"
           @move="onBarMove"
           @leave="onBarLeave"

@@ -19,9 +19,12 @@ Average and **P90** duration over time, so a few slow outliers don't hide a real
 average is a tail getting worse). Read the percentile, not the average: a handful of slow outliers move it and barely
 move the mean, and the outliers decide how long a shard takes. **Slowest tests** ranks the top offenders by duration.
 
+A run's total duration starts at its tests: it leaves its **global setup** out and counts its **global teardown**. Each
+has a line of its own, once the reporter [measured them](./setup-teardown-time).
+
 <figure>
   <img src="/screenshots/performance-trends.png" alt="Performance tab showing the duration trend chart and slowest-tests table">
-  <figcaption>The Performance view — average and P90 duration trends over time, followed by a ranked table of the slowest tests.</figcaption>
+  <figcaption>The Performance view: total, average and P90 duration over time with the global setup's time, which doubled in the last days, then the ranked slowest tests.</figcaption>
 </figure>
 
 ## Timeout opportunities
@@ -67,6 +70,9 @@ A run's **Timeline** tab draws each worker's tests on one time axis, with waits,
 [breakpoint](./editor-breakpoints) stops. Under the lanes it ranks the run's **Slowest tests**, sums each named lock's
 held and serialized time in **Locks**, and shows the **Worker distribution**, how the tests spread across the workers:
 
+- **Run**: the row above the workers, one per shard: the global setup, the tests as a whole, the global teardown and
+  the end of the other reporters, with the [steps named in them](./setup-teardown-time#name-the-steps) under it.
+  Click a phase to zoom in on it.
 - **Hooks**: hatched over each test's bar, setup (`beforeAll`, `beforeEach`, fixtures) at the start,
   teardown (`afterEach`, `afterAll`, worker cleanup) at the end. A failed hook is dark red and counted in
   the header, even with **Show hooks** off; hover it for the hooks, times and error,
@@ -108,6 +114,7 @@ Both require the [capture fixtures](/guide/capture-fixtures) in your test setup 
 
 - [Cut the time it costs](/recipes/faster-suite): the slowest tests and wasted time, cut in order of cost
 - [Capture fixtures](/guide/capture-fixtures) — the test-side setup behind network analysis and Web Vitals
+- [Setup & teardown time](./setup-teardown-time): what runs before the first test and after the last
 - [Flaky tests](./flaky-tests): the time a flaky test's retries cost
 - [Analytics](./analytics): wasted time and slow endpoints across every project
 - [Reporter](/reference/test-metadata#per-test-timeout) — how the per-test timeout is captured

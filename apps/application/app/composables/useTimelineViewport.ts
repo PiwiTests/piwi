@@ -37,7 +37,7 @@ const TICK_STEPS_MS = [
  * Owns the timeline viewport: zoom level, horizontal pan, fit-to-width, the
  * px-per-ms scale, derived SVG dimensions, per-bar geometry, axis ticks, and the
  * wheel/drag interaction handlers. Auto-fits on mount, on container resize, and
- * (while live) as new data streams in.
+ * as the run's span changes, until the reader zooms or pans.
  */
 export function useTimelineViewport(opts: TimelineViewportOptions) {
   const { containerRef, maxTime, rowCount, hasData, live } = opts;
@@ -49,6 +49,8 @@ export function useTimelineViewport(opts: TimelineViewportOptions) {
   const isPanning = ref(false);
   const panStartX = ref(0);
   const panStartOffsetX = ref(0);
+  /** Whether the view shows the whole run, as fitted: a run that ends brings its global setup, ahead of its tests. */
+  let framesRun = true;
 
   const pxPerMs = computed(() => 0.5 * zoom.value);
   const contentWidth = computed(() => maxTime.value * pxPerMs.value + labelWidth + sidePadding);
@@ -78,6 +80,7 @@ export function useTimelineViewport(opts: TimelineViewportOptions) {
     if (z > 0) {
       zoom.value = z;
       panX.value = 0;
+      framesRun = true;
     }
   }
 
@@ -90,9 +93,11 @@ export function useTimelineViewport(opts: TimelineViewportOptions) {
 
   /** Zoom around a fixed x position (px within the container), clamped to [fit, MAX_ZOOM]. */
   function zoomAround(newZoomRaw: number, anchorX: number): void {
-    const newZoom = Math.max(computeFitZoom(), Math.min(MAX_ZOOM, newZoomRaw));
+    const fitZoom = computeFitZoom();
+    const newZoom = Math.max(fitZoom, Math.min(MAX_ZOOM, newZoomRaw));
     const scale = newZoom / zoom.value;
     zoom.value = newZoom;
+    framesRun = newZoom === fitZoom;
     panX.value = clampPanX(anchorX - (anchorX - panX.value) * scale);
   }
 
@@ -221,7 +226,7 @@ export function useTimelineViewport(opts: TimelineViewportOptions) {
    * Frame a time range (ms, in the model's coordinate space) so it fills most of
    * the viewport, clamped to the zoom bounds. Used to jump to a test's own span
    * when its step waterfall is expanded, since at run-fit zoom the steps are
-   * sub-pixel.
+   * sub-pixel, and to a phase of the run, whose setup can dwarf its tests.
    */
   function zoomToRange(startMs: number, endMs: number): void {
     const cw = containerRef.value?.clientWidth;
@@ -229,6 +234,7 @@ export function useTimelineViewport(opts: TimelineViewportOptions) {
     const targetPxPerMs = ((cw - labelWidth) * 0.82) / (endMs - startMs);
     const newZoom = Math.max(computeFitZoom(), Math.min(MAX_ZOOM, targetPxPerMs / 0.5));
     zoom.value = newZoom;
+    framesRun = false;
     const centerPx = ((startMs + endMs) / 2) * (0.5 * newZoom) + labelWidth;
     panX.value = clampPanX(cw / 2 - centerPx);
   }
@@ -280,11 +286,12 @@ export function useTimelineViewport(opts: TimelineViewportOptions) {
 
   // While live, re-fit whenever the data extents grow so the run stays framed
   // (the time span can grow without the row count — and thus the container
-  // size — changing, so the ResizeObserver alone isn't enough).
+  // size — changing, so the ResizeObserver alone isn't enough). Afterwards, only
+  // a change of the time span re-fits, and only a view that still frames the run.
   watch(
     () => [live(), hasData.value, maxTime.value, rowCount.value] as const,
-    ([isLive, has]) => {
-      if (isLive && has) nextTick(applyFitZoom);
+    ([isLive, has, time], [, , timeBefore]) => {
+      if (has && (isLive || (framesRun && time !== timeBefore))) nextTick(applyFitZoom);
     },
   );
 

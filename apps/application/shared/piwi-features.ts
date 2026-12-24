@@ -400,6 +400,14 @@ export const PIWI_FEATURE_GROUPS: FeatureGroup[] = [
         doc: 'features/slow-tests',
       },
       {
+        title: 'Setup & teardown time',
+        summary:
+          'How long the global setup took, which the run’s duration leaves out, and the global teardown, with the steps you name in them.',
+        needs: [],
+        where: 'Run → Timeline; Project → Performance; MCP',
+        doc: 'features/setup-teardown-time',
+      },
+      {
         title: 'Resource leaks',
         summary:
           'Browsers, contexts and pages your tests leave open or open for nothing, listed with the line that opened them.',

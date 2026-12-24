@@ -1,5 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
+  shownRunDurations,
+  trendSeconds,
   CASE_STATUS_SERIES,
   RUN_STATUS_SERIES,
   barGeometry,
@@ -153,6 +155,35 @@ describe('runStatusCounts', () => {
       passed: 7,
     });
     expect(sum(runStatusCounts(run))).toBe(16);
+  });
+});
+
+describe('shownRunDurations', () => {
+  const keys = (points: Parameters<typeof shownRunDurations>[0]) => shownRunDurations(points).map((s) => s.key);
+
+  test('leaves out the setup and the teardown no run of the trend names', () => {
+    const run = { duration: 9000, avgTestDuration: 400, p90TestDuration: 900 };
+    expect(keys([run, { ...run, setupDuration: null }])).toEqual(['duration', 'avgTestDuration', 'p90TestDuration']);
+    expect(keys([run, { ...run, setupDuration: 2800 }])).toEqual([
+      'duration',
+      'avgTestDuration',
+      'p90TestDuration',
+      'setupDuration',
+    ]);
+  });
+});
+
+describe('trendSeconds', () => {
+  test('keeps a tenth of a second below ten, and nothing for a run without the duration', () => {
+    expect([280, 9_960, 10_400, 292_000, 0, null, undefined].map(trendSeconds)).toEqual([
+      0.3,
+      10,
+      10,
+      292,
+      null,
+      null,
+      null,
+    ]);
   });
 });
 

@@ -19,7 +19,7 @@ import type {
 import type { ScmProviderName } from '#shared/scm-urls';
 import type { StuckAttempt } from '#shared/stuck-tests';
 import type { RunEnvironments } from '#shared/environment-snapshots';
-import type { TestStop } from '@piwitests/core/wire';
+import type { RunPhaseName, TestStop } from '@piwitests/core/wire';
 import type { PageDiffSummary, PageDiffHunk } from '#shared/page-diff';
 import type { ClusterState } from '#shared/cluster-state';
 import type { NextStep } from '#shared/next-step';
@@ -805,12 +805,17 @@ export interface TestStepEvent {
 }
 
 /**
- * A suite-level setup step (beforeAll/afterAll) attached to a test run. Unlike
- * per-test step events it is not tied to a test case, so the reporter records
- * which worker it ran on.
+ * A step of a run outside any test: a phase of the run (`category` `phase`: its global setup, its teardown), a step
+ * `piwiStep` names in one (`category` `step`), or a suite-level hook (beforeAll/afterAll) of a worker.
  */
-export interface SetupStepEvent extends TestStepEvent {
+export interface SetupStepEvent extends Omit<TestStepEvent, 'category'> {
+  category: TestStepEvent['category'] | 'phase' | 'step';
+  /** The worker a hook ran on; null for what ran in Playwright's own process. */
   workerIndex?: number | null;
+  /** The phase itself, or the one a named step ran in. */
+  phase?: RunPhaseName;
+  /** The shard whose Playwright process ran it. */
+  shardIndex?: number | null;
 }
 
 export interface ServerLogEntry {
@@ -1947,6 +1952,10 @@ export interface PerformanceTrendPoint {
   duration?: number | null;
   avgTestDuration?: number | null;
   p90TestDuration?: number | null;
+  /** How long the run's global setup took, in milliseconds; null when the run does not name it. A shard's longest. */
+  setupDuration?: number | null;
+  /** How long its global teardown took, likewise. */
+  teardownDuration?: number | null;
   status: string;
   totalTests: number;
   commit?: string | null;

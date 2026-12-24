@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { describe, it, expect, afterEach } from 'vitest';
 import type { PlaywrightTestConfig } from '@playwright/test';
 import { wrapConfig } from '../src/public/config-wrapper.js';
@@ -50,29 +51,54 @@ describe('wrapConfig', () => {
     expect((config.globalSetup as string).includes('global-setup-module')).toBeTruthy();
   });
 
-  it('keeps original globalSetup string and prepends piwi module', () => {
+  it('keeps the original globalSetup between its two modules', () => {
     const config = wrapConfig<PlaywrightTestConfig>({ globalSetup: './tests/globalSetup' });
-    expect(Array.isArray(config.globalSetup)).toBeTruthy();
-    expect((config.globalSetup as string[]).length).toBe(2);
-    expect((config.globalSetup as string[])[0].includes('global-setup-module')).toBeTruthy();
-    expect((config.globalSetup as string[])[1]).toBe('./tests/globalSetup');
+    const modules = config.globalSetup as string[];
+    expect(modules).toHaveLength(3);
+    expect(modules[0]).toContain('global-setup-module');
+    expect(modules[1]).toBe('./tests/globalSetup');
+    expect(modules[2]).toContain('global-setup-end-module');
   });
 
-  it('keeps original globalSetup array and prepends piwi module', () => {
+  it('puts its module after each of the original globalSetup list, kept in its order', () => {
     const config = wrapConfig<PlaywrightTestConfig>({ globalSetup: ['./tests/cleanup', './tests/bootstrap'] });
-    expect(Array.isArray(config.globalSetup)).toBeTruthy();
-    expect((config.globalSetup as string[]).length).toBe(3);
-    expect((config.globalSetup as string[])[0].includes('global-setup-module')).toBeTruthy();
-    expect((config.globalSetup as string[])[1]).toBe('./tests/cleanup');
-    expect((config.globalSetup as string[])[2]).toBe('./tests/bootstrap');
+    const modules = config.globalSetup as string[];
+    const end = expect.stringContaining('global-setup-end-module');
+    expect(modules[0]).toContain('global-setup-module');
+    expect(modules.slice(1)).toEqual(['./tests/cleanup', end, './tests/bootstrap', end]);
   });
 
-  it('chains its global setup and adds its reporter once in a config wrapped twice', () => {
-    const once = wrapConfig<PlaywrightTestConfig>({ globalSetup: './tests/globalSetup', reporter: 'list' });
+  it('puts its module after the globalTeardown of the config, and adds none to a config without one', () => {
+    const one = wrapConfig<PlaywrightTestConfig>({ globalTeardown: './tests/globalTeardown' });
+    expect(one.globalTeardown).toEqual(['./tests/globalTeardown', expect.stringContaining('global-teardown-module')]);
+    const two = wrapConfig<PlaywrightTestConfig>({ globalTeardown: ['./a', './b'] });
+    expect(two.globalTeardown).toEqual(['./a', './b', expect.stringContaining('global-teardown-module')]);
+    expect('globalTeardown' in wrapConfig<PlaywrightTestConfig>({ testDir: './tests' })).toBe(false);
+  });
+
+  it('names modules that exist', () => {
+    const config = wrapConfig<PlaywrightTestConfig>({ globalSetup: './setup', globalTeardown: './teardown' });
+    const own = [...(config.globalSetup as string[]), ...(config.globalTeardown as string[])].filter(
+      (module) => !module.startsWith('./'),
+    );
+    expect(own).toHaveLength(3);
+    for (const module of own) expect(existsSync(module), module).toBe(true);
+  });
+
+  it('chains its modules and adds its reporter once in a config wrapped twice', () => {
+    const once = wrapConfig<PlaywrightTestConfig>({
+      globalSetup: ['./tests/cleanup', './tests/bootstrap'],
+      globalTeardown: './tests/globalTeardown',
+      reporter: 'list',
+    });
     const twice = wrapConfig<PlaywrightTestConfig>(once);
     expect(twice.globalSetup).toEqual(once.globalSetup);
-    expect((twice.globalSetup as string[]).length).toBe(2);
+    expect(twice.globalSetup).toHaveLength(5);
+    expect(twice.globalTeardown).toEqual(once.globalTeardown);
+    expect(twice.globalTeardown).toHaveLength(2);
     expect(twice.reporter).toEqual(once.reporter);
+    const bare = wrapConfig<PlaywrightTestConfig>({ testDir: './tests' });
+    expect(wrapConfig<PlaywrightTestConfig>(bare).globalSetup).toEqual(bare.globalSetup);
   });
 
   it('injects piwi reporter when no reporter is set', () => {

@@ -30,6 +30,9 @@ responsibilities.
      (`tests/terminal-run.spec.ts`); and outside CI `PIWI_STOP_NOTES` (`internal/support/stop-notes.ts`,
      `tests/stop-text.spec.ts`), and with a failure-time overlay armed `PIWI_TEST_RETRIES`, each test's retry rules,
      removed in `onEnd` (`internal/capture/inspect-on-failure.ts`, `tests/inspect-on-failure.spec.ts`);
+   - the modules `wrapConfig` puts around the config's own `globalSetup` and `globalTeardown`, which only mark when
+     they began and ended (`internal/support/run-phases.ts`): a phase's bounds rest on the order Playwright runs them
+     in, which `tests/run-phases-run.spec.ts` checks in a real run;
    - in a worker of a run a hub follows (`runChannelRef`), unless `liveFixtures` is off, `_currentSuite` of the
      prototype of Playwright's records of `test` wrapped as `wrapConfig` runs, to put the capture fixtures last in each
      record made from `test` as it declares, its other entries as the main process lists them, so tests that share a

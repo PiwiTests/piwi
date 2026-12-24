@@ -679,8 +679,9 @@ export const MCP_TOOL_DEFS = [
     module: 'core',
     capability: 'fixtures',
     description: md(
-      'Get a project’s run duration, average test duration and p90 test duration over its recent runs.',
+      'Get a project’s run duration, average test duration, p90 test duration, global setup and global teardown time over its recent runs.',
       'Use it to answer whether the suite is getting slower.',
+      'A run’s duration starts at its tests: the time of its global setup (`setupDuration`) comes before it. A sharded run gives the longest of its shards’, and a run whose setup or teardown was not measured gives null.',
     ),
     inputSchema: {
       type: 'object',

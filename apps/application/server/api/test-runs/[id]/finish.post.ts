@@ -19,6 +19,7 @@ import { sanitizeResourceReport } from '#shared/resource-report';
 import { saveResourceReportPart } from '#shared/handlers/resource-reports';
 import { saveEnvironmentSnapshots } from '#shared/handlers/environment-snapshots';
 import { storableRunErrors } from '../../../utils/storable-values';
+import { runStepColumns } from '../../../utils/run-steps';
 import { requireRouteId } from '../../../utils/project-access';
 import { requireStreamingRun } from '../../../utils/stream-auth';
 import { RUN_TOKEN_HEADER } from '@piwitests/core/wire';
@@ -75,6 +76,25 @@ defineRouteMeta({
                   kept: { type: 'integer' },
                   predictedMs: { type: 'integer' },
                   reason: { type: 'string' },
+                },
+              },
+              setupSteps: {
+                type: 'array',
+                description:
+                  'The steps outside any test. One of the category `phase` is a phase of the run, named by `phase`: its global `setup`, its `tests` as a whole, its global `teardown` or the other `reporters`; one of the category `step` is a step named in a phase; any other is a hook of the worker `workerIndex`. The run stores how long its setup and its teardown took. A shard adds its own to the run’s, whose setup and teardown then last as long as the longest of its shards’.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    title: { type: 'string' },
+                    category: { type: 'string' },
+                    phase: { type: 'string', enum: ['setup', 'tests', 'teardown', 'reporters'] },
+                    startedAt: { type: 'integer', description: 'In milliseconds since the epoch.' },
+                    duration: { type: 'integer', description: 'In milliseconds.' },
+                    status: { type: 'string' },
+                    location: { type: 'string', nullable: true },
+                    workerIndex: { type: 'integer', nullable: true },
+                    shardIndex: { type: 'integer', nullable: true },
+                  },
                 },
               },
               runErrors: {
@@ -221,7 +241,7 @@ export default eventHandler(async (event) => {
       ...(body.label !== undefined && { label: body.label }),
       ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
       ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
-      ...(body.setupSteps && { setupSteps: body.setupSteps }),
+      ...runStepColumns(body.setupSteps),
       ...(runErrors && { runErrors }),
       ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
       ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
@@ -267,7 +287,7 @@ export default eventHandler(async (event) => {
       ...(body.label !== undefined && { label: body.label }),
       ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
       ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
-      ...(body.setupSteps && { setupSteps: body.setupSteps }),
+      ...runStepColumns(body.setupSteps),
       ...(runErrors && { runErrors }),
       ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
       ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),

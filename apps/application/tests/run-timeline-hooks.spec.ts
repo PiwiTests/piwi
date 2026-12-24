@@ -202,3 +202,78 @@ test.describe('Run timeline lanes the reporter names', () => {
     await expect(page.getByText('Process 0 ended after “pays by card” failed')).toBeVisible();
   });
 });
+
+test.describe('Run timeline phases', () => {
+  const setupStart = Date.now() - 60_000;
+  const testsStart = setupStart + 4000;
+  const step = (category: 'phase' | 'step', phase: string, title: string, at: number, duration: number) => ({
+    title,
+    category,
+    phase,
+    startedAt: setupStart + at,
+    duration,
+    status: 'passed',
+    workerIndex: null,
+    shardIndex: null,
+  });
+
+  test('draws the global setup and teardown above the workers and names them in the header', async ({
+    page,
+    request,
+  }) => {
+    const response = await retryPost(request, '/api/test-runs/submit', {
+      data: {
+        projectName: PROJECT.RUN_TIMELINE_PHASES,
+        status: 'passed',
+        startTime: new Date(testsStart).toISOString(),
+        duration: 3500,
+        totalTests: 1,
+        passedTests: 1,
+        failedTests: 0,
+        skippedTests: 0,
+        setupSteps: [
+          step('phase', 'setup', 'Global setup', 0, 3900),
+          step('step', 'setup', 'Seed database', 100, 3000),
+          step('phase', 'tests', 'Tests', 4000, 3000),
+          step('phase', 'teardown', 'Global teardown', 7000, 500),
+        ],
+        testCases: [
+          {
+            title: 'opens the catalog',
+            status: 'passed',
+            duration: 2800,
+            location: 'tests/catalog.spec.ts:10:5',
+            workerIndex: 0,
+            startedAt: testsStart + 100,
+          },
+        ],
+      },
+    });
+    const { runId } = await response.json();
+    await page.goto(`/test-runs/${runId}?tab=timeline`);
+    await waitForHydration(page);
+
+    await expect(page.getByTestId('run-phase-setup')).toHaveText(/Setup\s*3\.9s/);
+    await expect(page.getByTestId('run-phase-tests')).toHaveText(/Tests\s*3s/);
+    await expect(page.getByTestId('run-phase-teardown')).toHaveText(/Teardown\s*500ms/);
+
+    const timeline = page.locator('[data-shot="run-timeline"]');
+    await expect(timeline).toContainText('1 worker · 1 test');
+    await expect(timeline.locator('[data-timeline-run-row]')).toHaveText('Run');
+    await expect(timeline.locator('[data-timeline-phase]')).toHaveCount(3);
+    const seed = (await timeline.locator('[data-timeline-run-step]').boundingBox())!;
+    await page.mouse.move(seed.x + seed.width / 2, seed.y + seed.height / 2);
+    await expect(page.getByTestId('timeline-tooltip')).toContainText('Seed database');
+    await expect(page.getByTestId('timeline-tooltip')).toContainText('in Global setup');
+
+    // A click on a phase fills the timeline with it.
+    const tests = timeline.locator('[data-timeline-phase][data-phase="tests"]').first();
+    const before = (await tests.boundingBox())!.width;
+    await tests.click();
+    await expect.poll(async () => (await tests.boundingBox())!.width).toBeGreaterThan(before * 1.3);
+
+    // The run's own duration, which starts at its tests, is among its details.
+    await page.getByRole('button', { name: 'Details' }).click();
+    await expect(page.getByTestId('run-total-duration')).toHaveText(/Duration\s*3\.5s/);
+  });
+});

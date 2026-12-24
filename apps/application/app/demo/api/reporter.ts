@@ -145,6 +145,7 @@ import {
   withShardDurations,
 } from '~~/server/utils/shard-spans';
 import { updateRunMetadata } from '~~/server/utils/run-metadata';
+import { runStepColumns } from '~~/server/utils/run-steps';
 import { finishedRunMetadata, settleStreamedRun } from '~~/server/utils/settle-streamed-run';
 import { recordTagsTruncated } from '~~/server/utils/tags-truncated';
 import { publicRunUrl } from '#shared/run-url';
@@ -1231,7 +1232,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
         ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
         ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),
       },
-      // This shard's suite setup steps and errors outside any test join the other shards' (server behavior).
+      // This shard's steps and errors outside any test join the other shards' (server behavior).
       Array.isArray(body.setupSteps) ? body.setupSteps : [],
       storableRunErrors(body.runErrors) ?? [],
     );
@@ -1369,7 +1370,7 @@ export async function apiFinishTestRun(id: number, body: TestRunFinishPayload) {
       ...(body.label !== undefined && { label: body.label }),
       ...(body.playwrightVersion && { playwrightVersion: body.playwrightVersion }),
       ...(body.reporterVersion && { reporterVersion: body.reporterVersion }),
-      ...(body.setupSteps && { setupSteps: body.setupSteps }),
+      ...runStepColumns(body.setupSteps),
       ...(runErrors && { runErrors }),
       ...(body.isFullRun !== undefined && { isFullRun: body.isFullRun !== false ? 1 : 0 }),
       ...(body.filterDetails !== undefined && { filterDetails: body.filterDetails ?? null }),

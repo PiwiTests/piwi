@@ -484,6 +484,43 @@ describe('layOutTimelineRows', () => {
     expect(layout.height).toBe(246);
   });
 
+  test('puts each Run row above its shard’s band and workers, and one with no worker after them', () => {
+    const layout = layOutTimelineRows([row(1, 0, [0], 2), row(2, 0, [0], 4)], {
+      ...sizes,
+      bandHeights: new Map([[2, 50]]),
+      strips: true,
+      runRows: [
+        { shardIndex: 1, baseLane: 0, laneSpan: 2 },
+        { shardIndex: 2, baseLane: 3, laneSpan: 1 },
+        { shardIndex: 3, baseLane: 5, laneSpan: 1 },
+      ],
+    });
+    expect(layout.runRows).toEqual([
+      { top: 28, bottom: 92 },
+      { top: 186, bottom: 218 },
+      { top: 262, bottom: 294 },
+    ]);
+    expect(layout.rows.map((r) => [r.sectionTop, r.top, r.bottom])).toEqual([
+      [92, 142, 186],
+      [218, 218, 262],
+    ]);
+    expect(layout.laneTop).toEqual([28, 60, 142, 186, 218, 262]);
+    expect(layout.height).toBe(294);
+  });
+
+  test('gives the lines of a Run row their own heights', () => {
+    const layout = layOutTimelineRows([row(null, 0, [0], 3)], {
+      ...sizes,
+      bandHeights: new Map(),
+      strips: false,
+      runRows: [{ shardIndex: null, baseLane: 0, laneSpan: 3 }],
+      runLineHeights: { phases: 21, steps: 16 },
+    });
+    expect(layout.laneTop).toEqual([28, 49, 65, 81]);
+    expect(layout.runRows).toEqual([{ top: 28, bottom: 81 }]);
+    expect(layout.height).toBe(113);
+  });
+
   test('puts a strip under each row’s lanes, after its expanded steps', () => {
     const layout = layOutTimelineRows(rows, { ...sizes, bandHeights: new Map(), strips: true });
     expect(layout.rows.map((r) => [r.top, r.stripTop, r.bottom])).toEqual([

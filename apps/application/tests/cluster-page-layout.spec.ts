@@ -1,5 +1,6 @@
 import { test, expect, type APIRequestContext } from './fixtures';
 import { waitForHydration, retryPost } from './utils';
+import { lockAiSettings } from './utils/ai-settings-lock';
 import { PROJECT } from '#shared/test-project-names';
 import { pickMostLikely, type MostLikely } from '#shared/most-likely';
 import type { FailureClue, FailureStory } from '#shared/failure-clues';
@@ -88,7 +89,14 @@ test.describe('Failure cluster page layout', () => {
   test.setTimeout(90000);
 
   test.beforeAll(async ({ request }) => {
-    ({ shared: clusterId, single: singleClusterId } = await seedCluster(request));
+    test.setTimeout(10 * 60_000);
+    // No model may merge or diagnose these clusters as their run comes in: another spec sets one for the whole server.
+    const release = await lockAiSettings();
+    try {
+      ({ shared: clusterId, single: singleClusterId } = await seedCluster(request));
+    } finally {
+      release();
+    }
   });
 
   test('the state line carries the sentence, the Triage panel and the occurrence facts', async ({ page }) => {

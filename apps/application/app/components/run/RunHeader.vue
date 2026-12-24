@@ -15,6 +15,7 @@ import {
 } from '@piwitests/core/test-meta';
 import { readShuffleSeed } from '#shared/utils/run-metadata';
 import { runStartedFrom } from '#shared/run-started-from';
+import { RUN_PHASE_LABELS, runPhaseDurations } from '#shared/run-phases';
 import { readRunCoverageGaps } from '#shared/run-coverage-gaps';
 import { coverageGapDetail } from '~/utils/combined-coverage';
 import type { LocalRunSet } from '~/composables/useDesktopLocalRuns';
@@ -276,6 +277,29 @@ const runEnded = computed(
 const clock = useTimestamp({ scheduler: (update) => useIntervalFn(update, 30_000) });
 /** How long ago the run started, in words, measured against `clock`. */
 const startedAgo = computed(() => formatRelativeTime(props.testRun?.startTime, clock.value));
+
+/**
+ * How long the global setup, the tests and the global teardown took, in the place of the run's duration, once a run
+ * that names its setup or its teardown ended. The shards of a run go through theirs side by side: the longest is said.
+ */
+const phaseFacts = computed(() => {
+  const run = props.testRun;
+  if (!run || run.status === 'running') return [];
+  const durations = runPhaseDurations(run.setupSteps);
+  if (durations.setup === null && durations.teardown === null) return [];
+  const sharded = (run.shardTotal ?? 0) > 1;
+  const titles = {
+    setup: 'The config’s global setup, before the tests: the run’s duration starts after it',
+    tests: 'From the start of the workers to the end of the last test',
+    teardown: 'The config’s global teardown, after the last test',
+  };
+  return (['setup', 'tests', 'teardown'] as const).flatMap((phase) => {
+    const ms = durations[phase];
+    if (ms === null) return [];
+    const took = `${formatDuration(ms)}${sharded ? ', on the shard that took the longest' : ''}`;
+    return [{ phase, ms, label: RUN_PHASE_LABELS[phase], title: `${took}. ${titles[phase]}` }];
+  });
+});
 /** When the run ended, from its start and duration, for what the header reads again just after the end. */
 const runEndedAt = computed(() => {
   const start = props.testRun?.startTime ? new Date(props.testRun.startTime).getTime() : Number.NaN;
@@ -600,7 +624,15 @@ function onLabelKeydown(e: KeyboardEvent) {
         <span :title="prettyDateFormat(testRun?.startTime)">Started {{ startedAgo }}</span>
       </ClientOnly>
       <span v-if="startedFrom" data-testid="run-started-from">from {{ startedFrom }}</span>
-      <template v-if="testRun?.duration">
+      <template v-if="phaseFacts.length > 0">
+        <template v-for="fact in phaseFacts" :key="fact.phase">
+          <span class="text-dimmed">·</span>
+          <span :title="fact.title" class="whitespace-nowrap" :data-testid="`run-phase-${fact.phase}`">
+            {{ fact.label }} <DurationValue :ms="fact.ms" no-title />
+          </span>
+        </template>
+      </template>
+      <template v-else-if="testRun?.duration">
         <span class="text-dimmed">·</span>
         <DurationValue :ms="testRun.duration" />
       </template>
@@ -767,6 +799,14 @@ function onLabelKeydown(e: KeyboardEvent) {
         </button>
       </div>
       <div class="flex items-center gap-x-3 gap-y-1 flex-wrap">
+        <span
+          v-if="phaseFacts.length > 0 && testRun?.duration"
+          class="inline-flex items-center gap-1"
+          title="From the start of the tests to the end of the run, its teardown included"
+          data-testid="run-total-duration"
+        >
+          <span class="text-muted">Duration</span><DurationValue :ms="testRun.duration" class="font-medium" no-title />
+        </span>
         <span v-if="testRun?.avgTestDuration" class="inline-flex items-center gap-1">
           <span class="text-muted">Avg</span><DurationValue :ms="testRun.avgTestDuration" class="font-medium" />
         </span>

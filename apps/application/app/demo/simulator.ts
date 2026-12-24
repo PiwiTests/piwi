@@ -50,6 +50,7 @@ import { DEMO_JOB_LATEST_BUILDS, jenkinsJobUrl, shipsCode } from '#shared/demo/d
 import { demoExternalId, demoLocks, demoTags, demoTestMeta, buildAiUsage } from '#shared/demo/demo-test-meta.mjs';
 import { demoExecutionResources, demoResourceReport } from '#shared/demo/demo-resources.mjs';
 import { demoHtmlReport } from '#shared/demo/demo-run-projects.mjs';
+import { demoRunPhases } from '#shared/demo/demo-run-phases.mjs';
 import { isFlakyResult } from '#shared/status-classify';
 import { parseLocation } from '#shared/parse-location';
 import type {
@@ -1580,6 +1581,9 @@ export interface SimulationController {
 }
 
 const INIT_DELAY_MS = 1800;
+/** How long the run's global setup took before its tests and its global teardown after them, on the run's clock. */
+const GLOBAL_SETUP_MS = 5600;
+const GLOBAL_TEARDOWN_MS = 500;
 /** How often a held failure looks whether it was let go, in wall-clock ms. */
 const HOLD_TICK_MS = 250;
 const WORKER_GAP_MS = 250;
@@ -2429,7 +2433,15 @@ async function runSingleSimulation(
       streamToken,
       status,
       startTime: startTime.toISOString(),
-      duration: virtualEnd - virtualStart,
+      duration: virtualEnd - virtualStart + GLOBAL_TEARDOWN_MS,
+      setupSteps: demoRunPhases({
+        startMs: virtualStart,
+        setupMs: GLOBAL_SETUP_MS,
+        testsEndMs: virtualEnd,
+        endMs: virtualEnd + GLOBAL_TEARDOWN_MS,
+        testsFailed: failedCount > 0,
+        shardIndex: shardOverride?.shardIndex ?? null,
+      }),
       totalTests: tests.length,
       passedTests: completed - failedCount - skippedCount,
       failedTests: failedCount,

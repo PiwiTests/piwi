@@ -300,15 +300,25 @@ export function fileFilterReader(
   };
 }
 
+/** Playwright's own record of a config, which holds what the config a global setup is handed leaves out. */
+function internalConfig(config: object | null | undefined): { globalSetups?: unknown; globalTeardowns?: unknown } {
+  const symbol =
+    config && Object.getOwnPropertySymbols(config).find((key) => key.description === 'configInternalSymbol');
+  return (symbol && (config as Record<symbol, object | undefined>)[symbol]) || {};
+}
+
 /**
  * Whether the run has a global setup beside the one running now, from Playwright's own list of them (the config's
  * `globalSetup` names the first alone); true when that list cannot be read.
  */
 export function runsOtherGlobalSetups(config: object | null | undefined): boolean {
-  if (!config) return true;
-  const symbol = Object.getOwnPropertySymbols(config).find((key) => key.description === 'configInternalSymbol');
-  const setups = symbol
-    ? (config as Record<symbol, { globalSetups?: unknown } | undefined>)[symbol]?.globalSetups
-    : null;
-  return !Array.isArray(setups) || setups.length > 1;
+  const { globalSetups } = internalConfig(config);
+  return !Array.isArray(globalSetups) || globalSetups.length > 1;
+}
+
+/** The files of the run's global setups and global teardowns, from Playwright's own lists; none it cannot read. */
+export function globalModules(config: object | null | undefined): { setups: string[]; teardowns: string[] } {
+  const files = (list: unknown) => (Array.isArray(list) ? list.filter((file) => typeof file === 'string') : []);
+  const { globalSetups, globalTeardowns } = internalConfig(config);
+  return { setups: files(globalSetups), teardowns: files(globalTeardowns) };
 }

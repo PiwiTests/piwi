@@ -13,7 +13,7 @@ import {
   storedIdentity,
   storedIdentityForms,
   storedTestIdentity,
-  withoutNul,
+  storableText,
 } from '../../server/utils/storable-values';
 
 // The schema barrel picks the PostgreSQL schema when PIWI_DATABASE_URL is set.
@@ -59,10 +59,14 @@ describe('values held to what the database stores', () => {
     expect(int32(null)).toBeNull();
   });
 
+  test('half of a surrogate pair becomes U+FFFD at any depth, and a whole one stays', () => {
+    expect(storableText([{ title: 'Seed \ud83d', emoji: '😀' }])).toEqual([{ title: 'Seed \ufffd', emoji: '😀' }]);
+  });
+
   test('NUL characters leave strings and keys at any depth, and a value without one comes back as it is', () => {
     const clean = { steps: [{ title: 'click' }], n: 1 };
-    expect(withoutNul(clean)).toBe(clean);
-    expect(withoutNul({ text: 'a\0b', list: ['c\0', 2, null], ['k\0ey']: { deep: '\0' } })).toEqual({
+    expect(storableText(clean)).toBe(clean);
+    expect(storableText({ text: 'a\0b', list: ['c\0', 2, null], ['k\0ey']: { deep: '\0' } })).toEqual({
       text: 'ab',
       list: ['c', 2, null],
       key: { deep: '' },

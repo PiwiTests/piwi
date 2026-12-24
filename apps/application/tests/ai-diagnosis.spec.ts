@@ -5,6 +5,7 @@
  * server can be configured to call it without needing real API credentials.
  */
 
+import { createHash } from 'node:crypto';
 import { test, expect } from './fixtures';
 import type { APIRequestContext } from '@playwright/test';
 import { waitForHydration } from './utils';
@@ -933,8 +934,8 @@ test.describe.serial('AI diagnosis — a model that rejects images', () => {
 // Components are letter-prefixed integers (`v2 v1 v0`), not bare numbers: the
 // embedder input is now cleaned by `buildEmbedText`, whose `maskVolatile` pass
 // rewrites bare digit runs to `<N>` (a digit is kept only when glued to a
-// preceding letter). Bare numbers here would all collapse to the fallback
-// vector and every cluster would look identical.
+// preceding letter). Text without a marker gets a vector of its own, near no
+// other.
 
 function vecFor(input: string): number[] {
   const m = /EMBVEC=((?:v\d+[ ,]*)+)/i.exec(input);
@@ -942,7 +943,8 @@ function vecFor(input: string): number[] {
     const nums = [...m[1]!.matchAll(/v(\d+)/gi)].map((x) => Number(x[1]));
     if (nums.length) return nums;
   }
-  return [1, 1, 1];
+  // The model is the whole server's while these tests run: the failures another spec submits then stay apart.
+  return [...createHash('sha256').update(input).digest()].map((byte) => byte - 127.5);
 }
 
 function startReconcileMockServer(port: number): http.Server {

@@ -51,6 +51,7 @@ import { saveResourceReportPart } from '#shared/handlers/resource-reports';
 import { saveEnvironmentSnapshots } from '#shared/handlers/environment-snapshots';
 import type { TestCasePayload, TestRunSubmitPayload } from '#shared/types';
 import { storableRunErrors } from '../../utils/storable-values';
+import { runStepColumns } from '../../utils/run-steps';
 import { publicRunUrl } from '#shared/run-url';
 import { resolveRunEnvironment } from '#shared/handlers/environments';
 
@@ -393,7 +394,7 @@ async function handleUpload(
           reporterVersion: testRunData.reporterVersion || null,
           isFullRun: testRunData.isFullRun !== false ? 1 : 0,
           filterDetails: testRunData.filterDetails || null,
-          ...(testRunData.setupSteps && { setupSteps: testRunData.setupSteps }),
+          ...runStepColumns(testRunData.setupSteps),
           runErrors: storableRunErrors(testRunData.runErrors),
           resultsBytes,
         })

@@ -3,7 +3,8 @@
  * in ui.perfetto.dev and Chrome's `chrome://tracing`.
  *
  * Pure and node-free, so the demo reuses it. One process per shard, one thread
- * per worker, named by its lane from 1 as the run page names it; each
+ * per worker, named by its lane from 1 as the run page names it, under the
+ * threads of the run's phases and of the steps named in them; each
  * execution is a complete slice whose hooks, fixtures and steps nest under it
  * by start time, and the moment a failing execution failed is an instant event
  * on the same thread. Timestamps are microseconds relative to the earliest
@@ -17,6 +18,7 @@ import type {
   PerfettoTrace,
   TraceEvent,
 } from './types';
+import { isRunPhaseStep, layOutRunRows } from '../run-phases';
 import { shownWorkerNumber, workerNumber } from '../worker-lane';
 
 /** Chrome trace color names keyed by execution/step status. */
@@ -28,6 +30,9 @@ const STATUS_COLORS: Record<string, string> = {
   skipped: 'grey',
   didnotrun: 'grey',
 };
+
+/** The thread of the run's phases, clear of any worker's; each lane of the steps named in them takes one after it. */
+const RUN_TID = 1_000_000;
 
 /** Statuses that mark an execution as having failed; an interrupted one is in no outcome. */
 const FAILED_STATUSES = new Set(['failed', 'timedout']);
@@ -215,11 +220,37 @@ export function buildPerfettoTrace(input: PerfettoRunInput, options: PerfettoBui
     }
   }
 
+  // The run's phases, and the steps named in them, on threads of their own in their shard's process.
+  let firstTestAt = Infinity;
+  for (const ex of input.executions) firstTestAt = Math.min(firstTestAt, num(ex.startedAt, Infinity));
+  for (const [shardIndex, { phases, steps }] of layOutRunRows(input.setupSteps ?? [], firstTestAt).byShard) {
+    const pid = pidOf({ shardIndex });
+    shardByPid.set(pid, shardIndex);
+    const lanes = [
+      ...phases.map((step) => ({ step, tid: RUN_TID })),
+      ...steps.map(({ step, lane }) => ({ step, tid: RUN_TID + 1 + lane })),
+    ];
+    for (const { step, tid } of lanes) {
+      registerTrack(pid, tid);
+      events.push({
+        name: step.title,
+        cat: step.category,
+        ph: 'X',
+        ts: step.startedAt,
+        dur: Math.max(0, num(step.duration, 0)),
+        pid,
+        tid,
+        cname: step.status && FAILED_STATUSES.has(step.status.toLowerCase()) ? 'bad' : undefined,
+        args: step.category === 'step' ? { phase: step.phase } : undefined,
+      });
+    }
+  }
+
   // Suite-level setup steps carry a worker process but no shard or lane: place
   // each on the thread that process ran on, in the first shard that ran it,
   // matching the workers timeline.
   for (const step of input.setupSteps ?? []) {
-    if (step.workerIndex == null || !Number.isFinite(step.workerIndex)) continue;
+    if (step.workerIndex == null || !Number.isFinite(step.workerIndex) || isRunPhaseStep(step)) continue;
     const { pid, tid } = trackByWorkerIndex.get(step.workerIndex) ?? { pid: 0, tid: step.workerIndex };
     shardByPid.set(pid, shardByPid.get(pid) ?? null);
     registerTrack(pid, tid);
@@ -295,8 +326,19 @@ function buildMetadata(
     out.push({ name: 'process_name', cat: '__metadata', ph: 'M', ts: 0, pid, tid: 0, args: { name } });
     out.push({ name: 'process_sort_index', cat: '__metadata', ph: 'M', ts: 0, pid, tid: 0, args: { sort_index: pid } });
     for (const tid of [...tidsByPid.get(pid)!].sort((a, b) => a - b)) {
-      out.push({ name: 'thread_name', cat: '__metadata', ph: 'M', ts: 0, pid, tid, args: { name: `Worker ${tid}` } });
-      out.push({ name: 'thread_sort_index', cat: '__metadata', ph: 'M', ts: 0, pid, tid, args: { sort_index: tid } });
+      const name = tid < RUN_TID ? `Worker ${tid}` : tid === RUN_TID ? 'Run' : 'Run steps';
+      // The threads of the run sort above the workers', which start at -1.
+      const sortIndex = tid < RUN_TID ? tid : tid - 2 * RUN_TID;
+      out.push({ name: 'thread_name', cat: '__metadata', ph: 'M', ts: 0, pid, tid, args: { name } });
+      out.push({
+        name: 'thread_sort_index',
+        cat: '__metadata',
+        ph: 'M',
+        ts: 0,
+        pid,
+        tid,
+        args: { sort_index: sortIndex },
+      });
     }
   }
   return out;

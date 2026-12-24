@@ -391,6 +391,14 @@ export const DEMO_EXAMPLES = [
     expect: { project: { id: 1, name: 'e2e-checkout' } },
   },
   {
+    id: 'setup-time-timeline',
+    doc: 'features/setup-teardown-time',
+    title: 'E2E Checkout › a run’s Timeline tab',
+    shows: 'The Run row above the workers: the global setup and its named steps, the tests, the global teardown.',
+    route: `/test-runs/${DEMO_RUNS.checkoutFailing}?tab=timeline`,
+    expect: { run: { id: DEMO_RUNS.checkoutFailing, project: 'e2e-checkout' } },
+  },
+  {
     id: 'locator-healing-strict-mode',
     doc: 'features/locator-healing',
     title: 'UI Components › Button primary variant renders correctly',

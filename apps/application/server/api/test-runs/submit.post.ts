@@ -71,6 +71,12 @@ defineRouteMeta({
                   'The errors Playwright reported outside any test (a global setup that threw, a spec that did not load, a worker fixture whose teardown threw), each `{ message, stack?, location?, parallelIndex?, shardIndex?, playwrightProject? }`, the last three naming the worker it came from: the first 20 are kept, each message and stack cut to 4,000 characters, with what may be a secret hidden.',
                 items: { type: 'object' },
               },
+              setupSteps: {
+                type: 'array',
+                description:
+                  'The steps outside any test, each `{ title, category, phase?, startedAt, duration, status, workerIndex?, shardIndex? }`, as `/api/test-runs/{id}/finish` takes them: the phases of the run (its global setup, its tests, its global teardown, the other reporters) and the steps named in them. The run stores how long its setup and its teardown took.',
+                items: { type: 'object' },
+              },
               replacesRun: {
                 type: 'object',
                 description:

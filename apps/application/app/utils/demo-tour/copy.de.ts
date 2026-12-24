@@ -147,7 +147,7 @@ export const DE_COPY = {
       stops: {
         timeline: {
           title: 'Wohin die Zeit des Laufs ging',
-          body: 'Die Tests jedes Workers auf einer Zeitleiste, mit CPU, Speicher und offenen Seiten der Maschine, die sie ausgeführt hat. Dieser Lauf war auf zwei CI-Shards verteilt: Die Maschine jedes Shards hat eigene Spuren über ihren zwei Workern.',
+          body: 'Das globale Setup, die Tests jedes Workers und das globale Teardown auf einer Zeitleiste, mit CPU, Speicher und offenen Seiten der Maschine, die sie ausgeführt hat. Dieser Lauf war auf zwei CI-Shards verteilt: Jeder Shard hat eine eigene Zeile **Run** und eigene Spuren über seinen zwei Workern.',
         },
         leaks: {
           title: 'Lecks zwischen Tests',

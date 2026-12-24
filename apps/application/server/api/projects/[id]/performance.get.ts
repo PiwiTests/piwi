@@ -9,7 +9,7 @@ defineRouteMeta({
     tags: ['Analytics'],
     summary: 'Performance trend data',
     description:
-      'Returns test run duration, average test duration, and p90 test duration for trend charts with optional date range filtering',
+      'Returns test run duration, average test duration, p90 test duration, and the time of the global setup and the global teardown (null when the run does not name them; the longest shard’s for a sharded run) for trend charts with optional date range filtering',
     parameters: [
       { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
       {

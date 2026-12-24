@@ -149,7 +149,7 @@ export const FR_COPY = {
       stops: {
         timeline: {
           title: 'Où est passé le temps du run',
-          body: 'Les tests de chaque worker sur une même chronologie, avec le CPU, la mémoire et les pages ouvertes de la machine qui les a exécutés. Ce run a été réparti sur deux shards de CI : la machine de chaque shard a ses propres courbes, au-dessus de ses deux workers.',
+          body: 'Le global setup, les tests de chaque worker et le global teardown sur une même chronologie, avec le CPU, la mémoire et les pages ouvertes de la machine qui les a exécutés. Ce run a été réparti sur deux shards de CI : chaque shard a sa propre ligne **Run** et ses propres courbes, au-dessus de ses deux workers.',
         },
         leaks: {
           title: 'Les fuites entre les tests',

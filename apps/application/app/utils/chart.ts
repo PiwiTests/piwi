@@ -55,12 +55,27 @@ export function runStatusCounts(run: RunCounts): Record<(typeof RUN_STATUS_SERIE
   };
 }
 
-/** Duration series of the project performance trend. */
+/** Duration series of the project performance trend; a run names its setup and its teardown only when it had one. */
 export const RUN_DURATION_SERIES = [
   { key: 'duration', color: 'rgb(59, 130, 246)', label: 'Total duration' },
   { key: 'avgTestDuration', color: 'rgb(34, 197, 94)', label: 'Avg test duration' },
   { key: 'p90TestDuration', color: 'rgb(249, 115, 22)', label: 'P90 test duration' },
+  { key: 'setupDuration', color: 'rgb(13, 148, 136)', label: 'Global setup' },
+  { key: 'teardownDuration', color: 'rgb(124, 58, 237)', label: 'Global teardown' },
 ] as const satisfies readonly ChartSeries[];
+
+type RunDurationKey = (typeof RUN_DURATION_SERIES)[number]['key'];
+
+/** The duration series the runs of a trend have a value for: what its lines, its legend and its tooltip name. */
+export function shownRunDurations(points: readonly Partial<Record<RunDurationKey, number | null>>[]) {
+  return RUN_DURATION_SERIES.filter((series) => points.some((point) => point[series.key]));
+}
+
+/** A run duration in the seconds the trend is drawn in: to the tenth below ten, whole above; null for none. */
+export function trendSeconds(ms: number | null | undefined): number | null {
+  if (!ms) return null;
+  return ms < 10_000 ? Math.round(ms / 100) / 10 : Math.round(ms / 1000);
+}
 
 /** Per-execution outcomes coloring the test-case history bars. */
 export const CASE_STATUS_SERIES = [

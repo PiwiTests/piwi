@@ -3,8 +3,8 @@
  * the run's `metadata.shards`, from which the run's span is drawn (from the
  * first shard's start to the last shard's end, whether the shards ran side by
  * side or one after another), its test durations, kept in
- * `metadata.shardDurations` for the run's duration statistics, its suite
- * setup steps, added to the run's `setupSteps`, its errors outside any
+ * `metadata.shardDurations` for the run's duration statistics, its steps
+ * outside any test, added to the run's `setupSteps`, its errors outside any
  * test, added to the run's `runErrors`, and how it was split, which the run
  * checks against its other shards' when it settles (`withSplitCheck`). The server and the demo record a
  * shard's end through `recordShardEnd`.
@@ -18,6 +18,7 @@ import type { DrizzleDB } from '#shared/handlers/db';
 import { createKeyedLock } from './keyed-lock';
 import { MAX_RUN_DURATION_MS, storableRunDuration } from './run-duration';
 import { storableRunErrors } from './storable-values';
+import { runStepColumns } from './run-steps';
 import { updateRunMetadata, type MetadataObject, type RunUpdate } from './run-metadata';
 
 /** One shard of a sharded run, as the run's `metadata.shards` keeps it. */
@@ -214,7 +215,7 @@ export function whileNoShardEnds<T>(runId: number, task: () => Promise<T>): Prom
   return shardEndLock(runId, task);
 }
 
-/** The suite setup steps and the errors outside any test a run holds. */
+/** The steps and the errors outside any test a run holds. */
 async function readShardAdditions(
   db: DrizzleDB,
   runId: number,
@@ -232,8 +233,8 @@ async function readShardAdditions(
 /**
  * Record one shard's end in its sharded run. `change` makes the shard's own
  * changes to the run's metadata (or returns null to record nothing), `span`
- * joins the run's `metadata.shards`, the shard's `setupSteps` (its suite-level
- * hooks and fixtures) join the run's, its `runErrors` (stored as
+ * joins the run's `metadata.shards`, the shard's `setupSteps` (its phases and
+ * the steps outside any test) join the run's, its `runErrors` (stored as
  * `storableRunErrors` keeps them) join the run's up to `MAX_RUN_ERRORS`, and
  * the run's start and duration become those of its shards (`shardedRunSpan`),
  * all in one write with `set`. Shards of one run record their ends one at a
@@ -262,7 +263,7 @@ export function recordShardEnd(
       },
       (metadata) => ({
         ...set,
-        ...(steps && { setupSteps: steps }),
+        ...runStepColumns(steps),
         ...(errors && { runErrors: errors }),
         ...shardedRunSpan(readShardSpans(metadata)),
       }),

@@ -213,6 +213,36 @@ describe("a batch run's suite setup steps", () => {
     expect(run).toEqual({ setupSteps: [...stepsOf(1), ...stepsOf(2)] });
     expect(runId).toBeGreaterThan(0);
   });
+
+  test('store how long the global setup and teardown they name took, the longest of the shards', async () => {
+    const phases = (setup: number, teardown: number) => [
+      { ...setupSteps[0]!, title: 'Global setup', category: 'phase', phase: 'setup', duration: setup },
+      { ...setupSteps[0]!, title: 'Global teardown', category: 'phase', phase: 'teardown', duration: teardown },
+    ];
+    const { testCases, projectName, ...testRun } = runBody({ setupSteps: phases(700, 20) });
+    await submit({ body: runBody({ setupSteps: phases(2800, 600) }) });
+    await upload([field('projectName', projectName), field('testRun', testRun), field('testCases', testCases)]);
+    for (const [shardIndex, steps] of [phases(5000, 100), phases(3000, 900)].entries()) {
+      await submit({
+        body: runBody({
+          setupSteps: steps,
+          instanceId: 'ci-10',
+          shardIndex: shardIndex + 1,
+          shardTotal: 2,
+          deliveryKey: undefined,
+        }),
+      });
+    }
+
+    const runs = await db
+      .select({ setup: schema.testRuns.setupDuration, teardown: schema.testRuns.teardownDuration })
+      .from(schema.testRuns);
+    expect(runs).toEqual([
+      { setup: 2800, teardown: 600 },
+      { setup: 700, teardown: 20 },
+      { setup: 5000, teardown: 900 },
+    ]);
+  });
 });
 
 describe('a batch whose executions cannot be stored', () => {

@@ -3,16 +3,20 @@ import { computed } from 'vue';
 import {
   isGapKind,
   isHookKind,
+  isRunRowKind,
   runningTimeNotes,
   testTimeNotes,
   type TimelineItem,
 } from '~/composables/useTimelineModel';
 import {
+  RUN_PHASE_NOTES,
+  TIMELINE_TOOLTIP_MAX_WIDTH,
   TIMELINE_PAUSE_COLORS,
   TIMELINE_WAIT_COLORS,
   pauseReasonText,
   timelineStatusColor,
   timelineHookColors,
+  timelineRunRowColor,
   timelineStepColor,
   formatTimelineTime,
   timelineTooltipSide,
@@ -38,6 +42,8 @@ const swatchStyle = computed(() => {
   if (hovered.kind === 'test') return { backgroundColor: timelineStatusColor(hovered.status, hovered.flaky) };
   if (hovered.kind === 'step')
     return { backgroundColor: timelineStepColor(hovered.category ?? 'other', hovered.status === 'failed') };
+  if (hovered.kind === 'phase' || hovered.kind === 'run-step')
+    return { backgroundColor: timelineRunRowColor(hovered.kind, hovered.phase, hovered.status === 'failed') };
   if (hovered.kind === 'wait') {
     return { backgroundColor: TIMELINE_WAIT_COLORS.swatch + '66', borderColor: TIMELINE_WAIT_COLORS.swatch };
   }
@@ -54,6 +60,8 @@ const kindLabel = computed(() => {
   if (!hovered) return '';
   if (hovered.kind === 'step') return hovered.category ?? 'step';
   if (hovered.kind === 'pause') return 'paused';
+  if (hovered.kind === 'phase') return 'run';
+  if (hovered.kind === 'run-step') return 'step';
   return hovered.section ?? hovered.kind;
 });
 
@@ -107,6 +115,14 @@ const attemptsOutcome = computed(() => {
   }
 });
 
+/** Where the hovered item ran: its worker, or for a phase of the run or a step named in one, its shard, if any. */
+const placeLabel = computed(() => {
+  const hovered = item.value;
+  if (!hovered) return null;
+  if (isRunRowKind(hovered.kind)) return hovered.shardIndex == null ? null : `Shard ${hovered.shardIndex}`;
+  return `Worker ${hovered.slot != null ? hovered.slot + 1 : hovered.workerIndex}`;
+});
+
 /** The worker process, named when it differs from the lane's worker number. */
 const processLabel = computed(() => {
   const hovered = item.value;
@@ -133,10 +149,11 @@ const gapText = computed<string[]>(() => {
 
 /**
  * What a test bar says about its time: the duration Playwright reported, and how long the test stood paused; for a
- * running attempt, how long its test usually takes and whether it is stuck.
+ * running attempt, how long its test usually takes and whether it is stuck. For a phase of the run, what it covers.
  */
 const timeNotes = computed(() => {
   const hovered = item.value;
+  if (hovered?.kind === 'phase' && hovered.phase) return [RUN_PHASE_NOTES[hovered.phase]];
   if (hovered?.kind !== 'test') return [];
   return hovered.status === 'running' ? runningTimeNotes(hovered) : testTimeNotes(hovered);
 });
@@ -144,6 +161,7 @@ const timeNotes = computed(() => {
 /** What clicking the bar does, for the bars whose click is not obvious. */
 const clickHint = computed(() => {
   const hovered = item.value;
+  if (hovered?.kind === 'phase') return 'Click to zoom in on this phase';
   if (!hovered || hovered.testCaseId == null) return null;
   if (hovered.kind === 'pause') return 'Click to open the steps around this stop';
   if (!isHookKind(hovered.kind)) return null;
@@ -152,19 +170,30 @@ const clickHint = computed(() => {
 
 // Anchor right/bottom of the cursor by default, flipping near the viewport
 // edges so the tooltip never overflows off-screen.
+const flipX = computed(() => timelineTooltipSide(props.state.pos.x, window.innerWidth) === 'left');
+const maxWidth = computed(() => {
+  const { x } = props.state.pos;
+  return Math.min(TIMELINE_TOOLTIP_MAX_WIDTH, (flipX.value ? x : window.innerWidth - x) - 16);
+});
+
+/** The tooltip's height, measured before it is painted: its text wraps to the room beside the pointer. */
+const root = useTemplateRef<HTMLElement>('root');
+const height = ref(0);
+watch(
+  () => (item.value ? [item.value, maxWidth.value] : null),
+  (shown) => {
+    if (shown) height.value = root.value?.offsetHeight ?? 0;
+  },
+  { flush: 'post' },
+);
+
 const positionStyle = computed(() => {
   const { x, y } = props.state.pos;
-  if (typeof window === 'undefined') return { left: `${x + 12}px`, top: `${y - 10}px` };
-  const flipX = timelineTooltipSide(x, window.innerWidth) === 'left';
-  const extraRows =
-    hookRows.value.length +
-    gapText.value.length * 2 +
-    timeNotes.value.length * 2 +
-    (attemptRows.value.length ? attemptRows.value.length + 1 : 0);
-  const flipY = y + 90 + extraRows * 16 > window.innerHeight;
+  const flipY = y - 10 + height.value > window.innerHeight && y > window.innerHeight / 2;
   return {
-    left: flipX ? undefined : `${x + 12}px`,
-    right: flipX ? `${window.innerWidth - x + 12}px` : undefined,
+    left: flipX.value ? undefined : `${x + 12}px`,
+    right: flipX.value ? `${window.innerWidth - x + 12}px` : undefined,
+    maxWidth: `${maxWidth.value}px`,
     top: flipY ? undefined : `${y - 10}px`,
     bottom: flipY ? `${window.innerHeight - y + 10}px` : undefined,
   };
@@ -175,6 +204,7 @@ const positionStyle = computed(() => {
   <Teleport to="body">
     <div
       v-if="item"
+      ref="root"
       data-testid="timeline-tooltip"
       class="fixed z-[9999] pointer-events-none rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-xs shadow-lg"
       :style="positionStyle"
@@ -185,7 +215,7 @@ const positionStyle = computed(() => {
           :class="{ 'border border-dashed': item.kind === 'wait' || isGap }"
           :style="swatchStyle"
         />
-        <span class="font-medium text-gray-900 dark:text-white max-w-64 truncate">
+        <span class="min-w-0 font-medium text-gray-900 dark:text-white max-w-64 truncate">
           <span
             v-if="item.kind !== 'test' && !isGap"
             class="uppercase text-[10px] tracking-wider mr-1"
@@ -199,15 +229,16 @@ const positionStyle = computed(() => {
       <div v-if="item.subtitle" class="mb-1 font-mono text-[11px] text-gray-400 truncate max-w-72">
         {{ item.subtitle }}
       </div>
-      <div class="flex items-center gap-3 text-gray-500">
+      <div class="flex flex-wrap items-center gap-x-3 text-gray-500">
         <span v-if="item.kind === 'pause'">{{ pauseReasonText(item.status) }}</span>
         <span v-else-if="!isGap">{{ statusChipLabel(item.status, item.flaky, item.endedAtStop) }}</span>
         <span>{{ formatTimelineTime(item.duration) }}</span>
-        <span>
-          Worker {{ item.slot != null ? item.slot + 1 : item.workerIndex
-          }}<template v-if="processLabel"> · {{ processLabel }}</template>
+        <span v-if="placeLabel">
+          {{ placeLabel }}<template v-if="processLabel"> · {{ processLabel }}</template>
         </span>
-        <span v-if="item.parentTitle" class="italic truncate max-w-48"> for {{ item.parentTitle }} </span>
+        <span v-if="item.parentTitle" class="italic truncate max-w-48">
+          {{ item.kind === 'run-step' ? 'in' : 'for' }} {{ item.parentTitle }}
+        </span>
       </div>
       <p v-for="(line, i) in gapText" :key="i" class="mt-1 text-gray-500 dark:text-gray-400 max-w-72">{{ line }}</p>
       <p
@@ -236,7 +267,7 @@ const positionStyle = computed(() => {
           <li
             v-for="row in attemptRows"
             :key="row.key"
-            class="flex items-center gap-2"
+            class="flex flex-wrap items-center gap-x-2"
             :class="row.current ? 'font-medium text-gray-900 dark:text-white' : 'text-gray-500'"
             :data-current="row.current ? '' : undefined"
           >

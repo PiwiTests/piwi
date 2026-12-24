@@ -140,6 +140,13 @@ export interface TestSourceFrame {
 }
 
 /**
+ * What a run does beside each of its tests: the config's global setup, the tests as a whole, the global teardown, and
+ * the `onEnd` of the reporters listed before Piwi's.
+ */
+export const RUN_PHASES = ['setup', 'tests', 'teardown', 'reporters'] as const;
+export type RunPhaseName = (typeof RUN_PHASES)[number];
+
+/**
  * A hook/fixture/step event with absolute timings (for the timelines). A `pause` event is a stop at Piwi's pause bar
  * or in the editor: the call it held as its title, its call site as its location.
  */
