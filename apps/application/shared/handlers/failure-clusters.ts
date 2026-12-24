@@ -678,8 +678,8 @@ export async function getFailureCluster(
         ),
       }).kind;
     }
-    // The latest occurrence passed after a failed attempt, or its test's history both fails and
-    // passes: the Flake Lab may hold the next step.
+    // The latest occurrence passed after a failed attempt, or its test passed again after it
+    // failed: the Flake Lab may hold the next step.
     const testCaseId = latestOccurrence.testCaseId;
     const retryPassed = Boolean(execRow?.passedAfterFailure);
     if (
@@ -1155,6 +1155,7 @@ export async function getOpenFailureClusters(
       occurrences: failureClusters.occurrences,
       assignee: failureClusters.assignee,
       fixVerification: failureClusters.fixVerification,
+      fixCommit: failureClusters.fixCommit,
       snoozedUntil: failureClusters.snoozedUntil,
       snoozeMode: failureClusters.snoozeMode,
     })
@@ -1394,6 +1395,7 @@ export async function getOpenFailureClusters(
       issueLink: issueChips.get(c.id)?.issueLink ?? null,
       topClue: clusterClue(c),
       fixVerification: c.fixVerification ?? null,
+      fixIdentified: c.fixVerification === 'regressed' && c.fixCommit != null,
       regressionOnDefault,
       onDefaultBranch: effectiveDefault != null && run?.branch === effectiveDefault,
       hasKnownIssue: issueChips.get(c.id)?.tracked ?? false,

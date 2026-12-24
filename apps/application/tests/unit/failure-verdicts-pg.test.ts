@@ -1,0 +1,179 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * What the failure verdicts read of a test's history, on PostgreSQL: whether a
+ * cluster is flaky, how long it has been quiet, whether a history can name a
+ * flake's suspect, and which failures an earlier run already had. Runs against
+ * `PIWI_POSTGRES_TEST_URL`, in a database of its own.
+ */
+
+const postgresUrl = process.env.PIWI_POSTGRES_TEST_URL;
+const databaseName = `piwi_failure_verdicts_${process.pid}`;
+// The schema barrel picks the PostgreSQL schema at import time.
+if (postgresUrl) {
+  const url = new URL(postgresUrl);
+  url.pathname = `/${databaseName}`;
+  process.env.PIWI_DATABASE_URL = url.toString();
+}
+const migrationsFolder = fileURLToPath(new URL('../../server/database/migrations-pg', import.meta.url));
+
+describe.skipIf(!postgresUrl)('failure verdicts on PostgreSQL', async () => {
+  const { default: postgres } = await import('postgres');
+  const { drizzle } = await import('drizzle-orm/postgres-js');
+  const { migrate } = await import('drizzle-orm/postgres-js/migrator');
+  const { and, eq } = await import('drizzle-orm');
+  const schema = await import('../../server/database/schema.pg');
+  const { isFlakyCluster, quietRunsSince } = await import('../../server/utils/cluster-flakiness');
+  const { mayHaveFlakeSuspects } = await import('../../shared/handlers/flake-profile');
+  const { computeRegressionSignals } = await import('../../server/utils/compute-regression-signals');
+
+  const admin = postgres(postgresUrl!, { onnotice: () => {}, max: 1 });
+  let client: ReturnType<typeof postgres>;
+  let db: ReturnType<typeof drizzle<typeof schema>>;
+  const start = Date.now() - 20 * 3_600_000;
+  const at = (hour: number) => new Date(start + hour * 3_600_000);
+
+  /** One run on `main` an hour after the one before it, with one result per test. */
+  const addRun = async (
+    id: number,
+    results: Record<number, string>,
+    opts: { clusterId?: number; retryPass?: boolean } = {},
+  ) => {
+    const passed = Object.values(results).every((status) => status === 'passed');
+    await db.insert(schema.testRuns).values({
+      id,
+      projectId: 1,
+      status: passed ? 'passed' : 'failed',
+      branch: 'main',
+      commit: `c${id}`,
+      startTime: at(id),
+    });
+    await db.insert(schema.testRunsCases).values(
+      Object.entries(results).map(([testCaseId, status]) => ({
+        testRunId: id,
+        testCaseId: Number(testCaseId),
+        status,
+        createdAt: at(id),
+        failureClusterId: status === 'passed' && !opts.retryPass ? null : (opts.clusterId ?? null),
+        passedAfterFailure: opts.retryPass === true,
+        retries: opts.retryPass ? 1 : 0,
+      })),
+    );
+  };
+  const addCluster = (id: number, runId: number, fix: Partial<typeof schema.failureClusters.$inferInsert> = {}) =>
+    db.insert(schema.failureClusters).values({
+      id,
+      projectId: 1,
+      fingerprint: `fp-${id}`,
+      signature: 'Error',
+      errorType: 'unknown',
+      firstSeenRunId: runId,
+      lastSeenRunId: runId,
+      ...fix,
+    });
+
+  beforeAll(async () => {
+    await admin.unsafe(`DROP DATABASE IF EXISTS ${databaseName}`);
+    await admin.unsafe(`CREATE DATABASE ${databaseName}`);
+    client = postgres(process.env.PIWI_DATABASE_URL!, { onnotice: () => {}, max: 4 });
+    db = drizzle(client, { schema });
+    await migrate(db, { migrationsFolder });
+    await db.insert(schema.projects).values({ id: 1, name: 'verdicts', defaultBranch: 'main' });
+    await db.insert(schema.testCases).values([
+      { id: 1, projectId: 1, filePath: 'stock.spec.ts', title: 'flaky' },
+      { id: 2, projectId: 1, filePath: 'pay.spec.ts', title: 'broken' },
+    ]);
+    await db.insert(schema.testRuns).values({ id: 100, projectId: 1, status: 'failed', startTime: at(-1) });
+    await addCluster(1, 1);
+    await addCluster(2, 2);
+    await addRun(1, { 1: 'passed' }, { clusterId: 1, retryPass: true });
+    await addRun(2, { 1: 'passed', 2: 'passed' });
+    for (const id of [3, 4, 5]) await addRun(id, { 1: 'passed', 2: 'failed' }, { clusterId: 2 });
+  }, 60_000);
+
+  afterAll(async () => {
+    await client?.end();
+    await admin.unsafe(`DROP DATABASE IF EXISTS ${databaseName}`);
+    await admin.end();
+  });
+
+  test('a cluster whose test passed on a retry is flaky, one that only fails is not', async () => {
+    expect(await isFlakyCluster(db as never, 1)).toBe(true);
+    expect(await isFlakyCluster(db as never, 2)).toBe(false);
+  });
+
+  test('the quiet runs count from the last failure, without the failing commit, up to the limit', async () => {
+    const input = {
+      projectId: 1,
+      testCaseIds: [1],
+      branch: 'main',
+      lastFailedAt: at(1),
+      failedCommit: 'c1',
+      limit: 5,
+    };
+    expect(await quietRunsSince(db as never, input)).toBe(4);
+    expect(await quietRunsSince(db as never, { ...input, failedCommit: 'c3' })).toBe(3);
+    expect(await quietRunsSince(db as never, { ...input, limit: 2 })).toBe(2);
+    expect(await quietRunsSince(db as never, { ...input, testCaseIds: [1, 2] })).toBe(1);
+    expect(await quietRunsSince(db as never, { ...input, branch: 'feature' })).toBe(0);
+  });
+
+  test('a test that passed, then only failed, names no flake suspect', async () => {
+    expect(await mayHaveFlakeSuspects(db as never, 2)).toBe(false);
+    await db
+      .update(schema.testRunsCases)
+      .set({ status: 'failed' })
+      .where(and(eq(schema.testRunsCases.testRunId, 2), eq(schema.testRunsCases.testCaseId, 2)));
+    await db
+      .update(schema.testRunsCases)
+      .set({ status: 'passed' })
+      .where(and(eq(schema.testRunsCases.testRunId, 5), eq(schema.testRunsCases.testCaseId, 2)));
+    expect(await mayHaveFlakeSuspects(db as never, 2)).toBe(true);
+  });
+
+  test('a lasting failure is a new regression in its first run only', async () => {
+    await addRun(6, { 1: 'passed', 2: 'passed' });
+    await addRun(7, { 1: 'passed', 2: 'failed' });
+    await addRun(8, { 1: 'passed', 2: 'failed' });
+    for (const id of [7, 8]) await computeRegressionSignals(db as never, id);
+    const flagged = await db
+      .select({ runId: schema.testRunsCases.testRunId })
+      .from(schema.testRunsCases)
+      .where(eq(schema.testRunsCases.isNewRegression, 1));
+    expect(flagged).toEqual([{ runId: 7 }]);
+  });
+
+  test('the migration keeps the commit of an identified fix alone', async () => {
+    const regressed = { fixVerification: 'regressed', fixLandedRunId: 2, fixCommit: 'abc' };
+    for (const id of [10, 11, 12, 13]) await addCluster(id, 1, regressed);
+    await db.insert(schema.handbackOutcomes).values({
+      projectId: 1,
+      kind: 'diagnosis',
+      subjectType: 'cluster',
+      subjectId: 11,
+      outcome: 'verified',
+      channel: 'run',
+      dedupeKey: 'verified-11',
+    });
+    const heal = { projectId: 1, repositoryUrl: 'https://github.com/acme/shop', branch: 'b' };
+    await db.insert(schema.healActions).values([
+      { projectId: 1, dedupeKey: 'h12', status: 'merged', payload: { ...heal, edits: [{ clusterId: 12 }] } },
+      { projectId: 1, dedupeKey: 'h13', status: 'opened', payload: { ...heal, edits: [{ clusterId: 13 }] } },
+    ]);
+    const file = readdirSync(migrationsFolder).find((name) => name.endsWith('_unidentified_fix_commits.sql'))!;
+    await client.unsafe(readFileSync(`${migrationsFolder}/${file}`, 'utf8'));
+    const rows = await db
+      .select({ id: schema.failureClusters.id, fixCommit: schema.failureClusters.fixCommit })
+      .from(schema.failureClusters)
+      .where(eq(schema.failureClusters.fixVerification, 'regressed'))
+      .orderBy(schema.failureClusters.id);
+    expect(rows).toEqual([
+      { id: 10, fixCommit: null },
+      { id: 11, fixCommit: 'abc' },
+      { id: 12, fixCommit: 'abc' },
+      { id: 13, fixCommit: null },
+    ]);
+  });
+});

@@ -21,6 +21,14 @@
  * (`cluster-occurrences`), is reopened the same way, and emits
  * `cluster.regressed` with no fix run; an ignored cluster stays ignored.
  *
+ * A pass is weak evidence for a flaky cluster (`cluster-flakiness.ts`), whose
+ * tests pass by accident: unless something identifies the fix (the diagnosed
+ * files, a reported fix attempt, an auto-heal pull request), its failure counts
+ * as stopped only after `FLAKY_FIX_RUNS` quiet runs in a row, and no commit is
+ * recorded with it. Likewise, a failure that comes back keeps the commit of its
+ * fix only when the fix was identified: a pass that did not last names no commit
+ * and writes to no author.
+ *
  * A quiet run counts as a fix only when it could have carried one: it started
  * after the run the cluster last failed in, its commit differs from the commit
  * the cluster last failed at, and it ran on the branch the cluster last failed
@@ -83,7 +91,7 @@ import type { FixAuthor, HealPrRef, NotificationEvent, NotificationPayload } fro
 import type { RunMetadata } from './run-json-types';
 import { eligibleExecutionInProject, isEligibleRun } from '#shared/run-eligibility';
 import { runStartedAfter, type RunPoint } from '#shared/cluster-state';
-import { classifyFailingRun, classifyQuietRun } from '#shared/fix-verification-rule';
+import { classifyFailingRun, classifyQuietRun, FLAKY_FIX_RUNS } from '#shared/fix-verification-rule';
 import { resolveRunBranch } from './run-branch';
 import { resolveDefaultBranch } from './scm/default-branch';
 import { getClusterKnownIssue } from './integrations/known-issue';
@@ -94,7 +102,9 @@ import {
   enqueueStillFailingPolicy,
 } from './integrations/policies';
 import { listOutcomes, recordOutcome } from './outcomes';
-import { regressFixAttempts, verifyFixAttempts } from './fix-attempts';
+import { landedFixAttempts, regressFixAttempts, verifyFixAttempts } from './fix-attempts';
+import { isFlakyCluster, quietRunsSince } from './cluster-flakiness';
+import { listFixAttempts } from '#shared/handlers/fix-attempts';
 import { recordIncidentalCatch } from './incidental-catch';
 import { transitionClusterStatus } from '#shared/handlers/failure-cluster-ops';
 import type { DbClient } from '../database';
@@ -352,6 +362,26 @@ async function findHealPr(
 }
 
 /**
+ * Whether something ties a cluster's recorded fix to a change: the diagnosis it
+ * verified, a reported fix attempt it verified, or a merged auto-heal pull
+ * request that edits the cluster's locators.
+ */
+async function fixWasIdentified(
+  db: DbClient,
+  cluster: { id: number; projectId: number; fixVerification: string | null },
+): Promise<boolean> {
+  if (cluster.fixVerification === 'diagnosis-verified') return true;
+  if ((await listFixAttempts(db, cluster.id)).some((attempt) => attempt.outcome === 'verified')) return true;
+  const merged = await db
+    .select({ payload: healActions.payload })
+    .from(healActions)
+    .where(and(eq(healActions.projectId, cluster.projectId), eq(healActions.status, 'merged')));
+  return merged.some((row) =>
+    (row.payload as HealActionPayload | null)?.edits.some((edit) => edit.clusterId === cluster.id),
+  );
+}
+
+/**
  * The author (name + email) of a commit, via the SCM provider when a token
  * resolves one. Best-effort: no repo, no commit, no provider, or a failed
  * lookup all yield undefined, and the notification then carries no author.
@@ -532,6 +562,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
         fixLandedRunId: failureClusters.fixLandedRunId,
         fixLandedAt: failureClusters.fixLandedAt,
         fixCommit: failureClusters.fixCommit,
+        fixVerification: failureClusters.fixVerification,
       })
       .from(failureClusters)
       .where(
@@ -562,10 +593,12 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
       });
       if (verdict === 'other-branch') continue;
       try {
+        const fixIdentified = await fixWasIdentified(db, { ...cluster, projectId: run.projectId });
+        const fixCommit = fixIdentified ? cluster.fixCommit : null;
         // Recorded once: a run verified at the same time may have recorded it.
         const marked = await db
           .update(failureClusters)
-          .set({ fixVerification: 'regressed', updatedAt: new Date() })
+          .set({ fixVerification: 'regressed', fixCommit, updatedAt: new Date() })
           .where(and(eq(failureClusters.id, cluster.id), ne(failureClusters.fixVerification, 'regressed')))
           .returning({ id: failureClusters.id });
         if (marked.length === 0) continue;
@@ -579,7 +612,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
 
         // The regression reaches the author of the fix that did not hold.
         if (notify) {
-          const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, cluster.fixCommit);
+          const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, fixCommit);
           const knownIssue = (await getClusterKnownIssue(db, cluster.id).catch(() => null)) ?? undefined;
           await emitClusterOutcome(db, 'cluster.regressed', {
             clusterId: cluster.id,
@@ -590,6 +623,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
             runId,
             ...runScope,
             fixLandedRunId: cluster.fixLandedRunId,
+            fixIdentified,
             reopened,
             fixAuthor,
             knownIssue: knownIssue ? { key: knownIssue.key, url: knownIssue.url } : undefined,
@@ -676,6 +710,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
             runId,
             ...runScope,
             fixLandedRunId: null,
+            fixIdentified: false,
             reopened,
             knownIssue: knownIssue ? { key: knownIssue.key, url: knownIssue.url } : undefined,
           });
@@ -882,6 +917,36 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
         }
       }
 
+      const landed = {
+        projectId: run.projectId,
+        clusterId: cluster.id,
+        runId,
+        commit: currentCommit,
+        branch: runBranch,
+        fromCommit,
+        repositoryUrl,
+      };
+      // A flaky cluster's tests pass by accident: nothing names a commit, and one pass is no fix.
+      const accidental =
+        verification === 'stopped-failing' &&
+        !healPr &&
+        (await isFlakyCluster(db, cluster.id)) &&
+        (await landedFixAttempts(db, landed)).length === 0;
+      if (
+        accidental &&
+        (await quietRunsSince(db, {
+          projectId: run.projectId,
+          testCaseIds: [...clusterCases.keys()],
+          branch: runBranch,
+          lastFailedAt: startTimeByRunId.get(cluster.lastSeenRunId) ?? null,
+          failedCommit: fromCommit,
+          limit: FLAKY_FIX_RUNS,
+        })) < FLAKY_FIX_RUNS
+      ) {
+        continue;
+      }
+      const fixCommit = accidental ? null : currentCommit;
+
       // Both ends are run start times, so the number means "how long the suite
       // was broken" rather than mixing a wall-clock row timestamp with a reported
       // run time — which goes negative the moment runs are backfilled or imported.
@@ -893,12 +958,12 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
       const timeToResolutionMs = brokeAt ? Math.max(0, landedAt.getTime() - brokeAt.getTime()) : null;
 
       // Recorded once: a run verified at the same time may have recorded a fix.
-      const landed = await db
+      const recorded = await db
         .update(failureClusters)
         .set({
           fixLandedRunId: runId,
           fixLandedAt: landedAt,
-          fixCommit: currentCommit,
+          fixCommit,
           timeToResolutionMs,
           fixVerification: verification,
           updatedAt: new Date(),
@@ -910,7 +975,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
           ),
         )
         .returning({ id: failureClusters.id });
-      if (landed.length === 0) continue;
+      if (recorded.length === 0) continue;
 
       // The diagnosis pointing at the change that fixed it is strong enough to
       // close the triage; "stopped failing" alone is not.
@@ -938,24 +1003,18 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
           changedFiles: (changes?.files ?? []).map((file) => file.filename),
         }).catch((e) => console.error('[fix-verification] patch check at the fix failed', e));
       }
-      await verifyFixAttempts(db, {
-        projectId: run.projectId,
-        clusterId: cluster.id,
-        runId,
-        commit: currentCommit,
-        branch: runBranch,
-        fromCommit,
-        repositoryUrl,
-      }).catch((e) => console.error('[outcomes] fix attempt verification failed', e));
+      await verifyFixAttempts(db, landed).catch((e) => console.error('[outcomes] fix attempt verification failed', e));
       // The fixing change names the cause: tests not about it caught it by accident.
-      await recordIncidentalCatch(db, {
-        projectId: run.projectId,
-        runId,
-        clusterId: cluster.id,
-        caseIds: [...clusterCases.keys()],
-        diagnosedFiles: verification === 'diagnosis-verified' ? files : [],
-        changedFiles: changes && !changes.filesTruncated ? changes.files.map((file) => file.filename) : null,
-      }).catch((e) => console.error('[fix-verification] incidental catch failed', e));
+      if (!accidental) {
+        await recordIncidentalCatch(db, {
+          projectId: run.projectId,
+          runId,
+          clusterId: cluster.id,
+          caseIds: [...clusterCases.keys()],
+          diagnosedFiles: verification === 'diagnosis-verified' ? files : [],
+          changedFiles: changes && !changes.filesTruncated ? changes.files.map((file) => file.filename) : null,
+        }).catch((e) => console.error('[fix-verification] incidental catch failed', e));
+      }
 
       fixed.push({
         clusterId: cluster.id,
@@ -969,7 +1028,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
 
       // The fix reaches the person whose commit landed it.
       if (notify) {
-        const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, currentCommit);
+        const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, fixCommit);
         const knownIssue = (await getClusterKnownIssue(db, cluster.id).catch(() => null)) ?? undefined;
         await emitClusterOutcome(db, 'cluster.fixed', {
           clusterId: cluster.id,
@@ -980,7 +1039,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
           runId,
           ...runScope,
           verification,
-          commit: currentCommit,
+          commit: fixCommit,
           timeToResolutionMs,
           testCount: clusterCases.size,
           resolved,

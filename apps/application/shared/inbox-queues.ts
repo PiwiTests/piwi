@@ -357,7 +357,7 @@ export function clusterClue(cluster: {
   fixVerification?: string | null;
 }): ClusterClue | null {
   if (cluster.fixVerification === 'regressed') {
-    return { text: 'A landed fix regressed — the failure is back', strength: 'strong' };
+    return { text: 'Stopped failing, then came back', strength: 'strong' };
   }
   const selector = cluster.selector?.trim() || null;
   switch (cluster.errorType) {

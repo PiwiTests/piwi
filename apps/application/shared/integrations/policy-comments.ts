@@ -42,7 +42,7 @@ export function buildFixComment(
     .build();
 }
 
-/** "Regressed in run #N — the fix did not hold." */
+/** "Regressed in run #N — the failure is back." */
 export function buildRegressionComment(
   locale: IssueLocale,
   facts: { runNumber: number; clusterUrl: string | null },

@@ -298,7 +298,14 @@ function clusterLine(input: SituationInput): SituationLine | null {
   const status = input.clusterStatus?.trim() || 'open';
   const assignee = input.assignee?.trim() ? `, assigned to ${input.assignee.trim()}` : '';
   line.push('text', `, ${status}${assignee}.`);
-  if (input.since.fixedBefore) line.push('text', ' A fix landed once and did not hold.');
+  if (input.since.fixedBefore) {
+    line.push(
+      'text',
+      input.since.fixedBefore.commit
+        ? ' A fix landed once and did not hold.'
+        : ' It stopped failing once, then came back.',
+    );
+  }
   if (input.owner) {
     line.push('text', ' ');
     pushOwner(line, input.owner);

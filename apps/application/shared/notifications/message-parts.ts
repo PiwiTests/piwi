@@ -250,7 +250,11 @@ export function eventHeadline(event: NotificationEvent, payload: NotificationPay
     }
     case 'cluster.regressed': {
       const p = payload as ClusterRegressedPayload;
-      return text(`Fix regressed · ${p.projectName}`, 'The fix did not hold', [clusterTitle(p)]);
+      return text(
+        `${clusterOutcome('cluster.regressed', p).headline} · ${p.projectName}`,
+        p.fixIdentified ? 'The fix did not hold' : 'The failure came back',
+        [clusterTitle(p)],
+      );
     }
     case 'environment.incident': {
       const p = payload as EnvironmentIncidentPayload;
@@ -798,7 +802,7 @@ export function eventSentences(event: NotificationEvent, payload: NotificationPa
       const p = payload as ClusterRegressedPayload;
       return [
         p.fixLandedRunId != null
-          ? `The fix landed in run #${p.fixLandedRunId}, and the error is back in run #${p.runId}.`
+          ? `${p.fixIdentified ? 'The fix landed' : 'Every affected test passed'} in run #${p.fixLandedRunId}, and the error is back in run #${p.runId}.`
           : `The error is back in run #${p.runId}.`,
       ];
     }

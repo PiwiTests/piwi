@@ -724,7 +724,10 @@ const GAP_TITLES: Record<string, Array<[pattern: RegExp, write: (...parts: strin
   'orphan-test': [
     [/^(.+) reaches only vanished surface$/, (test) => `${test} n’atteint plus que des surfaces disparues`],
   ],
-  'fix-did-not-hold': [[/^A fix for "(.*)" did not hold$/, (cause) => `Un correctif de ${quoted(cause)} n’a pas tenu`]],
+  'fix-did-not-hold': [
+    [/^A fix for "(.*)" did not hold$/, (cause) => `Un correctif de ${quoted(cause)} n’a pas tenu`],
+    [/^"(.*)" stopped failing, then came back$/, (cause) => `${quoted(cause)} avait cessé d’échouer, puis est revenu`],
+  ],
   'phantom-coverage': [
     [
       /^(.+) has not really run in (\d+) days$/,

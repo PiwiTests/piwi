@@ -171,10 +171,10 @@ test.describe.serial('Fix verification', () => {
     const cluster = (await clusters(request, projectId)).find((c) => c.fixVerification === 'regressed')!;
 
     await page.goto(`/failure-clusters/${cluster.id}`);
-    // The state line folds the fix verification into one sentence: the fix came
-    // back, and it did not hold. No standalone "Regressed" badge.
+    // The state line folds the fix verification into one sentence: the failure
+    // came back, and nothing had identified a fix. No standalone "Regressed" badge.
     const state = page.locator('[data-shot="cluster-state"]');
-    await expect(state).toContainText('the fix did not hold');
+    await expect(state).toContainText('no fix was identified');
     await expect(state).toContainText(/back since run #\d+/);
   });
 

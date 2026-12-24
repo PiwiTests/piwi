@@ -59,7 +59,11 @@ describe('renderEventSubject', () => {
     expect(renderEventSubject('cluster.fixed', { ...base, verification: 'stopped-failing' })).toBe(
       'Cluster stopped failing — my-project',
     );
-    expect(renderEventSubject('cluster.regressed', { ...base, fixLandedRunId: 7 })).toBe('Fix regressed — my-project');
+    const regressed = { ...base, fixLandedRunId: 7 };
+    expect(renderEventSubject('cluster.regressed', { ...regressed, fixIdentified: true })).toBe(
+      'Fix regressed — my-project',
+    );
+    expect(renderEventSubject('cluster.regressed', regressed)).toBe('Failing again — my-project');
   });
 
   test('clusterOutcome names the triage change a verdict made, when it made one', () => {
@@ -69,7 +73,7 @@ describe('renderEventSubject', () => {
     expect(clusterOutcome('cluster.fixed', { ...fixed, resolved: true }).triageNote).toBe(
       'Triage status set to resolved.',
     );
-    const regressed = { ...base, fixLandedRunId: 7 };
+    const regressed = { ...base, fixLandedRunId: 7, fixIdentified: true };
     expect(clusterOutcome('cluster.regressed', regressed)).toEqual({ headline: 'Fix regressed', triageNote: null });
     expect(clusterOutcome('cluster.regressed', { ...regressed, reopened: true }).triageNote).toBe(
       'Triage status set back to open.',

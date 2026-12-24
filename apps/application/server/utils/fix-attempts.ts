@@ -62,28 +62,36 @@ async function rangeCommits(
   }
 }
 
-/** Record `verified` on the attempts the fix that landed in `runId` carries. Returns how many. */
-export async function verifyFixAttempts(
+/** A cluster's quiet run, with what ties a reported attempt to it. */
+export interface LandedFixInput {
+  projectId: number;
+  clusterId: number;
+  runId: number;
+  commit: string | null;
+  branch: string | null;
+  fromCommit: string | null;
+  repositoryUrl: string | null;
+}
+
+/** The open attempts the quiet run carries, and how each is tied to it. */
+export async function landedFixAttempts(
   db: DbClient,
-  input: {
-    projectId: number;
-    clusterId: number;
-    runId: number;
-    commit: string | null;
-    branch: string | null;
-    fromCommit: string | null;
-    repositoryUrl: string | null;
-  },
-): Promise<number> {
+  input: LandedFixInput,
+): Promise<Array<{ attempt: FixAttempt; link: FixAttemptLink }>> {
   const open = (await listFixAttempts(db, input.clusterId)).filter((a) => a.outcome === 'applied');
-  if (open.length === 0) return 0;
+  if (open.length === 0) return [];
   const commits = await rangeCommits(db, input.projectId, input.repositoryUrl, input.fromCommit, input.commit);
-  const tied = tieFixAttempts(open, {
+  return tieFixAttempts(open, {
     clusterId: input.clusterId,
     commit: input.commit,
     branch: input.branch,
     commits,
   });
+}
+
+/** Record `verified` on the attempts the fix that landed in `runId` carries. Returns how many. */
+export async function verifyFixAttempts(db: DbClient, input: LandedFixInput): Promise<number> {
+  const tied = await landedFixAttempts(db, input);
   for (const { attempt, link } of tied) {
     await recordOutcome(db, {
       projectId: input.projectId,

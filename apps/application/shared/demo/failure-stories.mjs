@@ -4453,11 +4453,19 @@ export const SCM_REPOS = {
     commits: [
       {
         sha: 'b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6',
-        message: 'chore: bump typescript to 5.9.3',
-        author: 'Tom Becker',
+        message: 'fix: list 25 users per page again',
+        author: 'Sofia Garcia',
         date: '2025-04-24T09:00:00Z',
         branch: 'main',
-        files: [{ filename: 'package.json', status: 'modified', additions: 1, deletions: 1 }],
+        files: [
+          {
+            filename: USERS_ENDPOINTS_PATH,
+            status: 'modified',
+            additions: 1,
+            deletions: 1,
+            patch: landedFix('users-table-page-size'),
+          },
+        ],
       },
       {
         sha: 'c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f7',

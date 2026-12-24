@@ -34,7 +34,8 @@ Each queue has a live count and is shareable as `?queue=`:
 - **Needs ticket**: untracked default-branch clusters older than the binding's age (2 days by default; see
   [issue tracking](./issue-tracking)).
 - **Regressions**: regressed on the default branch, failing there still.
-- **Fix didn't hold**: a fix landed, then [regressed](./failure-clusters#did-the-fix-work).
+- **Fix didn't hold**: the failure stopped, then [came back](./failure-clusters#did-the-fix-work). The row says *Fix
+  didn't hold* when a fix was identified, *Came back* otherwise.
 - **Quarantine ready**: [quarantined](./flaky-tests#quarantine-with-a-way-out), and the tests stopped failing.
 - **Merge suggestions**: in a pending [merge suggestion](./ai-diagnosis#semantic-merging-optional).
 

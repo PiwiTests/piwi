@@ -77,6 +77,7 @@ async function insertRun(
     ...(opts.origin ? { origin: opts.origin } : {}),
     environment: 'staging',
     branch,
+    commit,
     metadata: {
       scm: { commit, remoteUrl: REMOTE, branch },
       ...(opts.origin ? { piwiOrigin: { kind: opts.origin } } : {}),
@@ -627,8 +628,123 @@ describe('verifyClusterFixes — Playwright projects', () => {
   });
 });
 
+describe('verifyClusterFixes — a passing run that proves no fix', () => {
+  // Each test follows a test case of its own, which no other cluster holds.
+  let testCaseId = 100;
+  beforeEach(async () => {
+    testCaseId++;
+    await db
+      .insert(schema.testCases)
+      .values({ id: testCaseId, projectId: 1, filePath: 'tests/stock.spec.ts', title: `stock ${testCaseId}` });
+  });
+
+  /** A run in which the test failed, then passed on a retry: one row, the result's, in the cluster. */
+  async function insertRetryPass(runId: number, clusterId: number) {
+    await db.insert(schema.testRunsCases).values({
+      testRunId: runId,
+      testCaseId,
+      status: 'passed',
+      retries: 1,
+      passedAfterFailure: true,
+      failureClusterId: clusterId,
+    });
+  }
+
+  async function passAt(commit: string) {
+    const runId = await insertRun('passed', commit);
+    await insertCase(runId, 'passed', null, testCaseId);
+    return { runId, fixed: await verifyClusterFixes(db, runId) };
+  }
+
+  test('a flaky test that passes once at an unrelated commit records no fix, and names nobody', async () => {
+    commitAuthor = { name: 'Bystander', email: 'bystander@example.com' };
+    const flaked = await insertRun('passed', 'f1a0001');
+    const clusterId = await insertCluster({ firstSeenRunId: flaked });
+    await insertRetryPass(flaked, clusterId);
+
+    const { fixed } = await passAt('f1a0002');
+    expect(fixed).toEqual([]);
+
+    const again = await insertRun('failed', 'f1a0003');
+    await insertCase(again, 'failed', clusterId, testCaseId);
+    await markSeen(clusterId, again);
+    await verifyClusterFixes(db, again);
+
+    expect(await cluster(clusterId)).toMatchObject({ fixLandedRunId: null, fixCommit: null, fixVerification: null });
+    expect(emitted).toEqual([]);
+  });
+
+  test('a flaky failure counts as stopped after 5 passing runs in a row, with no commit', async () => {
+    commitAuthor = { name: 'Bystander', email: 'bystander@example.com' };
+    const flaked = await insertRun('passed', 'f1b0001');
+    const clusterId = await insertCluster({ firstSeenRunId: flaked });
+    await insertRetryPass(flaked, clusterId);
+
+    // A run at the failing commit, one that left the test out and one on another branch count for nothing.
+    await passAt('f1b0001');
+    await verifyClusterFixes(db, await insertRun('passed', 'f1b00ff'));
+    const elsewhere = await insertRun('passed', 'f1b00fe', { branch: 'feature' });
+    await insertCase(elsewhere, 'passed', null, testCaseId);
+    for (let i = 2; i <= 5; i++) expect((await passAt(`f1b000${i}`)).fixed).toEqual([]);
+
+    const { runId, fixed } = await passAt('f1b0006');
+    expect(fixed.map((f) => f.clusterId)).toEqual([clusterId]);
+    expect(await cluster(clusterId)).toMatchObject({
+      fixLandedRunId: runId,
+      fixCommit: null,
+      fixVerification: 'stopped-failing',
+      status: 'open',
+    });
+    const event = emitted.find((e) => e.event === 'cluster.fixed')!;
+    expect(event.payload).toMatchObject({ commit: null });
+    expect(event.payload.fixAuthor).toBeUndefined();
+  });
+
+  test('a flaky failure whose diagnosed file changed is fixed at the first pass', async () => {
+    const flaked = await insertRun('passed', 'f1c0001');
+    const clusterId = await insertCluster({ firstSeenRunId: flaked });
+    await insertRetryPass(flaked, clusterId);
+    await insertDiagnosis(clusterId, 'src/stock.ts');
+    changedFiles = ['src/stock.ts'];
+
+    await passAt('f1c0002');
+    expect(await cluster(clusterId)).toMatchObject({ fixVerification: 'diagnosis-verified', fixCommit: 'f1c0002' });
+  });
+
+  test('a failure that comes back keeps the commit and the author of an identified fix only', async () => {
+    commitAuthor = { name: 'Ada', email: 'ada@example.com' };
+    const regress = async (diagnosed: boolean) => {
+      emitted.length = 0;
+      const prefix = diagnosed ? 'f1d' : 'f1e';
+      const failing = await insertRun('failed', `${prefix}0001`);
+      const clusterId = await insertCluster({ firstSeenRunId: failing });
+      await insertCase(failing, 'failed', clusterId, testCaseId);
+      if (diagnosed) await insertDiagnosis(clusterId, 'src/pay.ts');
+      changedFiles = diagnosed ? ['src/pay.ts'] : ['README.md'];
+      await passAt(`${prefix}0002`);
+      expect((await cluster(clusterId)).fixCommit).toBe(`${prefix}0002`);
+
+      const again = await insertRun('failed', `${prefix}0003`);
+      await insertCase(again, 'failed', clusterId, testCaseId);
+      await markSeen(clusterId, again);
+      await verifyClusterFixes(db, again);
+      const event = emitted.find((e) => e.event === 'cluster.regressed')!;
+      return { row: await cluster(clusterId), payload: event.payload };
+    };
+
+    const identified = await regress(true);
+    expect(identified.row).toMatchObject({ fixVerification: 'regressed', fixCommit: 'f1d0002' });
+    expect(identified.payload).toMatchObject({ fixIdentified: true, fixAuthor: { name: 'Ada' } });
+
+    const unidentified = await regress(false);
+    expect(unidentified.row).toMatchObject({ fixVerification: 'regressed', fixCommit: null });
+    expect(unidentified.payload).toMatchObject({ fixIdentified: false });
+    expect(unidentified.payload.fixAuthor).toBeUndefined();
+  });
+});
+
 describe('verifyClusterFixes — which quiet runs count', () => {
-  test('a pass at the failing commit is flake evidence; a pass at a new default-branch commit is the fix', async () => {
+  test('a pass at the failing commit is flake evidence, and the next one at a new commit is no fix', async () => {
     const failing = await insertRun('failed', 'c0ffee1');
     const clusterId = await insertCluster({ firstSeenRunId: failing });
     await insertCase(failing, 'failed', clusterId);
@@ -644,11 +760,10 @@ describe('verifyClusterFixes — which quiet runs count', () => {
 
     const next = await insertRun('passed', 'c0ffee2');
     await insertCase(next, 'passed', null);
-    const fixed = await verifyClusterFixes(db, next);
-    expect(fixed.map((f) => f.clusterId)).toEqual([clusterId]);
+    expect(await verifyClusterFixes(db, next)).toEqual([]);
     row = await cluster(clusterId);
-    expect(row.fixLandedRunId).toBe(next);
-    expect(row.fixCommit).toBe('c0ffee2');
+    expect(row.fixLandedRunId).toBeNull();
+    expect(row.fixCommit).toBeNull();
   });
 
   test('a pass on another branch records nothing; a pass on the cluster’s own branch records the fix', async () => {

@@ -347,6 +347,11 @@ describe('the cluster line', () => {
     expect(buildSituation(input).cluster!.text).toContain('open. A fix landed once and did not hold. Owner');
   });
 
+  test('a failure that stopped with no fix identified, then came back', () => {
+    const input = base({ since: since({ fixedBefore: { commit: null, commitShort: null, runId: 3, at: null } }) });
+    expect(buildSituation(input).cluster!.text).toContain('open. It stopped failing once, then came back. Owner');
+  });
+
   test('the owner ends it, as a part', () => {
     const line = buildSituation(base()).cluster!;
     expect(line.text).toMatch(/Owner @checkout-team\.$/);

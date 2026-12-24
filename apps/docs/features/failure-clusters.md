@@ -94,8 +94,8 @@ Top to bottom:
 ### The state line
 
 **One sentence with one verb**, beside a colored dot: *still failing*, *not seen for N runs*, *fixed and verified,
-still open*, *fixed, but the diagnosed patch still applies at the fix's commit*, *stopped failing*, *regressed, the fix
-did not hold*, *resolved*, *ignored*, *snoozed* or *all tests quarantined*. It reconciles the triage status with the
+still open*, *fixed, but the diagnosed patch still applies at the fix's commit*, *stopped failing*, *back after a fix that
+did not hold*, *back with no fix identified*, *resolved*, *ignored*, *snoozed* or *all tests quarantined*. It reconciles the triage status with the
 [verdict](#did-the-fix-work), offering **the one action** closing a gap unless **Next** does:
 *Mark resolved* (an open cluster stopped failing, or its ticket is Done and the failure stopped; a fix whose patch
 still applies keeps it in the **Next** menu), *Unsnooze*, or *Release* (all tests quarantined). **Triage** sets the
@@ -118,10 +118,16 @@ A chart of failures per day, week or month since first seen, marking the **fix l
 
 When a run executes every test of a cluster and all pass, Piwi records the fix (run, commit, time open) and a verdict:
 
-- **Stopped failing**: the tests pass again, which a flaky test can do by accident.
+- **Stopped failing**: the tests pass again, and nothing says which change did it.
 - **Diagnosis verified**: the commits since the last failing run touched a file the
   [suggested patch](./ai-diagnosis#validated-patches) named.
-- **Regressed**: a fix was recorded, and the cluster fails again.
+- **Regressed**: the cluster fails again. Piwi names a commit as the fix that did not hold only when something identified
+  it: a verified diagnosis, a [reported fix attempt](./fix-plans) or a merged [auto-heal PR](./auto-heal). Otherwise it
+  names the run the tests passed in.
+
+**A flaky cluster needs more than one pass.** When its tests passed on a retry, or at the commit they failed at, a
+passing run proves nothing: the failure counts as stopped after **5 passing runs in a row** on one branch, with no commit
+named, unless one of the signs above identifies the fix.
 
 <figure>
   <img src="/screenshots/ci-rerun-last-run.png" alt="A cluster's Verify section: its last re-run, dispatched to Jenkins, links the run that answered it, which passed">

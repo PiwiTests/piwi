@@ -89,7 +89,9 @@ export function notificationMessageBody(data: NotificationEventData): string {
       if (data.title || data.signature) lines.push(data.title || data.signature || '');
       break;
     case 'cluster.regressed':
-      lines.push(`${data.projectName ?? `Project #${data.projectId}`}: a fixed cluster is failing again`);
+      lines.push(
+        `${data.projectName ?? `Project #${data.projectId}`}: ${data.fixIdentified ? 'a fixed cluster' : 'a cluster that had stopped'} is failing again`,
+      );
       if (data.title || data.signature) lines.push(data.title || data.signature || '');
       break;
     case 'bug.looks_fixed':

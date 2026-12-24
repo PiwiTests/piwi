@@ -174,7 +174,9 @@ carries its `environmentName`, `environmentKey` and `environmentAliases`. A subs
   appeared in an earlier run, which sent no notification of it.
 - **`cluster.fixed`** and **`cluster.regressed`**: the cluster's `signature`, `title` and the `runId` that decided the
   verdict; for a fix, the `commit` and `timeToResolutionMs`. With an [SCM credential](/guide/source-control), a `fixAuthor`
-  object (`{ name, email }`) names the author of the fixing commit (for a regression, of the fix that did not hold).
+  object (`{ name, email }`) names the author of the fixing commit (for a regression, of the fix that did not hold). A
+  regression's `fixIdentified` says whether [something identified a fix](/features/failure-clusters#did-the-fix-work):
+  when false, the failure only stopped for a while, and no author is named.
   A fix landed by an [auto-heal PR](/features/auto-heal#after-the-pr-opens) carries `healPr` (`{ number, url, actionId }`).
 - **`diagnosis.completed`**: the cluster, and the diagnosis's `summary`, `rootCause`, `category` and `confidence`. A
   diagnosis of one failure in the cluster adds its `executionId`, and the notification opens that failure.
