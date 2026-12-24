@@ -4,13 +4,15 @@ import { defineConfig } from 'tsup';
  * The reporter publishes standalone to npm, so it must ship a self-contained
  * `dist/` with no monorepo paths in its `.js`/`.d.ts`. tsup bundles the shared
  * `@piwitests/core` source straight into the output (JS via esbuild, types via
- * the dts step), leaving only real/peer deps external. The two entry points stay
- * at `dist/` root so `package.json` main/types/exports don't move.
+ * the dts step), leaving only real/peer deps external. The public entry and
+ * the modules `wrapConfig` names in a config stay at the `dist/` root, next to each other.
  */
 export default defineConfig({
   entry: [
     'src/index.ts',
     'src/global-setup-module.ts',
+    'src/global-setup-end-module.ts',
+    'src/global-teardown-module.ts',
     // `piwi` CLI (package.json `bin`) — its own entry so the reporter's main
     // bundle stays free of CLI-only code.
     'src/cli/index.ts',

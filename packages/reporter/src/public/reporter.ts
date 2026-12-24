@@ -131,6 +131,7 @@ import { toWireTestCase } from '../internal/submit/serializer.js';
 import { isProbeMode } from '../internal/probe/mode.js';
 import { probeRunMetadata } from '../internal/probe/plan.js';
 import { flakeRunMetadata, isFlakeMode, loadFlakePlan } from '../internal/flake/mode.js';
+import { collectRunPhases, noteRunError } from '../internal/support/run-phases.js';
 import { errorMessage } from '../internal/support/errors.js';
 import {
   mergeAnnotations,
@@ -1386,17 +1387,20 @@ export class PiwiDashboardReporter {
    * Playwright project and the run's shard.
    */
   onError(error: TestError, workerInfo?: ErrorWorker): void {
+    if (!workerInfo) noteRunError(error);
     if (this.listMode || !this.enabled || this.runErrors.length >= MAX_RUN_ERRORS) return;
     const kept = runErrorOf(error, this.testPathBase, workerInfo, this.shardInfo?.current ?? null);
     if (kept) this.runErrors.push(kept);
   }
 
   /**
-   * The steps outside any test, for the run's timeline. Playwright 1.59 and later, the oldest the reporter supports,
-   * give every hook step to a test, `beforeAll` and `afterAll` hooks and worker fixture setup included, so it stays
-   * empty.
+   * The hook steps outside any test, for the run's timeline. Playwright 1.59 and later, the oldest the reporter
+   * supports, give every hook step to a test, `beforeAll` and `afterAll` hooks and worker fixture setup included, so
+   * it stays empty.
    */
   private setupSteps: SetupStep[] = [];
+  /** When the last test ended, on the clock of the run's phases; null while none has. */
+  private lastTestEndedAt: number | null = null;
 
   /** Step categories streamed live while the run executes. */
   private static readonly LIVE_STEP_CATEGORIES = new Set(['hook', 'fixture', 'pw:api', 'expect', 'test.step']);
@@ -1553,6 +1557,7 @@ export class PiwiDashboardReporter {
     // The worker noted the end of the test's last stop before the test ended: it goes before the test's end.
     this.stopNotes?.read();
     this.runningTests.delete(test.id);
+    this.lastTestEndedAt = Date.now();
     this.hubLink?.testEnded(test, result);
     const counted = this.terminalProgress ? countedOutcome(test, result) : null;
     if (counted) this.terminalProgress?.testEnded(test.id, counted === 'failed');
@@ -1966,6 +1971,7 @@ export class PiwiDashboardReporter {
    * ID and `externalId.onDuplicate` is `'fail'`.
    */
   async onEnd(result: FullResult): Promise<{ status?: FullResult['status'] } | void> {
+    const phases = this.runPhases(result, Date.now());
     this.removeTestRetries();
     this.terminalProgress?.end();
     this.terminalProgress = null;
@@ -1980,13 +1986,33 @@ export class PiwiDashboardReporter {
     // The dashboard records the status the run exits with, so its gate and pull-request feedback agree with CI. A
     // run that already failed, timed out or was interrupted keeps its own status.
     const overridden = failsOnDuplicates && result?.status === 'passed';
-    await this.finishRun(overridden ? { ...result, status: 'failed' } : result);
+    await this.finishRun(overridden ? { ...result, status: 'failed' } : result, phases);
     if (failsOnDuplicates) {
       this.logger.error(
         `Failing the run: ${duplicates} external ID${duplicates === 1 ? ' is' : 's are'} declared by more than one test.`,
       );
       return { status: 'failed' };
     }
+  }
+
+  /**
+   * The phases of the run and the steps named in them, Piwi's `onEnd` called at `reachedAt`. A `merge-reports` run
+   * replays a run of other processes, which measured theirs.
+   */
+  private runPhases(result: FullResult | undefined, reachedAt: number): SetupStep[] {
+    if (!this.enabled || this.listMode || this.mergingReports || !(result?.startTime instanceof Date)) return [];
+    const startedAt = result.startTime.getTime();
+    return collectRunPhases({
+      startedAt,
+      // In whole milliseconds, as `Date.now()` counts them: a step that begins right there is after the end.
+      endedAt: Math.floor(startedAt + (result.duration ?? 0)),
+      reachedAt,
+      tests:
+        this.startTime !== null && this.lastTestEndedAt !== null
+          ? { startedAt: Date.parse(this.startTime), endedAt: this.lastTestEndedAt, failed: this.failedTestCount > 0 }
+          : null,
+      shardIndex: this.shardInfo?.current ?? null,
+    });
   }
 
   /**
@@ -2037,7 +2063,7 @@ export class PiwiDashboardReporter {
     }
   }
 
-  private async finishRun(result: FullResult): Promise<void> {
+  private async finishRun(result: FullResult, phases: SetupStep[]): Promise<void> {
     if (this.listMode || !this.enabled) return;
     // `onBegin` never ran: the run stopped before its tests (a global setup threw, a spec did not load).
     if (this.startTime === null) {
@@ -2095,7 +2121,7 @@ export class PiwiDashboardReporter {
           metadata: this.metadata,
           instanceId: this.instanceId,
           shardInfo: this.shardInfo,
-          setupSteps: this.setupSteps,
+          setupSteps: [...this.setupSteps, ...phases],
           isFullRun: this.isFullRun,
           filterDetails: this.filterDetails,
           resourceReport: this.resourceReport,

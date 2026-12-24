@@ -15,6 +15,7 @@ import type {
   BrowserConfig,
   FilterDetails,
   LocatorPageUse,
+  RunPhaseName,
   SelectionStamp,
   SuiteConfigEntry,
   TestAnnotation,
@@ -34,6 +35,7 @@ export type {
   BrowserConfig,
   FilterDetails,
   LocatorPageUse,
+  RunPhaseName,
   SelectionStamp,
   SuiteConfigEntry,
   TestAnnotation,
@@ -309,14 +311,20 @@ export type StreamEvent =
   | TestStoppedStreamEvent
   | TestResumedStreamEvent;
 
-// ── Suite-level setup steps (beforeAll/afterAll timeline) ─────────────────────
+// ── Steps outside any test (the run's phases, named steps, suite-level hooks) ──
 
 export interface SetupStep {
   title: string;
+  /** `phase` for a phase of the run, `step` for a step `piwiStep` names, else the Playwright step's category. */
   category: string;
   startedAt: number;
   duration: number;
   status: string;
   location?: string | null;
+  /** The worker it ran in; null for what ran in Playwright's own process. */
   workerIndex?: number | null;
+  /** The phase itself, or the one a named step ran in. */
+  phase?: RunPhaseName;
+  /** The shard whose Playwright process ran it; null for a run without shards. */
+  shardIndex?: number | null;
 }

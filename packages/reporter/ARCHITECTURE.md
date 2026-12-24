@@ -19,11 +19,13 @@ capture modules the dashboard's own tests import (see [Build output](#build-outp
 | `wrapConfig`                                                         | `public/config-wrapper.ts`                                           | injects the reporter and the global setup into a Playwright config                                                                      |
 | `createGlobalSetup`                                                  | `public/global-setup.ts`                                             | registers the run before the user's own `globalSetup`, after checking the `baseURL` of each top-level project when `checkBaseUrl` is on |
 | `resolveSelection`                                                   | `public/selection.ts`                                                | resolves `PIWI_SELECTION` from an ESM config, returns a grep and stamps the run                                                         |
+| `piwiStep`                                                           | `public/step.ts`                                                     | names a step of the run outside its tests, timed around a function or measured elsewhere                                                |
 | `piwiFixtures`, `extendPiwiFixtures`                                 | `internal/capture/capture-fixtures.ts`, re-exported by `index.ts`    | the capture fixtures (imported from `@piwitests/reporter`)                                                                              |
 | `piwiAiFixtures`, `extendPiwiAi`                                     | `internal/ai/ai-fixtures.ts`, re-exported by `index.ts`              | the AI-step fixtures (`page.piwiLocator`, `page.piwiRun`), replayed from committed artifacts                                            |
 | `PiwiDashboardOptions`, `PlaywrightTestConfig`                       | `public/options.ts`                                                  | the options type (types)                                                                                                                |
 | `PiwiFixtures`, `PiwiWorkerFixtures`, `PiwiAi`, `AiMode`, `AiOnMiss` | `internal/capture/capture-fixtures.ts`, `internal/ai/ai-fixtures.ts` | the fixtures' types                                                                                                                     |
 | `ResolveSelectionResult`, `ResolveSelectionOptions`                  | `public/selection.ts`                                                | `resolveSelection`'s types                                                                                                              |
+| `MeasuredStep`                                                       | `public/step.ts`                                                     | `piwiStep`'s type for a duration measured elsewhere                                                                                     |
 | `PiwiConfig`, `PiwiCodegenConfig`                                    | `public/piwi-config.ts`                                              | the `'@piwi'` section of a Playwright config, which the editor service reads                                                            |
 
 Two **external contracts** beyond the npm API:
@@ -1153,9 +1155,11 @@ answer comes (unreachable).
 src/
   index.ts                 public entry (.)            — re-exports the whole public API (incl. fixtures)
   global-setup-module.ts   default createGlobalSetup() — resolved by path at runtime (config-wrapper.ts)
+  global-setup-end-module.ts, global-teardown-module.ts
+                           mark the end of the config's own global setup and teardown — resolved the same way
   types.ts                 barrel re-exporting types/wire + types/collected
 
-  public/      reporter, config-wrapper, global-setup, selection, options,
+  public/      reporter, config-wrapper, global-setup, selection, step, options,
                piwi-config (the '@piwi' config section)            ← the supported API
   cli/         the `piwi` command line (package.json `bin`, its own tsup entry):
                index (the command switch), one file per command (init, skills, gate,
@@ -1257,7 +1261,8 @@ src/
                 `playwright test` and package managers),
                 base-url-check (the `checkBaseUrl` check of the global setup and `preprocess`),
                 file-filter-projects (the projects the file filters leave with no test file),
-                reporter-entry (whether a config's reporter entry is Piwi's)
+                reporter-entry (whether a config's reporter entry is Piwi's),
+                run-phases (the global setup's and teardown's times and `piwiStep`'s steps)
   types/
     wire.ts        EXTERNAL server contract
     collected.ts   INTERNAL in-process model
@@ -1350,8 +1355,8 @@ stays in `internal/capture/locator-healing.ts`.
 `@piwitests/picker-dom` into `dist/` as CommonJS with `.d.ts`, leaving `form-data` and `@playwright/test`
 external.
 
-- The package entries (`index`, `global-setup-module`) stay at `dist/` root so `package.json`
-  `main`/`types`/`exports` don't move.
+- The public entry (`index`) and the modules `wrapConfig` names in a config (`global-setup-module`,
+  `global-setup-end-module`, `global-teardown-module`) stay at the `dist/` root, next to each other.
 - The CLI is its own entry (`dist/cli/index.js`, the `piwi` bin), so the main bundle carries no CLI code.
 - `capture-fixtures` is emitted as its own entry, at `dist/internal/capture/capture-fixtures.js`, because the public
   entry's types re-export `piwiFixtures` and `extendPiwiFixtures` from it.

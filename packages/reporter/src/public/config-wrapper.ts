@@ -6,6 +6,7 @@ import { applyRunOverrides } from '../internal/config/command-connection.js';
 import { isProbeMode } from '../internal/probe/mode.js';
 import { isFlakeMode, labModeConflict } from '../internal/flake/mode.js';
 import { PIWI_REPORTER_MODULE, isPiwiReporterModule } from '../internal/support/reporter-entry.js';
+import { setSetupClosed } from '../internal/support/run-phases.js';
 import { giveTestTheFixtures } from '../internal/capture/live-fixtures.js';
 import type { PiwiDashboardOptions } from './options.js';
 
@@ -80,17 +81,24 @@ function injectReporter(
   return [[reporter] as [string], piwiEntry];
 }
 
-function resolveSetupModule(): string {
+/** The file of a module of Piwi's that Playwright loads by path. */
+function resolveOwnModule(name: string): string {
   // In the bundled package this file's code runs from `dist/index.js`, so the
-  // global-setup module sits next to it at `dist/global-setup-module.js`. When
-  // running from source (dev/tests) it lives one level up as `.ts`. Locate it by
-  // probing rather than `require.resolve` so the path survives bundling.
+  // module sits next to it at `dist/<name>.js`. When running from source
+  // (dev/tests) it lives one level up as `.ts`. Locate it by probing rather
+  // than `require.resolve` so the path survives bundling.
   const candidates = [
-    path.join(__dirname, 'global-setup-module.js'),
-    path.join(__dirname, '..', 'global-setup-module.js'),
-    path.join(__dirname, '..', 'global-setup-module.ts'),
+    path.join(__dirname, `${name}.js`),
+    path.join(__dirname, '..', `${name}.js`),
+    path.join(__dirname, '..', `${name}.ts`),
   ];
   return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0]!;
+}
+
+/** The modules a config's `globalSetup` or `globalTeardown` names, but Piwi's own of a config wrapped already. */
+function userModules(modules: string | string[] | undefined, own: string[]): string[] {
+  if (!modules) return [];
+  return (Array.isArray(modules) ? modules : [modules]).filter((module) => !own.includes(module));
 }
 
 /**
@@ -107,6 +115,10 @@ function resolveSetupModule(): string {
  * the top-level projects first (and of their dependency and teardown projects
  * where no Piwi reporter checks those) and registers the run only once they
  * answered.
+ *
+ * A config with a global setup or a global teardown gets one more module of
+ * Piwi's after each, which only note when it ended: the run page then shows how
+ * long the setup and the teardown took.
  *
  * Playwright options required in `globalSetup` are forwarded via `PIWI_*`
  * environment variables (see `applyOptionsToEnv` in `internal/config/env.ts`
@@ -136,13 +148,15 @@ export function wrapConfig<T extends PlaywrightTestConfig>(config: T, piwiOption
 
   // Piwi's module runs first so the run is registered before the user's own
   // globalSetup, showing as "initializing" on the dashboard while that setup runs.
-  // It is chained once, also in a config wrapped twice.
-  const setupModule = resolveSetupModule();
-  const globalSetupModules: string[] = [setupModule];
-  if (config.globalSetup) {
-    const orig = Array.isArray(config.globalSetup) ? config.globalSetup : [config.globalSetup];
-    globalSetupModules.push(...orig.filter((module) => module !== setupModule));
-  }
+  // Each of Piwi's modules is chained once, also in a config wrapped twice.
+  const setupModule = resolveOwnModule('global-setup-module');
+  const setupEndModule = resolveOwnModule('global-setup-end-module');
+  const userSetups = userModules(config.globalSetup, [setupModule, setupEndModule]);
+  const globalSetup = userSetups.length > 0 ? [setupModule, ...userSetups, setupEndModule] : setupModule;
+  setSetupClosed(userSetups.length > 0);
+
+  const teardownModule = resolveOwnModule('global-teardown-module');
+  const userTeardowns = userModules(config.globalTeardown, [teardownModule]);
 
   // Forward Piwi's CI-gate options into Playwright's own config so the run
   // exits non-zero locally, with no server round-trip (Playwright 1.52+).
@@ -171,7 +185,8 @@ export function wrapConfig<T extends PlaywrightTestConfig>(config: T, piwiOption
     ...config,
     ...forwarded,
     reporter: injectReporter(config.reporter, piwiOptions),
-    globalSetup: globalSetupModules.length === 1 ? globalSetupModules[0] : globalSetupModules,
+    globalSetup,
+    ...(userTeardowns.length > 0 ? { globalTeardown: [...userTeardowns, teardownModule] } : {}),
     ...(use === config.use ? {} : { use }),
   } as T;
 }
