@@ -1,6 +1,6 @@
 /**
  * Values from the wire as the database can store them, on PostgreSQL as on SQLite: PostgreSQL's text and jsonb
- * refuse a NUL character, its `integer` holds 32 bits, and a btree index entry holds at most 2,704 bytes. A run
+ * refuse a NUL character, its jsonb half of a surrogate pair, its `integer` holds 32 bits, and a btree index entry holds at most 2,704 bytes. A run
  * case passes through `storableRunCase` before anything of it is stored, so one such value never fails the batch it
  * came in. A test's file, describe path and title are stored as they came while together they fit one index entry,
  * and shortened only past it (`storedTestIdentity`); a lookup by the names a client sends finds the test through
@@ -29,19 +29,23 @@ export function int64(value: unknown): number | null {
   return Math.min(Math.max(Math.round(value), Number.MIN_SAFE_INTEGER), Number.MAX_SAFE_INTEGER);
 }
 
+/** Characters PostgreSQL's jsonb refuses: a NUL, and half of a surrogate pair, as a text cut inside an emoji ends with. */
+const isStorable = (text: string) => !text.includes('\0') && text.isWellFormed();
+
 /**
- * `value` without the NUL characters of its strings and of its keys, at any depth. A value that holds none comes back
- * as it is.
+ * `value` with its strings and its keys as the database stores them, at any depth: without their NUL characters, and
+ * with half of a surrogate pair as U+FFFD, which a text column writes for it. A value that holds none comes back as it
+ * is.
  */
-export function withoutNul<T>(value: T): T {
-  if (typeof value === 'string') return (value.includes('\0') ? value.replaceAll('\0', '') : value) as T;
+export function storableText<T>(value: T): T {
+  if (typeof value === 'string') return (isStorable(value) ? value : value.replaceAll('\0', '').toWellFormed()) as T;
   if (Array.isArray(value)) {
-    const kept = value.map(withoutNul);
+    const kept = value.map(storableText);
     return (kept.some((item, index) => item !== value[index]) ? kept : value) as T;
   }
   if (value && typeof value === 'object') {
     const entries = Object.entries(value);
-    const kept = entries.map(([key, item]) => [withoutNul(key), withoutNul(item)] as const);
+    const kept = entries.map(([key, item]) => [storableText(key), storableText(item)] as const);
     const changed = kept.some(([key, item], index) => key !== entries[index]![0] || item !== entries[index]![1]);
     return (changed ? Object.fromEntries(kept) : value) as T;
   }
@@ -95,7 +99,7 @@ const IDENTITY_HASH_CHARS = 16;
  */
 export async function storedIdentity(value: string): Promise<string> {
   if (typeof value !== 'string') return value;
-  const text = withoutNul(value);
+  const text = storableText(value);
   if (headWithin(text, MAX_IDENTITY_BYTES) === null) return text;
   const head = headWithin(text, MAX_IDENTITY_BYTES - 3 - IDENTITY_HASH_CHARS)!;
   return `${head}…${(await sha256Hex(text)).slice(0, IDENTITY_HASH_CHARS)}`;
@@ -116,9 +120,9 @@ interface TestIdentity {
 export async function storedTestIdentity(
   test: TestIdentity,
 ): Promise<{ filePath: string; suitePath: string[] | null; title: string }> {
-  const filePath = withoutNul(test.filePath);
-  const title = withoutNul(test.title);
-  const suitePath = test.suitePath?.length ? withoutNul(test.suitePath) : (test.suitePath ?? null);
+  const filePath = storableText(test.filePath);
+  const title = storableText(test.title);
+  const suitePath = test.suitePath?.length ? storableText(test.suitePath) : (test.suitePath ?? null);
   const joined = joinSuitePath(suitePath);
   if (utf8Bytes(filePath) + utf8Bytes(joined) + utf8Bytes(title) <= MAX_TEST_IDENTITY_BYTES) {
     return { filePath, suitePath, title };
@@ -136,7 +140,7 @@ export async function storedTestIdentity(
  * name whole, and shortened (`storedIdentity`) when it is longer than `MAX_IDENTITY_BYTES`.
  */
 export async function storedIdentityForms(value: string): Promise<string[]> {
-  const whole = withoutNul(value);
+  const whole = storableText(value);
   const shortened = await storedIdentity(whole);
   return shortened === whole ? [whole] : [whole, shortened];
 }
@@ -172,7 +176,7 @@ interface CaseIdentity extends TestIdentity {
  * `storedTestIdentity` keeps them, and its Playwright project's name as `storedIdentity` does.
  */
 export async function storableRunCase<T extends CaseIdentity>(input: T): Promise<T> {
-  const c = withoutNul(input);
+  const c = storableText(input);
   const projectName = resolveBrowserName(c.browser);
   const storedProject = projectName === null ? null : await storedIdentity(projectName);
   return {
@@ -192,5 +196,5 @@ export async function storableRunCase<T extends CaseIdentity>(input: T): Promise
  * `MAX_RUN_ERRORS`, their texts hidden and cut), with no NUL character; null for none.
  */
 export function storableRunErrors(value: unknown): WireRunError[] | null {
-  return withoutNul(sanitizeRunErrors(value));
+  return storableText(sanitizeRunErrors(value));
 }
