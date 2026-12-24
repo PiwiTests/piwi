@@ -144,8 +144,9 @@ Manage it from the **Quarantine** view of the project's **Failures** tab, or ove
 
 A run's tests carry badges:
 
-- **New regression** (red): failing here, passing in the [baseline](/guide/concepts#baseline-last-green-run), the same
-  Playwright project in the last complete passing run
+- **New regression** (red): the first run it fails in since the
+  [baseline](/guide/concepts#baseline-last-green-run), the same Playwright project in the last complete passing run. A
+  later run that fails it again carries no badge: the [execution page](/guide/first-failure) says *Failing since run #4*
 - **Newly flaky** (fuchsia): flaky here, passed with no failed attempt in the baseline
 - **Passed on retry** (fuchsia): failed at least once in this run, then passed
 

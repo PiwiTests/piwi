@@ -85,9 +85,10 @@ environments.
 
 ### New regression, newly flaky
 
-**What a test did differently from the [baseline](#baseline-last-green-run)**: a **new regression** fails here and
-passed there; a **newly flaky** test passed here only on a retry and passed at its first attempt there. Both name a
-change between two runs, not its cause: a newly flaky test can be your change or an old flake. How to tell:
+**What a test did differently from the [baseline](#baseline-last-green-run)**: a **new regression** fails here for
+the first time since it passed there; a **newly flaky** test passed here only on a retry and passed at its first attempt
+there. Both name a change between two runs, not its cause: a newly flaky test can be your change or an old flake. How to
+tell:
 [What newly flaky says about your change](/features/run-changes#what-newly-flaky-says-about-your-change).
 
 ### Environment
