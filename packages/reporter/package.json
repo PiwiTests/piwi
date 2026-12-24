@@ -66,10 +66,10 @@
     "node": ">=22"
   },
   "peerDependencies": {
-    "@playwright/test": ">=1.59.0 <2"
+    "@playwright/test": "^1.66.1"
   },
   "dependencies": {
-    "form-data": "^4.0.0"
+    "form-data": "^4.0.7"
   },
   "devDependencies": {
     "@piwitests/core": "*",
