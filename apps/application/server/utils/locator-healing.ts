@@ -77,7 +77,7 @@ export function parseFailingSourceLine(
   const rowRe = /^([>*\s])\s*(\d+)\s*\|\s?(.*)$/;
   const locLine = location ? Number(splitFileLine(location)[1]) : NaN;
   let fallback: { line: number; text: string } | null = null;
-  for (const raw of testSource.split('\n')) {
+  for (const raw of testSource.split(/\r?\n/)) {
     const m = rowRe.exec(raw);
     if (!m) continue;
     const line = Number(m[2]);

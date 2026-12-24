@@ -223,6 +223,8 @@ describe('gitApplyCommand', () => {
   });
 
   test('passes --unidiff-zero when a hunk has no context line', () => {
+    const crlf = SAMPLE.replace(/;\n/g, ';\r\n');
+    expect(gitApplyCommand(crlf)).toBe(gitApplyCommand(SAMPLE).replace('git apply', 'git apply --ignore-whitespace'));
     const contextFree = '--- a/tests/a.spec.ts\n+++ b/tests/a.spec.ts\n@@ -4,1 +4,1 @@\n-old();\n+next();\n';
     expect(gitApplyCommand(contextFree)).toMatch(/^git apply --unidiff-zero <<'EOF'\n--- a\/tests\/a\.spec\.ts\n/);
     const twoHunks = `${SAMPLE}@@ -9,1 +9,1 @@\n-x();\n+y();\n`;
@@ -322,7 +324,7 @@ describe('patchExcerpt', () => {
     expect(excerpt.hiddenLines).toBe(0);
   });
 
-  test('cuts the whole-file locator edit of cluster 2 to the changed line and its neighbors', () => {
+  test('cuts the locator edit of cluster 2 to the changed line and its neighbors', () => {
     const spec = 'tests/checkout/checkout.spec.ts';
     const lines = SOURCE_FILES[spec] as string[];
     const edit = buildHealEdit({
@@ -332,11 +334,11 @@ describe('patchExcerpt', () => {
       recommendedLocator: "getByTestId('email-field').getByRole('textbox')",
       testSource: renderSnippet(lines, { declLine: 22, failingLine: 23, context: 30 }),
     })!;
-    expect(edit.unifiedDiff).toContain(`@@ -1,${lines.length} +1,${lines.length} @@`);
+    expect(edit.unifiedDiff).toContain('@@ -20,7 +20,7 @@');
     const excerpt = patchExcerpt(edit.unifiedDiff!)!;
     expect(excerpt.diff.split('\n')[0]).toBe('@@ -22,3 +22,3 @@');
     expect(body(excerpt.diff)).toEqual([` ${lines[21]}`, `-${edit.oldLine}`, `+${edit.newLine}`, ` ${lines[23]}`]);
-    expect(excerpt).toMatchObject({ hiddenLines: lines.length - 3, hiddenChanges: 0 });
+    expect(excerpt).toMatchObject({ hiddenLines: 4, hiddenChanges: 0 });
   });
 
   test('keeps a deletion-only run with its context', () => {

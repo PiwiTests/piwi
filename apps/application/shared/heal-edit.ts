@@ -20,16 +20,24 @@ import { parseCallsiteLocation } from '#shared/callsite-location';
 import { parseSourceSnippet } from '#shared/source-snippet';
 import type { LocatorEdit } from '#shared/locator-healing.types';
 
-/** A parsed row of a captured `testSource` snippet: its 1-based line and code. */
+/** The unchanged lines kept on each side of the changed one, as `git diff` keeps. */
+const PATCH_CONTEXT_LINES = 3;
+
+/** What a patch writes after the last line of a file that does not end with a line break. */
+const NO_FINAL_LINE_BREAK = '\\ No newline at end of file';
+
+/** A parsed row of a captured `testSource` snippet: its 1-based line, its code and whether it ends with CRLF. */
 interface SourceRow {
   line: number;
   text: string;
+  crlf: boolean;
 }
 
 /** The snippet's numbered rows; the caret underline row (`   |   ^`) has no line number, so it is dropped. */
 function parseSourceRows(testSource: string): SourceRow[] {
-  return parseSourceSnippet(testSource).flatMap((row) =>
-    row.line === null ? [] : [{ line: row.line, text: row.code }],
+  const raw = testSource.split('\n');
+  return parseSourceSnippet(testSource).flatMap((row, i) =>
+    row.line === null ? [] : [{ line: row.line, text: row.code, crlf: raw[i]!.endsWith('\r') }],
   );
 }
 
@@ -44,11 +52,15 @@ export function buildUnifiedLineDiff(filePath: string, line: number, oldLine: st
 }
 
 /**
- * A context-bearing unified diff built from the captured `testSource` rows: the
- * maximal run of consecutively-numbered rows around `targetLine`, with that line
- * changed and its neighbors kept as context. Applies with a plain `git apply`.
- * Returns null when the target row isn't in the snippet, or the run has no
- * neighbor (a lone line — the caller falls back to the context-free form).
+ * A context-bearing unified diff built from the captured `testSource` rows:
+ * `targetLine` changed, with up to {@link PATCH_CONTEXT_LINES} consecutive rows
+ * kept on each side. Applies with a plain `git apply`. Returns null when the
+ * target row isn't in the snippet, or the run has no neighbor (a lone line —
+ * the caller falls back to the context-free form).
+ *
+ * The snippet's last row may be the file's end: an empty row past the final line
+ * break, or a line that no line break ends. It is context only when it comes
+ * right after the changed line, written there as the end of the file.
  */
 function buildContextPatch(filePath: string, rows: SourceRow[], targetLine: number, newText: string): string | null {
   const ti = rows.findIndex((r) => r.line === targetLine);
@@ -56,14 +68,23 @@ function buildContextPatch(filePath: string, rows: SourceRow[], targetLine: numb
   // Grow a window of strictly consecutive line numbers around the target.
   let lo = ti;
   let hi = ti;
-  while (lo > 0 && rows[lo - 1]!.line === rows[lo]!.line - 1) lo--;
-  while (hi < rows.length - 1 && rows[hi + 1]!.line === rows[hi]!.line + 1) hi++;
+  while (lo > 0 && ti - lo < PATCH_CONTEXT_LINES && rows[lo - 1]!.line === rows[lo]!.line - 1) lo--;
+  while (hi < rows.length - 1 && hi - ti < PATCH_CONTEXT_LINES && rows[hi + 1]!.line === rows[hi]!.line + 1) hi++;
+
+  const last = rows.length - 1;
+  if (hi === last && (hi > ti + 1 || (hi > ti && rows[hi]!.text === ''))) hi--;
   if (hi === lo) return null; // no neighbor to use as context
 
   const window = rows.slice(lo, hi + 1);
   const start = window[0]!.line;
   const count = window.length; // a one-line replacement leaves the count unchanged
-  const body = window.map((r) => (r.line === targetLine ? `-${r.text}\n+${newText}` : ` ${r.text}`));
+  const body = window.flatMap((r, i) => {
+    const eol = r.crlf ? '\r' : '';
+    const end = lo + i === last ? [NO_FINAL_LINE_BREAK] : [];
+    return r.line === targetLine
+      ? [`-${r.text}${eol}`, ...end, `+${newText}${eol}`, ...end]
+      : [` ${r.text}${eol}`, ...end];
+  });
   return [`--- a/${filePath}`, `+++ b/${filePath}`, `@@ -${start},${count} +${start},${count} @@`, ...body].join('\n');
 }
 
