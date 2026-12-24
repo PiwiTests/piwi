@@ -6,7 +6,9 @@ inputs it never writes, adds the signals a team already owns elsewhere, gives th
 accuracy, and joins it with the browser extension, which already sees the one thing the map cannot: the whole
 rendered surface of a page.
 
-**Status.** Proposed 2026-10-09. Part 1 items 1 to 4 and 7 to 11 have shipped, and items 5 and 6 in part: page reach
+**Status.** Paused until the end of March 2027, bug fixes excepted
+([ROADMAP](../ROADMAP.md#paused-until-the-end-of-march-2027)).
+Proposed 2026-10-09. Part 1 items 1 to 4 and 7 to 11 have shipped, and items 5 and 6 in part: page reach
 along the journey (read from the locator pages the reporter already sends, so no new capture), control reach from
 the locator index, *API-only route* retired, nodes only untrusted tests reach raised as fragile, feature grouping
 beyond reach with hubs, route keys without the query, surface drift limited to new surface, unhandled server-probe

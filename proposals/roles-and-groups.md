@@ -457,8 +457,8 @@ for it.
   match. Manual groups are untouched. A synced group's members cannot be edited in Piwi; its roles can.
 - Membership changes only at sign-in, so a user removed from a team keeps the group until they sign in again or an
   administrator removes them; the docs must say so. An optional periodic sync with an org token can close that gap.
-- Google Workspace groups need the Directory API and an administrator's consent, and a generic OIDC provider does not
-  exist yet in Piwi: both are prerequisites, not part of this change.
+- Google Workspace groups need the Directory API and an administrator's consent, and a generic OIDC provider is
+  proposed in [oidc-sign-in.md](oidc-sign-in.md): both are prerequisites, not part of this change.
 
 ### 10.4 Custom roles (not decided)
 
