@@ -33,16 +33,16 @@ function inWorker(): boolean {
 export function piwiStep<T>(title: string, run: () => T | Promise<T>): Promise<T>;
 export function piwiStep(title: string, measured: MeasuredStep): void;
 export function piwiStep<T>(title: string, step: (() => T | Promise<T>) | MeasuredStep): Promise<T> | void {
-  if (typeof step === 'function') return inWorker() ? (async () => step())() : timeRunStep(title, step);
+  if (typeof step === 'function') return inWorker() ? (async () => step())() : timeRunStep(String(title), step);
 
   const { duration, startedAt, status } = step;
   if (!Number.isFinite(duration) || duration < 0) {
     throw new TypeError(`piwiStep('${title}'): duration must be a number of milliseconds of 0 or more.`);
   }
   if (inWorker()) return;
-  const start = startedAt === undefined ? Date.now() - duration : Number(startedAt);
-  if (!Number.isFinite(start)) {
+  const start = startedAt === undefined ? null : Number(startedAt);
+  if (start !== null && !Number.isFinite(start)) {
     throw new TypeError(`piwiStep('${title}'): startedAt must be a Date or milliseconds since the epoch.`);
   }
-  recordRunStep({ title, startedAt: start, duration, failed: status === 'failed' });
+  recordRunStep(String(title), duration, start, status === 'failed');
 }

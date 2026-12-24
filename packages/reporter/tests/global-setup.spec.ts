@@ -751,7 +751,7 @@ describe('createGlobalSetup', () => {
           version: '1.65.0',
           reporter: [['@piwitests/reporter', { checkBaseUrl: false }]],
         });
-        await expect(createGlobalSetup({ serverUrl: url, projectName: 'base-url-whole' })(off)).resolves.toBeTypeOf('function');
+        await expect(createGlobalSetup({ serverUrl: url, projectName: 'base-url-whole' })(off)).resolves.toBeUndefined();
         expect(requests.filter((r) => r.url === '/api/test-runs/setup')).toHaveLength(1);
       } finally {
         delete (globalThis as Record<symbol, unknown>)[Symbol.for('piwi.baseUrlCheck.pending')];
@@ -833,7 +833,7 @@ describe('createGlobalSetup', () => {
       });
       const stops = `${down} (e2e): connect ECONNREFUSED`;
       try {
-        await expect(createGlobalSetup({})(config(['/p/piwi.js']))).resolves.toBeTypeOf('function');
+        await expect(createGlobalSetup({})(config(['/p/piwi.js']))).resolves.toBeUndefined();
         // A setup of the user's, chained or of its own, may write a test file the filter matches.
         await expect(createGlobalSetup({}, () => undefined)(config(['/p/piwi.js']))).rejects.toThrow(stops);
         await expect(createGlobalSetup({})(config(['/p/piwi.js', '/p/seed.ts']))).rejects.toThrow(stops);

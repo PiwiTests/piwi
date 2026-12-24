@@ -65,13 +65,15 @@ describe(`the phases of a real run (${PLAYWRIGHT_VERSION})`, () => {
     write(
       'playwright.config.cjs',
       `const { wrapConfig } = require(${piwi});
-module.exports = wrapConfig(
+const reporter = [['./slow-reporter.cjs'], [${piwi}, { projectName: 'phases' }]];
+module.exports = process.env.BARE ? { testDir: './tests', globalSetup: './own.setup.cjs', reporter } : wrapConfig(
   {
     testDir: './tests',
     workers: 1,
+    globalTimeout: Number(process.env.GLOBAL_TIMEOUT ?? 0),
     globalSetup: process.env.NO_GLOBALS ? undefined : ['./setup.cjs', './second.setup.cjs'],
     globalTeardown: process.env.NO_GLOBALS ? undefined : './teardown.cjs',
-    reporter: [['./slow-reporter.cjs'], [${piwi}, { projectName: 'phases' }]],
+    reporter,
   },
   { projectName: 'phases', collectEnvironmentInfo: false },
 );`,
@@ -85,12 +87,31 @@ module.exports = async () => {
   return () => piwiStep('Drop database', () => wait(200));
 };`,
     );
-    write('second.setup.cjs', `${wait}\nmodule.exports = () => wait(200);`);
     write(
-      'teardown.cjs',
+      'second.setup.cjs',
       `${wait}
 module.exports = async () => {
+  await wait(200);
+  if (process.env.SECOND_FAILS) throw new Error('no user');
+};`,
+    );
+    write(
+      'own.setup.cjs',
+      `const { createGlobalSetup } = require(${piwi}); ${wait}
+module.exports = createGlobalSetup({}, async () => {
+  await wait(300);
+  return async () => {
+    await wait(100);
+    throw new Error('still in use');
+  };
+});`,
+    );
+    write(
+      'teardown.cjs',
+      `const { piwiStep } = require(${piwi}); ${wait}
+module.exports = async () => {
   await wait(250);
+  if (process.env.GLOBAL_TIMEOUT) await piwiStep('Stop the server', () => wait(60_000));
   if (process.env.TEARDOWN_FAILS) throw new Error('teardown broke');
 };`,
     );
@@ -145,14 +166,46 @@ test('one', async () => { await new Promise((resolve) => setTimeout(resolve, 100
     expect(Math.abs(end.startedAt + end.duration - tests.startedAt - duration)).toBeLessThan(400);
   }, 120_000);
 
-  it('shows a global setup that throws as failed, and the teardown after it', async () => {
-    const { code, output, steps } = await run({ SETUP_FAILS: '1' });
+  it('ends a global setup that throws where the teardown begins', async () => {
+    const { code, output, steps } = await run({ SECOND_FAILS: '1' });
     expect(code, output).toBe(1);
-    expect(named(steps, 'Global setup')).toMatchObject({ phase: 'setup', status: 'failed' });
-    expect(named(steps, 'Global setup').duration).toBeGreaterThanOrEqual(298);
-    expect(named(steps, 'Global setup').duration).toBeLessThan(500 + 1_000);
-    expect(named(steps, 'Global teardown')).toMatchObject({ phase: 'teardown', status: 'passed' });
+    const setup = named(steps, 'Global setup');
+    const teardown = named(steps, 'Global teardown');
+    expect(setup).toMatchObject({ phase: 'setup', status: 'failed' });
+    expect(setup.duration).toBeGreaterThanOrEqual(495);
+    expect(setup.startedAt + setup.duration).toBeLessThanOrEqual(teardown.startedAt + 2);
+    expect(named(steps, 'Drop database')).toMatchObject({ phase: 'teardown', status: 'passed' });
+    expect(teardown).toMatchObject({ phase: 'teardown', status: 'passed' });
+    expect(teardown.duration).toBeGreaterThanOrEqual(445);
     expect(steps.some((step) => step.phase === 'tests')).toBe(false);
+  }, 120_000);
+
+  it('tells a teardown that throws after a global setup that throws', async () => {
+    const { code, output, steps } = await run({ SETUP_FAILS: '1', TEARDOWN_FAILS: '1' });
+    expect(code, output).toBe(1);
+    expect(named(steps, 'Global setup').status).toBe('failed');
+    expect(named(steps, 'Global setup').duration).toBeGreaterThanOrEqual(298);
+    expect(named(steps, 'Global teardown')).toMatchObject({ phase: 'teardown', status: 'failed' });
+  }, 120_000);
+
+  it('runs a teardown the global timeout stops to the end of the run, with the step it hung in', async () => {
+    const { code, output, steps } = await run({ GLOBAL_TIMEOUT: '8000' });
+    expect(code, output).toBe(1);
+    const teardown = named(steps, 'Global teardown');
+    const hung = named(steps, 'Stop the server');
+    expect(teardown).toMatchObject({ phase: 'teardown', status: 'failed' });
+    expect(hung).toMatchObject({ phase: 'teardown', status: 'failed' });
+    expect(hung.duration).toBeGreaterThan(0);
+    expect(teardown.startedAt + teardown.duration - named(steps, 'Global setup').startedAt).toBeGreaterThan(7_000);
+  }, 120_000);
+
+  it('times the setup of createGlobalSetup in a config that is not wrapped, and the teardown that throws', async () => {
+    const { code, output, steps } = await run({ BARE: '1' });
+    expect(code, output).toBe(1);
+    expect(named(steps, 'Global setup')).toMatchObject({ phase: 'setup', status: 'passed' });
+    expect(named(steps, 'Global setup').duration).toBeGreaterThanOrEqual(298);
+    expect(named(steps, 'Global teardown')).toMatchObject({ phase: 'teardown', status: 'failed' });
+    expect(named(steps, 'Global teardown').duration).toBeGreaterThanOrEqual(98);
   }, 120_000);
 
   it('shows a global teardown that throws as failed', async () => {

@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import { errorMessage } from '../internal/support/errors.js';
 import type { PiwiDashboardOptions } from './options.js';
 import { resolveOptions, usedDesktopToken } from '../internal/config/env.js';
@@ -20,7 +21,7 @@ import {
   reporterChecksDependencies,
   sayAnswered,
 } from '../internal/support/base-url-check.js';
-import { runsOtherGlobalSetups } from '../internal/support/file-filter-projects.js';
+import { globalModules, runsOtherGlobalSetups } from '../internal/support/file-filter-projects.js';
 import { readCommittedManifest, fetchInstrumentationManifest } from '../internal/manifest/collect.js';
 import { configDirFromConfig } from '../internal/support/test-paths.js';
 import { lookupProjectId, uploadManifest } from '../internal/manifest/run-manifests.js';
@@ -30,7 +31,15 @@ import { getReporterVersion } from '../internal/support/reporter-version.js';
 import { relayRunLog } from '../internal/support/run-log.js';
 import { announceLiveRun } from '../internal/support/ci-output.js';
 import { StorageQuota, quotaRefusesRun } from '../internal/submit/storage-quota.js';
-import { closeSetup, closeTeardown, openSetup, openTeardown } from '../internal/support/run-phases.js';
+import {
+  beginRunPhases,
+  closeTeardown,
+  endSetup,
+  openSetup,
+  openTeardown,
+  setupIsOpen,
+  stopBeforeSetup,
+} from '../internal/support/run-phases.js';
 import { sayWhenReadOnly } from '../internal/submit/read-only.js';
 
 /** Whether this process relays its workers' lines to the run's log already. */
@@ -60,29 +69,67 @@ export function createGlobalSetup(
   userSetup?: (config: any) => any,
 ): (config: any) => Promise<any> {
   return async function globalSetupFn(config: any) {
-    await prepareRun(config, options, userSetup !== undefined);
-    // The modules `wrapConfig` puts around the config's own setups and teardowns time those; this one, the first set
-    // up, is torn down after every other global setup.
-    openSetup(userSetup !== undefined);
-    if (!userSetup) return closeTeardown;
+    if (userSetup && setupIsOpen()) {
+      // One of the global setups of a wrapped config, measured with the others.
+      await prepareRun(config, options, true);
+      return userSetup(config);
+    }
 
-    let teardown: unknown;
+    const marks = phaseMarks(config);
+    beginRunPhases();
     try {
-      teardown = await userSetup(config);
+      await prepareRun(config, options, userSetup !== undefined);
     } catch (error) {
-      closeSetup(true);
+      stopBeforeSetup();
+      if (marks.teardown) openTeardown();
       throw error;
     }
-    closeSetup();
-    if (typeof teardown !== 'function') return teardown;
-    return async () => {
+    if (userSetup) return timeSetup(config, userSetup);
+
+    // Piwi's modules around the config's own setups and teardowns time those. This one, the first set up, is torn down
+    // after every other global setup, and before the global teardowns.
+    if (marks.setups > 0 || !runsOtherGlobalSetups(config)) openSetup(marks.setups);
+    if (marks.teardown) return openTeardown;
+    if (marks.setups === 0) return undefined;
+    return () => {
       openTeardown();
-      try {
-        return await teardown();
-      } finally {
-        closeTeardown();
-      }
+      closeTeardown();
     };
+  };
+}
+
+/** The modules `wrapConfig` put in the config Playwright runs: how many global setups it follows, and the teardown's. */
+function phaseMarks(config: any): { setups: number; teardown: boolean } {
+  const named = (files: string[], name: string) => files.filter((file) => path.parse(file).name === name).length;
+  const { setups, teardowns } = globalModules(config);
+  return {
+    setups: named(setups, 'global-setup-end-module'),
+    teardown: named(teardowns, 'global-teardown-module') > 0,
+  };
+}
+
+/** Run a caller's own global setup and time it, and the teardown it returns. */
+async function timeSetup(config: any, userSetup: (config: any) => any): Promise<any> {
+  openSetup(1);
+  let teardown: unknown;
+  try {
+    teardown = await userSetup(config);
+  } catch (error) {
+    endSetup(true);
+    throw error;
+  }
+  endSetup();
+  if (typeof teardown !== 'function') return teardown;
+  return async () => {
+    openTeardown();
+    let failed = true;
+    try {
+      const result = await teardown();
+      failed = false;
+      return result;
+    } finally {
+      closeTeardown(failed);
+    }
   };
 }
 

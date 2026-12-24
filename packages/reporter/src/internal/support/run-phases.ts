@@ -3,10 +3,12 @@
  * before Piwi do once the run ended, with the steps `piwiStep` names in them.
  *
  * Playwright reports none of them, so Piwi's modules around the config's own mark their bounds. `wrapConfig` puts
- * `global-setup-module` first in `globalSetup` and `global-setup-end-module` last, and `global-teardown-module` last
- * in `globalTeardown`. Playwright tears down in the opposite order of the setup: the functions the global setups
- * returned, the last one's first, then the global teardowns. So the setup runs from the first module to the last,
- * and the teardown from the function the last one returned to the global teardown module.
+ * `global-setup-module` first in `globalSetup`, `global-setup-end-module` after each of the config's own, and
+ * `global-teardown-module` last in `globalTeardown`. Playwright tears down in the opposite order of the setup: the
+ * functions the global setups that began returned, the last one's first, then the global teardowns. The first of
+ * Piwi's functions it calls is therefore where the teardown begins, and where a setup still open was stopped, by an
+ * error, an interruption or the global timeout. A reporter hears of the error of a stopped setup only once the run is
+ * torn down, so the phases never rest on it.
  *
  * Playwright runs those modules, the config and the reporters in one process, where each of Piwi's is a bundle of
  * its own: they share what they measured on `globalThis`.
@@ -33,114 +35,154 @@ const PHASE_TITLES: Record<RunPhaseName, string> = {
 interface Span {
   startedAt: number;
   endedAt: number;
-  failed?: boolean;
-}
-
-/** A step `piwiStep` recorded: when it started, how long it took and how it ended. */
-export interface RunStep {
-  title: string;
-  startedAt: number;
-  duration: number;
   failed: boolean;
 }
 
+/** A step `piwiStep` recorded. */
+interface RunStep {
+  title: string;
+  startedAt: number;
+  /** Null while the step runs. */
+  duration: number | null;
+  failed: boolean;
+  /** When `piwiStep` was called, which tells the run the step belongs to. */
+  recordedAt: number;
+  /** The measured phase that was running then; null when none was, or for a step that says when it started. */
+  phase: RunPhaseName | null;
+  /** The time that tells its phase when `phase` does not. */
+  at: number;
+}
+
 interface RunPhases {
-  /** Whether the config puts `global-setup-end-module` after its own global setups. */
-  setupIsClosed: boolean;
+  /** The config's own global setups that have yet to end, while the setup is measured. */
+  setupsLeft: number;
   /** When the config's own global setup began, while it runs. */
   setupOpenedAt: number | null;
   setup: Span | null;
-  /** The teardown, its end moved by each module that marks one: the last mark is the end. */
-  teardown: Span | null;
-  /** When Playwright reported an error of the run once its global setup ended, outside its tests' own. */
-  errorsAt: number[];
-  /** The error noted last, which Playwright hands to each reporter in turn. */
-  lastError: unknown;
+  /** When Piwi's own part of the global setup stopped the run, before the config's. */
+  stoppedAt: number | null;
+  /** The teardown, its end null until the last of Piwi's modules marks it. */
+  teardown: { startedAt: number; endedAt: number | null; failed: boolean } | null;
+  /** The errors of the run outside its workers, by when Playwright reported each. */
+  errors: Map<unknown, number>;
   steps: RunStep[];
 }
 
 function store(): RunPhases {
   const holder = globalThis as Record<symbol, unknown>;
   return (holder[STORE] ??= {
-    setupIsClosed: false,
+    setupsLeft: 0,
     setupOpenedAt: null,
     setup: null,
+    stoppedAt: null,
     teardown: null,
-    errorsAt: [],
-    lastError: null,
+    errors: new Map(),
     steps: [],
   } satisfies RunPhases) as RunPhases;
 }
 
-/** Say whether a module of Piwi's runs after the config's own global setups, as `wrapConfig` puts one. */
-export function setSetupClosed(closed: boolean): void {
-  store().setupIsClosed = closed;
+/** A run begins: the phases an earlier run of this process measured go. Its steps stay, told apart by their time. */
+export function beginRunPhases(): void {
+  Object.assign(store(), { setupsLeft: 0, setupOpenedAt: null, setup: null, stoppedAt: null, teardown: null });
+  store().errors.clear();
 }
 
-/**
- * The run's global setup begins: what an earlier run of this process measured goes. `timed` when the caller times the
- * setup itself; otherwise the setup is measured only where a module of Piwi's runs after it.
- */
-export function openSetup(timed = false): void {
+/** The config's own global setup begins, made of `setups` of them; with none, it ends at once. */
+export function openSetup(setups: number): void {
   const phases = store();
-  phases.setupOpenedAt = timed || phases.setupIsClosed ? Date.now() : null;
-  phases.setup = null;
-  phases.teardown = null;
-  phases.errorsAt = [];
+  phases.setupOpenedAt = Date.now();
+  phases.setupsLeft = setups;
+  if (setups === 0) endSetup();
 }
 
-/** The config's own global setup ended. */
-export function closeSetup(failed = false): void {
+/** Whether a global setup is being measured. */
+export function setupIsOpen(): boolean {
+  return store().setupOpenedAt !== null;
+}
+
+/** One of the config's own global setups ended: the last one ends the setup, and so does one that failed. */
+export function endSetup(failed = false): void {
   const phases = store();
-  const startedAt = phases.setupOpenedAt ?? phases.setup?.startedAt;
-  if (startedAt === undefined) return;
-  phases.setup = { startedAt, endedAt: Date.now(), failed };
+  if (phases.setupOpenedAt === null) return;
+  phases.setupsLeft -= 1;
+  if (phases.setupsLeft > 0 && !failed) return;
+  phases.setup = { startedAt: phases.setupOpenedAt, endedAt: Date.now(), failed };
   phases.setupOpenedAt = null;
 }
 
-/** The teardown begins, unless it began already. */
+/** Piwi's own part of the global setup stops the run, before any global setup of the config's. */
+export function stopBeforeSetup(): void {
+  store().stoppedAt = Date.now();
+}
+
+/** The teardown begins, unless it began already. A setup still open was stopped here. */
 export function openTeardown(): void {
-  const now = Date.now();
-  store().teardown ??= { startedAt: now, endedAt: now };
+  endSetup(true);
+  store().teardown ??= { startedAt: Date.now(), endedAt: null, failed: false };
 }
 
-/** The teardown ran until now, whatever runs after it moving its end. */
-export function closeTeardown(): void {
-  openTeardown();
-  store().teardown!.endedAt = Date.now();
+/** The teardown ended. */
+export function closeTeardown(failed = false): void {
+  const { teardown } = store();
+  if (!teardown) return;
+  teardown.endedAt = Date.now();
+  teardown.failed ||= failed;
 }
 
-/**
- * Playwright reported an error of the run. The one that stops the config's global setup ends it, and the teardown
- * begins there.
- */
+/** Playwright reported an error of the run outside its workers. It hands the same one to each reporter in turn. */
 export function noteRunError(error: unknown): void {
-  const phases = store();
-  if (phases.lastError === error) return;
-  phases.lastError = error;
-  if (phases.setupOpenedAt !== null) closeSetup(true);
-  if (phases.setup?.failed && !phases.teardown) openTeardown();
-  else if (phases.errorsAt.length < MAX_RUN_STEPS) phases.errorsAt.push(Date.now());
+  const { errors } = store();
+  if (!errors.has(error) && errors.size < MAX_RUN_STEPS) errors.set(error, Date.now());
 }
 
-/** Keep a step `piwiStep` measured. */
-export function recordRunStep(step: RunStep): void {
+/** The measured phase that runs now, or null. */
+function phaseNow(): RunPhaseName | null {
+  const { setupOpenedAt, teardown } = store();
+  if (setupOpenedAt !== null) return 'setup';
+  return teardown?.endedAt === null ? 'teardown' : null;
+}
+
+function keepStep(step: RunStep): RunStep {
   const { steps } = store();
   steps.push(step);
   if (steps.length > MAX_RUN_STEPS) steps.shift();
+  return step;
+}
+
+/** Keep a step measured elsewhere, which ends now unless it says when it started. */
+export function recordRunStep(title: string, duration: number, startedAt: number | null, failed: boolean): void {
+  const now = Date.now();
+  keepStep({
+    title,
+    startedAt: startedAt ?? now - duration,
+    duration,
+    failed,
+    recordedAt: now,
+    phase: startedAt === null ? phaseNow() : null,
+    at: startedAt ?? now,
+  });
 }
 
 /** Run `fn` and keep how long it took as a step. What it throws goes on to the caller, the step kept as failed. */
 export async function timeRunStep<T>(title: string, fn: () => T | Promise<T>): Promise<T> {
-  const startedAt = Date.now();
+  const now = Date.now();
   const from = performance.now();
-  let failed = true;
+  const step = keepStep({
+    title,
+    startedAt: now,
+    duration: null,
+    failed: false,
+    recordedAt: now,
+    phase: phaseNow(),
+    at: now,
+  });
   try {
-    const result = await fn();
-    failed = false;
-    return result;
+    return await fn();
+  } catch (error) {
+    step.failed = true;
+    throw error;
   } finally {
-    recordRunStep({ title, startedAt, duration: performance.now() - from, failed });
+    step.duration = performance.now() - from;
   }
 }
 
@@ -152,39 +194,70 @@ export interface RunBounds {
   endedAt: number;
   /** When it reached Piwi's. */
   reachedAt: number;
+  /** Whether a signal stopped the run, which Playwright reports no error for. */
+  interrupted: boolean;
   /** From `onBegin` to the last test's end; null for a run that ran none. */
-  tests: { startedAt: number; endedAt: number; failed: boolean } | null;
+  tests: Span | null;
   /** The shard of the run, whose phases are its own. */
   shardIndex: number | null;
 }
 
+/** `title` as a step is sent with: what may be a secret hidden, then cut, never inside a character. */
+function sentTitle(title: string): string {
+  const hidden = hideSecretsInText(title);
+  return hidden.length <= MAX_TITLE_LENGTH ? hidden : hidden.slice(0, MAX_TITLE_LENGTH).replace(/[\uD800-\uDBFF]$/, '');
+}
+
 /** The phases and steps this process measured for the run, in the order they started, as the dashboard takes them. */
 export function collectRunPhases(run: RunBounds): SetupStep[] {
-  const { setup, teardown, errorsAt, steps } = store();
-  const ofRun = <T extends { startedAt: number }>(span: T | null): T | null =>
-    span && span.startedAt >= run.startedAt ? span : null;
+  const { setupOpenedAt, stoppedAt, errors, steps, ...measured } = store();
+  const inRun = (at: number | null | undefined): at is number => typeof at === 'number' && at >= run.startedAt;
+  const teardown = inRun(measured.teardown?.startedAt) ? measured.teardown : null;
+  // Playwright times a run on a clock that a suspended machine can stop: it ended no earlier than what it ran.
+  const endedAt = Math.max(run.endedAt, teardown?.endedAt ?? 0, run.tests?.endedAt ?? 0);
+
+  let setup = inRun(measured.setup?.startedAt) ? measured.setup : null;
+  // One that nothing closed ran until the run was stopped.
+  if (inRun(setupOpenedAt)) setup = { startedAt: setupOpenedAt, endedAt: teardown?.startedAt ?? endedAt, failed: true };
+  /** When the global setup stopped the run, before its tests; null when it did not. */
+  const stopped = setup?.failed ? setup.endedAt : inRun(stoppedAt) ? stoppedAt : null;
 
   const spans: Array<Span & { phase: RunPhaseName }> = [];
-  const measured = ofRun(setup);
-  if (measured) spans.push({ phase: 'setup', ...measured });
+  if (setup) spans.push({ phase: 'setup', ...setup });
   if (run.tests) spans.push({ phase: 'tests', ...run.tests });
-  const torn = ofRun(teardown);
-  if (torn) {
-    const failed = errorsAt.some((at) => at >= torn.startedAt && at <= torn.endedAt);
-    spans.push({ phase: 'teardown', ...torn, failed });
+  if (teardown) {
+    const until = teardown.endedAt ?? endedAt;
+    const errorsAt = [...errors.values()].filter(inRun);
+    // Playwright reports the errors of a run stopped in its setup once it is torn down, the setup's own first.
+    const threw =
+      stopped === null
+        ? errorsAt.some((at) => at >= teardown.startedAt && at <= until)
+        : errorsAt.length > (run.interrupted ? 0 : 1);
+    const failed = teardown.failed || teardown.endedAt === null || threw;
+    spans.push({ phase: 'teardown', startedAt: teardown.startedAt, endedAt: until, failed });
   }
-  spans.push({ phase: 'reporters', startedAt: run.endedAt, endedAt: Math.max(run.endedAt, run.reachedAt) });
+  spans.push({ phase: 'reporters', startedAt: endedAt, endedAt: Math.max(endedAt, run.reachedAt), failed: false });
 
   /** The phase that ran at `at`: a phase nothing measured is told by the ones around it. */
   const phaseAt = (at: number): RunPhaseName => {
-    if (at >= run.endedAt) return 'reporters';
-    if (torn && at >= torn.startedAt) return 'teardown';
-    if (!run.tests || at < run.tests.startedAt) return 'setup';
+    if (at >= endedAt) return 'reporters';
+    if (at >= (teardown?.startedAt ?? stopped ?? Infinity)) return 'teardown';
+    const afterSetup = setup !== null && at > setup.endedAt;
+    if (!run.tests) return afterSetup ? 'teardown' : 'setup';
+    if (at < run.tests.startedAt) return afterSetup ? 'tests' : 'setup';
     return at < run.tests.endedAt ? 'tests' : 'teardown';
   };
   const named = steps
-    .filter((step) => step.startedAt >= run.startedAt)
-    .map((step) => ({ ...step, phase: phaseAt(step.startedAt) }));
+    .filter((step) => inRun(step.recordedAt))
+    .flatMap((step) => {
+      const phase = step.phase ?? phaseAt(step.at);
+      if (step.duration !== null) return [{ ...step, phase, duration: step.duration }];
+      // Still running: what stopped its phase stopped it.
+      const span = spans.find((candidate) => candidate.phase === phase);
+      return span?.failed
+        ? [{ ...step, phase, duration: Math.max(0, span.endedAt - step.startedAt), failed: true }]
+        : [];
+    });
 
   const kept = spans.filter(
     (span) =>
@@ -205,7 +278,7 @@ export function collectRunPhases(run: RunBounds): SetupStep[] {
       ...own,
     })),
     ...named.map((step) => ({
-      title: hideSecretsInText(step.title).slice(0, MAX_TITLE_LENGTH),
+      title: sentTitle(step.title),
       category: 'step',
       phase: step.phase,
       startedAt: Math.round(step.startedAt),

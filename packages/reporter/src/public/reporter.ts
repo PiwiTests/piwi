@@ -1997,22 +1997,29 @@ export class PiwiDashboardReporter {
 
   /**
    * The phases of the run and the steps named in them, Piwi's `onEnd` called at `reachedAt`. A `merge-reports` run
-   * replays a run of other processes, which measured theirs.
+   * replays a run of other processes, which measured theirs. It never throws out of `onEnd`: the run is sent without
+   * them.
    */
   private runPhases(result: FullResult | undefined, reachedAt: number): SetupStep[] {
     if (!this.enabled || this.listMode || this.mergingReports || !(result?.startTime instanceof Date)) return [];
     const startedAt = result.startTime.getTime();
-    return collectRunPhases({
-      startedAt,
-      // In whole milliseconds, as `Date.now()` counts them: a step that begins right there is after the end.
-      endedAt: Math.floor(startedAt + (result.duration ?? 0)),
-      reachedAt,
-      tests:
-        this.startTime !== null && this.lastTestEndedAt !== null
-          ? { startedAt: Date.parse(this.startTime), endedAt: this.lastTestEndedAt, failed: this.failedTestCount > 0 }
-          : null,
-      shardIndex: this.shardInfo?.current ?? null,
-    });
+    try {
+      return collectRunPhases({
+        startedAt,
+        // In whole milliseconds, as `Date.now()` counts them: a step that begins right there is after the end.
+        endedAt: Math.floor(startedAt + (result.duration ?? 0)),
+        reachedAt,
+        interrupted: result.status === 'interrupted',
+        tests:
+          this.startTime !== null && this.lastTestEndedAt !== null
+            ? { startedAt: Date.parse(this.startTime), endedAt: this.lastTestEndedAt, failed: this.failedTestCount > 0 }
+            : null,
+        shardIndex: this.shardInfo?.current ?? null,
+      });
+    } catch (error) {
+      this.logger.warn(`Could not measure the run's setup and teardown: ${errorMessage(error)}`);
+      return [];
+    }
   }
 
   /**

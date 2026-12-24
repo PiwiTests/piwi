@@ -87,6 +87,14 @@ What the package does to a user's run, process by process.
   workers' resource census, the run's log, the ARIA sample set) live in `%LOCALAPPDATA%\piwi\tmp` instead
   (`privateTempDir`), a folder of this user's alone, whatever account runs the tests; a
   recovery file an older reporter left in `os.tmpdir()` is moved there on the next run.
+- The modules `wrapConfig` adds to a config with a global setup or a global teardown: `global-setup-end-module` after
+  each global setup, `global-teardown-module` after the last global teardown. They note the time on `globalThis`
+  (`Symbol.for('piwi.runPhases')`) and do nothing else (`internal/support/run-phases.ts`). Playwright tears down what
+  began in the opposite order, so the first of the functions they and `global-setup-module` return is where the
+  teardown begins, and where a setup that threw, was interrupted or timed out was stopped. The errors of such a run
+  reach a reporter only as it ends, the setup's first: a second one fails the teardown. A run stopped as its spec
+  files load gets them the same way, and nothing there tells the error of its teardown from theirs, so that teardown
+  shows as passed (`tests/run-phases.spec.ts`, `tests/run-phases-run.spec.ts`).
 
 **In each test worker** (the capture fixtures)
 
@@ -1156,7 +1164,7 @@ src/
   index.ts                 public entry (.)            — re-exports the whole public API (incl. fixtures)
   global-setup-module.ts   default createGlobalSetup() — resolved by path at runtime (config-wrapper.ts)
   global-setup-end-module.ts, global-teardown-module.ts
-                           mark the end of the config's own global setup and teardown — resolved the same way
+                           mark the end of each of the config's global setups and of its teardown — resolved the same way
   types.ts                 barrel re-exporting types/wire + types/collected
 
   public/      reporter, config-wrapper, global-setup, selection, step, options,

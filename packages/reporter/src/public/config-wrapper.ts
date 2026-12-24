@@ -6,7 +6,6 @@ import { applyRunOverrides } from '../internal/config/command-connection.js';
 import { isProbeMode } from '../internal/probe/mode.js';
 import { isFlakeMode, labModeConflict } from '../internal/flake/mode.js';
 import { PIWI_REPORTER_MODULE, isPiwiReporterModule } from '../internal/support/reporter-entry.js';
-import { setSetupClosed } from '../internal/support/run-phases.js';
 import { giveTestTheFixtures } from '../internal/capture/live-fixtures.js';
 import type { PiwiDashboardOptions } from './options.js';
 
@@ -116,9 +115,9 @@ function userModules(modules: string | string[] | undefined, own: string[]): str
  * where no Piwi reporter checks those) and registers the run only once they
  * answered.
  *
- * A config with a global setup or a global teardown gets one more module of
- * Piwi's after each, which only note when it ended: the run page then shows how
- * long the setup and the teardown took.
+ * A config with global setups gets one more module of Piwi's after each, and one
+ * with global teardowns one after the last, which only note when they ended: the
+ * run page then shows how long the setup and the teardown took.
  *
  * Playwright options required in `globalSetup` are forwarded via `PIWI_*`
  * environment variables (see `applyOptionsToEnv` in `internal/config/env.ts`
@@ -148,12 +147,12 @@ export function wrapConfig<T extends PlaywrightTestConfig>(config: T, piwiOption
 
   // Piwi's module runs first so the run is registered before the user's own
   // globalSetup, showing as "initializing" on the dashboard while that setup runs.
-  // Each of Piwi's modules is chained once, also in a config wrapped twice.
+  // Piwi's modules are left out of a config wrapped already, then put back in their places.
   const setupModule = resolveOwnModule('global-setup-module');
   const setupEndModule = resolveOwnModule('global-setup-end-module');
   const userSetups = userModules(config.globalSetup, [setupModule, setupEndModule]);
-  const globalSetup = userSetups.length > 0 ? [setupModule, ...userSetups, setupEndModule] : setupModule;
-  setSetupClosed(userSetups.length > 0);
+  const globalSetup =
+    userSetups.length > 0 ? [setupModule, ...userSetups.flatMap((module) => [module, setupEndModule])] : setupModule;
 
   const teardownModule = resolveOwnModule('global-teardown-module');
   const userTeardowns = userModules(config.globalTeardown, [teardownModule]);

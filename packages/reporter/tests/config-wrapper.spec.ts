@@ -60,13 +60,12 @@ describe('wrapConfig', () => {
     expect(modules[2]).toContain('global-setup-end-module');
   });
 
-  it('keeps the original globalSetup list, in its order, between its two modules', () => {
+  it('puts its module after each of the original globalSetup list, kept in its order', () => {
     const config = wrapConfig<PlaywrightTestConfig>({ globalSetup: ['./tests/cleanup', './tests/bootstrap'] });
     const modules = config.globalSetup as string[];
-    expect(modules).toHaveLength(4);
+    const end = expect.stringContaining('global-setup-end-module');
     expect(modules[0]).toContain('global-setup-module');
-    expect(modules.slice(1, 3)).toEqual(['./tests/cleanup', './tests/bootstrap']);
-    expect(modules[3]).toContain('global-setup-end-module');
+    expect(modules.slice(1)).toEqual(['./tests/cleanup', end, './tests/bootstrap', end]);
   });
 
   it('puts its module after the globalTeardown of the config, and adds none to a config without one', () => {
@@ -88,13 +87,13 @@ describe('wrapConfig', () => {
 
   it('chains its modules and adds its reporter once in a config wrapped twice', () => {
     const once = wrapConfig<PlaywrightTestConfig>({
-      globalSetup: './tests/globalSetup',
+      globalSetup: ['./tests/cleanup', './tests/bootstrap'],
       globalTeardown: './tests/globalTeardown',
       reporter: 'list',
     });
     const twice = wrapConfig<PlaywrightTestConfig>(once);
     expect(twice.globalSetup).toEqual(once.globalSetup);
-    expect(twice.globalSetup).toHaveLength(3);
+    expect(twice.globalSetup).toHaveLength(5);
     expect(twice.globalTeardown).toEqual(once.globalTeardown);
     expect(twice.globalTeardown).toHaveLength(2);
     expect(twice.reporter).toEqual(once.reporter);

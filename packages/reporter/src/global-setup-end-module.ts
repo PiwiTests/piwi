@@ -1,10 +1,10 @@
-import { closeSetup, openTeardown } from './internal/support/run-phases.js';
+import { endSetup, openTeardown } from './internal/support/run-phases.js';
 
 /**
- * The last global setup of a wrapped config: the config's own ended. Playwright calls the function it returns first
- * among those the global setups returned, as the teardown begins.
+ * Run after each global setup of a wrapped config: that one ended. Playwright calls the function it returns before
+ * the ones the setups ahead of it returned, as the teardown begins.
  */
 export default function globalSetupEnd(): () => void {
-  closeSetup();
+  endSetup();
   return openTeardown;
 }
