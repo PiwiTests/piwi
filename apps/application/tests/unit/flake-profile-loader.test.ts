@@ -1,4 +1,5 @@
 import { describe, test, expect, beforeAll } from 'vitest';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/libsql';
 import { createClient } from '@libsql/client';
 import * as schema from '../../server/database/schema.sqlite';
@@ -188,8 +189,9 @@ beforeAll(async () => {
     }
   };
 
-  for (let i = 1; i <= 4; i++) addRun(i, { fails: true, ageDays: i });
-  for (let i = 5; i <= 12; i++) addRun(i, { fails: false, ageDays: i });
+  // The failures come and go: a pass between each two of them, the older passes before.
+  for (let i = 1; i <= 4; i++) addRun(i, { fails: true, ageDays: 2 * i - 1 });
+  for (let i = 5; i <= 12; i++) addRun(i, { fails: false, ageDays: i <= 8 ? 2 * (i - 4) : i });
   addRun(13, { fails: true, ageDays: 1, probe: true });
   addRun(14, { fails: true, ageDays: 1, branch: 'feature/x' });
   addRun(15, { fails: true, ageDays: 40 });
@@ -295,8 +297,63 @@ describe('mayHaveFlakeSuspects', () => {
     ]);
   });
 
-  test('says yes when the window holds 3 failures and a pass', async () => {
+  test('says yes when the window holds 3 failures and a pass after one', async () => {
     expect(await mayHaveFlakeSuspects(db as never, FLAKY, { now: NOW })).toBe(true);
+  });
+
+  test('says no for a test that passed, then failed in every later run', async () => {
+    const BROKE = 7;
+    await db.insert(schema.testCases).values({ id: BROKE, projectId: 1, title: 'broke', filePath: 'broke.spec.ts' });
+    const byStart = await db
+      .select({ id: schema.testRuns.id })
+      .from(schema.testRuns)
+      .where(sql`${schema.testRuns.id} <= 12`)
+      .orderBy(schema.testRuns.startTime);
+    const attempt = (testRunId: number, status: string) => ({
+      testRunId,
+      testCaseId: BROKE,
+      status,
+      duration: 1_000,
+      createdAt: new Date(NOW.getTime() - DAY),
+    });
+    const runs = byStart.map((run) => run.id);
+    await db.insert(schema.testRunsCases).values(runs.map((run, i) => attempt(run, i < 4 ? 'passed' : 'failed')));
+    expect(await mayHaveFlakeSuspects(db as never, BROKE, { now: NOW })).toBe(false);
+
+    // One pass after a failure, and the failure comes and goes.
+    await db
+      .update(schema.testRunsCases)
+      .set({ status: 'passed' })
+      .where(
+        sql`${schema.testRunsCases.testCaseId} = ${BROKE} AND ${schema.testRunsCases.testRunId} = ${runs.at(-1)!}`,
+      );
+    expect(await mayHaveFlakeSuspects(db as never, BROKE, { now: NOW })).toBe(true);
+  });
+
+  test('says yes for a test that passed on a retry, whatever its runs did since', async () => {
+    const RETRIED = 8;
+    await db
+      .insert(schema.testCases)
+      .values({ id: RETRIED, projectId: 1, title: 'retried', filePath: 'retry.spec.ts' });
+    const runs = [1, 2, 3, 4];
+    const starts = await db
+      .select({ id: schema.testRuns.id })
+      .from(schema.testRuns)
+      .where(sql`${schema.testRuns.id} IN (1, 2, 3, 4)`)
+      .orderBy(schema.testRuns.startTime);
+    expect(starts).toHaveLength(runs.length);
+    await db.insert(schema.testRunsCases).values(
+      starts.map((run, i) => ({
+        testRunId: run.id,
+        testCaseId: RETRIED,
+        status: i === 0 ? 'passed' : 'failed',
+        retries: i === 0 ? 1 : 0,
+        passedAfterFailure: i === 0,
+        duration: 1_000,
+        createdAt: new Date(NOW.getTime() - DAY),
+      })),
+    );
+    expect(await mayHaveFlakeSuspects(db as never, RETRIED, { now: NOW })).toBe(true);
   });
 
   test('says no, as the profile finds, without a pass or with fewer than 3 failures in the window', async () => {

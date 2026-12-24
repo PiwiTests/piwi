@@ -27,6 +27,7 @@ import { requestRouteKey } from '../utils/route';
 import { notLabRun } from './probes';
 import { eligibleRunSql } from '../run-eligibility';
 import { TERMINAL_STATUSES } from './projects';
+import { flakyResultSql } from './test-case-aggregates';
 import type { DrizzleDB } from './db';
 import { topFlakeSuspect, type FlakeSuspectResult } from '../flake-lab';
 import { median } from '../utils/stats';
@@ -754,14 +755,14 @@ function windowAttempts(testCaseId: number, defaultBranch: string | null, since:
 }
 
 /**
- * Whether a test's history can name a suspect at all, from two counts: a
- * suspect needs at least {@link FLAKE_SUSPECT_MIN_FAILURES} failures, and a
- * lift of 2 needs a pass (with no pass the smoothed failure share is below 1,
- * so the lift is too). The clue engine asks this before loading a profile, so a
- * test that only ever failed, or failed once or twice, costs one count.
+ * Whether a test's history can name a suspect of a flake, from one query: a
+ * suspect needs at least {@link FLAKE_SUSPECT_MIN_FAILURES} failures, and the
+ * test passed on a retry, or in a run that started after one it failed in. A
+ * test that passed, then failed in every later run, broke: what differs between
+ * its passes and its failures is the change that broke it, not a flake's cause.
  *
- * Counts the whole window without the attempt cap, so it only says no when
- * the profile would find nothing.
+ * Reads the whole window without the attempt cap, so a test it turns down for
+ * its counts has no suspect in its profile either.
  */
 export async function mayHaveFlakeSuspects(
   db: DrizzleDB,
@@ -774,18 +775,26 @@ export async function mayHaveFlakeSuspects(
     .innerJoin(projects, eq(testCases.projectId, projects.id))
     .where(eq(testCases.id, testCaseId));
   if (!tc) return false;
+  const passed = sql`${testRunsCases.status} = 'passed'`;
   const [counts] = await db
     .select({
       attempts: sql<number>`COUNT(*)`,
-      passes: sql<number>`SUM(CASE WHEN ${testRunsCases.status} = 'passed' THEN 1 ELSE 0 END)`,
+      passes: sql<number>`SUM(CASE WHEN ${passed} THEN 1 ELSE 0 END)`,
+      retryPasses: sql<number>`SUM(CASE WHEN ${flakyResultSql()} THEN 1 ELSE 0 END)`,
+      firstFailure: sql<Date | null>`MIN(CASE WHEN ${passed} THEN NULL ELSE ${testRuns.startTime} END)`.mapWith(
+        testRuns.startTime,
+      ),
+      lastPass: sql<Date | null>`MAX(CASE WHEN ${passed} THEN ${testRuns.startTime} END)`.mapWith(testRuns.startTime),
     })
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
     .where(windowAttempts(testCaseId, tc.defaultBranch, windowStart(opts.now ?? new Date())));
-  // Postgres returns both as strings, and the sum as null over no rows.
-  const passes = Number(counts?.passes ?? 0);
-  const failures = Number(counts?.attempts ?? 0) - passes;
-  return failures >= FLAKE_SUSPECT_MIN_FAILURES && passes >= 1;
+  // Postgres returns the counts as strings, and a sum as null over no rows.
+  const failures = Number(counts?.attempts ?? 0) - Number(counts?.passes ?? 0);
+  if (failures < FLAKE_SUSPECT_MIN_FAILURES) return false;
+  if (Number(counts?.retryPasses ?? 0) > 0) return true;
+  const { firstFailure, lastPass } = counts!;
+  return firstFailure != null && lastPass != null && lastPass.getTime() > firstFailure.getTime();
 }
 
 export interface FlakeProfileOptions {

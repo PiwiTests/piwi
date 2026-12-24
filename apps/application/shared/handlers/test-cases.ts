@@ -721,7 +721,7 @@ export async function getTestRunCase(
     : null;
   // A flaky failure's next step can be the Flake Lab's: reproduce it, or verify its
   // fix. Flaky: a retry pass, or a failure that is not a new regression of a test
-  // whose history both fails and passes.
+  // that passed again after it failed.
   const flaked =
     why === 'passed-on-retry' ||
     why === 'new-flaky' ||
@@ -1340,7 +1340,7 @@ export async function loadFailureClueInput(
 /**
  * The test's flake suspects, for a failing execution of a project that has not
  * declined flake suspects; an empty list otherwise. A history that cannot name
- * a suspect (fewer than 3 failures, or no pass) costs one count, not a profile:
+ * a suspect (fewer than 3 failures, or no pass after one) costs one query, not a profile:
  * the AI diagnosis reads the clues of every candidate cluster.
  */
 async function loadFlakeSuspectsForClue(
