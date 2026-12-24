@@ -39,6 +39,15 @@ vi.mock('../../server/utils/scm', () => ({
   }),
 }));
 
+// What a ticket would hear about a landed fix.
+const ticketFacts: Array<{ clusterId: number; runId: number; commit: string | null; verification: string }> = [];
+vi.mock('../../server/utils/integrations/policies', async (original) => ({
+  ...(await original<typeof import('../../server/utils/integrations/policies')>()),
+  enqueueFixPolicies: async (_db: unknown, facts: (typeof ticketFacts)[number]) => {
+    ticketFacts.push(facts);
+  },
+}));
+
 // The schema barrel (server/database/schema.ts) picks the PostgreSQL schema at
 // import time when PIWI_DATABASE_URL is set, so clear it before the module
 // under test (which imports the barrel) is loaded.
@@ -156,6 +165,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   emitted.length = 0;
+  ticketFacts.length = 0;
   changedFiles = [];
   changedCommits = [];
   commitAuthor = null;
@@ -639,7 +649,7 @@ describe('verifyClusterFixes — a passing run that proves no fix', () => {
   });
 
   /** A run in which the test failed, then passed on a retry: one row, the result's, in the cluster. */
-  async function insertRetryPass(runId: number, clusterId: number) {
+  async function insertRetryPass(runId: number, clusterId: number | null, browserName: string | null = null) {
     await db.insert(schema.testRunsCases).values({
       testRunId: runId,
       testCaseId,
@@ -647,6 +657,7 @@ describe('verifyClusterFixes — a passing run that proves no fix', () => {
       retries: 1,
       passedAfterFailure: true,
       failureClusterId: clusterId,
+      browserName,
     });
   }
 
@@ -685,19 +696,122 @@ describe('verifyClusterFixes — a passing run that proves no fix', () => {
     await verifyClusterFixes(db, await insertRun('passed', 'f1b00ff'));
     const elsewhere = await insertRun('passed', 'f1b00fe', { branch: 'feature' });
     await insertCase(elsewhere, 'passed', null, testCaseId);
-    for (let i = 2; i <= 5; i++) expect((await passAt(`f1b000${i}`)).fixed).toEqual([]);
+    const first = (await passAt('f1b0002')).runId;
+    for (let i = 3; i <= 5; i++) await passAt(`f1b000${i}`);
+    expect((await cluster(clusterId)).fixLandedRunId).toBeNull();
 
-    const { runId, fixed } = await passAt('f1b0006');
-    expect(fixed.map((f) => f.clusterId)).toEqual([clusterId]);
-    expect(await cluster(clusterId)).toMatchObject({
-      fixLandedRunId: runId,
+    // The pull request says nothing of it: its change fixed nothing.
+    expect((await passAt('f1b0006')).fixed).toEqual([]);
+    // The failure stopped in the first of them.
+    const row = await cluster(clusterId);
+    expect(row).toMatchObject({
+      fixLandedRunId: first,
       fixCommit: null,
+      fixIdentified: false,
       fixVerification: 'stopped-failing',
       status: 'open',
     });
+    expect(row.timeToResolutionMs).toBe((first - flaked) * 3_600_000);
     const event = emitted.find((e) => e.event === 'cluster.fixed')!;
     expect(event.payload).toMatchObject({ commit: null });
     expect(event.payload.fixAuthor).toBeUndefined();
+    expect(ticketFacts).toEqual([expect.objectContaining({ clusterId, commit: null })]);
+  });
+
+  test('a failure of the same test in another cluster, or a pass on a retry, starts the 5 runs again', async () => {
+    const flaked = await insertRun('passed', 'f1f0001');
+    const clusterId = await insertCluster({ firstSeenRunId: flaked });
+    await insertRetryPass(flaked, clusterId);
+    for (let i = 2; i <= 5; i++) await passAt(`f1f000${i}`);
+
+    const other = await insertRun('failed', 'f1f0006');
+    await insertCase(other, 'failed', await insertCluster({ firstSeenRunId: other }), testCaseId);
+    await verifyClusterFixes(db, other);
+    for (let i = 1; i <= 4; i++) await passAt(`f1f001${i}`);
+    expect((await cluster(clusterId)).fixLandedRunId).toBeNull();
+
+    const retried = await insertRun('passed', 'f1f0015');
+    await insertRetryPass(retried, null);
+    await verifyClusterFixes(db, retried);
+    for (let i = 1; i <= 4; i++) await passAt(`f1f002${i}`);
+    expect((await cluster(clusterId)).fixLandedRunId).toBeNull();
+    await passAt('f1f0025');
+    expect((await cluster(clusterId)).fixVerification).toBe('stopped-failing');
+  });
+
+  test('a failure that stops and comes back with no retry is flaky from its return on', async () => {
+    commitAuthor = { name: 'Bystander', email: 'bystander@example.com' };
+    const failing = await insertRun('failed', 'f200000');
+    const clusterId = await insertCluster({ firstSeenRunId: failing });
+    await insertCase(failing, 'failed', clusterId, testCaseId);
+    await passAt('f200001');
+    emitted.length = 0;
+
+    for (let i = 1; i <= 3; i++) {
+      const again = await insertRun('failed', `f20001${i}`);
+      await insertCase(again, 'failed', clusterId, testCaseId);
+      await markSeen(clusterId, again);
+      await verifyClusterFixes(db, again);
+      await passAt(`f20002${i}`);
+      expect(await cluster(clusterId)).toMatchObject({ fixVerification: 'regressed', fixCommit: null });
+    }
+    // The first return is news; nothing after it names a commit or writes to an author.
+    expect(emitted.map((e) => e.event)).toEqual(['cluster.regressed']);
+    expect(emitted[0]!.payload).toMatchObject({ fixIdentified: false });
+    expect(emitted[0]!.payload.fixAuthor).toBeUndefined();
+  });
+
+  test('a retry pass in another Playwright project says nothing of the failure', async () => {
+    const run = await insertRun('failed', 'f210001');
+    const broken = await insertCluster({ firstSeenRunId: run });
+    const flaky = await insertCluster({ firstSeenRunId: run });
+    await insertCase(run, 'failed', broken, testCaseId, 'chromium');
+    await insertRetryPass(run, flaky, 'webkit');
+
+    const green = await insertRun('passed', 'f210002');
+    await insertCase(green, 'passed', null, testCaseId, 'chromium');
+    await insertCase(green, 'passed', null, testCaseId, 'webkit');
+    expect((await verifyClusterFixes(db, green)).map((f) => f.clusterId)).toEqual([broken]);
+    expect(await cluster(broken)).toMatchObject({ fixLandedRunId: green, fixCommit: 'f210002' });
+    expect((await cluster(flaky)).fixLandedRunId).toBeNull();
+  });
+
+  test('a flaky failure stops in its own Playwright project, whatever another one does', async () => {
+    const flaked = await insertRun('failed', 'f220001');
+    const flaky = await insertCluster({ firstSeenRunId: flaked });
+    await insertRetryPass(flaked, flaky, 'chromium');
+    const broken = await insertCluster({ firstSeenRunId: flaked });
+    await insertCase(flaked, 'failed', broken, testCaseId, 'webkit');
+    for (let i = 2; i <= 6; i++) {
+      const run = await insertRun('failed', `f22000${i}`);
+      await insertCase(run, 'passed', null, testCaseId, 'chromium');
+      await insertCase(run, 'failed', broken, testCaseId, 'webkit');
+      await markSeen(broken, run);
+      await verifyClusterFixes(db, run);
+    }
+    expect((await cluster(flaky)).fixVerification).toBe('stopped-failing');
+    expect((await cluster(broken)).fixVerification).toBeNull();
+  });
+
+  test('an auto-heal pull request merged for an earlier failure identifies no later fix', async () => {
+    const failing = await insertRun('failed', 'f230001');
+    const clusterId = await insertCluster({ firstSeenRunId: failing });
+    await insertCase(failing, 'failed', clusterId, testCaseId);
+    await db.insert(schema.healActions).values({
+      projectId: 1,
+      status: 'merged',
+      dedupeKey: `heal:earlier:${clusterId}`,
+      payload: { projectId: 1, repositoryUrl: REMOTE, branch: 'piwi/heal', edits: [{ clusterId }] } as never,
+      result: { prNumber: 7, prUrl: 'https://github.com/acme/shop/pull/7' } as never,
+    });
+    await passAt('f230002');
+    expect((await cluster(clusterId)).fixIdentified).toBe(false);
+    const again = await insertRun('failed', 'f230003');
+    await insertCase(again, 'failed', clusterId, testCaseId);
+    await markSeen(clusterId, again);
+    await verifyClusterFixes(db, again);
+    expect(await cluster(clusterId)).toMatchObject({ fixVerification: 'regressed', fixCommit: null });
+    expect(emitted.find((e) => e.event === 'cluster.regressed')!.payload).toMatchObject({ fixIdentified: false });
   });
 
   test('a flaky failure whose diagnosed file changed is fixed at the first pass', async () => {

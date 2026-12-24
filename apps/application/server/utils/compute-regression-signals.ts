@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, lt, ne, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { projects, testRuns, testRunsCases, type TestRunsCase } from '../database/schema';
 import type { DbClient as DB } from '../database';
 import { resolveRunBranch } from './run-branch';
@@ -6,7 +6,7 @@ import { resolveDefaultBranch } from './scm/default-branch';
 import { FALLBACK_DEFAULT_BRANCH } from './scm/git-url';
 import { selectBaselineRun } from './branch-baseline';
 import { resolveFallbackBranch } from '#shared/handlers/baseline-scope';
-import { eligibleRunSql } from '#shared/run-eligibility';
+import { eligibleRunSql, incidentRunSql } from '#shared/run-eligibility';
 import {
   finalAttempts,
   flakyFinalAttempts,
@@ -26,41 +26,15 @@ const EARLIER_RUNS_LIMIT = 50;
 type Execution = Pick<TestRunsCase, 'id' | 'testCaseId' | 'browserName'>;
 
 /**
- * The failures among `failing` that the test's previous result since the
- * baseline already had: a regression is new in the first run it fails in. The
- * earlier runs read are the ones whose failures count as occurrences, on the
- * run's branch or the baseline's, in the run's environment.
+ * Each test's outcome in the newest of `runIds` that ran it, by `testKey`, for
+ * the tests of `executions`. `runIds` are newest first; a run that skipped a
+ * test says nothing about it.
  */
-async function alreadyFailing(
-  db: DB,
-  run: { id: number; projectId: number; startTime: Date; environment: string | null },
-  branch: string | null,
-  baseline: { startTime: Date; branch: string | null },
-  failing: Execution[],
-): Promise<Set<number>> {
-  const known = new Set<number>();
-  if (failing.length === 0) return known;
-  const branches = [branch, baseline.branch].filter((name): name is string => name != null);
-  const earlier = await db
-    .select({ id: testRuns.id })
-    .from(testRuns)
-    .where(
-      and(
-        eq(testRuns.projectId, run.projectId),
-        ne(testRuns.id, run.id),
-        gt(testRuns.startTime, baseline.startTime),
-        lt(testRuns.startTime, run.startTime),
-        branch ? or(...branches.map((name) => eq(testRuns.branch, name))) : undefined,
-        run.environment ? eq(testRuns.environment, run.environment) : undefined,
-        eligibleRunSql('cluster-occurrences'),
-      ),
-    )
-    .orderBy(desc(testRuns.startTime), desc(testRuns.id))
-    .limit(EARLIER_RUNS_LIMIT);
-
-  let unsettled = failing;
-  for (let i = 0; i < earlier.length && unsettled.length > 0; i += EARLIER_RUNS_BATCH) {
-    const runIds = earlier.slice(i, i + EARLIER_RUNS_BATCH).map((row) => row.id);
+async function previousOutcomes(db: DB, runIds: number[], executions: Execution[]): Promise<Map<string, string>> {
+  const previous = new Map<string, string>();
+  let unsettled = executions;
+  for (let i = 0; i < runIds.length && unsettled.length > 0; i += EARLIER_RUNS_BATCH) {
+    const batch = runIds.slice(i, i + EARLIER_RUNS_BATCH);
     const rows = [];
     for (let j = 0; j < unsettled.length; j += UPDATE_BATCH) {
       rows.push(
@@ -77,7 +51,7 @@ async function alreadyFailing(
           .from(testRunsCases)
           .where(
             and(
-              inArray(testRunsCases.testRunId, runIds),
+              inArray(testRunsCases.testRunId, batch),
               inArray(
                 testRunsCases.testCaseId,
                 unsettled.slice(j, j + UPDATE_BATCH).map((execution) => execution.testCaseId),
@@ -86,18 +60,71 @@ async function alreadyFailing(
           )),
       );
     }
-    // The newest of these runs that ran the test says how it stood; a skipped one says nothing.
-    const previous = new Map<string, string>();
-    for (const runId of runIds) {
+    for (const runId of batch) {
       for (const outcome of testOutcomes(rows.filter((row) => row.testRunId === runId))) {
         const key = testKey(outcome);
         if (isPassedOrFailedStatus(outcome.status) && !previous.has(key)) previous.set(key, outcome.status);
       }
     }
-    for (const execution of unsettled) {
+    unsettled = unsettled.filter((execution) => !previous.has(testKey(execution)));
+  }
+  return previous;
+}
+
+/**
+ * The failures among `failing` that are not new: the test's previous result on
+ * the run's own branch failed already, or its previous result since the
+ * baseline did, there or on the baseline's branch. The own branch is read past
+ * the baseline when that one ran on another branch: a green run of `main` says
+ * nothing about a failure a feature branch still has. The earlier runs read are
+ * the ones whose failures count as occurrences, in the run's environment, an
+ * environment incident left out.
+ */
+async function alreadyFailing(
+  db: DB,
+  run: { id: number; projectId: number; startTime: Date; environment: string | null },
+  branch: string | null,
+  baseline: { startTime: Date; branch: string | null },
+  failing: Execution[],
+): Promise<Set<number>> {
+  const known = new Set<number>();
+  if (failing.length === 0) return known;
+  const earlierRuns = async (...scope: Array<SQL | undefined>): Promise<number[]> => {
+    const rows = await db
+      .select({ id: testRuns.id })
+      .from(testRuns)
+      .where(
+        and(
+          eq(testRuns.projectId, run.projectId),
+          ne(testRuns.id, run.id),
+          lt(testRuns.startTime, run.startTime),
+          run.environment ? eq(testRuns.environment, run.environment) : undefined,
+          eligibleRunSql('cluster-occurrences'),
+          sql`NOT ${incidentRunSql(testRuns.metadata)}`,
+          ...scope,
+        ),
+      )
+      .orderBy(desc(testRuns.startTime), desc(testRuns.id))
+      .limit(EARLIER_RUNS_LIMIT);
+    return rows.map((row) => row.id);
+  };
+  const markKnown = (previous: Awaited<ReturnType<typeof previousOutcomes>>): void => {
+    for (const execution of failing) {
       if (isFailedStatus(previous.get(testKey(execution)) ?? '')) known.add(execution.id);
     }
-    unsettled = unsettled.filter((execution) => !previous.has(testKey(execution)));
+  };
+
+  if (branch && branch !== baseline.branch) {
+    markKnown(await previousOutcomes(db, await earlierRuns(eq(testRuns.branch, branch)), failing));
+  }
+  const branches = [branch, baseline.branch].filter((name): name is string => name != null);
+  const unsettled = failing.filter((execution) => !known.has(execution.id));
+  if (unsettled.length > 0) {
+    const runIds = await earlierRuns(
+      gt(testRuns.startTime, baseline.startTime),
+      branch ? inArray(testRuns.branch, branches) : undefined,
+    );
+    markKnown(await previousOutcomes(db, runIds, unsettled));
   }
   return known;
 }

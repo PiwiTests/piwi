@@ -112,7 +112,7 @@ out, `maxFailures`) only if it ran the cluster's tests. A Done ticket's failure 
 
 ### Occurrences over time
 
-A chart of failures per day, week or month since first seen, marking the **fix landed**; the sparkline opens it.
+Failures per day, week or month since first seen, marking the **fix landed**; the sparkline opens it.
 
 ## Did the fix work?
 
@@ -124,8 +124,8 @@ When a run executes every test of a cluster and all pass, Piwi records the fix (
 - **Regressed**: the cluster fails again. The commit of the fix that did not hold is named only when a verified
   diagnosis, a [reported fix attempt](./fix-plans) or a merged [auto-heal PR](./auto-heal) identified it.
 
-**A flaky cluster**, whose tests passed on a retry or at the commit they failed at, needs **5 passing runs in a row** on
-one branch and names no commit, unless one of those three identifies the fix.
+**A flaky cluster**, whose tests passed on a retry or at the failing commit, or which regressed with no fix identified,
+needs **5 passing runs in a row** on one branch and names no commit, unless one of those identified it.
 
 <figure>
   <img src="/screenshots/ci-rerun-last-run.png" alt="A cluster's Verify section: its last re-run, dispatched to Jenkins, links the run that answered it, which passed">

@@ -217,19 +217,21 @@ describe('the patch checked at a verified fix', () => {
 
 describe('gitApplyCommand', () => {
   test('reads the patch from a quoted heredoc, trailing line breaks dropped', () => {
-    expect(gitApplyCommand(SAMPLE)).toBe(`git apply <<'EOF'\n${SAMPLE.trimEnd()}\nEOF`);
+    expect(gitApplyCommand(SAMPLE)).toBe(`git apply --ignore-whitespace <<'EOF'\n${SAMPLE.trimEnd()}\nEOF`);
     expect(gitApplyCommand(SAMPLE + '\n\n')).toBe(gitApplyCommand(SAMPLE));
     expect(gitApplyCommand(SAMPLE.replace(/\n/g, '\r\n'))).not.toMatch(/\r\nEOF$/);
   });
 
   test('passes --unidiff-zero when a hunk has no context line', () => {
     const crlf = SAMPLE.replace(/;\n/g, ';\r\n');
-    expect(gitApplyCommand(crlf)).toBe(gitApplyCommand(SAMPLE).replace('git apply', 'git apply --ignore-whitespace'));
+    expect(gitApplyCommand(crlf)).toBe(gitApplyCommand(SAMPLE));
     const contextFree = '--- a/tests/a.spec.ts\n+++ b/tests/a.spec.ts\n@@ -4,1 +4,1 @@\n-old();\n+next();\n';
-    expect(gitApplyCommand(contextFree)).toMatch(/^git apply --unidiff-zero <<'EOF'\n--- a\/tests\/a\.spec\.ts\n/);
+    expect(gitApplyCommand(contextFree)).toMatch(
+      /^git apply --ignore-whitespace --unidiff-zero <<'EOF'\n--- a\/tests\/a\.spec\.ts\n/,
+    );
     const twoHunks = `${SAMPLE}@@ -9,1 +9,1 @@\n-x();\n+y();\n`;
-    expect(gitApplyCommand(twoHunks)).toMatch(/^git apply --unidiff-zero /);
-    expect(gitApplyCommand(SAMPLE)).toMatch(/^git apply <<'EOF'/);
+    expect(gitApplyCommand(twoHunks)).toMatch(/^git apply --ignore-whitespace --unidiff-zero /);
+    expect(gitApplyCommand(SAMPLE)).toMatch(/^git apply --ignore-whitespace <<'EOF'/);
   });
 
   test('keeps a final empty context line, which is a single space', () => {

@@ -28,7 +28,10 @@ function verificationWord(locale: IssueLocale, verification: FixCommentVerificat
     : t(locale, 'verification.stoppedFailing');
 }
 
-/** "Fix landed in run #N (commit abc123, diagnosis-verified) — every affected test passed." */
+/**
+ * "Fix landed in run #N (commit abc123, diagnosis-verified) — every affected test passed.", or, for tests that
+ * stopped failing with no commit to name, "Stopped failing — every affected test passed in run #N, …".
+ */
 export function buildFixComment(
   locale: IssueLocale,
   facts: { runNumber: number; commit: string | null; verification: FixCommentVerification; clusterUrl: string | null },
@@ -36,7 +39,9 @@ export function buildFixComment(
   const verification = verificationWord(locale, facts.verification);
   const sentence = facts.commit
     ? t(locale, 'comment.fixLanded', { run: String(facts.runNumber), commit: facts.commit.slice(0, 12), verification })
-    : t(locale, 'comment.fixLanded.noCommit', { run: String(facts.runNumber), verification });
+    : facts.verification === 'stopped-failing'
+      ? t(locale, 'comment.stoppedFailing', { run: String(facts.runNumber) })
+      : t(locale, 'comment.fixLanded.noCommit', { run: String(facts.runNumber), verification });
   return doc()
     .paragraph(sentence, ...dashboardLink(locale, facts.clusterUrl))
     .build();

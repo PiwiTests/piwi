@@ -330,6 +330,73 @@ describe('mayHaveFlakeSuspects', () => {
     expect(await mayHaveFlakeSuspects(db as never, BROKE, { now: NOW })).toBe(true);
   });
 
+  test('reads each Playwright project on its own, and the runs of one commit together', async () => {
+    const day = (n: number) => new Date(NOW.getTime() - (20 - n) * DAY);
+    const runs = [101, 102, 103, 104].map((id, i) => ({
+      id,
+      projectId: 1,
+      status: 'failed',
+      branch: 'main',
+      origin: 'ci',
+      startTime: day(i),
+      commit: i === 0 ? 'before' : 'after',
+    }));
+    await db.insert(schema.testRuns).values(runs);
+    const history = async (
+      id: number,
+      rows: Array<[run: number, browser: string, status: string, repeat?: number]>,
+    ) => {
+      await db
+        .insert(schema.testCases)
+        .values({ id, projectId: 1, title: `history ${id}`, filePath: 'history.spec.ts' });
+      await db.insert(schema.testRunsCases).values(
+        rows.map(([testRunId, browserName, status, repeatEachIndex]) => ({
+          testRunId,
+          testCaseId: id,
+          browserName,
+          status,
+          repeatEachIndex: repeatEachIndex ?? 0,
+          duration: 1_000,
+          createdAt: day(testRunId - 101),
+        })),
+      );
+      return mayHaveFlakeSuspects(db as never, id, { now: NOW });
+    };
+    // Broken for good in webkit, green in chromium.
+    expect(
+      await history(
+        20,
+        [101, 102, 103, 104].flatMap((run) => [
+          [run, 'chromium', 'passed'],
+          [run, 'webkit', run === 101 ? 'passed' : 'failed'],
+        ]),
+      ),
+    ).toBe(false);
+    // It passed, then failed three times, all at one commit.
+    await db
+      .update(schema.testRuns)
+      .set({ commit: 'after' })
+      .where(sql`${schema.testRuns.id} = 101`);
+    const passedThenFailed: Array<[number, string, string]> = [
+      [101, 'chromium', 'passed'],
+      [102, 'chromium', 'failed'],
+      [103, 'chromium', 'failed'],
+      [104, 'chromium', 'failed'],
+    ];
+    expect(await history(21, passedThenFailed)).toBe(true);
+    // One `--repeat-each` run of an unknown commit.
+    await db
+      .update(schema.testRuns)
+      .set({ commit: null })
+      .where(sql`${schema.testRuns.id} = 104`);
+    expect(
+      await history(
+        22,
+        [0, 1, 2, 3, 4, 5].map((repeat) => [104, 'chromium', repeat % 2 ? 'passed' : 'failed', repeat]),
+      ),
+    ).toBe(true);
+  });
+
   test('says yes for a test that passed on a retry, whatever its runs did since', async () => {
     const RETRIED = 8;
     await db

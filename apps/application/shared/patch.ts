@@ -193,18 +193,16 @@ export function patchExcerpt(patch: string, maxLines = 6): PatchExcerpt | null {
  * `--unidiff-zero`, which the command then passes. Only the trailing line
  * breaks are dropped: a line holding a single space is an empty context line.
  *
- * A terminal reads a pasted CRLF as two line breaks, so the patch of a CRLF file
- * goes with LF line endings and `--ignore-whitespace`, which lets Git match the
- * file's own.
+ * A terminal reads a pasted CRLF as two line breaks, so the patch goes with LF
+ * line endings, and `--ignore-whitespace` lets Git match it in a file committed
+ * in CRLF, where the lines the patch adds then end with LF.
  */
 export function gitApplyCommand(patch: string): string {
   const body = patch.replace(/(\r?\n)+$/, '').replace(/\r$/gm, '');
-  const crlf = /\r$/m.test(patch);
   const contextFree = parseUnifiedDiff(body).files.some((file) =>
     file.hunks.some((hunk) => !hunk.lines.some((line) => line[0] === ' ')),
   );
-  const options = `${contextFree ? ' --unidiff-zero' : ''}${crlf ? ' --ignore-whitespace' : ''}`;
-  return `git apply${options} <<'EOF'\n${body}\nEOF`;
+  return `git apply --ignore-whitespace${contextFree ? ' --unidiff-zero' : ''} <<'EOF'\n${body}\nEOF`;
 }
 
 /**

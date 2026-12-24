@@ -140,29 +140,38 @@ describe('the patch of a locator fix, applied by Git', () => {
 
   const cases = [20, 60].flatMap((length) =>
     [1, 12, length - 3, length - 2, length - 1, length].flatMap((failing) =>
-      ['\n', '\r\n'].flatMap((eol) => [true, false].map((finalEol) => ({ length, failing, eol, finalEol }))),
+      [true, false].map((finalEol) => ({ length, failing, finalEol })),
     ),
   );
-  test.each(cases)(
-    'line $failing of $length, line ending $eol, final line break $finalEol',
-    ({ length, failing, eol, finalEol }) => {
-      const { edit, content, expected } = specEdit(length, failing, eol, finalEol);
-      expect(edit.oldLine).toBe(OLD);
-      execFileSync('git', ['apply'], { cwd: dir, input: `${edit.unifiedDiff}\n` });
-      expect(content()).toBe(expected);
+  test.each(cases)('line $failing of $length, final line break $finalEol', ({ length, failing, finalEol }) => {
+    const { edit, content, expected } = specEdit(length, failing, '\n', finalEol);
+    expect(edit.oldLine).toBe(OLD);
+    execFileSync('git', ['apply'], { cwd: dir, input: `${edit.unifiedDiff}\n` });
+    expect(content()).toBe(expected);
+  });
+
+  test('a spec read in CRLF, as a Windows checkout has it, gives the patch of the same spec in LF', () => {
+    const lf = specEdit(20, 12, '\n', true).edit;
+    const crlf = specEdit(20, 12, '\r\n', true).edit;
+    expect(crlf).toEqual(lf);
+  });
+
+  test.skipIf(process.platform === 'win32')('the copied command changes the one line of a file in LF', () => {
+    const { edit, content, expected } = specEdit(20, 12, '\n', true);
+    execFileSync('bash', ['-c', gitApplyCommand(edit.unifiedDiff!)], { cwd: dir });
+    expect(content()).toBe(expected);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'the copied command applies to a file committed in CRLF, where the line it adds ends with LF',
+    () => {
+      const { edit, content, expected } = specEdit(20, 12, '\r\n', true);
+      const command = gitApplyCommand(edit.unifiedDiff!);
+      expect(command).not.toContain('\r');
+      execFileSync('bash', ['-c', command], { cwd: dir });
+      expect(content()).toBe(expected.replace(`${NEW}\r\n`, `${NEW}\n`));
     },
   );
-
-  test.skipIf(process.platform === 'win32').each([
-    ['LF', '\n'],
-    ['CRLF', '\r\n'],
-  ])('the copied command changes the one line of a file in %s', (_name, eol) => {
-    const { edit, content, expected } = specEdit(20, 12, eol, true);
-    const command = gitApplyCommand(edit.unifiedDiff!);
-    expect(command).not.toContain('\r');
-    execFileSync('bash', ['-c', command], { cwd: dir });
-    expect(content().replace(/\r/g, '')).toBe(expected.replace(/\r/g, ''));
-  });
 });
 
 describe('applyLineEdit', () => {

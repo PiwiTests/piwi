@@ -130,6 +130,26 @@ describe('the inbox rows', () => {
     expect(row).toMatchObject({ id, onDefaultBranch: true, regressionOnDefault: true });
   });
 
+  test('a regression that fails on with another error stays a regression on the default branch', async () => {
+    const main = { branch: 'main' };
+    await db.update(schema.projects).set({ defaultBranch: 'main' });
+    const [first, second, third] = [await run(1, 'ci', main), await run(1, 'ci', main), await run(1, 'ci', main)];
+    const before = await cluster(1, 'expected 25 rows', [first!]);
+    await db.update(schema.testRunsCases).set({ isNewRegression: 1 });
+    const after = await cluster(1, 'expected 24 rows', [second!, third!]);
+    // A test that never regressed.
+    const elsewhere = await cluster(2, 'never green', [await run(2, 'ci', main)]);
+
+    const rows = await getOpenFailureClusters(db as never, 'all', 50);
+    expect(new Map(rows.map((row) => [row.id, row.regressionOnDefault]))).toEqual(
+      new Map([
+        [before, true],
+        [after, true],
+        [elsewhere, false],
+      ]),
+    );
+  });
+
   test('a cluster an environment incident opened gets a row of its own once a run that counts fails it again', async () => {
     const incident = { incident: { reason: 'staging was down', host: 'staging.example.test' } };
     const outage = await run(1, 'ci', { metadata: incident });

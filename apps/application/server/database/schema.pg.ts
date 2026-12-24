@@ -360,7 +360,8 @@ export const failureClusters = pgTable(
     // "did my fix work?" is answered rather than merely asked.
     fixLandedRunId: integer('fix_landed_run_id'), // the run in which every affected test passed again
     fixLandedAt: timestamp('fix_landed_at', { mode: 'date' }),
-    fixCommit: text('fix_commit'), // commit of that run, when the reporter recorded one
+    fixCommit: text('fix_commit'), // commit of that run, when the reporter recorded one; null when nothing identified the fix of a flaky cluster, or of one that failed again
+    fixIdentified: boolean('fix_identified'), // true when the diagnosis, a reported fix attempt or an auto-heal pull request identified the fix as it landed
     timeToResolutionMs: bigint('time_to_resolution_ms', { mode: 'number' }), // first seen → fix landed, in ms (exceeds 32-bit int range past 24.8 days)
     fixVerification: text('fix_verification'), // 'stopped-failing' | 'diagnosis-verified' | 'regressed'
     flakeEvidenceRunId: integer('flake_evidence_run_id'), // latest run in which every affected test passed at the commit the cluster last failed at: flake evidence, not a fix
@@ -666,7 +667,7 @@ export const testRunsCases = pgTable(
     parallelIndex: integer('parallel_index'), // The worker's lane (Playwright's parallelIndex, kept by a worker restarted in the same slot); null from an older reporter
     shardIndex: integer('shard_index'), // Shard index (1-based) for sharded runs; null = not sharded
     startedAt: bigint('started_at', { mode: 'number' }), // Unix timestamp in ms when the test started (exceeds 32-bit int range)
-    isNewRegression: integer('is_new_regression'), // boolean: passed in baseline, failed in this run
+    isNewRegression: integer('is_new_regression'), // boolean: passed in baseline, and this is the first run it failed in since
     isNewFlaky: integer('is_new_flaky'), // boolean: no retries in baseline, retry-pass in this run
     didNotRunReason: text('did_not_run_reason'), // Why a 'didnotrun' case never executed: 'previous-failure' | 'dependency-failure' | 'global-timeout' | 'max-failures' | 'interrupted'
     expectedStatus: text('expected_status'), // Playwright's expectedStatus: 'passed' | 'failed' | 'timedOut' | 'skipped' | 'interrupted'

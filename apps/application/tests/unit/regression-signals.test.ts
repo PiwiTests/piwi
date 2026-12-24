@@ -233,6 +233,33 @@ describe('computeRegressionSignals', () => {
       expect(await flaggedRuns(1)).toContain(6);
     });
 
+    test('is no news on a feature branch that has it, whatever main passes meanwhile', async () => {
+      const feature = { branch: 'feature' };
+      await finish(1, { 1: 'passed', 2: 'passed' });
+      await finish(2, { 1: 'failed', 2: 'passed' }, feature);
+      await finish(3, { 1: 'passed', 2: 'passed' });
+      await finish(4, { 1: 'failed', 2: 'passed' }, feature);
+      // `main` red for another test, then green again: the baseline of the feature branch moves on.
+      await finish(5, { 1: 'passed', 2: 'failed' });
+      await finish(6, { 1: 'failed', 2: 'passed' }, feature);
+      await finish(7, { 1: 'passed', 2: 'passed' });
+      await finish(8, { 1: 'failed', 2: 'passed' }, feature);
+      expect(await flaggedRuns(1)).toEqual([2]);
+    });
+
+    test('is new right after an environment incident that failed everything', async () => {
+      await finish(1, { 1: 'passed', 2: 'passed' });
+      await finish(
+        2,
+        { 1: 'failed', 2: 'failed' },
+        { metadata: { incident: { reason: 'staging was down' } } as never },
+      );
+      await db.update(schema.testRunsCases).set({ isNewRegression: null });
+      await finish(3, { 1: 'failed', 2: 'passed' });
+      await finish(4, { 1: 'failed', 2: 'passed' });
+      expect(await flaggedRuns(1)).toEqual([3]);
+    });
+
     test('is no news on a branch cut from a base that already fails', async () => {
       await finish(1, { 1: 'passed', 2: 'passed' });
       await finish(2, { 1: 'failed', 2: 'passed' });

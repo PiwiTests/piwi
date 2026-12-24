@@ -23,9 +23,9 @@ describe.skipIf(!postgresUrl)('failure verdicts on PostgreSQL', async () => {
   const { default: postgres } = await import('postgres');
   const { drizzle } = await import('drizzle-orm/postgres-js');
   const { migrate } = await import('drizzle-orm/postgres-js/migrator');
-  const { and, eq } = await import('drizzle-orm');
+  const { and, eq, gte } = await import('drizzle-orm');
   const schema = await import('../../server/database/schema.pg');
-  const { isFlakyCluster, quietRunsSince } = await import('../../server/utils/cluster-flakiness');
+  const { isFlakyCluster, quietRunsInARow } = await import('../../server/utils/cluster-flakiness');
   const { mayHaveFlakeSuspects } = await import('../../shared/handlers/flake-profile');
   const { computeRegressionSignals } = await import('../../server/utils/compute-regression-signals');
 
@@ -104,20 +104,31 @@ describe.skipIf(!postgresUrl)('failure verdicts on PostgreSQL', async () => {
     expect(await isFlakyCluster(db as never, 2)).toBe(false);
   });
 
-  test('the quiet runs count from the last failure, without the failing commit, up to the limit', async () => {
+  test('the quiet runs in a row count from the last failure, without the failing commit, up to the limit', async () => {
+    const anyProject = { projects: new Set<string>(), anyProject: true };
     const input = {
       projectId: 1,
-      testCaseIds: [1],
+      failedIn: new Map([[1, anyProject]]),
       branch: 'main',
       lastFailedAt: at(1),
       failedCommit: 'c1',
       limit: 5,
     };
-    expect(await quietRunsSince(db as never, input)).toBe(4);
-    expect(await quietRunsSince(db as never, { ...input, failedCommit: 'c3' })).toBe(3);
-    expect(await quietRunsSince(db as never, { ...input, limit: 2 })).toBe(2);
-    expect(await quietRunsSince(db as never, { ...input, testCaseIds: [1, 2] })).toBe(1);
-    expect(await quietRunsSince(db as never, { ...input, branch: 'feature' })).toBe(0);
+    const quiet = async (over: Partial<typeof input> = {}) =>
+      (await quietRunsInARow(db as never, { ...input, ...over })).map((run) => run.id);
+    expect(await quiet()).toEqual([5, 4, 3, 2]);
+    expect(await quiet({ failedCommit: 'c3' })).toEqual([5, 4, 2]);
+    expect(await quiet({ limit: 2 })).toEqual([5, 4]);
+    // Test 2 fails in the newest run.
+    expect(
+      await quiet({
+        failedIn: new Map([
+          [1, anyProject],
+          [2, anyProject],
+        ]),
+      }),
+    ).toEqual([]);
+    expect(await quiet({ branch: 'feature' })).toEqual([]);
   });
 
   test('a test that passed, then only failed, names no flake suspect', async () => {
@@ -175,5 +186,37 @@ describe.skipIf(!postgresUrl)('failure verdicts on PostgreSQL', async () => {
       { id: 12, fixCommit: 'abc' },
       { id: 13, fixCommit: null },
     ]);
+  });
+
+  test('the migration reads what identified the fixes recorded so far', async () => {
+    await addCluster(20, 1);
+    await addCluster(21, 1, { fixVerification: 'diagnosis-verified', fixLandedRunId: 2 });
+    for (const id of [22, 23, 24, 25]) {
+      await addCluster(id, 1, { fixVerification: 'stopped-failing', fixLandedRunId: 2, fixCommit: 'abc' });
+    }
+    // Verified in the run the fix landed in, and in another run.
+    const attempt = { projectId: 1, kind: 'fix-attempt', subjectType: 'cluster', outcome: 'verified', channel: 'mcp' };
+    await db.insert(schema.handbackOutcomes).values([
+      { ...attempt, subjectId: 23, runId: 2, dedupeKey: 'attempt-23' },
+      { ...attempt, subjectId: 24, runId: 3, dedupeKey: 'attempt-24' },
+    ]);
+    const payload = {
+      projectId: 1,
+      repositoryUrl: 'https://github.com/acme/shop',
+      branch: 'b',
+      edits: [{ clusterId: 25 }],
+    };
+    await db.insert(schema.healActions).values({ projectId: 1, dedupeKey: 'h25', status: 'merged', payload });
+    const file = readdirSync(migrationsFolder).find((name) => name.endsWith('_fix_identified_backfill.sql'))!;
+    await client.unsafe(readFileSync(`${migrationsFolder}/${file}`, 'utf8'));
+    const rows = await db
+      .select({ id: schema.failureClusters.id, fixIdentified: schema.failureClusters.fixIdentified })
+      .from(schema.failureClusters)
+      .where(gte(schema.failureClusters.id, 10))
+      .orderBy(schema.failureClusters.id);
+    expect(Object.fromEntries(rows.map((row) => [row.id, row.fixIdentified]))).toEqual({
+      ...{ 10: false, 11: true, 12: true, 13: false },
+      ...{ 20: null, 21: true, 22: false, 23: true, 24: false, 25: true },
+    });
   });
 });

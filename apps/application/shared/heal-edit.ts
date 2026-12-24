@@ -26,18 +26,16 @@ const PATCH_CONTEXT_LINES = 3;
 /** What a patch writes after the last line of a file that does not end with a line break. */
 const NO_FINAL_LINE_BREAK = '\\ No newline at end of file';
 
-/** A parsed row of a captured `testSource` snippet: its 1-based line, its code and whether it ends with CRLF. */
+/** A parsed row of a captured `testSource` snippet: its 1-based line and its code. */
 interface SourceRow {
   line: number;
   text: string;
-  crlf: boolean;
 }
 
 /** The snippet's numbered rows; the caret underline row (`   |   ^`) has no line number, so it is dropped. */
 function parseSourceRows(testSource: string): SourceRow[] {
-  const raw = testSource.split('\n');
-  return parseSourceSnippet(testSource).flatMap((row, i) =>
-    row.line === null ? [] : [{ line: row.line, text: row.code, crlf: raw[i]!.endsWith('\r') }],
+  return parseSourceSnippet(testSource).flatMap((row) =>
+    row.line === null ? [] : [{ line: row.line, text: row.code }],
   );
 }
 
@@ -61,6 +59,10 @@ export function buildUnifiedLineDiff(filePath: string, line: number, oldLine: st
  * The snippet's last row may be the file's end: an empty row past the final line
  * break, or a line that no line break ends. It is context only when it comes
  * right after the changed line, written there as the end of the file.
+ *
+ * The patch has LF line endings, whatever the captured file's: the snippet of a
+ * Windows checkout is in CRLF when the repository is in LF. A file committed in
+ * CRLF takes it with `git apply --ignore-whitespace`, as `gitApplyCommand` does.
  */
 function buildContextPatch(filePath: string, rows: SourceRow[], targetLine: number, newText: string): string | null {
   const ti = rows.findIndex((r) => r.line === targetLine);
@@ -79,11 +81,8 @@ function buildContextPatch(filePath: string, rows: SourceRow[], targetLine: numb
   const start = window[0]!.line;
   const count = window.length; // a one-line replacement leaves the count unchanged
   const body = window.flatMap((r, i) => {
-    const eol = r.crlf ? '\r' : '';
     const end = lo + i === last ? [NO_FINAL_LINE_BREAK] : [];
-    return r.line === targetLine
-      ? [`-${r.text}${eol}`, ...end, `+${newText}${eol}`, ...end]
-      : [` ${r.text}${eol}`, ...end];
+    return r.line === targetLine ? [`-${r.text}`, ...end, `+${newText}`, ...end] : [` ${r.text}`, ...end];
   });
   return [`--- a/${filePath}`, `+++ b/${filePath}`, `@@ -${start},${count} +${start},${count} @@`, ...body].join('\n');
 }

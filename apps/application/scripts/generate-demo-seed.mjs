@@ -3628,29 +3628,39 @@ function finalAttemptsOf(rows) {
 const NOT_VERIFYING_ORIGINS = new Set(['flake-lab', 'probe', 'bisect', 'reproduce', 'request']);
 
 /**
- * Whether the result `row` of `run` had failed already since the baseline: it failed in the newest earlier run, on the
- * run's branch or the baseline's and in its environment, that ran it. A failure an editor's run or a bisect step saw
- * counts for nothing (`cluster-occurrences`).
+ * Whether the result `row` of `run` is no new failure, as `alreadyFailing` (`server/utils/compute-regression-signals.ts`)
+ * reads it: the test failed in the newest earlier run of the run's own branch that ran it, or in the newest one since
+ * the baseline, on that branch or the baseline's, in its environment. A failure an editor's run, a bisect step or an
+ * environment incident saw counts for nothing.
  */
 function failedInPreviousRun(run, baseline, row, rowsByRun) {
   const earlier = TEST_RUNS.filter(
     (r) =>
       r.project_id === run.project_id &&
       r.id !== run.id &&
-      r.start_time > baseline.start_time &&
       r.start_time < run.start_time &&
-      (!run.branch || r.branch === run.branch || r.branch === baseline.branch) &&
       (!run.environment || r.environment === run.environment) &&
       r.origin !== 'editor' &&
-      !NOT_VERIFYING_ORIGINS.has(r.origin),
+      !NOT_VERIFYING_ORIGINS.has(r.origin) &&
+      !r.metadata?.incident,
   ).sort((a, b) => b.start_time - a.start_time || b.id - a.id);
-  for (const candidate of earlier) {
-    const result = finalAttemptsOf(rowsByRun.get(candidate.id) ?? []).find(
-      (other) => resultKeyOf(other) === resultKeyOf(row) && ['passed', 'failed', 'timedOut'].includes(other.status),
-    );
-    if (result) return result.status !== 'passed';
-  }
-  return false;
+  const failedInNewestOf = (runs) => {
+    for (const candidate of runs) {
+      const result = finalAttemptsOf(rowsByRun.get(candidate.id) ?? []).find(
+        (other) => resultKeyOf(other) === resultKeyOf(row) && ['passed', 'failed', 'timedOut'].includes(other.status),
+      );
+      if (result) return result.status !== 'passed';
+    }
+    return false;
+  };
+  const sinceBaseline = earlier.filter(
+    (r) =>
+      r.start_time > baseline.start_time && (!run.branch || r.branch === run.branch || r.branch === baseline.branch),
+  );
+  return (
+    (run.branch !== baseline.branch && failedInNewestOf(earlier.filter((r) => r.branch === run.branch))) ||
+    failedInNewestOf(sinceBaseline)
+  );
 }
 
 // Mirror the server's computeRegressionSignals: each run's final results are
@@ -4207,7 +4217,8 @@ function fixTestVerdict(configured, outcomes, caseId, failedIn) {
  * in time order with the server's own verdicts (`shared/fix-verification-rule.ts`). A run fix verification reads lands
  * a fix when every test the cluster failed holds there, it started after the cluster was last seen, and it ran at
  * another commit on the failure's branch or the default one; at the same commit it is flake evidence. A flaky cluster
- * (that evidence, or a retry pass) lands one after `FLAKY_FIX_RUNS` quiet runs, unless the diagnosed file changed. The fix is
+ * (that evidence, a retry pass, or a failure that came back after an unidentified fix) lands one after `FLAKY_FIX_RUNS`
+ * quiet runs in a row, dated at the first of them, unless the diagnosed file changed. The fix is
  * diagnosis-verified when the range's commits changed a file the diagnosis patched, else stopped-failing. A failure
  * after the fix, on its branch or the default one, regresses it, and a later quiet run can land another. Each landing
  * keeps the range's changed files and the cluster's tests for what the server records beside it.
@@ -4226,7 +4237,7 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
   let flakeEvidence = null;
   let retryPassed = false;
   let accidental = false;
-  // The runs since the last failure that passed every test of the cluster at the first attempt, by branch.
+  // The runs in a row since the last failure that passed every test of the cluster at the first attempt, by branch.
   let quietRuns = new Map();
   const passedOnRetry = (row) => row.status === 'passed' && (row.passed_after_failure ?? row.retries > 0);
   for (const run of runsInOrder(projectId)) {
@@ -4251,16 +4262,24 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
       else kept.anyProject = true;
     }
     if (!eligible) continue;
-    const ofCluster = rows.filter((row) => failedIn.has(row.test_case_id));
-    if (member.length > 0 && ofCluster.some(passedOnRetry)) retryPassed = true;
-    if (
-      lastSeen &&
-      lastSeen !== run &&
-      run.commit_sha !== lastSeen.commit_sha &&
-      [...failedIn.keys()].every((id) => ofCluster.some((row) => row.test_case_id === id && row.status === 'passed')) &&
-      !ofCluster.some((row) => FAIL_STATUSES.includes(row.status) || passedOnRetry(row))
-    ) {
-      quietRuns.set(run.branch, (quietRuns.get(run.branch) ?? 0) + 1);
+    const sameResult = (row, other) =>
+      row.test_case_id === other.test_case_id && (row.browser_name ?? '') === (other.browser_name ?? '');
+    if (rows.some((row) => passedOnRetry(row) && member.some((other) => sameResult(row, other)))) retryPassed = true;
+    const outcomes = runTestOutcomes(rows);
+    const configured = configuredProjects(run, rows);
+    const verdicts = [...failedIn].map(([caseId, failed]) => fixTestVerdict(configured, outcomes, caseId, failed));
+    const holdsHere = !verdicts.includes('unproven') && verdicts.includes('holds');
+    if (lastSeen && lastSeen !== run) {
+      const answers = (row) => {
+        const failed = failedIn.get(row.test_case_id);
+        const listed = [...(failed?.projects ?? [])].filter((name) => configured == null || configured.has(name));
+        return failed != null && (failed.anyProject || listed.length === 0 || listed.includes(row.browser_name));
+      };
+      const broken = rows.some((row) => answers(row) && (FAIL_STATUSES.includes(row.status) || passedOnRetry(row)));
+      if (broken) quietRuns.delete(run.branch);
+      else if (holdsHere && run.commit_sha !== lastSeen.commit_sha) {
+        quietRuns.set(run.branch, [...(quietRuns.get(run.branch) ?? []), run]);
+      }
     }
     if (failing && fix && verification !== 'regressed') {
       const verdict = classifyFailingRun({ runBranch: run.branch, fixBranch: fix.branch, defaultBranch });
@@ -4270,10 +4289,7 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
       }
     }
     if (!lastSeen || lastSeen === run || (fix && verification !== 'regressed')) continue;
-    const outcomes = runTestOutcomes(rows);
-    const configured = configuredProjects(run, rows);
-    const verdicts = [...failedIn].map(([caseId, failed]) => fixTestVerdict(configured, outcomes, caseId, failed));
-    if (verdicts.includes('unproven') || !verdicts.includes('holds')) continue;
+    if (!holdsHere) continue;
     const quiet = classifyQuietRun({
       runBranch: run.branch,
       runCommit: run.commit_sha,
@@ -4292,9 +4308,11 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
     const changedFiles = range ? [...new Set(range.flatMap((c) => c.files.map((file) => file.filename)))] : null;
     const touched = changedFiles?.some((file) => diagnosedFiles.some((d) => samePath(file, d))) ?? false;
     // A flaky cluster's tests pass by accident: without the diagnosed change, it takes several quiet runs in a row.
-    accidental = !touched && (flakeEvidence != null || retryPassed);
-    if (accidental && (quietRuns.get(run.branch) ?? 0) < FLAKY_FIX_RUNS) continue;
-    fix = run;
+    const cameBack = verification === 'regressed' && landedAs !== 'diagnosis-verified';
+    accidental = !touched && (flakeEvidence != null || cameBack || retryPassed);
+    const inARow = quietRuns.get(run.branch) ?? [];
+    if (accidental && inARow.length < FLAKY_FIX_RUNS) continue;
+    fix = accidental ? inARow.at(-FLAKY_FIX_RUNS) : run;
     landedAs = touched ? 'diagnosis-verified' : 'stopped-failing';
     verification = landedAs;
     regressedIn = null;
@@ -4303,7 +4321,8 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
   // No commit is named for a flaky cluster, nor for a fix nothing identified once the failure came back.
   const unidentified = accidental || (verification === 'regressed' && landedAs !== 'diagnosis-verified');
   const fixCommit = fix && !unidentified ? fix.commit_sha : null;
-  return { fix, fixCommit, landedAs, verification, regressedIn, flakeEvidence, landings };
+  const fixIdentified = fix ? Number(landedAs === 'diagnosis-verified') : null;
+  return { fix, fixCommit, fixIdentified, landedAs, verification, regressedIn, flakeEvidence, landings };
 }
 
 /** The cluster a story's fix is replayed for, with the files its diagnosis patched. */
@@ -4332,6 +4351,7 @@ function buildClusterFix(story, stats) {
     fix_landed_run_id: replay.fix.id,
     fix_landed_at: replay.fix.start_time,
     fix_commit: replay.fixCommit,
+    fix_identified: replay.fixIdentified,
     time_to_resolution_ms: replay.fix.start_time * 1000 - stats.firstStartMs,
     fix_verification: replay.verification,
     flake_evidence_run_id: replay.flakeEvidence?.id ?? null,
@@ -10032,6 +10052,8 @@ const CI_DISPATCHES = [];
           fix_landed_run_id: replay.fix.id,
           fix_landed_at: replay.fix.start_time,
           fix_commit: replay.fixCommit,
+          fix_identified: replay.fixIdentified,
+          fix_identified: replay.fixIdentified,
           time_to_resolution_ms: (replay.fix.start_time - firstStart) * 1000,
           fix_verification: replay.verification,
           updated_at: Math.max(cluster.updated_at, runEndSec((replay.regressedIn ?? replay.fix).id)),
