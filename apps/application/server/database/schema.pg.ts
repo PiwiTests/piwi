@@ -170,7 +170,9 @@ export const testRuns = pgTable(
     metadata: jsonb('metadata'), // Additional metadata as JSON
     origin: text('origin').notNull().default('local'), // What launched the run, `runOrigin(metadata)`, written with every metadata write; read by the eligibility rule
     commit: text('commit_sha'), // The run's commit, `runCommit(metadata)` (metadata.scm.commit), written with every metadata write; null when the run names none
-    setupSteps: jsonb('setup_steps'), // Array of suite-level hook/fixture steps (beforeAll/afterAll) for the timeline
+    setupSteps: jsonb('setup_steps'), // The steps outside any test, for the timeline: the run's phases (global setup, tests, teardown, other reporters), the steps `piwiStep` names, suite-level hooks
+    setupDuration: integer('setup_duration'), // How long the run's global setup took, in ms, from its `setup` phase (`runStepColumns`); null when the run names none
+    teardownDuration: integer('teardown_duration'), // How long its global teardown took, in ms, likewise
     runErrors: jsonb('run_errors'), // WireRunError[]: errors Playwright reported outside any test (global setup, a spec that did not load, a worker's teardown), at most 20; null when none
     label: text('label'), // Optional human-readable label (e.g. "v2.3.1 release")
     streamToken: text('stream_token'), // Token for authenticating streaming updates

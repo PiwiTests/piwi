@@ -89,7 +89,8 @@ cap: a page that does not fit is listed under what the export left out.
 A run and an execution also export as a **Perfetto trace** — a [Trace Event Format](https://perfetto.dev/docs/getting-started/other-formats) JSON file that opens the run on a timeline in
 [ui.perfetto.dev](https://ui.perfetto.dev) or Chrome's `chrome://tracing`, with no Piwi server needed.
 
-The file lays the run out the way it ran: **one process per shard, one thread per worker**. Each
+The file lays the run out the way it ran: **one process per shard, one thread per worker**, under a **Run** thread for
+its global setup, tests and global teardown and one for the [steps named in them](./setup-teardown-time). Each
 execution is a slice on its worker's thread, with its hooks, fixtures and steps nested underneath by
 start time, and a slice colored by outcome (green passed, red failed). A failing execution adds an
 instant marker at the moment it failed. Every slice carries its details in the event arguments —

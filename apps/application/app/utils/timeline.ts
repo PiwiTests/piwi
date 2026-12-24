@@ -4,6 +4,7 @@
  * and the presentational sub-components can all share one source of truth.
  */
 import { STATUS_PALETTE, statusPalette } from '@piwitests/run-ui/status-palette';
+import type { RunPhaseName } from '#shared/run-phases';
 import { stopWords } from './stop-words';
 
 /** Fixed pixel geometry for the timeline SVG. */
@@ -15,6 +16,10 @@ export const TIMELINE_LAYOUT = {
   axisHeight: 28,
   /** Height of a step bar inside an expanded sub-lane (shorter than a test bar). */
   stepBarHeight: 15,
+  /** Heights of a phase's bar and of a named step's in a Run row, and the gap below each of their lines. */
+  runPhaseHeight: 18,
+  runStepHeight: 13,
+  runGap: 3,
   /** Narrowest a passed hook section is drawn; below it the section would not show anyway. */
   hookMinWidth: 1,
   /** Narrowest a failed hook section is drawn, so a millisecond teardown failure stays visible. */
@@ -60,6 +65,45 @@ export function timelineStepColor(category: string, failed: boolean): string {
   if (failed) return '#dc2626';
   return STEP_CATEGORY_HEX[category] ?? STEP_CATEGORY_HEX.other!;
 }
+
+/** How a phase of the run is drawn on its Run row: its color, its opacity, and the class of the label on it. */
+interface PhaseStyle {
+  fill: string;
+  fillOpacity: number;
+  label: string;
+}
+
+/**
+ * The phases of a run: its global setup and teardown in the colors the performance trend draws them in, its tests as
+ * a pale wash, since the workers' bars below tell them.
+ */
+const PHASE_STYLES: Record<RunPhaseName, PhaseStyle> = {
+  setup: { fill: '#0d9488', fillOpacity: 0.9, label: 'fill-white' },
+  tests: { fill: '#94a3b8', fillOpacity: 0.25, label: 'fill-gray-800 dark:fill-gray-100' },
+  teardown: { fill: '#7c3aed', fillOpacity: 0.9, label: 'fill-white' },
+  reporters: { fill: '#475569', fillOpacity: 0.9, label: 'fill-white' },
+};
+const FAILED_PHASE_STYLE: PhaseStyle = { fill: '#dc2626', fillOpacity: 0.9, label: 'fill-white' };
+
+/** How a phase, or a step named in one, is drawn: red when it failed, but for the tests, whose own bars say it. */
+export function timelinePhaseStyle(phase: RunPhaseName | undefined, failed: boolean): PhaseStyle {
+  if (failed && phase !== 'tests') return FAILED_PHASE_STYLE;
+  return PHASE_STYLES[phase ?? 'tests'];
+}
+
+/** The fill of a step named in a phase: its phase's color, the tests' own in full since the step tells something. */
+export function timelineRunStepColor(phase: RunPhaseName | undefined, failed: boolean): string {
+  if (failed) return FAILED_PHASE_STYLE.fill;
+  return phase === 'tests' ? '#64748b' : PHASE_STYLES[phase ?? 'tests'].fill;
+}
+
+/** What each phase of a run is, for its tooltip. */
+export const RUN_PHASE_NOTES: Record<RunPhaseName, string> = {
+  setup: 'The config’s global setup, before any test. The run’s duration starts after it.',
+  tests: 'From the start of the workers to the end of the last test.',
+  teardown: 'What the config’s global setup returned to run at the end, then its global teardown.',
+  reporters: 'The end of the reporters the config lists before Piwi’s, which wait for each other.',
+};
 
 /**
  * Amber palette for wasted-wait bars, shared by the bar renderer and the
@@ -218,15 +262,19 @@ export function pauseReasonText(reason: string | null | undefined): string {
  */
 export const TIMELINE_PAUSE_COLORS = { fill: '#f8fafc', opacity: 0.55, stripe: '#334155', stroke: '#334155' } as const;
 
-/** Human-readable duration used for timeline ticks, bar labels and tooltips. */
 /** The widest a test bar's tooltip opens, in px. */
 export const TIMELINE_TOOLTIP_MAX_WIDTH = 340;
 
-/** Which side of the pointer (at `x`, in a viewport `viewportWidth` wide) a test bar's tooltip opens on. */
+/**
+ * Which side of the pointer (at `x`, in a viewport `viewportWidth` wide) a test bar's tooltip opens on: the right, or
+ * the left when the right is too narrow for the widest tooltip and the left has more room.
+ */
 export function timelineTooltipSide(x: number, viewportWidth: number): 'left' | 'right' {
-  return x + 12 + TIMELINE_TOOLTIP_MAX_WIDTH > viewportWidth ? 'left' : 'right';
+  const right = viewportWidth - x;
+  return right < 12 + TIMELINE_TOOLTIP_MAX_WIDTH && x > right ? 'left' : 'right';
 }
 
+/** Human-readable duration used for timeline ticks, bar labels and tooltips. */
 export function formatTimelineTime(ms: number): string {
   if (ms < 1000) return `${ms}ms`;
   if (ms < 60000) return `${(ms / 1000).toFixed(1)}s`;

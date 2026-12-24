@@ -13,6 +13,7 @@ import { storableRunErrors } from './storable-values';
 import { sanitizeMetadata } from './sanitize';
 import { countFlakyBatchCases } from './sharded-runs';
 import { storableRunDuration } from './run-duration';
+import { runStepColumns } from './run-steps';
 import { streamTokenDigest } from './shard-tokens';
 import { refuseRunsPastCeiling } from './storage-quota';
 import { runCommit, runOrigin } from '#shared/run-eligibility';
@@ -88,7 +89,7 @@ export async function createBatchRun(
       shardsFinished: isSharded ? 0 : undefined,
       isFullRun: body.isFullRun !== false ? 1 : 0,
       filterDetails: body.filterDetails ?? null,
-      ...(body.setupSteps && { setupSteps: body.setupSteps }),
+      ...runStepColumns(body.setupSteps),
       runErrors: storableRunErrors(body.runErrors),
       resultsBytes,
     })

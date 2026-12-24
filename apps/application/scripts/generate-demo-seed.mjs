@@ -72,6 +72,7 @@ import {
 import { computeDemoFingerprint } from '../shared/demo/demo-fingerprint.mjs';
 import { demoExecutionResources, demoResourceReport } from '../shared/demo/demo-resources.mjs';
 import { demoHtmlReport } from '../shared/demo/demo-run-projects.mjs';
+import { demoRunPhases } from '../shared/demo/demo-run-phases.mjs';
 import {
   demoBrowser,
   demoCiRunner,
@@ -87,6 +88,7 @@ import {
   sanitizeEnvironmentSnapshot,
 } from '../shared/environment-snapshots.ts';
 import { durationStats } from '../shared/utils/stats.ts';
+import { runPhaseDurations } from '../shared/run-phases.ts';
 import { classifyFailingRun, classifyQuietRun } from '../shared/fix-verification-rule.ts';
 import { causeNamedByTests, incidentalCatchCauses, samePath, testIdentity } from '../shared/incidental-catch-rule.ts';
 import { applyFilePatch, patchInCode, validatePatch } from '../shared/patch.ts';
@@ -10879,6 +10881,47 @@ signalRegressions(TEST_RUNS.filter((run) => !SIGNALED_RUN_IDS.has(run.id)));
         else member.row.worker_index = index;
       }
     });
+  }
+}
+
+// ── Global setup and teardown (rng-free) ───────────────────────────────────
+// The CI runs of the checkout and web dashboard suites seed a database before their tests and drop it after them. The
+// checkout suite's seeding takes twice as long since a few days ago: the performance trend's setup line shows it,
+// where the run's own duration, which starts at the tests, does not.
+{
+  const SLOWER_DAYS = 5;
+  const rowsByRun = Map.groupBy(
+    TEST_RUNS_CASES.filter((row) => row.started_at !== null),
+    (row) => row.test_run_id,
+  );
+  const newest = Math.max(...TEST_RUNS.map((run) => run.start_time));
+  for (const run of TEST_RUNS) {
+    const rows = rowsByRun.get(run.id);
+    if (![1, WEB_DASHBOARD_PROJECT_ID].includes(run.project_id) || run.origin !== 'ci' || !run.duration || !rows)
+      continue;
+    const clock = partRng(run.id, 0x5e70);
+    const slower = run.project_id === 1 && run.start_time > newest - SLOWER_DAYS * 86_400;
+    const startMs = run.start_time * 1000;
+    const phases = [];
+    for (const [shardIndex, own] of Map.groupBy(rows, (row) => row.shard_index ?? null)) {
+      const testsEndMs = Math.max(...own.map((row) => row.started_at + (row.duration ?? 0)));
+      const setupMs = Math.round((slower ? 11_500 : 5200) + clock() * 900);
+      const teardownMs = Math.min(startMs + run.duration - testsEndMs, 400 + Math.round(clock() * 300));
+      phases.push(
+        ...demoRunPhases({
+          startMs,
+          setupMs,
+          testsEndMs,
+          endMs: testsEndMs + teardownMs,
+          testsFailed: own.some((row) => row.status === 'failed'),
+          shardIndex,
+        }),
+      );
+    }
+    const { setup, teardown } = runPhaseDurations(phases);
+    run.setup_steps = [...phases, ...(run.setup_steps ?? [])].sort((a, b) => a.startedAt - b.startedAt);
+    run.setup_duration = setup;
+    run.teardown_duration = teardown;
   }
 }
 

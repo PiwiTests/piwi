@@ -66,7 +66,7 @@ export interface BatchShardTally {
   shard: ShardReport;
   /** The shard's test durations. */
   durations: unknown[];
-  /** The shard's suite-level hook/fixture steps, when it sent them. */
+  /** The shard's steps outside any test, when it sent them. */
   setupSteps: BatchRunBody['setupSteps'];
   /** The shard's errors outside any test, as the run stores them (`storableRunErrors`). */
   runErrors: WireRunError[] | null;

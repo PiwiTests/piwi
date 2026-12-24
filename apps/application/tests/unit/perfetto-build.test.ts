@@ -216,6 +216,36 @@ describe('buildPerfettoTrace', () => {
     ]);
   });
 
+  test('places the phases of the run and the steps named in them on threads above the workers', () => {
+    const input = sampleRun();
+    const t0 = input.run.startTime!;
+    const own = { status: 'passed', workerIndex: null, shardIndex: 1 };
+    input.setupSteps = [
+      { title: 'Global setup', category: 'phase', phase: 'setup', startedAt: t0 - 3000, duration: 2900, ...own },
+      {
+        title: 'Seed',
+        category: 'step',
+        phase: 'setup',
+        startedAt: t0 - 2500,
+        duration: 1000,
+        ...own,
+        status: 'failed',
+      },
+    ];
+    const { traceEvents } = buildPerfettoTrace(input, { scope: 'run' });
+    const [setup] = byName(traceEvents, 'Global setup');
+    const [seed] = byName(traceEvents, 'Seed');
+    expect([setup!.pid, setup!.ts, setup!.dur]).toEqual([1, 0, 2_900_000]);
+    expect([seed!.pid, seed!.ts, seed!.cname, seed!.args]).toEqual([1, 500_000, 'bad', { phase: 'setup' }]);
+    const threadOf = (tid: number) =>
+      traceEvents.filter((e) => e.ph === 'M' && e.pid === 1 && e.tid === tid && e.name !== 'process_name');
+    expect(byName(threadOf(setup!.tid), 'thread_name')[0]!.args).toEqual({ name: 'Run' });
+    expect(byName(threadOf(seed!.tid), 'thread_name')[0]!.args).toEqual({ name: 'Run steps' });
+    const order = (tid: number) => byName(threadOf(tid), 'thread_sort_index')[0]!.args!.sort_index as number;
+    expect(order(setup!.tid)).toBeLessThan(order(seed!.tid));
+    expect(order(seed!.tid)).toBeLessThan(order(1));
+  });
+
   test('places suite-level setup steps on the thread of their worker process', () => {
     const { traceEvents } = buildPerfettoTrace(sampleRun(), { scope: 'run' });
     const setup = traceEvents.find((e) => e.name.startsWith('[setup]'))!;

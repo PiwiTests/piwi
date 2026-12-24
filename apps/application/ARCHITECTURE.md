@@ -761,8 +761,9 @@ rule):
   on by the `run-progress` tallies of `/api/stream`, throttled per run on the server, with no read of the list), and
   `useTabRunIndicator` (a watched run's progress on the browser tab's favicon and title).
 - **Diagnosis**: `useClusterDiagnosis`, `useStreamingDiagnosis`, `useDiagnosisNotification`.
-- **Timeline**: `useTimelineModel`, `useTimelineViewport`, and `useExecutionTimeline` (an execution's failure timeline
-  under one key, for its Timeline and Network tabs).
+- **Timeline**: `useTimelineModel` (the workers' lanes, and above them the Run rows of the run's phases and named
+  steps, laid out by `shared/run-phases.ts`), `useTimelineViewport`, and `useExecutionTimeline` (an execution's failure
+  timeline under one key, for its Timeline and Network tabs).
 - **Fold state**: `useFoldedState`.
 - **A page's view state**: `useViewState` (search, filters, sort and open groups, kept per page path until a reload)
   and `useViewScroll` (its scroll position), both in `useViewState.ts`.

@@ -23,6 +23,10 @@ app faster; it tells you whether that is even the problem.
 [Analytics](/features/analytics) has two widgets that belong side by side: **CI time**, the minutes your runs
 consumed, and **Wasted CI time**, the part that produced no signal ([what counts as wasted](/features/slow-tests#wasted-time)).
 
+Neither counts the time before the first test. A slow global setup shows on the **Performance** tab's
+[duration trend](/features/slow-tests#duration-trends), and `piwiStep` tells
+[which part of it is slow](/features/setup-teardown-time#name-the-steps).
+
 If wasted time is a small slice, your suite is just big: look at [the application](#_5-ask-whether-the-app-is-slow-not-the-test) and
 [parallelism](#_6-spend-the-parallelism-you-already-have). If it is a large slice, start with [the waits](#_2-reclaim-the-waits-you-wrote),
 [the timeouts](#_3-tighten-the-timeouts-that-only-bill-you-on-failure) and [the flaky retries](#_4-stop-paying-for-flaky-retries).

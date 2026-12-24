@@ -110,8 +110,8 @@ that threw, a spec that did not load) show under the facts line. The tabs:
   file, describe block or [lock](/reference/test-metadata#test-locks), with the same
   [test search](/reference/test-search) as a project's Tests tab and bulk triage.
 - **Changes**: what differs against one baseline run. See [What changed in a run](./run-changes).
-- **Timeline**: each worker's tests on one time axis, with hooks, waits, locks and [breakpoint](./editor-breakpoints)
-  stops, the slowest tests and the worker distribution ([The run's Timeline](./slow-tests#the-run-s-timeline)).
+- **Timeline**: the global setup and teardown and each worker's tests on one time axis, with hooks, waits, locks and
+  [breakpoint](./editor-breakpoints) stops, the slowest tests and the worker distribution ([The run's Timeline](./slow-tests#the-run-s-timeline)).
 - **Video**: the tests' videos in sequence beside a checklist ([Run video](./run-video)).
 - **Resources**, when the run sent a resource report ([CPU, memory & disk](./cpu-memory-disk#in-the-dashboard)).
 

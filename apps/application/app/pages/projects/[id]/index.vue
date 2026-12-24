@@ -1611,6 +1611,7 @@ const moreMenuItems = computed(() => {
             title="Performance trend"
             subtitle="Duration metrics per run, newest on the right"
             help="project.performance"
+            :legend="legendOf(shownRunDurations(performanceData ?? []))"
             data-shot="performance-trend"
             data-tour="project-performance-trend"
           >

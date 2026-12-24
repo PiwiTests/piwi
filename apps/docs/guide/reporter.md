@@ -159,10 +159,11 @@ gets the batch upload instead. `streamingBatchSize` and `streamingBatchDelay` se
 
 ## Global setup phase
 
-A run appears on the dashboard when the first test starts. If your config has a `globalSetup` step
-(seeding, authenticating, building), register the run before it so the dashboard shows an **initializing** state during
-setup. `wrapConfig` does this for you; otherwise export `createGlobalSetup` from the `globalSetup` file
-(`globalSetup: './global-setup.ts'`); it reads its options from the reporter entry:
+A run appears on the dashboard when the first test starts. With a `globalSetup` step (seeding, authenticating,
+building), register the run before it so the dashboard shows an **initializing** state, then
+[how long it took](/features/setup-teardown-time). `wrapConfig` does this for you; otherwise export
+`createGlobalSetup` from the `globalSetup` file (`globalSetup: './global-setup.ts'`); it reads its options from the
+reporter entry:
 
 ```typescript
 // global-setup.ts

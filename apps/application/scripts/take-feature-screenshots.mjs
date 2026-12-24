@@ -2770,6 +2770,29 @@ function runTimelineLeaksScene(colorScheme, suffix) {
   };
 }
 
+/** A sharded run's header, with its setup, tests and teardown times, then its timeline with a Run row per shard. */
+function runPhasesScene(width, colorScheme, suffix) {
+  return {
+    name: `run-phases${suffix}`,
+    description: `A sharded run's header and its timeline, a Run row above each shard's workers, a named step hovered, at ${width} px (${colorScheme})`,
+    route: `/test-runs/${DEMO_RUNS.dashboardCoverageRestart}?tab=timeline`,
+    viewport: { width, height: 1000 },
+    colorScheme,
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-timeline-run-step]').first().waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot('page', { of: false });
+      const timeline = page.locator('[data-shot="run-timeline"]');
+      await timeline.scrollIntoViewIfNeeded();
+      const step = await timeline.locator('[data-timeline-run-step]').nth(1).boundingBox();
+      await page.mouse.move(step.x + step.width / 2, step.y + step.height / 2);
+      await page.getByTestId('timeline-tooltip').waitFor();
+      await settle();
+      await shoot('step', { of: false });
+    },
+  };
+}
+
 function timelineResourcesScene(width, colorScheme, suffix) {
   return {
     name: `failure-timeline-resources${suffix}`,
@@ -6542,6 +6565,24 @@ const SCENES = [
       await shoot();
     },
   },
+  {
+    name: 'run-phases',
+    description: 'Run timeline: the Run row above the workers, its global setup and the steps named in it',
+    tags: ['docs'],
+    out: 'docs',
+    route: `/test-runs/${DEMO_RUNS.checkoutFailing}?tab=timeline`,
+    viewport: { width: 1280, height: 1000 },
+    of: '[data-shot="run-timeline"]',
+    pad: 12,
+    async run({ page, shoot, settle }) {
+      await page.locator('[data-timeline-phase][data-phase="setup"]').waitFor({ timeout: 30_000 });
+      await settle();
+      await shoot();
+    },
+  },
+  runPhasesScene(1280, 'light', '-sharded'),
+  runPhasesScene(1280, 'dark', '-sharded-dark'),
+  runPhasesScene(390, 'light', '-sharded-phone'),
   runTimelineLeaksScene('light', ''),
   runTimelineLeaksScene('dark', '-dark'),
   videoMarksScene(1280, 'light', ''),

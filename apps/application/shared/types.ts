@@ -12,6 +12,7 @@ import type {
   ResourceVerdict,
   RoleCost,
   RoleUsage,
+  RunPhaseName,
   SeriesPoint,
   WireExecutionResources,
   WireLiveResources,
@@ -204,7 +205,7 @@ export interface TestRunSubmitPayload {
   filterDetails?: FilterDetails | null;
   /** The run's resource findings and what it cost its machine, measured by the reporter. */
   resourceReport?: WireResourceReport | null;
-  /** Suite-level hook/fixture steps (beforeAll/afterAll) for the run timeline, as `/finish` takes them. */
+  /** The steps outside any test for the run timeline, as `/finish` takes them. */
   setupSteps?: TestRunFinishPayload['setupSteps'];
   /** The errors Playwright reported outside any test, as `/finish` takes them. */
   runErrors?: WireRunError[];
@@ -332,15 +333,20 @@ export interface TestRunFinishPayload {
   durations: number[];
   /** Trace/report uploads are still in flight — the run enters `finalizing` instead of completing. */
   hasPendingUploads?: boolean;
-  /** Suite-level hook/fixture steps (beforeAll/afterAll) for the run timeline. */
+  /** The steps outside any test for the run timeline: the run's phases, the steps `piwiStep` names, suite-level hooks. */
   setupSteps?: Array<{
     title: string;
+    /** `phase` for a phase of the run, `step` for a step `piwiStep` names, else the Playwright step's category. */
     category: string;
     startedAt: number;
     duration: number;
     status: string;
     location?: string | null;
     workerIndex?: number | null;
+    /** The phase itself, or the one a named step ran in. */
+    phase?: RunPhaseName;
+    /** The shard whose Playwright process ran it. */
+    shardIndex?: number | null;
   }>;
   label?: string | null;
   /** Keep the run forever: retention never deletes it. */

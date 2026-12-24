@@ -11,14 +11,27 @@ import { isFlakyExecution } from '#shared/utils/test-counts';
 import { isEndedAtStop } from '#shared/utils/skip-kind';
 import { workerLane } from '#shared/worker-lane';
 import { runningUsualDurationTest, usualDurationKey } from '#shared/stuck-tests';
+import { layOutRunRows, type RunPhaseName } from '#shared/run-phases';
 
 /**
  * What a timeline bar represents; drives rendering, filtering and header counts.
  * `idle` and `restart` are the empty stretches of a worker's lane: time no test
  * ran, and the start-up of a new worker process. `pause` is a stop at Piwi's
- * pause bar, which its test's bar draws as a Paused band.
+ * pause bar, which its test's bar draws as a Paused band. `phase` is a phase of the run (its global setup, its tests
+ * as a whole, its teardown) and `run-step` a step `piwiStep` names in one, both on the Run row above the workers.
  */
-export type TimelineItemKind = 'test' | 'setup' | 'hook' | 'fixture' | 'wait' | 'step' | 'idle' | 'restart' | 'pause';
+export type TimelineItemKind =
+  | 'test'
+  | 'setup'
+  | 'hook'
+  | 'fixture'
+  | 'wait'
+  | 'step'
+  | 'idle'
+  | 'restart'
+  | 'pause'
+  | 'phase'
+  | 'run-step';
 
 /** Whether a bar is hook time: a test's hook or fixture section, or a suite-level setup step. */
 export function isHookKind(kind: TimelineItemKind): boolean {
@@ -28,6 +41,11 @@ export function isHookKind(kind: TimelineItemKind): boolean {
 /** Whether an item is an empty stretch of a lane rather than something that ran. */
 export function isGapKind(kind: TimelineItemKind): boolean {
   return kind === 'idle' || kind === 'restart';
+}
+
+/** Whether an item sits on a Run row: a phase of the run, or a step named in one, which ran in no worker. */
+export function isRunRowKind(kind: TimelineItemKind): boolean {
+  return kind === 'phase' || kind === 'run-step';
 }
 
 /** Whether an item is a test's hook section or one of its stops, which the test's own bar draws. */
@@ -65,7 +83,7 @@ export interface TimelineItem {
   testCaseId: number | null;
   title: string;
   status: string;
-  /** Playwright's `workerIndex`: the worker process, which is new after every restart. */
+  /** Playwright's `workerIndex`: the worker process, which is new after every restart; -1 on a Run row. */
   workerIndex: number;
   /** The lane's worker number (Playwright's `parallelIndex`, from 0), shown from 1 as `Worker N`, as Watch names it. */
   slot?: number;
@@ -123,6 +141,19 @@ export interface TimelineItem {
   expanded?: boolean;
   /** The tests on either side of the gap; null at the lane's start or end — idle and restart items only. */
   gap?: { after: GapNeighbor | null; before: GapNeighbor | null } | null;
+  /** The phase of the run, or the one a named step ran in — items of a Run row only. */
+  phase?: RunPhaseName;
+  /** The shard whose phases they are — items of a sharded run's Run rows only. */
+  shardIndex?: number | null;
+}
+
+/** A Run row: the phases of the run, or of one shard, on its first lane, and the steps named in them under it. */
+export interface RunRow {
+  shardIndex: number | null;
+  /** Flat index of the phases' lane. */
+  baseLane: number;
+  /** Number of lanes: 1 (the phases) plus one per named step running at the same time. */
+  laneSpan: number;
 }
 
 /** One worker lane: its identity, plus the flat lane band it occupies (base lane + span, in row units). */
@@ -176,10 +207,10 @@ function mergeIntervals(intervals: Array<{ start: number; end: number }>): Array
 
 /**
  * Summarize how each lock shaped the run, from the drawn test bars. Pure so it
- * can be unit-tested: takes the timeline items and the run span, returns one row
- * per lock ordered by held time descending.
+ * can be unit-tested: takes the timeline items and the span the run's tests cover,
+ * from `minTime` to `maxTime`, returns one row per lock ordered by held time descending.
  */
-export function computeLockSummary(items: TimelineItem[], maxTime: number): LockSummary[] {
+export function computeLockSummary(items: TimelineItem[], maxTime: number, minTime = 0): LockSummary[] {
   const holdersByLock = new Map<string, Array<{ start: number; end: number }>>();
   for (const item of items) {
     if (item.kind !== 'test' || !item.locks?.length) continue;
@@ -191,7 +222,8 @@ export function computeLockSummary(items: TimelineItem[], maxTime: number): Lock
     }
   }
 
-  const tailStart = maxTime * 0.75;
+  const span = maxTime - minTime;
+  const tailStart = minTime + span * 0.75;
   const tailLength = maxTime - tailStart;
 
   const rows: LockSummary[] = [];
@@ -218,7 +250,7 @@ export function computeLockSummary(items: TimelineItem[], maxTime: number): Lock
       lock,
       testCount: holders.length,
       heldMs,
-      share: maxTime > 0 ? heldMs / maxTime : 0,
+      share: span > 0 ? heldMs / span : 0,
       serializationMs,
       dominatesTail,
     });
@@ -370,7 +402,7 @@ function layOutLanes(processes: WorkerProcess[], timed: boolean): WorkerLane[] {
   return lanes;
 }
 
-/** The earliest start of the processes' cases, in epoch ms: the timeline's zero. Infinity when no case carries one. */
+/** The earliest start of the processes' cases, in epoch ms: the first test's. Infinity when no case carries one. */
 function earliestStart(processes: WorkerProcess[]): number {
   let min = Infinity;
   for (const process of processes) {
@@ -526,12 +558,13 @@ function gapNeighbor(test: TimelineItem): GapNeighbor {
  * The empty stretches of each lane, so none reads as missing data: a new worker
  * process (the lane's process changed between two tests — the stretch is its
  * start-up, however short), and idle time of at least `IDLE_GAP_MIN_MS` before
- * a lane's first test, between two tests of one process, and after its last
- * test until the run's last bar ends.
+ * a lane's first test (from the run's first test, at `runStart`), between two
+ * tests of one process, and after its last test until the run's last bar ends.
  */
 function laneGaps(
   lanes: Array<{ baseLane: number; slot: number; tests: TimelineItem[] }>,
   drawn: TimelineItem[],
+  runStart: number,
 ): TimelineItem[] {
   let runEnd = 0;
   for (const item of drawn) runEnd = Math.max(runEnd, item.start + item.duration);
@@ -560,7 +593,7 @@ function laneGaps(
       });
     };
 
-    let laneEnd = 0;
+    let laneEnd = runStart;
     let previous: TimelineItem | null = null;
     for (const test of tests) {
       if (previous && previous.workerIndex !== test.workerIndex) push('restart', laneEnd, test.start, previous, test);
@@ -604,10 +637,12 @@ export function useTimelineModel(props: TimelineModelInput): {
   /** Each test's hook sections and stops its bar draws (`showHooks`), by `testCaseId`: the same arrays as the clock ticks. */
   hooksByTest: ComputedRef<Map<number, TimelineItem[]>>;
   workerRows: ComputedRef<WorkerRow[]>;
+  /** The Run rows, one per shard whose phases were measured, each above its shard's workers. */
+  runRows: ComputedRef<RunRow[]>;
   laneCount: ComputedRef<number>;
   shardGroups: ComputedRef<ShardGroup[]>;
   maxTime: ComputedRef<number>;
-  /** Epoch ms of the timeline's zero, its first test's start; null when no test carries a start. */
+  /** Epoch ms of the timeline's zero, the start of its first test or of its first phase; null when neither has one. */
   origin: ComputedRef<number | null>;
   /**
    * Epoch ms of the latest moment the results tell on the run's clock: the last end of a finished attempt, or the last
@@ -633,9 +668,19 @@ export function useTimelineModel(props: TimelineModelInput): {
 
   const processes = computed(() => groupByProcess(props.testCases));
 
+  const firstTestAt = computed(() => earliestStart(processes.value));
+
+  // The run's phases sit on the tests' own clock: none is drawn beside tests that carry no start.
+  const runSteps = computed(() =>
+    layOutRunRows(
+      processes.value.length > 0 && !Number.isFinite(firstTestAt.value) ? [] : (props.setupSteps ?? []),
+      firstTestAt.value,
+    ),
+  );
+
   // The earliest startedAt in the run anchors absolute positioning; when no case
   // carries a usable timestamp we fall back to packing cases sequentially.
-  const minStartedAt = computed(() => earliestStart(processes.value));
+  const minStartedAt = computed(() => Math.min(firstTestAt.value, runSteps.value.start));
   const hasStartedAt = computed(() => Number.isFinite(minStartedAt.value));
 
   const lanes = computed(() => layOutLanes(processes.value, hasStartedAt.value));
@@ -661,14 +706,25 @@ export function useTimelineModel(props: TimelineModelInput): {
     return out;
   });
 
-  // Lay lanes out as flat rows: each lane takes its test row plus one row per
-  // level of the deepest expanded step tree on it, so a lane's band grows only
-  // while one of its tests is expanded.
-  const workerLayout = computed<{ rows: WorkerRow[]; laneCount: number }>(() => {
+  // Lay lanes out as flat rows, each shard's Run row above its workers: a
+  // worker's lane takes its test row plus one row per level of the deepest
+  // expanded step tree on it, so a lane's band grows only while one of its
+  // tests is expanded.
+  const workerLayout = computed<{ rows: WorkerRow[]; runRows: RunRow[]; laneCount: number }>(() => {
     const spans = expandedSpans.value;
     const rows: WorkerRow[] = [];
+    const runRows: RunRow[] = [];
     let row = 0;
+    const pending = [...runSteps.value.byShard].sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity));
+    const placeRunRows = (upTo: number) => {
+      while (pending.length > 0 && (pending[0]![0] ?? Infinity) <= upTo) {
+        const [shardIndex, { stepLanes }] = pending.shift()!;
+        runRows.push({ shardIndex, baseLane: row, laneSpan: 1 + stepLanes });
+        row += 1 + stepLanes;
+      }
+    };
     for (const lane of lanes.value) {
+      placeRunRows(lane.shardIndex ?? Infinity);
       let maxDepth = 0;
       for (const process of lane.processes) {
         for (const tc of process.cases) {
@@ -686,7 +742,8 @@ export function useTimelineModel(props: TimelineModelInput): {
       });
       row += laneSpan;
     }
-    return { rows, laneCount: row };
+    placeRunRows(Infinity);
+    return { rows, runRows, laneCount: row };
   });
 
   // Every item but the running attempts' reach: built again when the results change, never as the clock ticks.
@@ -868,7 +925,31 @@ export function useTimelineModel(props: TimelineModelInput): {
     }
 
     linkAttempts(attemptBars.values());
-    if (absolute && !props.live) result.push(...laneGaps(laneTests, result));
+    if (absolute && !props.live) result.push(...laneGaps(laneTests, result, firstTestAt.value - origin));
+
+    for (const { shardIndex, baseLane } of workerLayout.value.runRows) {
+      const { phases, steps } = runSteps.value.byShard.get(shardIndex)!;
+      const shard = shardIndex ?? 'run';
+      const push = (kind: 'phase' | 'run-step', step: SetupStepEvent, index: number, rowIndex: number) => {
+        const phase = step.phase!;
+        result.push({
+          key: `${kind}${shard}:${index}`,
+          kind,
+          testCaseId: null,
+          title: step.title,
+          status: step.status || 'passed',
+          workerIndex: -1,
+          start: absoluteStart(step.startedAt),
+          duration: step.duration || 0,
+          rowIndex,
+          phase,
+          shardIndex,
+          parentTitle: kind === 'phase' ? null : (phases.find((p) => p.phase === phase)?.title ?? null),
+        });
+      };
+      phases.forEach((step, i) => push('phase', step, i, baseLane));
+      steps.forEach(({ step, lane }, i) => push('run-step', step, i, baseLane + 1 + lane));
+    }
     return result;
   });
 
@@ -891,7 +972,9 @@ export function useTimelineModel(props: TimelineModelInput): {
   /** Ordered worker lanes with their flat-lane bands; items render on the lane at `rowIndex`. */
   const workerRows = computed<WorkerRow[]>(() => workerLayout.value.rows);
 
-  /** Total flat lanes, including expanded step sub-lanes — the timeline's row count. */
+  const runRows = computed<RunRow[]>(() => workerLayout.value.runRows);
+
+  /** Total flat lanes, including the Run rows and the expanded step sub-lanes — the timeline's row count. */
   const laneCount = computed(() => workerLayout.value.laneCount);
 
   /** Shard group boundaries derived from workerRows */
@@ -979,7 +1062,12 @@ export function useTimelineModel(props: TimelineModelInput): {
     return end;
   });
 
-  const lockSummary = computed(() => computeLockSummary(baseData.value, maxTime.value));
+  const lockSummary = computed(() => {
+    let end = 0;
+    for (const item of baseData.value) if (!isRunRowKind(item.kind)) end = Math.max(end, item.start + item.duration);
+    const start = Number.isFinite(firstTestAt.value) ? firstTestAt.value - minStartedAt.value : 0;
+    return computeLockSummary(baseData.value, end, start);
+  });
 
   const origin = computed(() => (hasStartedAt.value ? minStartedAt.value : null));
 
@@ -988,6 +1076,7 @@ export function useTimelineModel(props: TimelineModelInput): {
     settledData: baseData,
     hooksByTest,
     workerRows,
+    runRows,
     laneCount,
     shardGroups,
     maxTime,

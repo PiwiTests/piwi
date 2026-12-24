@@ -407,7 +407,7 @@ export const HELP_TOPICS = {
   },
   'project.performance': {
     title: 'Performance',
-    text: 'Duration trends for the suite — average and P90 (the slowest 10% threshold). Use it to catch tests getting steadily slower.',
+    text: 'Duration trends for the suite — average and P90 (the slowest 10% threshold). Use it to catch tests getting steadily slower.\n\nWhere the reporter measured them, the time of the config’s global setup and global teardown has a line of its own. A run’s total duration starts at its tests, so the setup comes on top of it.',
     doc: 'features/slow-tests',
     recipe: { question: 'Cut the time it costs', doc: 'recipes/faster-suite' },
   },
@@ -792,6 +792,7 @@ export const HELP_TOPICS = {
     text: [
       'When each test ran on each parallel worker. Gaps and long bars reveal poor parallelization or a single slow test stalling a shard.',
       '',
+      '- **Run** — the row above the workers, one per shard: the global setup, the tests as a whole, the global teardown and the end of the other reporters, once the reporter measured them. The steps `piwiStep` names in them are drawn under it.',
       '- **Lanes** — one per worker. Playwright replaces a worker process after a failed test; ↻ marks where the new process took over. A dashed line is time the worker ran no test: hover it or ↻ for what it was.',
       '- **While the run runs** — each running test is a bar growing to now, over a pale bar of its usual time: the longest of its last passing runs. It turns amber once it is marked **Stuck?**. A sharded run’s lanes are grouped by shard, and the header says which shards have started.',
       '- **Hatched ends** — hook time: setup (`beforeAll`, `beforeEach`, fixtures) at the start, teardown (`afterEach`, `afterAll`, worker cleanup) at the end. A bar spans the hooks Playwright leaves out of a test’s duration, such as a slow `beforeAll`. A failed hook shows in dark red even with **Show hooks** off; hover it for the hooks it ran and the error, click it to open the steps on that hook.',

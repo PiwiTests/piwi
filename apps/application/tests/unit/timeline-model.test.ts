@@ -396,6 +396,111 @@ describe('useTimelineModel', () => {
     expect(timelineData.value.find((d) => d.kind === 'setup')?.rowIndex).toBe(0);
   });
 
+  describe('the phases of the run', () => {
+    const phase = (name: string, startedAt: number, duration: number, extra: Record<string, unknown> = {}) => ({
+      title: name,
+      category: 'phase',
+      phase: name,
+      startedAt,
+      duration,
+      status: 'passed',
+      workerIndex: null,
+      ...extra,
+    });
+    const stepsOf = (...steps: unknown[]) => ({ setupSteps: steps as TimelineModelInput['setupSteps'] });
+    const caseAt = (startedAt: number, extra: Partial<CaseLike> = {}): CaseLike => ({
+      executionId: startedAt,
+      title: `T${startedAt}`,
+      status: 'passed',
+      workerIndex: 0,
+      startedAt,
+      duration: 1000,
+      ...extra,
+    });
+
+    test('sit on a Run row above the workers, which start at the setup', () => {
+      const { timelineData, runRows, workerRows, laneCount, maxTime, origin } = model(
+        [caseAt(13_000), caseAt(13_500, { workerIndex: 1 })],
+        stepsOf(
+          phase('setup', 10_000, 3000),
+          phase('Seed', 10_500, 2000, { category: 'step', phase: 'setup' }),
+          phase('tests', 13_000, 1500),
+          phase('teardown', 14_500, 800, { status: 'failed' }),
+        ),
+      );
+      expect(origin.value).toBe(10_000);
+      expect(maxTime.value).toBe(5300);
+      expect(runRows.value).toEqual([{ shardIndex: null, baseLane: 0, laneSpan: 2 }]);
+      expect(workerRows.value.map((row) => row.baseLane)).toEqual([2, 3]);
+      expect(laneCount.value).toBe(4);
+      expect(
+        timelineData.value
+          .filter((item) => item.kind === 'phase' || item.kind === 'run-step')
+          .map((item) => [item.kind, item.title, item.start, item.duration, item.rowIndex, item.status]),
+      ).toEqual([
+        ['phase', 'setup', 0, 3000, 0, 'passed'],
+        ['phase', 'tests', 3000, 1500, 0, 'passed'],
+        ['phase', 'teardown', 4500, 800, 0, 'failed'],
+        ['run-step', 'Seed', 500, 2000, 1, 'passed'],
+      ]);
+      expect(timelineData.value.find((item) => item.kind === 'run-step')!.parentTitle).toBe('setup');
+      expect(timelineData.value.find((item) => item.kind === 'test')!.start).toBe(3000);
+    });
+
+    test('leave a worker’s idle time and the locks’ share to the tests’ own span', () => {
+      const { timelineData, lockSummary } = model(
+        [caseAt(13_000, { locks: ['db'] }), caseAt(13_500, { workerIndex: 1 })],
+        stepsOf(phase('setup', 10_000, 3000), phase('teardown', 14_500, 5000)),
+      );
+      expect(
+        timelineData.value
+          .filter((item) => item.kind === 'idle')
+          .map((item) => [item.rowIndex, item.start, item.duration]),
+      ).toEqual([
+        [1, 4000, 500],
+        [2, 3000, 500],
+      ]);
+      expect(lockSummary.value[0]!.share).toBeCloseTo(1000 / 1500);
+    });
+
+    test('have a row per shard, above that shard’s workers, one whose tests never started included', () => {
+      const { runRows, workerRows, shardGroups } = model(
+        [caseAt(13_000, { shardIndex: 1 }), caseAt(13_200, { shardIndex: 3 })],
+        stepsOf(
+          phase('setup', 10_000, 3000, { shardIndex: 1 }),
+          phase('setup', 10_000, 3000, { shardIndex: 2, status: 'failed' }),
+          phase('setup', 10_000, 3000, { shardIndex: 3 }),
+        ),
+      );
+      expect(runRows.value.map((row) => [row.shardIndex, row.baseLane])).toEqual([
+        [1, 0],
+        [2, 2],
+        [3, 3],
+      ]);
+      expect(workerRows.value.map((row) => [row.shardIndex, row.baseLane])).toEqual([
+        [1, 1],
+        [3, 4],
+      ]);
+      expect(shardGroups.value.map((group) => group.shardIndex)).toEqual([1, 3]);
+    });
+
+    test('are the whole timeline of a run whose setup failed before any test', () => {
+      const { timelineData, laneCount, origin } = model(
+        [],
+        stepsOf(phase('setup', 10_000, 3000, { status: 'failed' })),
+      );
+      expect(timelineData.value.map((item) => [item.kind, item.start, item.status])).toEqual([['phase', 0, 'failed']]);
+      expect(laneCount.value).toBe(1);
+      expect(origin.value).toBe(10_000);
+    });
+
+    test('are left out beside tests that carry no start', () => {
+      const { timelineData, runRows } = model([caseAt(1, { startedAt: null })], stepsOf(phase('setup', 10_000, 3000)));
+      expect(runRows.value).toEqual([]);
+      expect(timelineData.value.map((item) => item.kind)).toEqual(['test']);
+    });
+  });
+
   test('ignores step categories that are not hooks, fixtures or waits', () => {
     const { timelineData } = model([
       {

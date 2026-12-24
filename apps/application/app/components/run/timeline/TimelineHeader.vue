@@ -116,7 +116,7 @@ const resourceItems = computed<DropdownMenuItem[][]>(() => {
   <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-2">
     <span class="text-xs text-gray-500 inline-flex items-center gap-1"
       ><span
-        >{{ workerCount }} worker{{ workerCount > 1 ? 's' : '' }}
+        >{{ workerCount }} worker{{ workerCount === 1 ? '' : 's' }}
         <template v-if="shardsText">
           &middot; <span data-testid="timeline-shards">{{ shardsText }}</span>
         </template>

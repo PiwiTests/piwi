@@ -10,6 +10,8 @@ import {
   timelineStatusFill,
   timelineRetriedAttemptStyle,
   timelineHookColors,
+  timelinePhaseStyle,
+  timelineRunStepColor,
   timelineStepColor,
   formatTimelineTime,
 } from '~/utils/timeline';
@@ -41,7 +43,7 @@ const emit = defineEmits<{
   leave: [];
 }>();
 
-const { barHeight, stepBarHeight, hookMinWidth, failedHookMinWidth } = TIMELINE_LAYOUT;
+const { barHeight, runPhaseHeight, hookMinWidth, failedHookMinWidth } = TIMELINE_LAYOUT;
 
 /** Setup steps render like hooks; they just aren't tied to a test case. A stop is a section of its test's bar too. */
 const isHookLike = computed(() => isHookKind(props.item.kind) || props.item.kind === 'pause');
@@ -173,9 +175,37 @@ const usualEndX = computed(() => {
 const clickable = computed(() => props.item.testCaseId != null);
 const cursorClass = computed(() => (clickable.value ? 'cursor-pointer' : 'cursor-default'));
 
-// A step bar is shorter than a test bar and centered in its lane.
-const stepY = computed(() => props.y + (barHeight - stepBarHeight) / 2);
-const stepFill = computed(() => timelineStepColor(props.item.category ?? 'other', props.item.status === 'failed'));
+/** A test's step bar is shorter than the test's and centered in its lane; a run's is as high as its line. */
+const stepBox = computed(() => {
+  if (props.item.kind === 'run-step') return { y: props.y, height: TIMELINE_LAYOUT.runStepHeight };
+  const height = TIMELINE_LAYOUT.stepBarHeight;
+  return { y: props.y + (barHeight - height) / 2, height };
+});
+const stepFill = computed(() => {
+  const failed = props.item.status === 'failed';
+  if (props.item.kind === 'run-step') return timelineRunStepColor(props.item.phase, failed);
+  return timelineStepColor(props.item.category ?? 'other', failed);
+});
+
+/** Approximate width of one character of a step's 9px label. */
+const STEP_LABEL_CHAR_PX = 5;
+
+/** A step's title, shortened to the room its bar has; none in a short bar. */
+const stepLabel = computed<string | null>(() => {
+  const room = Math.floor((props.width - 8) / STEP_LABEL_CHAR_PX);
+  if (room < 5) return null;
+  const { title } = props.item;
+  return title.length <= room ? title : `${title.slice(0, room - 1).trimEnd()}…`;
+});
+
+const phaseStyle = computed(() => timelinePhaseStyle(props.item.phase, props.item.status === 'failed'));
+
+/** A phase's label: its name and its duration, its name alone when the bar has no room for both, none in a short one. */
+const phaseLabel = computed<string | null>(() => {
+  const { title, duration } = props.item;
+  const fits = (text: string) => text.length * LABEL_CHAR_PX + 8 <= props.width;
+  return [`${title} · ${formatTimelineTime(duration)}`, title].find(fits) ?? null;
+});
 
 function onClick(): void {
   if (props.item.testCaseId != null) emit('select', props.item.testCaseId);
@@ -264,25 +294,52 @@ function onTestClick(): void {
         </text>
       </template>
     </template>
-    <template v-else-if="item.kind === 'step'">
+    <template v-else-if="item.kind === 'phase'">
       <rect
         :x="x"
-        :y="stepY"
+        :y="y"
         :width="width"
-        :height="stepBarHeight"
+        :height="runPhaseHeight"
+        :rx="3"
+        :ry="3"
+        :fill="phaseStyle.fill"
+        :fill-opacity="phaseStyle.fillOpacity"
+        class="cursor-default"
+        data-timeline-phase
+        :data-phase="item.phase"
+        :data-status="item.status"
+      />
+      <text
+        v-if="phaseLabel"
+        :x="x + 4"
+        :y="y + runPhaseHeight / 2 + 3.5"
+        class="text-[10px] font-medium pointer-events-none"
+        :class="phaseStyle.label"
+      >
+        {{ phaseLabel }}
+      </text>
+    </template>
+    <template v-else-if="item.kind === 'step' || item.kind === 'run-step'">
+      <rect
+        :x="x"
+        :y="stepBox.y"
+        :width="width"
+        :height="stepBox.height"
         :rx="2"
         :ry="2"
         :fill="stepFill"
-        class="cursor-pointer opacity-90"
+        class="opacity-90"
+        :class="cursorClass"
+        :data-timeline-run-step="item.kind === 'run-step' ? '' : undefined"
         @click="onClick"
       />
       <text
-        v-if="width > 34"
+        v-if="stepLabel"
         :x="x + 4"
-        :y="stepY + stepBarHeight / 2 + 3.5"
+        :y="stepBox.y + stepBox.height / 2 + 3"
         class="fill-white text-[9px] font-medium pointer-events-none"
       >
-        {{ item.title }}
+        {{ stepLabel }}
       </text>
     </template>
     <!-- A hook section draws below, with the test's own sections. -->

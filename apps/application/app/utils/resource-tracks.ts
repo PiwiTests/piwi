@@ -8,7 +8,7 @@
 import type { RunExecutionCost, RunResourceTimelinePart } from '#shared/handlers/run-resources';
 import type { SeriesPoint } from '#shared/types';
 import { formatSize } from '#shared/resource-copy';
-import type { TimelineItem, WorkerRow } from '~/composables/useTimelineModel';
+import type { RunRow, TimelineItem, WorkerRow } from '~/composables/useTimelineModel';
 
 export type ResourceTrackKind = 'cpu' | 'memory' | 'pages';
 
@@ -555,6 +555,8 @@ export interface TimelineRowsLayout {
    * and the tops of its tails and strip.
    */
   rows: Array<{ top: number; bottom: number; sectionTop: number; tailTop: number | null; stripTop: number | null }>;
+  /** Per Run row, in order: its top and bottom. */
+  runRows: Array<{ top: number; bottom: number }>;
   /** Y of each band's top, by the first lane it sits above. */
   bandTop: Map<number, number>;
   /** Height of the whole content, axis included. */
@@ -562,11 +564,12 @@ export interface TimelineRowsLayout {
 }
 
 /**
- * Stack the timeline vertically: under the axis, each band of tracks right
- * above the first row of its shard, each worker row's lanes, the tails of the
- * objects its worker kept open for nothing (`tailHeights`, by the row's first
- * lane) right under its last bar, and with `strips`, a strip under each row
- * before the gap to the next row.
+ * Stack the timeline vertically: under the axis, each Run row above its
+ * shard's workers, each band of tracks right above the first worker row of its
+ * shard, each worker row's lanes, the tails of the objects its worker kept open
+ * for nothing (`tailHeights`, by the row's first lane) right under its last
+ * bar, and with `strips`, a strip under each worker row before the gap to the
+ * next row.
  */
 export function layOutTimelineRows(
   rows: WorkerRow[],
@@ -578,14 +581,30 @@ export function layOutTimelineRows(
     rowHeight: number;
     rowGap: number;
     axisHeight: number;
+    runRows?: RunRow[];
+    /** Heights of a Run row's lines: its phases, and each line of named steps under them. */
+    runLineHeights?: { phases: number; steps: number };
   },
 ): TimelineRowsLayout {
-  const { bandHeights, tailHeights, strips, stripHeight, rowHeight, rowGap, axisHeight } = options;
+  const { bandHeights, tailHeights, strips, stripHeight, rowHeight, rowGap, axisHeight, runRows = [] } = options;
+  const runLines = options.runLineHeights ?? { phases: rowHeight, steps: rowHeight };
   const laneTop: number[] = [];
   const out: TimelineRowsLayout['rows'] = [];
   const bandTop = new Map<number, number>();
   let y = axisHeight;
+  const runOut: TimelineRowsLayout['runRows'] = [];
+  const placeRunRows = (beforeLane: number) => {
+    for (let row = runRows[runOut.length]; row && row.baseLane < beforeLane; row = runRows[runOut.length]) {
+      const top = y;
+      for (let i = 0; i < row.laneSpan; i++) {
+        laneTop[row.baseLane + i] = y;
+        y += i === 0 ? runLines.phases : runLines.steps;
+      }
+      runOut.push({ top, bottom: y });
+    }
+  };
   for (const row of rows) {
+    placeRunRows(row.baseLane);
     const sectionTop = y;
     const band = bandHeights.get(row.baseLane);
     if (band) {
@@ -608,5 +627,6 @@ export function layOutTimelineRows(
     }
     out.push({ top, bottom: y, sectionTop, tailTop, stripTop });
   }
-  return { laneTop, rows: out, bandTop, height: y };
+  placeRunRows(Infinity);
+  return { laneTop, rows: out, runRows: runOut, bandTop, height: y };
 }

@@ -1,6 +1,14 @@
 <script setup lang="ts">
 import type { PerformanceTrendPoint, MarkerInfo } from '~~/types/api';
-import { RUN_DURATION_SERIES, barGeometry, dayTickIndices, formatTickDate, timeToOrdinalX } from '~/utils/chart';
+import {
+  barGeometry,
+  dayTickIndices,
+  formatTickDate,
+  shownRunDurations,
+  timeToOrdinalX,
+  trendSeconds,
+  type RUN_DURATION_SERIES,
+} from '~/utils/chart';
 
 interface Props {
   data: PerformanceTrendPoint[];
@@ -23,9 +31,11 @@ const chartData = computed(() => {
   return props.data.map((point) => ({
     id: point.id,
     date: new Date(point.startTime),
-    duration: point.duration ? Math.round(point.duration / 1000) : null,
-    avgTestDuration: point.avgTestDuration ? Math.round(point.avgTestDuration / 1000) : null,
-    p90TestDuration: point.p90TestDuration ? Math.round(point.p90TestDuration / 1000) : null,
+    duration: trendSeconds(point.duration),
+    avgTestDuration: trendSeconds(point.avgTestDuration),
+    p90TestDuration: trendSeconds(point.p90TestDuration),
+    setupDuration: trendSeconds(point.setupDuration),
+    teardownDuration: trendSeconds(point.teardownDuration),
     commit: point.commit ? point.commit.substring(0, 7) : null,
     status: point.status,
     totalTests: point.totalTests,
@@ -34,8 +44,10 @@ const chartData = computed(() => {
 
 type DataPoint = (typeof chartData)['value'][number];
 
+const shownSeries = computed(() => shownRunDurations(props.data ?? []));
+
 const yMax = computed(() =>
-  Math.max(1, ...chartData.value.flatMap((d) => RUN_DURATION_SERIES.map((s) => d[s.key] ?? 0))),
+  Math.max(1, ...chartData.value.flatMap((d) => shownSeries.value.map((s) => d[s.key] ?? 0))),
 );
 
 const dates = computed(() => chartData.value.map((d) => d.date));
@@ -102,7 +114,7 @@ const { data: tooltipData, pos: tooltipPos, show, move, hide } = useChartTooltip
       :y-max="yMax"
       :y-format="(value) => `${value}s`"
     >
-      <template v-for="series in RUN_DURATION_SERIES" :key="series.key">
+      <template v-for="series in shownSeries" :key="series.key">
         <path :d="linePath(series.key, plotWidth, yScale)" fill="none" :stroke="series.color" stroke-width="2" />
         <circle
           v-for="point in points(series.key, plotWidth, yScale)"
@@ -165,15 +177,9 @@ const { data: tooltipData, pos: tooltipPos, show, move, hide } = useChartTooltip
       </div>
       <div class="capitalize mb-1">Status: {{ tooltipData.status }}</div>
       <div class="space-y-0.5">
-        <div>
-          <span class="text-blue-500 dark:text-blue-400">&#9679;</span> Total: {{ tooltipData.duration ?? '-' }}s
-        </div>
-        <div>
-          <span class="text-green-500 dark:text-green-400">&#9679;</span> Avg: {{ tooltipData.avgTestDuration ?? '-' }}s
-        </div>
-        <div>
-          <span class="text-orange-500 dark:text-orange-400">&#9679;</span> P90:
-          {{ tooltipData.p90TestDuration ?? '-' }}s
+        <div v-for="series in shownSeries" :key="series.key">
+          <span :style="{ color: series.color }">&#9679;</span> {{ series.label }}:
+          {{ tooltipData[series.key] === null ? '-' : `${tooltipData[series.key]}s` }}
         </div>
         <div class="mt-1">Tests: {{ tooltipData.totalTests }}</div>
         <div v-if="tooltipData.commit" class="text-gray-400 dark:text-gray-500 text-xs">

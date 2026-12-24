@@ -38,9 +38,11 @@ export interface PerfettoStepEvent {
   location?: string | null;
 }
 
-/** A suite-level setup step (beforeAll/afterAll) tied to a worker, not a test. */
+/** A step outside any test: a suite-level hook of a worker, a phase of the run or a step named in one. */
 export interface PerfettoSetupStep extends PerfettoStepEvent {
   workerIndex?: number | null;
+  phase?: string;
+  shardIndex?: number | null;
 }
 
 /** An evidence file attached to an execution. */
