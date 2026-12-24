@@ -28,6 +28,7 @@ export interface NotificationEventData {
   signature?: string;
   title?: string | null;
   verification?: string;
+  fixIdentified?: boolean;
   origin?: string;
   clusterId?: number;
   executionId?: number;

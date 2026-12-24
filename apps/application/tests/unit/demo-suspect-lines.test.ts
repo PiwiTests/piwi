@@ -11,6 +11,7 @@ import { canonicalCoverageFile, decodeFunctionRanges, decodeLineRanges } from '@
 import { FAILURE_STORIES, SCM_REPOS, sourceText, storyCoverageFiles } from '#shared/demo/failure-stories.mjs';
 import { DEMO_EXAMPLES } from '#shared/demo/demo-examples.mjs';
 import { DEMO_CLUSTERS } from '#shared/demo/demo-refs.mjs';
+import { applyFilePatch } from '#shared/patch';
 import * as scene from '../../scripts/lib/suspect-lines-scene.mjs';
 import * as coverageScene from '../../scripts/lib/coverage-scene.mjs';
 
@@ -30,6 +31,13 @@ vi.mock('~~/app/demo/api/trace-insights', () => ({
   apiGetDemoTraceNetwork: async () => ({ available: false, requests: [] }),
   apiGetDemoTraceNetworkBody: async () => null,
 }));
+
+/** The id Git gives a file of this content. */
+const gitBlob = (text: string) =>
+  createHash('sha1')
+    .update(`blob ${Buffer.byteLength(text)}\0`)
+    .update(text)
+    .digest('hex');
 
 const rootDir = fileURLToPath(new URL('../..', import.meta.url)).replace(/\/$/, '');
 let outDir: string;
@@ -143,12 +151,10 @@ describe('demo suspect lines', () => {
     expect(servers.length).toBeGreaterThan(0);
     for (const file of servers) {
       const text = sourceText(file.path);
-      const blob = createHash('sha1')
-        .update(`blob ${Buffer.byteLength(text)}\0`)
-        .update(text)
-        .digest('hex');
+      const blob = gitBlob(text);
       expect(file.blob, file.path).toBe(blob);
-      // A file the canned history changes names the same blob on its change.
+      // The change that broke the file names the same blob, the fix that landed after it the one it makes.
+      const fixed = applyFilePatch(text, story.diagnosis!.fix!.patch)!;
       const changes = SCM_REPOS[story.projectId]!.commits.flatMap((c) => c.files).filter(
         (f) => f.filename === file.path,
       );
@@ -156,15 +162,10 @@ describe('demo suspect lines', () => {
         expect(
           changes.map((f) => f.blob),
           file.path,
-        ).toEqual([blob]);
+        ).toEqual([gitBlob(fixed), blob]);
     }
     for (const file of story.runCoverage ?? []) {
-      const text = sourceText(file.path);
-      const blob = createHash('sha1')
-        .update(`blob ${Buffer.byteLength(text)}\0`)
-        .update(text)
-        .digest('hex');
-      expect(file.blob, file.path).toBe(blob);
+      expect(file.blob, file.path).toBe(gitBlob(sourceText(file.path)));
     }
   });
 

@@ -144,9 +144,8 @@ Manage it from the **Quarantine** view of the project's **Failures** tab, or ove
 
 A run's tests carry badges:
 
-- **New regression** (red): the first run it fails in since the
-  [baseline](/guide/concepts#baseline-last-green-run), the same Playwright project in the last complete passing run. A
-  later run that fails it again carries no badge: the [execution page](/guide/first-failure) says *Failing since run #4*
+- **New regression** (red): the first run it fails in since the [baseline](/guide/concepts#baseline-last-green-run),
+  the same Playwright project in the last complete passing run; later, its page says *Failing since run #4*
 - **Newly flaky** (fuchsia): flaky here, passed with no failed attempt in the baseline
 - **Passed on retry** (fuchsia): failed at least once in this run, then passed
 
@@ -156,7 +155,7 @@ An [execution](./evidence#one-execution-diagnosis-first) shows them in its statu
 
 ## Spec health by file
 
-With **Group by: File** on the project's **Tests** tab, each spec file's header carries its tests' pass rate, flaky rate, failure count, run count and average time over the list's window (the last 30 days by default), so an unhealthy file jumps out.
+With **Group by: File** on the project's **Tests** tab, each spec file's header carries its tests' pass rate, flaky rate, failure count, run count and average time over the list's window (30 days by default).
 
 ## Across every project
 

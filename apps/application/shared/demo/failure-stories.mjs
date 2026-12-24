@@ -824,12 +824,16 @@ const USERS_PAGINATION_PATCH = derivePatch(
   .join('\n');
 
 /**
- * The git blob id of the users endpoints at the head, as `git hash-object`
- * gives it for `sourceText`: the canned history names it on the file's change,
- * and the server coverage of the story's run names it on the file, so the two
- * refer to the same version. `demo-suspect-lines.test.ts` recomputes it.
+ * The git blob id of the users endpoints the story fails on, as `git hash-object`
+ * gives it for `sourceText`: the canned history names it on the change that
+ * broke the file, and the server coverage of the story's run names it on the
+ * file, so the two refer to the same version. `demo-suspect-lines.test.ts`
+ * recomputes it.
  */
 const USERS_ENDPOINTS_BLOB = '9eccc2710a72897ea23a202703c1c9068909bbb4';
+
+/** The git blob id of the users endpoints once the story's fix landed, recomputed by the same test. */
+const USERS_ENDPOINTS_FIXED_BLOB = '1bb704c818b7424062f29919109b6ec91c2e421b';
 
 /**
  * The server coverage one request to `GET /api/users` records of the users
@@ -4464,6 +4468,7 @@ export const SCM_REPOS = {
             additions: 1,
             deletions: 1,
             patch: landedFix('users-table-page-size'),
+            blob: USERS_ENDPOINTS_FIXED_BLOB,
           },
         ],
       },

@@ -392,6 +392,8 @@ export interface OpenFailureCluster {
   topClue: { text: string; strength: 'strong' | 'medium' | 'weak' } | null;
   /** Fix-verification state; `'regressed'` drives the "fix didn't hold" queue and badge. */
   fixVerification: string | null;
+  /** The cluster regressed after a fix something identified, not only after its tests passed. */
+  fixIdentified: boolean;
   /** A new regression on the project's default branch in the last-seen run. */
   regressionOnDefault: boolean;
   /** The last-seen run was on the project's default branch — a needs-ticket candidate must be. */

@@ -77,7 +77,7 @@ name, username or email.
 Top to bottom:
 
 1. The [situation block](/guide/first-failure) across every test sharing the failure, headed by the latest failure's
-   headline when it says more than the cluster's name. Its own lines:
+   headline when that says more. Its own lines:
    - **the state line**, right above **Next**;
    - **the occurrence sparkline**: *N occurrences in M tests over D · last X ago*, naming a single test,
      *quarantined* if it is ([quarantine](./flaky-tests#quarantine-with-a-way-out));
@@ -94,8 +94,8 @@ Top to bottom:
 ### The state line
 
 **One sentence with one verb**, beside a colored dot: *still failing*, *not seen for N runs*, *fixed and verified,
-still open*, *fixed, but the diagnosed patch still applies at the fix's commit*, *stopped failing*, *back after a fix that
-did not hold*, *back with no fix identified*, *resolved*, *ignored*, *snoozed* or *all tests quarantined*. It reconciles the triage status with the
+still open*, *fixed, but the diagnosed patch still applies at the fix's commit*, *stopped failing*, *regressed*,
+*resolved*, *ignored*, *snoozed* or *all tests quarantined*. It reconciles the triage status with the
 [verdict](#did-the-fix-work), offering **the one action** closing a gap unless **Next** does:
 *Mark resolved* (an open cluster stopped failing, or its ticket is Done and the failure stopped; a fix whose patch
 still applies keeps it in the **Next** menu), *Unsnooze*, or *Release* (all tests quarantined). **Triage** sets the
@@ -105,7 +105,7 @@ note edit the status.
 #### Which runs count
 
 *Not seen for N runs* counts finished runs since the last failure, on its branch or the default branch, that ran the
-cluster's tests without that failure: never a Flake Lab run, bisect step, reproduction or
+cluster's tests without it: never a Flake Lab run, bisect step, reproduction or
 [environment incident](./environment-incidents). A skipped, not-run or interrupted test was not run. A whole-suite run
 that reached its end counts even when a cluster test no longer exists; one stopped early (interrupted, cancelled, timed
 out, `maxFailures`) only if it ran the cluster's tests. A Done ticket's failure has stopped once such a run follows.
@@ -121,32 +121,29 @@ When a run executes every test of a cluster and all pass, Piwi records the fix (
 - **Stopped failing**: the tests pass again, and nothing says which change did it.
 - **Diagnosis verified**: the commits since the last failing run touched a file the
   [suggested patch](./ai-diagnosis#validated-patches) named.
-- **Regressed**: the cluster fails again. Piwi names a commit as the fix that did not hold only when something identified
-  it: a verified diagnosis, a [reported fix attempt](./fix-plans) or a merged [auto-heal PR](./auto-heal). Otherwise it
-  names the run the tests passed in.
+- **Regressed**: the cluster fails again. The commit of the fix that did not hold is named only when a verified
+  diagnosis, a [reported fix attempt](./fix-plans) or a merged [auto-heal PR](./auto-heal) identified it.
 
-**A flaky cluster needs more than one pass.** When its tests passed on a retry, or at the commit they failed at, a
-passing run proves nothing: the failure counts as stopped after **5 passing runs in a row** on one branch, with no commit
-named, unless one of the signs above identifies the fix.
+**A flaky cluster**, whose tests passed on a retry or at the commit they failed at, needs **5 passing runs in a row** on
+one branch and names no commit, unless one of those three identifies the fix.
 
 <figure>
   <img src="/screenshots/ci-rerun-last-run.png" alt="A cluster's Verify section: its last re-run, dispatched to Jenkins, links the run that answered it, which passed">
-  <figcaption>The Verify section: the last re-run in CI and the run that answered it.</figcaption>
+  <figcaption>The last re-run in CI and the run that answered it.</figcaption>
 </figure>
 
 **A fix needs every affected test to pass** in the Playwright projects it last failed in that the run ran (a `--grep`
-over them is enough), in a run started after the last failing run, at another commit (a pass at the failing commit,
-such as a CI retry, is flake evidence the state line names), on the cluster's last failing branch or the default
-branch: a green pull-request branch leaves a cluster failing on `main` open. **A regression needs a run started after
+over them is enough), in a run started after the last failing run, at another commit (a pass at the failing commit is
+flake evidence the state line names), on the cluster's last failing branch or the default branch: a green pull-request
+branch leaves a cluster failing on `main` open. **A regression needs a run started after
 the fix landed**, failing on its branch or the default branch.
 
 **Projects.** A project the run left out but its config lists (another CI job runs it) says nothing; one the config
-no longer lists (removed, renamed) does not count, and a test that last failed only there is answered by a pass in any
-project. CI jobs loading different project lists (a config per job, a list from a variable) thus record a fix from any
-job where the tests pass: give them one list, and pick each job's projects with `--project`.
+no longer lists does not count, and a test that last failed only there is answered by a pass in any project. Give every
+CI job the same project list and pick with `--project`, or any job's pass records a fix.
 
-Only strong evidence moves the status. *Diagnosis verified* resolves an **open** cluster at once, so *fixed and
-verified, still open* reads only once something reopened it (a person, or a merge with a live cluster). *Regressed*
+Only strong evidence moves the status. *Diagnosis verified* resolves an **open** cluster at once; *fixed and verified,
+still open* means something reopened it (a person, or a merge). *Regressed*
 reopens a **resolved** cluster, as does a new failure after a person resolved one with no fix on record; each adds a
 note line. *Stopped failing* changes nothing; an *ignored* cluster is never touched. The `cluster.fixed` and
 `cluster.regressed` [notifications](./notifications) follow the verdict, and the [pull-request](./pr-feedback)
@@ -155,12 +152,11 @@ comment gains **Fixed by this change**, even with *only comment on failures*.
 ## Failures by run
 
 The **By run** view of the **Failures** tab puts the tests that failed or were flaky in the last 30 runs in a grid,
-one column per run, oldest on the left. Scattered squares read as flakiness; a full column, as a run that broke for
-every test.
+one column per run, oldest on the left. Scattered squares read as flakiness; a full column, as a broken run.
 
 <figure>
   <img src="/screenshots/failure-grid.png" alt="The By run view: eight failing tests by thirty runs, one column of failures across every test, and a test flaky in nine runs">
-  <figcaption>The By run view: one full column, one flaky row.</figcaption>
+  <figcaption>One full column, one flaky row.</figcaption>
 </figure>
 
 ## Snoozing
