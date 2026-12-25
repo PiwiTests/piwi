@@ -380,6 +380,76 @@ describe('the running total', () => {
     expect(await storageUsedBytes(db)).toBe(await analysisTotal());
   });
 
+  test('is broken down by kind, project and kept run as the evidence classifier reads each file', async () => {
+    const [other] = await db.insert(schema.projects).values({ name: 'other' }).returning();
+    const run = async (owner: number, keptAt: Date | null = null) =>
+      (
+        await db
+          .insert(schema.testRuns)
+          .values({ projectId: owner, status: 'passed', startTime: new Date(), keptAt })
+          .returning()
+      )[0]!.id;
+    const own = await run(projectId);
+    const kept = await run(projectId, new Date());
+    const others = await run(other!.id);
+    const [blob] = await db
+      .insert(schema.traceBlobs)
+      .values({ projectId, hash: 'a'.repeat(64), path: 'project-1/blobs/a.zip', size: 9000, storedSize: 400 })
+      .returning();
+    const attachment = (
+      testRunId: number | null,
+      size: number | null,
+      subtype: string,
+      label: string | null,
+      path = 'x',
+    ) => ({
+      testRunId,
+      type: 'attachment',
+      size,
+      subtype,
+      label,
+      path: `project-1/${path}`,
+    });
+    await db.insert(schema.files).values([
+      // A content type decides alone.
+      attachment(own, 1, 'screenshot', 'image/png'),
+      attachment(own, 2, 'video-notes', 'IMAGE/WEBP', 'a.webm'),
+      attachment(own, 4, 'x', 'video/webm'),
+      attachment(own, 8, 'screenshot-metadata', 'application/json', 'a.png'),
+      // Without one, the name, then the extension.
+      attachment(own, 16, 'Screenshot-1', null),
+      attachment(own, 32, 'x', '', 'a.JPG'),
+      attachment(kept, 64, 'video', null),
+      attachment(kept, 128, 'x', null, 'a.mp4'),
+      attachment(others, 256, 'x', null, 'a.txt'),
+      { testRunId: others, type: 'screenshot', size: 512, path: 'project-2/a.bin' },
+      { testRunId: others, type: 'report', size: 1024, path: 'project-2/report/index.html' },
+      { testRunId: kept, type: 'visual-diff', size: 2048, path: 'project-1/diff.png' },
+      { testRunId: kept, type: 'trace', size: 9000, path: 'project-1/blobs/a.zip', blobId: blob!.id },
+      attachment(null, 4096, 'x', 'text/plain'),
+      attachment(own, null, 'x', 'text/plain'),
+    ]);
+    await db
+      .insert(schema.traceResources)
+      .values({ projectId: other!.id, name: 'r', path: 'project-2/trace-resources/r', size: 8192 });
+
+    const analysis = await getStorageAnalysis(db);
+    expect(Object.fromEntries(analysis.byKind.map(({ kind, bytes, files }) => [kind, [bytes, files]]))).toEqual({
+      screenshot: [1 + 2 + 16 + 32 + 512, 5],
+      video: [4 + 64 + 128, 3],
+      attachment: [8 + 256 + 4096, 4],
+      report: [1024, 1],
+      'visual-diff': [2048, 1],
+      trace: [400 + 8192, 1],
+    });
+    expect(analysis.byProject.map(({ projectId: id, bytes, files }) => [id, bytes, files])).toEqual([
+      [other!.id, 256 + 512 + 1024 + 8192, 3],
+      [projectId, 1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 2048 + 400, 11],
+    ]);
+    expect(analysis.kept).toEqual({ runs: 1, files: 4, bytes: 64 + 128 + 2048 });
+    expect([analysis.totalFiles, analysis.totalBytes]).toEqual([15, 4095 + 4096 + 400 + 8192]);
+  });
+
   describe('the pool by project and day', () => {
     const DAY = 86_400_000;
     const at = (day: number, ms = 0) => new Date(day * DAY + ms);
@@ -484,7 +554,29 @@ describe('the running total', () => {
       ]);
     });
 
-    test('shows at most 30 buckets over time', async () => {
+    test('writes no day that changed since it was compared', async () => {
+      await db
+        .insert(schema.traceResources)
+        .values([resource('a', 20_000, 10), resource('b', 20_001, 4), resource('c', 20_001, 3)]);
+      await db.update(schema.traceResourceDays).set({ bytes: 99 });
+      const client = db.$client;
+      const execute = client.execute.bind(client);
+      const spy = vi.spyOn(client, 'execute').mockImplementation((async (statement: { sql?: string }) => {
+        const result = await execute(statement as never);
+        // Once the first day is written, the second one loses a resource.
+        if (statement.sql?.startsWith('insert into "trace_resource_days"'))
+          await execute("DELETE FROM trace_resources WHERE name = 'c'");
+        return result;
+      }) as never);
+      await reconcileTraceResourceDays(db);
+      spy.mockRestore();
+      expect(await days()).toEqual([
+        [projectId, 20_000, 10],
+        [projectId, 20_001, 96],
+      ]);
+    });
+
+    test('shows about 30 buckets over time, each day of a month among them', async () => {
       const buckets = async (last: number) => {
         await db.delete(schema.traceResources);
         await db.insert(schema.traceResources).values([resource('a', 20_000, 1), resource('b', 20_000 + last, 1)]);
@@ -493,9 +585,9 @@ describe('the running total', () => {
         return [overTime.length, bucketDays];
       };
       expect(await buckets(0)).toEqual([1, 1]);
-      expect(await buckets(29)).toEqual([30, 1]);
-      expect(await buckets(30)).toEqual([16, 2]);
-      expect(await buckets(60)).toEqual([21, 3]);
+      expect(await buckets(30)).toEqual([31, 1]);
+      expect(await buckets(31)).toEqual([16, 2]);
+      expect(await buckets(61)).toEqual([21, 3]);
     });
 
     test('has a trigger for each write of the resources, after the latest migration', async () => {

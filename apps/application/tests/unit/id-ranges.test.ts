@@ -30,6 +30,22 @@ describe('idRanges', () => {
     expect(await walk()).toEqual([[3, 10_002], [10_003, 20_002], [20_000_000]]);
   });
 
+  test('lets what waits run between two ranges', async () => {
+    await store(1, 20_000, 40_000);
+    const order: string[] = [];
+    for await (const range of idRanges(db, schema.files)) {
+      order.push(`range of ${(await db.select().from(schema.files).where(range))[0]!.id}`);
+      setTimeout(() => order.push('another request'), 0);
+    }
+    expect(order.slice(0, 5)).toEqual([
+      'range of 1',
+      'another request',
+      'range of 20000',
+      'another request',
+      'range of 40000',
+    ]);
+  });
+
   test('leaves out a row inserted once the walk has begun, and goes on past one deleted', async () => {
     await store(1, 15_000, 30_000);
     expect(

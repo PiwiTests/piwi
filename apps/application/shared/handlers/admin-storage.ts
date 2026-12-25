@@ -3,7 +3,7 @@ import { files, traceBlobs, traceResourceDays, testRuns, projects } from '../../
 import { classifyEvidenceFile } from '../file-classify';
 import { utcDaySql } from '../utils/utc-day-sql';
 import type { DrizzleDB } from './db';
-import { idRanges } from './id-ranges';
+import { idRanges, letOthersRun } from './id-ranges';
 import type {
   StorageAnalysisData,
   StorageKind,
@@ -14,6 +14,9 @@ import type {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TARGET_BUCKETS = 30;
+
+/** How many kept runs' files one statement adds up. */
+const KEPT_RUNS_PER_QUERY = 200;
 
 /** Stable display order for the evidence families. */
 const KIND_ORDER: StorageKind[] = ['trace', 'screenshot', 'video', 'report', 'attachment', 'visual-diff'];
@@ -112,15 +115,18 @@ export async function getStorageAnalysis(db: DrizzleDB): Promise<StorageAnalysis
     count('trace', pooled.projectId, pooled.day, pooled.bytes, 0);
   }
 
-  const kept = isNotNull(testRuns.keptAt);
-  const [keptRuns] = await db
-    .select({ runs: sql<number>`count(*)` })
-    .from(testRuns)
-    .where(kept);
-  const [keptFiles] = await db
-    .select({ files: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${OWN_BYTES}), 0)` })
-    .from(files)
-    .where(inArray(files.testRunId, db.select({ id: testRuns.id }).from(testRuns).where(kept)));
+  const keptRuns = await db.select({ id: testRuns.id }).from(testRuns).where(isNotNull(testRuns.keptAt));
+  const kept = { runs: keptRuns.length, files: 0, bytes: 0 };
+  for (let i = 0; i < keptRuns.length; i += KEPT_RUNS_PER_QUERY) {
+    if (i > 0) await letOthersRun();
+    const runIds = keptRuns.slice(i, i + KEPT_RUNS_PER_QUERY).map((run) => run.id);
+    const [own] = await db
+      .select({ files: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${OWN_BYTES}), 0)` })
+      .from(files)
+      .where(inArray(files.testRunId, runIds));
+    kept.files += Number(own?.files ?? 0);
+    kept.bytes += Number(own?.bytes ?? 0);
+  }
   const projectRows = await db.select({ id: projects.id, name: projects.name, label: projects.label }).from(projects);
 
   const byKind: StorageKindUsage[] = KIND_ORDER.map((kind) => ({
@@ -154,19 +160,16 @@ export async function getStorageAnalysis(db: DrizzleDB): Promise<StorageAnalysis
     byProject,
     overTime,
     bucketDays,
-    kept: {
-      runs: Number(keptRuns?.runs ?? 0),
-      files: Number(keptFiles?.files ?? 0),
-      bytes: Number(keptFiles?.bytes ?? 0),
-    },
+    kept,
     generatedAt: new Date().toISOString(),
   };
 }
 
 /**
  * Bucket the bytes stored each UTC day across the real span of the retained
- * data (first to last day) in at most `TARGET_BUCKETS` buckets of whole days. The
- * cumulative series ends at the current total footprint.
+ * data (first to last day), aiming for ~`TARGET_BUCKETS` buckets of whole days: a
+ * month of 31 days shows each of them. The cumulative series ends at the
+ * current total footprint.
  */
 function buildTimeSeries(bytesByDay: Map<number, number>): { overTime: StorageTimeBucket[]; bucketDays: number } {
   let first = Infinity;
@@ -177,7 +180,7 @@ function buildTimeSeries(bytesByDay: Map<number, number>): { overTime: StorageTi
   }
   if (!Number.isFinite(first)) return { overTime: [], bucketDays: 1 };
 
-  const bucketDays = Math.ceil((last - first + 1) / TARGET_BUCKETS);
+  const bucketDays = Math.max(1, Math.ceil((last - first) / TARGET_BUCKETS));
   const bytesByBucket = new Array<number>(Math.floor((last - first) / bucketDays) + 1).fill(0);
   for (const [day, bytes] of bytesByDay) bytesByBucket[Math.floor((day - first) / bucketDays)]! += bytes;
 

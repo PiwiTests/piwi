@@ -2,7 +2,7 @@ import { and, asc, desc, gte, lt, lte, type SQL } from 'drizzle-orm';
 import type { files, traceBlobs, traceResources } from '../../server/database/schema';
 import type { DrizzleDB } from './db';
 
-/** How many ids one range spans: a statement over one takes a few milliseconds, whatever the table's size. */
+/** How many ids one range spans, so a statement over one stays short however large the table is. */
 const RANGE_IDS = 10_000;
 
 /**

@@ -13,7 +13,7 @@ import {
   type StorageWarningLevel,
 } from '#shared/storage-quota';
 import { heldOperatorLimits, storageQuotaSetting } from '#shared/operator-limits';
-import { idRanges } from '#shared/handlers/id-ranges';
+import { idRanges, letOthersRun } from '#shared/handlers/id-ranges';
 import { utcDaySql } from '#shared/utils/utc-day-sql';
 import { getDialect } from '../database';
 import { files, storageTotals, testRuns, traceBlobs, traceResourceDays, traceResources } from '../database/schema';
@@ -60,7 +60,8 @@ export async function storageUsedBytes(db: DrizzleDB): Promise<number> {
 
 /**
  * The bytes counted from the tables themselves: the same rule as the triggers, Settings → Storage's and the results. The
- * pool's come from its days ({@link reconcileTraceResourceDays} recounts those), never from its millions of rows.
+ * pool's come from its days, never from its millions of rows: {@link reconcileTraceResourceDays} recounts those, today's
+ * once it is over.
  */
 const COUNTED_BYTES = sql`(SELECT coalesce(sum(CASE WHEN ${files.blobId} IS NULL THEN coalesce(${files.size}, 0) ELSE 0 END), 0) FROM ${files})
   + (SELECT coalesce(sum(coalesce(${traceBlobs.storedSize}, ${traceBlobs.size})), 0) FROM ${traceBlobs})
@@ -77,8 +78,9 @@ async function traceResourceDayBytes(db: DrizzleDB): Promise<Map<string, number>
  * Recounts `trace_resource_days` from the pool's rows and puts right the days its triggers missed (a restore, a table
  * rebuilt without them). The pool is read one range of ids at a time, outside a transaction, so traces are stored and
  * deleted meanwhile. Only the days before today are corrected: they gain no resource, so one that holds as many bytes
- * after the count as before it did not change; one that lost some is left for the next recount. A correction is added
- * to the day's bytes, never written over them. Returns how many days it corrected.
+ * after the count as before it did not change; one that lost some is left for the next recount. A day is written only
+ * while it still holds the bytes it was compared by, so another recount that runs at once corrects nothing twice.
+ * Returns how many days it corrected.
  */
 export async function reconcileTraceResourceDays(db: DrizzleDB): Promise<number> {
   const today = Math.floor(Date.now() / 86_400_000);
@@ -104,15 +106,17 @@ export async function reconcileTraceResourceDays(db: DrizzleDB): Promise<number>
   const after = await traceResourceDayBytes(db);
   for (const key of new Set([...counted.keys(), ...after.keys()])) {
     const kept = after.get(key) ?? 0;
-    const missed = (counted.get(key) ?? 0) - kept;
+    const bytes = counted.get(key) ?? 0;
     const [projectId, day] = key.split(':').map(Number) as [number, number];
-    if (missed === 0 || day >= today || kept !== (before.get(key) ?? 0)) continue;
+    if (bytes === kept || day >= today || kept !== (before.get(key) ?? 0)) continue;
+    if (corrected > 0) await letOthersRun();
     await db
       .insert(traceResourceDays)
-      .values({ projectId, day, bytes: missed })
+      .values({ projectId, day, bytes })
       .onConflictDoUpdate({
         target: [traceResourceDays.projectId, traceResourceDays.day],
-        set: { bytes: sql`${traceResourceDays.bytes} + ${missed}` },
+        set: { bytes },
+        setWhere: eq(traceResourceDays.bytes, kept),
       });
     corrected++;
   }

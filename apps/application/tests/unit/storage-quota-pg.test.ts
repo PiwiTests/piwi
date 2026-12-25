@@ -325,7 +325,39 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
       expect(await daysOf(owner)).toEqual([...byDay].sort((a, b) => a[0] - b[0]));
     });
 
-    test('is recounted from the resources, and freed with the ones no trace references', async () => {
+    test('counts a resource another server stores while the migrations run', async () => {
+      const statements = (name: string) =>
+        readFileSync(
+          fileURLToPath(new URL(`../../server/database/migrations-pg/${name}`, import.meta.url)),
+          'utf8',
+        ).split('--> statement-breakpoint');
+      const owner = await newProject('pool-days-migrated');
+      await db.insert(schema.traceResources).values(resource(owner, 'a', 20_000, 10));
+      for (const event of ['insert', 'update', 'delete'])
+        await client.unsafe(`DROP TRIGGER "trace_resource_days_${event}" ON "trace_resources"`);
+      await db.delete(schema.traceResourceDays);
+
+      const [fill, ...triggers] = statements('0215_trace_resource_day_triggers.sql');
+      await client.begin(async (migration) => {
+        await migration.unsafe(fill!);
+        await db
+          .insert(schema.traceResources)
+          .values([resource(owner, 'b', 20_000, 5), resource(owner, 'c', 20_001, 7)]);
+        for (const statement of [...triggers, ...statements('0216_trace_resource_days_recount.sql')])
+          await migration.unsafe(statement);
+      });
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 15],
+        [20_001, 7],
+      ]);
+      await db.insert(schema.traceResources).values(resource(owner, 'd', 20_001, 1));
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 15],
+        [20_001, 8],
+      ]);
+    });
+
+    test('is recounted from the resources, by one recount or two, and freed with the ones no trace references', async () => {
       const owner = await newProject('pool-recount');
       await db
         .insert(schema.traceResources)
@@ -336,6 +368,14 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
         .set({ bytes: 99 })
         .where(and(eq(schema.traceResourceDays.projectId, owner), eq(schema.traceResourceDays.day, 20_000)));
       expect(await reconcileTraceResourceDays(db as never)).toBe(1);
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 10],
+        [20_001, 5],
+      ]);
+
+      // Two recounts at once correct each day once.
+      await db.delete(schema.traceResourceDays).where(eq(schema.traceResourceDays.projectId, owner));
+      await Promise.all([reconcileTraceResourceDays(db as never), reconcileTraceResourceDays(db as never)]);
       expect(await daysOf(owner)).toEqual([
         [20_000, 10],
         [20_001, 5],
