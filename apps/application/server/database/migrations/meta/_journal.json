@@ -1478,6 +1478,20 @@
       "when": 1798103335660,
       "tag": "0210_talented_peter_parker",
       "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "6",
+      "when": 1798199193336,
+      "tag": "0211_trace_resource_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "6",
+      "when": 1798199198564,
+      "tag": "0212_trace_resource_day_triggers",
+      "breakpoints": true
     }
   ]
 }

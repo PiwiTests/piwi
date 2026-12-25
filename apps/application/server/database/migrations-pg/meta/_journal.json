@@ -1499,6 +1499,20 @@
       "when": 1798103337814,
       "tag": "0213_silly_wong",
       "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1798199196576,
+      "tag": "0214_trace_resource_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1798199201651,
+      "tag": "0215_trace_resource_day_triggers",
+      "breakpoints": true
     }
   ]
 }

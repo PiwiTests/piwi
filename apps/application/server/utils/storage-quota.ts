@@ -1,4 +1,4 @@
-import { sql, type SQL } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import type { DrizzleDB } from '#shared/handlers/db';
 import {
   FILES_REFUSED_MESSAGE,
@@ -13,8 +13,10 @@ import {
   type StorageWarningLevel,
 } from '#shared/storage-quota';
 import { heldOperatorLimits, storageQuotaSetting } from '#shared/operator-limits';
+import { idRanges } from '#shared/handlers/id-ranges';
+import { utcDaySql } from '#shared/utils/utc-day-sql';
 import { getDialect } from '../database';
-import { files, storageTotals, testRuns, traceBlobs, traceResources } from '../database/schema';
+import { files, storageTotals, testRuns, traceBlobs, traceResourceDays, traceResources } from '../database/schema';
 import { administratorEmails } from './administrators';
 import { apiError } from './api-error';
 import { deleteAppSetting, getAppSetting, setAppSetting } from './app-settings';
@@ -56,11 +58,68 @@ export async function storageUsedBytes(db: DrizzleDB): Promise<number> {
   return Number(row?.bytes ?? 0);
 }
 
-/** The bytes counted from the tables themselves: the same rule as the triggers, Settings → Storage's and the results. */
+/**
+ * The bytes counted from the tables themselves: the same rule as the triggers, Settings → Storage's and the results. The
+ * pool's come from its days ({@link reconcileTraceResourceDays} recounts those), never from its millions of rows.
+ */
 const COUNTED_BYTES = sql`(SELECT coalesce(sum(CASE WHEN ${files.blobId} IS NULL THEN coalesce(${files.size}, 0) ELSE 0 END), 0) FROM ${files})
   + (SELECT coalesce(sum(coalesce(${traceBlobs.storedSize}, ${traceBlobs.size})), 0) FROM ${traceBlobs})
-  + (SELECT coalesce(sum(${traceResources.size}), 0) FROM ${traceResources})
+  + (SELECT coalesce(sum(${traceResourceDays.bytes}), 0) FROM ${traceResourceDays})
   + (SELECT coalesce(sum(${testRuns.resultsBytes}), 0) FROM ${testRuns})`;
+
+/** The pool's bytes by project and UTC day, as `trace_resource_days` holds them. */
+async function traceResourceDayBytes(db: DrizzleDB): Promise<Map<string, number>> {
+  const days = await db.select().from(traceResourceDays);
+  return new Map(days.map(({ projectId, day, bytes }) => [`${projectId}:${day}`, bytes]));
+}
+
+/**
+ * Recounts `trace_resource_days` from the pool's rows and puts right the days its triggers missed (a restore, a table
+ * rebuilt without them). The pool is read one range of ids at a time, outside a transaction, so traces are stored and
+ * deleted meanwhile. Only the days before today are corrected: they gain no resource, so one that holds as many bytes
+ * after the count as before it did not change; one that lost some is left for the next recount. A correction is added
+ * to the day's bytes, never written over them. Returns how many days it corrected.
+ */
+export async function reconcileTraceResourceDays(db: DrizzleDB): Promise<number> {
+  const today = Math.floor(Date.now() / 86_400_000);
+  const before = await traceResourceDayBytes(db);
+  const counted = new Map<string, number>();
+  for await (const range of idRanges(db, traceResources)) {
+    const groups = await db
+      .select({
+        projectId: traceResources.projectId,
+        day: utcDaySql(traceResources.createdAt),
+        bytes: sql<number>`sum(${traceResources.size})`,
+      })
+      .from(traceResources)
+      .where(range)
+      .groupBy(sql`1`, sql`2`);
+    for (const { projectId, day, bytes } of groups) {
+      const key = `${projectId}:${Number(day)}`;
+      counted.set(key, (counted.get(key) ?? 0) + Number(bytes));
+    }
+  }
+
+  let corrected = 0;
+  const after = await traceResourceDayBytes(db);
+  for (const key of new Set([...counted.keys(), ...after.keys()])) {
+    const kept = after.get(key) ?? 0;
+    const missed = (counted.get(key) ?? 0) - kept;
+    const [projectId, day] = key.split(':').map(Number) as [number, number];
+    if (missed === 0 || day >= today || kept !== (before.get(key) ?? 0)) continue;
+    await db
+      .insert(traceResourceDays)
+      .values({ projectId, day, bytes: missed })
+      .onConflictDoUpdate({
+        target: [traceResourceDays.projectId, traceResourceDays.day],
+        set: { bytes: sql`${traceResourceDays.bytes} + ${missed}` },
+      });
+    corrected++;
+  }
+  // The days whose resources are all gone.
+  await db.delete(traceResourceDays).where(eq(traceResourceDays.bytes, 0));
+  return corrected;
+}
 
 /**
  * Recounts the total from the tables: slot 0 takes the count and every other slot 0, so what the triggers missed (a

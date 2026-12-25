@@ -1173,7 +1173,7 @@ export const traceResources = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
     name: text('name').notNull(), // filename as stored in resources/ dir, e.g. "abc123.net"
-    path: text('path').notNull(), // project-{id}/trace-resources/{name}
+    path: text('path').notNull(), // where the file is stored (`tracePoolPath`); readers ask here, never derive it
     size: integer('size').notNull(),
     createdAt: timestamp('created_at', { mode: 'date' })
       .notNull()
@@ -1181,6 +1181,22 @@ export const traceResources = pgTable(
   },
   (table) => ({
     projectNameIdx: uniqueIndex('idx_trace_resources_project_name').on(table.projectId, table.name),
+  }),
+);
+
+// The bytes `trace_resources` holds, per project and UTC day of storage, kept by the triggers on that table and recounted
+// each night: Settings → Storage reads these few rows, never the pool's own, which number in the millions.
+export const traceResourceDays = pgTable(
+  'trace_resource_days',
+  {
+    projectId: integer('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    day: integer('day').notNull(), // whole days since 1970-01-01 UTC
+    bytes: bigint('bytes', { mode: 'number' }).notNull().default(0),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.projectId, table.day] }),
   }),
 );
 

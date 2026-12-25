@@ -68,6 +68,7 @@ const KNOWN_DIALECT_DIFFS: Record<string, [string, string]> = {
   'failure_clusters.time_to_resolution_ms': ['int', 'bigint'],
   // The bytes an instance stores, and the results of a long run, pass int32's 2 GiB on PostgreSQL.
   'storage_totals.bytes': ['int', 'bigint'],
+  'trace_resource_days.bytes': ['int', 'bigint'],
   'test_runs.results_bytes': ['int', 'bigint'],
 };
 
