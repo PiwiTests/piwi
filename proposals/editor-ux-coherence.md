@@ -6,7 +6,9 @@ uses it in Rider, and the VS Code extension (`apps/vscode/`), both thin clients 
 their seams to the dashboard, the desktop app and Piwi Picker, against one aim: a developer who moves between Piwi's
 tools meets one Piwi.
 
-**Status.** Proposed 2026-11-05 against `main` at v0.66.0 (`e82b429f`), rechecked on 2026-11-10 at v0.68.0 (`0e27d76f`),
+**Status.** Paused until the end of March 2027, bug fixes excepted
+([ROADMAP](../ROADMAP.md#paused-until-the-end-of-march-2027)).
+Proposed 2026-11-05 against `main` at v0.66.0 (`e82b429f`), rechecked on 2026-11-10 at v0.68.0 (`0e27d76f`),
 and trimmed on 2026-11-12 to the work left at `b0ff6772`, where every line reference points. Built and left out of this
 document: the quick wins Q1, Q3, Q4, Q6, Q7, Q10, Q11, Q14, Q15, Q17 to Q22 and Q24, the medium step M19, the 34
 findings they fixed, and the parts of Q2, Q5, Q8, Q9, Q12, Q13, Q16, Q23, M6, M13 to M15, M20, M22 and L1 that the

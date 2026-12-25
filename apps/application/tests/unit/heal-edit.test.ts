@@ -1,5 +1,12 @@
-import { describe, test, expect } from 'vitest';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, test, expect } from 'vitest';
 import { buildHealEdit, buildUnifiedLineDiff, applyLineEdit } from '#shared/heal-edit';
+import { gitApplyCommand } from '#shared/patch';
+import { parseFailingSourceLine } from '~~/server/utils/locator-healing';
+import { readSourceSnippet } from '../../../../packages/reporter/src/internal/support/source-snippet';
 
 describe('buildUnifiedLineDiff', () => {
   test('emits a git-applyable single-line hunk', () => {
@@ -76,6 +83,7 @@ describe('buildHealEdit', () => {
         "   8 | test('pay flow', async ({ page }) => {",
         ">  9 |   await page.getByRole('button', { name: 'Pay' }).click();",
         '  10 | });',
+        '  11 | ',
       ].join('\n'),
     });
     expect(edit!.unifiedDiff).toBe(
@@ -98,6 +106,72 @@ describe('buildHealEdit', () => {
     });
     expect(edit!.unifiedDiff).toContain('@@ -42,1 +42,1 @@');
   });
+});
+
+describe('the patch of a locator fix, applied by Git', () => {
+  let dir: string;
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'piwi-heal-edit-'));
+    execFileSync('git', ['init', '-q'], { cwd: dir });
+    execFileSync('git', ['config', 'core.autocrlf', 'false'], { cwd: dir });
+  });
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const OLD = "  await page.getByRole('button', { name: 'Pay' }).click();";
+  const NEW = "  await page.getByTestId('pay-btn').click();";
+
+  /** Write a spec of `length` lines failing at `failing`, and build its edit as the dashboard does. */
+  function specEdit(length: number, failing: number, eol: string, finalEol: boolean) {
+    const file = 'pay.spec.ts';
+    const lines = Array.from({ length }, (_, i) => (i + 1 === failing ? OLD : `// line ${i + 1}`));
+    writeFileSync(join(dir, file), lines.join(eol) + (finalEol ? eol : ''));
+    const testSource = readSourceSnippet(join(dir, file), 1, 30, failing)!;
+    const location = `${file}:${failing}:5`;
+    const edit = buildHealEdit({
+      location,
+      sourceLine: parseFailingSourceLine(testSource, location),
+      failingMethod: 'getByRole',
+      recommendedLocator: "getByTestId('pay-btn')",
+      testSource,
+    });
+    const expected = lines.map((line) => (line === OLD ? NEW : line)).join(eol) + (finalEol ? eol : '');
+    return { edit: edit!, content: () => readFileSync(join(dir, file), 'utf8'), expected };
+  }
+
+  const cases = [20, 60].flatMap((length) =>
+    [1, 12, length - 3, length - 2, length - 1, length].flatMap((failing) =>
+      [true, false].map((finalEol) => ({ length, failing, finalEol })),
+    ),
+  );
+  test.each(cases)('line $failing of $length, final line break $finalEol', ({ length, failing, finalEol }) => {
+    const { edit, content, expected } = specEdit(length, failing, '\n', finalEol);
+    expect(edit.oldLine).toBe(OLD);
+    execFileSync('git', ['apply'], { cwd: dir, input: `${edit.unifiedDiff}\n` });
+    expect(content()).toBe(expected);
+  });
+
+  test('a spec read in CRLF, as a Windows checkout has it, gives the patch of the same spec in LF', () => {
+    const lf = specEdit(20, 12, '\n', true).edit;
+    const crlf = specEdit(20, 12, '\r\n', true).edit;
+    expect(crlf).toEqual(lf);
+  });
+
+  test.skipIf(process.platform === 'win32')('the copied command changes the one line of a file in LF', () => {
+    const { edit, content, expected } = specEdit(20, 12, '\n', true);
+    execFileSync('bash', ['-c', gitApplyCommand(edit.unifiedDiff!)], { cwd: dir });
+    expect(content()).toBe(expected);
+  });
+
+  test.skipIf(process.platform === 'win32')(
+    'the copied command applies to a file committed in CRLF, where the line it adds ends with LF',
+    () => {
+      const { edit, content, expected } = specEdit(20, 12, '\r\n', true);
+      const command = gitApplyCommand(edit.unifiedDiff!);
+      expect(command).not.toContain('\r');
+      execFileSync('bash', ['-c', command], { cwd: dir });
+      expect(content()).toBe(expected.replace(`${NEW}\r\n`, `${NEW}\n`));
+    },
+  );
 });
 
 describe('applyLineEdit', () => {

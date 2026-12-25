@@ -180,7 +180,8 @@ export const METRICS = [
     label: 'New regressions',
     unit: 'count',
     betterWhen: 'lower',
-    definition: 'Executions of a test that failed after passing in its previous run.',
+    definition:
+      'Executions of a test that failed after passing in the last green run, counted in the first run it fails in.',
     source: 'rollup',
     grain: 'test',
     dimensions: TEST_DIMENSIONS,

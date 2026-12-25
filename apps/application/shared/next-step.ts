@@ -437,8 +437,12 @@ function chooseStep(input: NextStepInput): Omit<NextStep, 'source'> {
     const commit = input.fixCommit?.trim() ? shortCommit(input.fixCommit.trim()) : null;
     return {
       kind: 'see-what-changed',
-      title: `See what changed since the fix${commit ? ` in ${commit}` : ''} — it did not hold`,
-      why: 'A recorded fix regressed; the failure is back.',
+      title: commit
+        ? `See what changed since the fix in ${commit} — it did not hold`
+        : 'See what changed since it stopped failing',
+      why: commit
+        ? 'A recorded fix regressed; the failure is back.'
+        : 'The failure stopped, then came back, and nothing identified a fix.',
       primary: { label: 'What changed', action: 'what-changed', payload: withCluster },
       secondary:
         input.clusterStatus === 'resolved' ? [{ label: 'Reopen', action: 'reopen', payload: withCluster }] : [],

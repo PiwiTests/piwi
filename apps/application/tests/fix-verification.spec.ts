@@ -117,9 +117,9 @@ test.describe.serial('Fix verification', () => {
       .toBe(runId);
 
     const fixed = (await clusters(request, projectId)).find((c) => c.fixLandedRunId != null)!;
-    expect(fixed.fixCommit).toBe('bbbbbbb1');
-    // No SCM is reachable in this test, so the diff cannot corroborate the
-    // diagnosis — "stopped failing" is the honest verdict.
+    // No SCM is reachable in this test, so nothing identifies the fix: "stopped
+    // failing" is the honest verdict, and no commit is credited.
+    expect(fixed.fixCommit).toBeNull();
     expect(fixed.fixVerification).toBe('stopped-failing');
     expect(fixed.timeToResolutionMs).toBeGreaterThan(0);
   });
@@ -171,10 +171,10 @@ test.describe.serial('Fix verification', () => {
     const cluster = (await clusters(request, projectId)).find((c) => c.fixVerification === 'regressed')!;
 
     await page.goto(`/failure-clusters/${cluster.id}`);
-    // The state line folds the fix verification into one sentence: the fix came
-    // back, and it did not hold. No standalone "Regressed" badge.
+    // The state line folds the fix verification into one sentence: the failure
+    // came back, and nothing had identified a fix. No standalone "Regressed" badge.
     const state = page.locator('[data-shot="cluster-state"]');
-    await expect(state).toContainText('the fix did not hold');
+    await expect(state).toContainText('no fix was identified');
     await expect(state).toContainText(/back since run #\d+/);
   });
 
@@ -194,26 +194,50 @@ test.describe.serial('Fix verification', () => {
 
   // The natural loop — fix the code, re-run just the broken test, watch it go
   // green — must close the cluster. A filtered run is trusted exactly when it
-  // covered the whole cluster, which this one does. Runs last so it does not
-  // disturb the regressed-state assertions above.
+  // covered the whole cluster, which this one does.
   test('a filtered run covering every affected test records the fix', async ({ request }) => {
-    const before = (await clusters(request, projectId)).find((c) => c.fixVerification === 'regressed')!;
+    const refunds = async () =>
+      (await clusters(request, projectId)).find((c) => c.signature.includes('refund refused'));
+    await submitRun(
+      request,
+      [{ title: 'checkout refunds', status: 'failed', error: `Error: refund refused ${attemptTag}` }],
+      { commit: 'eeeeeee0' },
+    );
+    await expect.poll(async () => (await refunds())?.id, { timeout: 15_000 }).toBeTruthy();
 
-    const runId = await submitRun(request, [{ title: 'checkout pays', status: 'passed' }], {
+    const runId = await submitRun(request, [{ title: 'checkout refunds', status: 'passed' }], {
       commit: 'eeeeeee1',
       isFullRun: false,
     });
+    await expect.poll(async () => (await refunds())?.fixLandedRunId, { timeout: 15_000 }).toBe(runId);
 
-    await expect
-      .poll(async () => (await clusters(request, projectId)).find((c) => c.id === before.id)?.fixLandedRunId, {
-        timeout: 15_000,
-      })
-      .toBe(runId);
-
-    const fixed = (await clusters(request, projectId)).find((c) => c.id === before.id)!;
-    expect(fixed.fixCommit).toBe('eeeeeee1');
     // No SCM is reachable in this test, so "stopped failing" is the honest
     // verdict — but the filtered run was enough to record it.
-    expect(fixed.fixVerification).toBe('stopped-failing');
+    expect(await refunds()).toMatchObject({ fixCommit: null, fixVerification: 'stopped-failing' });
+  });
+
+  // A failure that already came back after an unidentified fix passes by
+  // accident as far as anyone knows. Runs last so it does not disturb the
+  // regressed-state assertions above.
+  test('a failure that came back stops after 5 passing runs in a row, and names no commit', async ({ request }) => {
+    const before = (await clusters(request, projectId)).find((c) => c.fixVerification === 'regressed')!;
+    const pass = (i: number) =>
+      submitRun(request, [{ title: 'checkout pays', status: 'passed' }], { commit: `abcdef${i}` });
+
+    const first = await pass(1);
+    for (let i = 2; i <= 4; i++) await pass(i);
+    expect((await clusters(request, projectId)).find((c) => c.id === before.id)!.fixVerification).toBe('regressed');
+
+    await pass(5);
+    await expect
+      .poll(async () => (await clusters(request, projectId)).find((c) => c.id === before.id)?.fixVerification, {
+        timeout: 15_000,
+      })
+      .toBe('stopped-failing');
+    // Dated at the first of the five.
+    expect((await clusters(request, projectId)).find((c) => c.id === before.id)).toMatchObject({
+      fixLandedRunId: first,
+      fixCommit: null,
+    });
   });
 });

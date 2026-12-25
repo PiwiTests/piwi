@@ -103,7 +103,7 @@ The body, its fields and how to verify the signature are in
 
 ### Reaching the person who fixed it
 
-`cluster.fixed` and `cluster.regressed` resolve the fixing commit's author through the SCM provider, which for a private repository needs an [SCM credential](/guide/source-control) (for a regression, the author of the fix that did not hold). Beyond the subscriptions, the event also goes to that person directly, when the commit's email belongs to a registered Piwi user who can open the project:
+When [something identified the fix](./failure-clusters#did-the-fix-work), `cluster.fixed` and `cluster.regressed` resolve its commit's author through the SCM provider, which for a private repository needs an [SCM credential](/guide/source-control) (for a regression, the author of the fix that did not hold). Beyond the subscriptions, the event also goes to that person directly, when the commit's email belongs to a registered Piwi user who can open the project:
 
 - **Email**, through the same outbox, when SMTP is configured. The mail goes to that user's account email, never to the raw commit address, so a fix by an outside contributor never becomes a mail to a stranger.
 - **A browser notification** for that user, delivered even when they have no matching subscription.

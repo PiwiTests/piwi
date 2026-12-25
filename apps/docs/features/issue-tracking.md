@@ -74,7 +74,7 @@ default**, each a durable deduped outbox action, write back as the cluster evolv
 
 | When Piwi observes | What Piwi does |
 |---|---|
-| A cluster's **fix lands** (stopped failing or diagnosis verified) | Comments *Fix landed in run #N …*, and with *transition on fix* moves the issue. |
+| A cluster's **fix lands** (stopped failing or diagnosis verified) | Comments *Fix landed in run #N …* (*Stopped failing …* when no commit can be named), and with *transition on fix* moves the issue. |
 | A cluster **regresses** | Comments *Regressed in run #N …*, and optionally reopens the issue. |
 | **New occurrences** on an open ticket | At most one note a day or a week: *Still failing — +N occurrences in 3 runs …*, with what is new. |
 | A cluster is **merged** | With *comment on merge*, notes it on both issues; the survivor inherits the links. |

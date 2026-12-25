@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { eq } from 'drizzle-orm';
 import * as schema from '../../server/database/schema.sqlite';
 import { openTempDb, type TempDb } from './temp-db';
 
@@ -128,6 +129,56 @@ describe('the inbox rows', () => {
 
     const [row] = await getOpenFailureClusters(db as never, 'all', 50);
     expect(row).toMatchObject({ id, onDefaultBranch: true, regressionOnDefault: true });
+  });
+
+  test('a regression that fails on with another error stays a regression on the default branch', async () => {
+    const main = { branch: 'main' };
+    await db.update(schema.projects).set({ defaultBranch: 'main' });
+    const at = (day: number) => ({ ...main, startTime: new Date(Date.UTC(2026, 9, day)) }) as never;
+    const [first, second, third] = [await run(1, 'ci', at(1)), await run(1, 'ci', at(2)), await run(1, 'ci', at(3))];
+    const before = await cluster(1, 'expected 25 rows', [first!]);
+    await db.update(schema.testRunsCases).set({ isNewRegression: 1 });
+    const after = await cluster(1, 'expected 24 rows', [second!, third!]);
+    // A test that never regressed.
+    const elsewhere = await cluster(2, 'never green', [await run(2, 'ci', main)]);
+
+    const rows = await getOpenFailureClusters(db as never, 'all', 50);
+    expect(new Map(rows.map((row) => [row.id, row.regressionOnDefault]))).toEqual(
+      new Map([
+        [before, true],
+        [after, true],
+        [elsewhere, false],
+      ]),
+    );
+  });
+
+  test('a cluster is no regression for another one of its test, in another Playwright project or later', async () => {
+    const main = { branch: 'main' };
+    await db.update(schema.projects).set({ defaultBranch: 'main' });
+    const runs = [];
+    for (let i = 0; i < 4; i++) {
+      runs.push(await run(1, 'ci', { ...main, startTime: new Date(Date.UTC(2026, 9, 1 + i)) } as never));
+    }
+    const inProject = async (signature: string, runIds: number[], browserName: string, flagged: boolean) => {
+      const id = await cluster(1, signature, runIds);
+      await db
+        .update(schema.testRunsCases)
+        .set({ browserName, isNewRegression: flagged ? 1 : 0 })
+        .where(eq(schema.testRunsCases.failureClusterId, id));
+      return id;
+    };
+    const stopped = await inProject('stopped failing before', [runs[0]!], 'chromium', false);
+    const regressed = await inProject('regressed', [runs[1]!], 'chromium', true);
+    const webkit = await inProject('webkit always failed', [runs[2]!, runs[3]!], 'webkit', false);
+
+    const rows = await getOpenFailureClusters(db as never, 'all', 50);
+    expect(new Map(rows.map((row) => [row.id, row.regressionOnDefault]))).toEqual(
+      new Map([
+        [stopped, false],
+        [regressed, true],
+        [webkit, false],
+      ]),
+    );
   });
 
   test('a cluster an environment incident opened gets a row of its own once a run that counts fails it again', async () => {

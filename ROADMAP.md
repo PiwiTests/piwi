@@ -174,8 +174,31 @@ Everything else — analytics, quality reports, notifications, the CI gate, PR f
 
 ## Next
 
-- **1.0 stabilization** — settle the wire format and API surface, then commit to semver stability. The outstanding
-  decisions are catalogued in [proposals/1.0-stabilization.md](proposals/1.0-stabilization.md).
+- **Verdicts you can trust** — what Piwi states about a failure is right, or says how sure it is: which change fixed it,
+  whether it is new, whether it is flaky, and which failures share a cause. Reports of a wrong verdict come before any
+  feature.
+- **1.0 on a small contract** — freeze what a team's pipeline depends on (the reporter's setup, the ingest API and the
+  merge gate) and mark the rest experimental. What it covers and what is left:
+  [proposals/1.0-stabilization.md](proposals/1.0-stabilization.md#scope-of-10).
+- **Company sign-in (OpenID Connect)** — sign in with Microsoft Entra ID, Okta, Keycloak or any OpenID Connect provider,
+  then map its groups to Piwi's. Design record in [proposals/oidc-sign-in.md](proposals/oidc-sign-in.md).
+
+## Paused until the end of March 2027
+
+These areas get bug fixes only, so the time goes to the list above. Their proposals stay open and are taken up again, or
+not, after that date. The desktop app and Piwi Runner are not paused.
+
+- **The editor extensions** (VS Code and JetBrains), with the editor service behind them:
+  [proposals/editor-ux-coherence.md](proposals/editor-ux-coherence.md),
+  [proposals/record-from-the-ide.md](proposals/record-from-the-ide.md) and the editors' part of
+  [proposals/runs-window.md](proposals/runs-window.md).
+- **The live view**: [proposals/live-view-next.md](proposals/live-view-next.md).
+- **The Test Map, measured** — page reach along each test's journey, control reach from the locator index and
+  click-to-request edges, so the detectors stop flagging what the suite does exercise; features that group the
+  surface their tests miss; exposure for every gap; indicators of how well the suite covers the application and of
+  how far the map itself can be trusted, with a labeled benchmark; and the extension's Tested elements overlay
+  showing the map's gaps on the live page, recording the missing test, and, with consent, adding the surface a
+  person sees. Design record in [proposals/test-map-accuracy.md](proposals/test-map-accuracy.md).
 
 ## Exploring
 
@@ -183,13 +206,6 @@ Everything else — analytics, quality reports, notifications, the CI gate, PR f
   fix, a stored AI diagnosis, a broken locator with its replacements), from one registry of examples the seed is
   checked against, so a link never opens the wrong test when the demo data changes. The screenshot scenes and the
   demo runtime check read the same registry. Design record in [proposals/demo-examples.md](proposals/demo-examples.md).
-
-- **The Test Map, measured** — page reach along each test's journey, control reach from the locator index and
-  click-to-request edges, so the detectors stop flagging what the suite does exercise; features that group the
-  surface their tests miss; exposure for every gap; indicators of how well the suite covers the application and of
-  how far the map itself can be trusted, with a labeled benchmark; and the extension's Tested elements overlay
-  showing the map's gaps on the live page, recording the missing test, and, with consent, adding the surface a
-  person sees. Design record in [proposals/test-map-accuracy.md](proposals/test-map-accuracy.md).
 - **Run on my machine** — ask the desktop app on your own machine to run the tests a page shows, the app asking
   before every run and the run reported as yours alone. The instance's side has shipped behind an experimental
   capability, off by default ([Run on my machine](https://piwitests.dev/features/run-on-my-machine)); the desktop app

@@ -40,6 +40,7 @@ export interface ClusterStateCluster {
   status: string;
   assignee?: string | null;
   fixVerification?: string | null;
+  /** The fix's commit; a cluster that regressed has one only when something identified its fix. */
   fixCommit?: string | null;
   fixLandedRunId?: number | null;
   /** A run that passed every affected test at the commit the cluster last failed at. */
@@ -175,9 +176,14 @@ export function computeClusterState(cluster: ClusterStateCluster, project: Clust
   // outranks tests that are merely parked.
   if (cluster.fixVerification === 'regressed') {
     const commit = cluster.fixCommit?.trim() ? shortCommit(cluster.fixCommit.trim()) : null;
-    t(commit ? `Fixed by ${commit}, back since ` : 'Fixed earlier, back since ');
+    if (commit) t(`Fixed by ${commit}`);
+    else if (cluster.fixLandedRunId != null) {
+      t('Stopped failing in ');
+      run(cluster.fixLandedRunId);
+    } else t('Stopped failing earlier');
+    t(', back since ');
     run(cluster.regressedSinceRunId ?? cluster.lastSeenRunId);
-    t(' — the fix did not hold.');
+    t(commit ? ' — the fix did not hold.' : ' — no fix was identified.');
     return done('regressed', cluster.status === 'resolved' ? 'reopen' : null);
   }
 

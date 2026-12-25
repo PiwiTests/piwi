@@ -1035,22 +1035,23 @@ export function detectOrphanTest(tests: TestReachRecency[]): DetectedGap[] {
 export interface RegressedCluster {
   clusterId: number;
   title: string;
+  /** The commit of the fix, when something identified one. */
   fixCommit?: string | null;
   daysSinceFix?: number | null;
 }
 
-/** Fix did not hold — a cluster that was fixed and then regressed. Fragile. */
+/** Fix did not hold — a cluster that stopped failing, then failed again. Fragile. */
 export function detectFixDidNotHold(clusters: RegressedCluster[]): DetectedGap[] {
   return clusters.map((c) => ({
     detector: 'fix-did-not-hold',
     kind: 'gap' as const,
     class: 'fragile' as const,
     key: `cluster:${c.clusterId}`,
-    title: `A fix for "${c.title}" did not hold`,
+    title: c.fixCommit ? `A fix for "${c.title}" did not hold` : `"${c.title}" stopped failing, then came back`,
     evidence: [
       c.fixCommit
         ? `Fixed in ${c.fixCommit.slice(0, 7)}${c.daysSinceFix != null ? ` · regressed ${c.daysSinceFix} day${c.daysSinceFix === 1 ? '' : 's'} later` : ' · regressed since'} — a regression test would pin it.`
-        : `Fixed once and regressed — a regression test would pin it.`,
+        : `No fix was identified — a regression test would pin it.`,
     ],
     confidence: 0.6,
     failureClusterId: c.clusterId,

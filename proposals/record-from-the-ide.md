@@ -8,7 +8,9 @@ the recorder itself can be reused unchanged: a spike ran Piwi Picker's recorder 
 produces it, inside a browser launched by Playwright, and the code was regenerated in Node 2 to 7 ms after each
 captured action.
 
-**Status.** Proposed 2026-10-03. Delivery PRs 1 to 3 are built: the recorder's IDE bundle, the launcher and the
+**Status.** Paused until the end of March 2027, bug fixes excepted
+([ROADMAP](../ROADMAP.md#paused-until-the-end-of-march-2027)).
+Proposed 2026-10-03. Delivery PRs 1 to 3 are built: the recorder's IDE bundle, the launcher and the
 recording sessions in the editor service, both clients, and Part 3, items 1 to 4, with Part 8, items 1 to 3. Built
 since, in part: from PR 6, the checks of the browser's recording bar (**Check an element**, **Check the address**,
 2026-10-03), in Piwi Picker too, with no Assert control in the IDE yet; from PR 4, three of item 11's matchers

@@ -21,6 +21,15 @@
  * (`cluster-occurrences`), is reopened the same way, and emits
  * `cluster.regressed` with no fix run; an ignored cluster stays ignored.
  *
+ * Tests that pass again do not say which change did it. Whether something
+ * identified the fix (the diagnosed files, a reported fix attempt, an auto-heal
+ * pull request) is stored as it lands (`fixIdentified`): only then is the run's
+ * commit recorded as the fix, on the cluster and in what people are told, and
+ * its author notified. A pass is weaker evidence still for a flaky cluster
+ * (`cluster-flakiness.ts`): with no fix identified, its failure counts as
+ * stopped only after `FLAKY_FIX_RUNS` quiet runs in a row, dated at the first of
+ * them, and the pull request does not claim it.
+ *
  * A quiet run counts as a fix only when it could have carried one: it started
  * after the run the cluster last failed in, its commit differs from the commit
  * the cluster last failed at, and it ran on the branch the cluster last failed
@@ -83,7 +92,7 @@ import type { FixAuthor, HealPrRef, NotificationEvent, NotificationPayload } fro
 import type { RunMetadata } from './run-json-types';
 import { eligibleExecutionInProject, isEligibleRun } from '#shared/run-eligibility';
 import { runStartedAfter, type RunPoint } from '#shared/cluster-state';
-import { classifyFailingRun, classifyQuietRun } from '#shared/fix-verification-rule';
+import { classifyFailingRun, classifyQuietRun, FLAKY_FIX_RUNS } from '#shared/fix-verification-rule';
 import { resolveRunBranch } from './run-branch';
 import { resolveDefaultBranch } from './scm/default-branch';
 import { getClusterKnownIssue } from './integrations/known-issue';
@@ -94,11 +103,12 @@ import {
   enqueueStillFailingPolicy,
 } from './integrations/policies';
 import { listOutcomes, recordOutcome } from './outcomes';
-import { regressFixAttempts, verifyFixAttempts } from './fix-attempts';
+import { landedFixAttempts, regressFixAttempts, verifyFixAttempts } from './fix-attempts';
+import { isFlakyCluster, quietRunsInARow } from './cluster-flakiness';
+import { affectedTestVerdict, readRunOutcomes, type FailedProjects } from './affected-test-verdict';
 import { recordIncidentalCatch } from './incidental-catch';
 import { transitionClusterStatus } from '#shared/handlers/failure-cluster-ops';
 import type { DbClient } from '../database';
-import { isPassedOrFailedStatus, testKey, testOutcomes } from '#shared/utils/test-counts';
 
 const FAIL_STATUSES = ['failed', 'timedOut', 'timedout'];
 
@@ -388,24 +398,10 @@ async function emitClusterOutcome(db: DbClient, event: NotificationEvent, payloa
  * (`run`), a run fix verification reads when the test failed in one
  * (`eligible`); `anyProject` when a failure there named none.
  */
-interface FailedIn {
+interface FailedIn extends FailedProjects {
   run: RunPoint;
   eligible: boolean;
   projects: Set<string>;
-  anyProject: boolean;
-}
-
-/**
- * The names of the Playwright projects a run's config lists
- * (`metadata.htmlReport.projects[].name`), including those the run left out
- * (a `--project` filter, or `default: false`); null when the run's metadata
- * carries none.
- */
-export function configuredProjectNames(meta: RunMetadata | null): Set<string> | null {
-  const names = (meta?.htmlReport?.projects ?? [])
-    .map((project) => project?.name)
-    .filter((name): name is string => typeof name === 'string');
-  return names.length > 0 ? new Set(names) : null;
 }
 
 /**
@@ -457,45 +453,11 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
     .from(testRunsCases)
     .where(eq(testRunsCases.testRunId, runId));
 
-  // A skipped or unrun outcome is no outcome: the test was not shown to pass or fail.
-  const outcomeByTest = new Map<string, string>();
-  const passedCaseIds = new Set<number>();
-  const ranCaseIds = new Set<number>();
-  for (const outcome of testOutcomes(caseRows)) {
-    if (!isPassedOrFailedStatus(outcome.status)) continue;
-    outcomeByTest.set(testKey(outcome), outcome.status);
-    ranCaseIds.add(outcome.testCaseId);
-    if (outcome.status === 'passed') passedCaseIds.add(outcome.testCaseId);
-  }
+  const outcomes = readRunOutcomes(caseRows, meta);
   const clustersSeenNow = new Set<number>();
   for (const row of caseRows) {
     if (row.clusterId != null && FAIL_STATUSES.includes(row.status)) clustersSeenNow.add(row.clusterId);
   }
-
-  // The Playwright projects this run's config lists, whether or not it ran
-  // them; null when the run did not send them.
-  const configuredProjects = configuredProjectNames(meta);
-
-  // What this run shows about one affected test: it `holds` when it passed in
-  // each project it last failed in that this run ran, it is `unproven` when
-  // this run did not run it at all or it did not pass in one of those
-  // projects, and it is `silent` when this run ran it only in other projects
-  // (another CI job's, or one the test never failed in). Only the projects
-  // this run's config lists count; a failure whose project is unknown, or
-  // whose projects this run's config all leaves out, is answered by a pass in
-  // any project.
-  const verdictHere = (testCaseId: number, failedIn: FailedIn): 'holds' | 'unproven' | 'silent' => {
-    if (!ranCaseIds.has(testCaseId)) return 'unproven';
-    const listed = [...failedIn.projects].filter(
-      (browserName) => configuredProjects == null || configuredProjects.has(browserName),
-    );
-    const ran = listed.filter((browserName) => outcomeByTest.has(testKey({ testCaseId, browserName })));
-    if (ran.some((browserName) => outcomeByTest.get(testKey({ testCaseId, browserName })) !== 'passed')) {
-      return 'unproven';
-    }
-    if (failedIn.anyProject || listed.length === 0) return passedCaseIds.has(testCaseId) ? 'holds' : 'unproven';
-    return ran.length > 0 ? 'holds' : 'silent';
-  };
 
   const [project] = await db
     .select({ name: projects.name, label: projects.label, defaultBranch: projects.defaultBranch })
@@ -562,6 +524,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
       });
       if (verdict === 'other-branch') continue;
       try {
+        const { fixCommit } = cluster;
         // Recorded once: a run verified at the same time may have recorded it.
         const marked = await db
           .update(failureClusters)
@@ -579,7 +542,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
 
         // The regression reaches the author of the fix that did not hold.
         if (notify) {
-          const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, cluster.fixCommit);
+          const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, fixCommit);
           const knownIssue = (await getClusterKnownIssue(db, cluster.id).catch(() => null)) ?? undefined;
           await emitClusterOutcome(db, 'cluster.regressed', {
             clusterId: cluster.id,
@@ -590,6 +553,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
             runId,
             ...runScope,
             fixLandedRunId: cluster.fixLandedRunId,
+            fixIdentified: fixCommit != null,
             reopened,
             fixAuthor,
             knownIssue: knownIssue ? { key: knownIssue.key, url: knownIssue.url } : undefined,
@@ -676,6 +640,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
             runId,
             ...runScope,
             fixLandedRunId: null,
+            fixIdentified: false,
             reopened,
             knownIssue: knownIssue ? { key: knownIssue.key, url: knownIssue.url } : undefined,
           });
@@ -832,7 +797,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
 
       // No affected test may be unproven here, and at least one must hold.
       // One test that did not run is enough to say nothing.
-      const verdicts = [...clusterCases].map(([caseId, failedIn]) => verdictHere(caseId, failedIn));
+      const verdicts = [...clusterCases].map(([caseId, failedIn]) => affectedTestVerdict(outcomes, caseId, failedIn));
       if (verdicts.includes('unproven') || !verdicts.includes('holds')) continue;
 
       // A run that started before the cluster's last failure ran before it: its
@@ -882,23 +847,58 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
         }
       }
 
+      const landed = {
+        projectId: run.projectId,
+        clusterId: cluster.id,
+        runId,
+        commit: currentCommit,
+        branch: runBranch,
+        fromCommit,
+        repositoryUrl,
+      };
+      const fixIdentified =
+        verification === 'diagnosis-verified' ||
+        healPr != null ||
+        (await landedFixAttempts(db, landed).catch(() => [])).length > 0;
+      // A flaky cluster's tests pass by accident: with no fix identified, its failure stopped in the first of several
+      // quiet runs in a row, not at one pass.
+      const accidental = !fixIdentified && (await isFlakyCluster(db, cluster.id));
+      let landing = thisRun;
+      if (accidental) {
+        const lastFailure = [...clusterCases.values()]
+          .map((failedIn) => failedIn.run)
+          .reduce((latest, failed) => (runStartedAfter(failed, latest) ? failed : latest));
+        const quietRuns = await quietRunsInARow(db, {
+          projectId: run.projectId,
+          failedIn: clusterCases,
+          branch: runBranch,
+          lastFailedAt: startTimeByRunId.get(cluster.lastSeenRunId) ?? (lastFailure.startTime as Date | null),
+          failedCommit: fromCommit,
+          limit: FLAKY_FIX_RUNS,
+        });
+        if (quietRuns.length < FLAKY_FIX_RUNS) continue;
+        landing = quietRuns.at(-1)!;
+      }
+      const fixCommit = fixIdentified ? currentCommit : null;
+
       // Both ends are run start times, so the number means "how long the suite
       // was broken" rather than mixing a wall-clock row timestamp with a reported
       // run time — which goes negative the moment runs are backfilled or imported.
       // The cluster's own createdAt is the fallback, since runs are deleted
       // independently and clusters outlive them.
-      const landedAt = run.startTime instanceof Date ? run.startTime : new Date();
+      const landedAt = landing.startTime instanceof Date ? landing.startTime : new Date();
       const brokeAt =
         startTimeByRunId.get(cluster.firstSeenRunId) ?? (cluster.createdAt instanceof Date ? cluster.createdAt : null);
       const timeToResolutionMs = brokeAt ? Math.max(0, landedAt.getTime() - brokeAt.getTime()) : null;
 
       // Recorded once: a run verified at the same time may have recorded a fix.
-      const landed = await db
+      const recorded = await db
         .update(failureClusters)
         .set({
-          fixLandedRunId: runId,
+          fixLandedRunId: landing.id,
           fixLandedAt: landedAt,
-          fixCommit: currentCommit,
+          fixCommit,
+          fixIdentified,
           timeToResolutionMs,
           fixVerification: verification,
           updatedAt: new Date(),
@@ -910,7 +910,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
           ),
         )
         .returning({ id: failureClusters.id });
-      if (landed.length === 0) continue;
+      if (recorded.length === 0) continue;
 
       // The diagnosis pointing at the change that fixed it is strong enough to
       // close the triage; "stopped failing" alone is not.
@@ -938,38 +938,35 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
           changedFiles: (changes?.files ?? []).map((file) => file.filename),
         }).catch((e) => console.error('[fix-verification] patch check at the fix failed', e));
       }
-      await verifyFixAttempts(db, {
-        projectId: run.projectId,
-        clusterId: cluster.id,
-        runId,
-        commit: currentCommit,
-        branch: runBranch,
-        fromCommit,
-        repositoryUrl,
-      }).catch((e) => console.error('[outcomes] fix attempt verification failed', e));
+      await verifyFixAttempts(db, landed).catch((e) => console.error('[outcomes] fix attempt verification failed', e));
       // The fixing change names the cause: tests not about it caught it by accident.
-      await recordIncidentalCatch(db, {
-        projectId: run.projectId,
-        runId,
-        clusterId: cluster.id,
-        caseIds: [...clusterCases.keys()],
-        diagnosedFiles: verification === 'diagnosis-verified' ? files : [],
-        changedFiles: changes && !changes.filesTruncated ? changes.files.map((file) => file.filename) : null,
-      }).catch((e) => console.error('[fix-verification] incidental catch failed', e));
+      if (!accidental) {
+        await recordIncidentalCatch(db, {
+          projectId: run.projectId,
+          runId,
+          clusterId: cluster.id,
+          caseIds: [...clusterCases.keys()],
+          diagnosedFiles: verification === 'diagnosis-verified' ? files : [],
+          changedFiles: changes && !changes.filesTruncated ? changes.files.map((file) => file.filename) : null,
+        }).catch((e) => console.error('[fix-verification] incidental catch failed', e));
+      }
 
-      fixed.push({
-        clusterId: cluster.id,
-        signature: cluster.signature,
-        title: cluster.title,
-        verification,
-        timeToResolutionMs,
-        testCount: clusterCases.size,
-        ...(healPr ? { healPr } : {}),
-      });
+      // What the pull request says its change fixed: never a failure that stopped by itself.
+      if (!accidental) {
+        fixed.push({
+          clusterId: cluster.id,
+          signature: cluster.signature,
+          title: cluster.title,
+          verification,
+          timeToResolutionMs,
+          testCount: clusterCases.size,
+          ...(healPr ? { healPr } : {}),
+        });
+      }
 
       // The fix reaches the person whose commit landed it.
       if (notify) {
-        const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, currentCommit);
+        const fixAuthor = await resolveFixAuthor(db, run.projectId, repositoryUrl, fixCommit);
         const knownIssue = (await getClusterKnownIssue(db, cluster.id).catch(() => null)) ?? undefined;
         await emitClusterOutcome(db, 'cluster.fixed', {
           clusterId: cluster.id,
@@ -980,7 +977,7 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
           runId,
           ...runScope,
           verification,
-          commit: currentCommit,
+          commit: fixCommit,
           timeToResolutionMs,
           testCount: clusterCases.size,
           resolved,
@@ -994,8 +991,8 @@ export async function verifyClusterFixes(db: DbClient, runId: number): Promise<V
       await enqueueFixPolicies(db, {
         clusterId: cluster.id,
         projectId: run.projectId,
-        runId,
-        commit: currentCommit,
+        runId: landing.id,
+        commit: fixCommit,
         verification,
       }).catch((e) => console.error('[integrations] fix policy failed', e));
     } catch (error) {

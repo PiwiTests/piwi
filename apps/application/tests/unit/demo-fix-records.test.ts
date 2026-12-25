@@ -44,11 +44,19 @@ const rows = async (sql: string, args: (string | number)[] = []) => (await clien
 
 test('every recorded fix raises the incidental-catch gap the seed holds, and no other', async () => {
   const { recordIncidentalCatch } = await import('~~/server/utils/incidental-catch');
+  const { isFlakyCluster } = await import('~~/server/utils/cluster-flakiness');
   const seeded = await rows(
     "SELECT failure_cluster_id, test_run_id, title, evidence FROM scenario_gaps WHERE detector = 'incidental-catch'",
   );
   await client.execute("DELETE FROM scenario_gaps WHERE detector = 'incidental-catch'");
-  const fixes = await rows('SELECT id, fix_landed_run_id FROM failure_clusters WHERE fix_landed_run_id IS NOT NULL');
+  // A flaky failure that stopped with no fix identified has no fixing change to read.
+  const fixes: Awaited<ReturnType<typeof rows>> = [];
+  for (const cluster of await rows(
+    'SELECT id, fix_landed_run_id, fix_identified FROM failure_clusters WHERE fix_landed_run_id IS NOT NULL',
+  )) {
+    if (cluster.fix_identified || !(await isFlakyCluster(db, Number(cluster.id)))) fixes.push(cluster);
+  }
+  expect(fixes.length).toBeGreaterThan(0);
   const checks = new Map<string, { clusterId: number; runId: number }>();
   for (const row of [
     ...seeded.map((g) => [g.failure_cluster_id, g.test_run_id]),

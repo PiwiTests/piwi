@@ -55,7 +55,7 @@ re-runs this test. How the step is chosen and every action it offers: [The next 
 
 ## 4. The cluster: who else, and the ticket
 
-The **Cluster** line names the [failure cluster](/features/failure-clusters) the failure joins and how many other tests of the run share it, with its triage status, whether an earlier fix did not hold, and who owns the test. It ends with the cluster's [issue](/features/issue-tracking) and its status, or offers to create or link one.
+The **Cluster** line names the [failure cluster](/features/failure-clusters) the failure joins and how many other tests of the run share it, with its triage status, whether it stopped failing once before, and who owns the test. It ends with the cluster's [issue](/features/issue-tracking) and its status, or offers to create or link one.
 
 With [coverage](/features/server-coverage), a **What changed** line counts the changed lines the test ran and names the first of its [suspect lines](/guide/concepts#suspect-lines).
 

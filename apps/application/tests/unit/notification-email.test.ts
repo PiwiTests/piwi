@@ -31,6 +31,7 @@ const regressed: ClusterRegressedPayload = {
   title: 'Pay button never enables',
   runId: 10,
   fixLandedRunId: 9,
+  fixIdentified: true,
 };
 
 const knownIssue = { key: 'PAY-17', url: 'https://tracker.example.com/browse/PAY-17' };
@@ -110,6 +111,13 @@ describe('cluster.regressed email', () => {
     expect(html).not.toContain('Triage status');
     expect(text).toContain('Fix regressed — checkout');
     expect(text).toContain(`Tracked in: PAY-17 (${knownIssue.url})`);
+  });
+
+  test('claims no fix when none was identified', () => {
+    const { text } = renderNotificationEmail('cluster.regressed', { ...regressed, fixIdentified: false });
+    expect(text).toContain('Failing again — checkout');
+    expect(text).toContain('Every affected test passed in run #9, and the error is back in run #10.');
+    expect(text).not.toMatch(/fix/i);
   });
 
   test('says when the regression reopened the cluster', () => {

@@ -246,11 +246,16 @@ export function eventHeadline(event: NotificationEvent, payload: NotificationPay
     }
     case 'cluster.fixed': {
       const p = payload as ClusterFixedPayload;
-      return text(`Fixed · ${p.projectName}`, clusterOutcome('cluster.fixed', p).headline, [clusterTitle(p)]);
+      const label = p.verification === 'stopped-failing' && !p.commit ? 'Stopped failing' : 'Fixed';
+      return text(`${label} · ${p.projectName}`, clusterOutcome('cluster.fixed', p).headline, [clusterTitle(p)]);
     }
     case 'cluster.regressed': {
       const p = payload as ClusterRegressedPayload;
-      return text(`Fix regressed · ${p.projectName}`, 'The fix did not hold', [clusterTitle(p)]);
+      return text(
+        `${clusterOutcome('cluster.regressed', p).headline} · ${p.projectName}`,
+        p.fixIdentified ? 'The fix did not hold' : 'The failure came back',
+        [clusterTitle(p)],
+      );
     }
     case 'environment.incident': {
       const p = payload as EnvironmentIncidentPayload;
@@ -798,7 +803,7 @@ export function eventSentences(event: NotificationEvent, payload: NotificationPa
       const p = payload as ClusterRegressedPayload;
       return [
         p.fixLandedRunId != null
-          ? `The fix landed in run #${p.fixLandedRunId}, and the error is back in run #${p.runId}.`
+          ? `${p.fixIdentified ? 'The fix landed' : 'Every affected test passed'} in run #${p.fixLandedRunId}, and the error is back in run #${p.runId}.`
           : `The error is back in run #${p.runId}.`,
       ];
     }

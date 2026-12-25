@@ -102,6 +102,11 @@ export const GAP_TITLE_SAMPLES: Array<[detector: string, english: string, french
     `Un correctif de «${NNBSP}Timeout on pay${NNBSP}» n’a pas tenu`,
   ],
   [
+    'fix-did-not-hold',
+    '"Timeout on pay" stopped failing, then came back',
+    `«${NNBSP}Timeout on pay${NNBSP}» avait cessé d’échouer, puis est revenu`,
+  ],
+  [
     'phantom-coverage',
     'pays by card has not really run in 1 days',
     'pays by card n’a pas vraiment tourné depuis 1 jour',

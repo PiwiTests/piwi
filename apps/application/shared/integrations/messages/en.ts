@@ -124,9 +124,10 @@ export const en = {
   // Policy comments (written back to the ticket in its language)
   'comment.fixLanded': 'Fix landed in run #{run} (commit {commit}, {verification}) — every affected test passed.',
   'comment.fixLanded.noCommit': 'Fix landed in run #{run} ({verification}) — every affected test passed.',
+  'comment.stoppedFailing': 'Stopped failing — every affected test has passed since run #{run}.',
   'verification.diagnosisVerified': 'diagnosis-verified',
   'verification.stoppedFailing': 'stopped failing',
-  'comment.regressed': 'Regressed in run #{run} — the fix did not hold.',
+  'comment.regressed': 'Regressed in run #{run} — the failure is back.',
   'comment.stillFailing': {
     one: 'Still failing — +{count} occurrence in {runs} since the last note, latest run #{latest}.',
     other: 'Still failing — +{count} occurrences in {runs} since the last note, latest run #{latest}.',

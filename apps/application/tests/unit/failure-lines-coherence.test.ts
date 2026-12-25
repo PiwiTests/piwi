@@ -661,7 +661,12 @@ describe('failure page lines over the demo seed', () => {
     expect(reached(noUnassignedRule)).toEqual(expect.arrayContaining(['cluster #1', execution('payTimeoutLatest')]));
     // Apply the patch, replace the locator, mark resolved.
     expect(reached(sameClusterStepRule)).toEqual(
-      expect.arrayContaining(['cluster #1', 'cluster #2', 'cluster #10', 'cluster #3, patch applying at its fix']),
+      expect.arrayContaining([
+        'cluster #1',
+        'cluster #2',
+        'cluster #10, stopped failing',
+        'cluster #3, patch applying at its fix',
+      ]),
     );
   });
 });

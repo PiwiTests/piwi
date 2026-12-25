@@ -202,7 +202,8 @@ The protocol of `src/protocol.ts` has two clients, and each bundles its own copy
 `@piwitests/editor` is private (`"private": true`): it is never published, and nothing else starts the service. A client
 therefore always talks to the service of its own commit. The protocol changes in one step, with both clients, and keeps
 no compatibility path. The command ids of `PiwiCommand.command` are the exception: users' keybindings and settings name
-them, so renaming one is a breaking change for users (`proposals/1.0-stabilization.md` freezes them at 1.0).
+them, so renaming one is a breaking change for users, announced as one (`proposals/1.0-stabilization.md` leaves the
+editor service experimental after 1.0).
 
 What does cross versions is what the service talks to, since each is installed on its own:
 
