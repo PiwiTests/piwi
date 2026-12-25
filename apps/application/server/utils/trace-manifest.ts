@@ -37,16 +37,17 @@ const POOLED_ENTRY_PREFIXES = ['screenshots/', 'screencast/'];
  * carries this prefix: a trace cannot plant bytes under a name another trace's
  * screenshot resolves to.
  */
-const POOLED_NAME_PREFIX = 'pooled-';
+export const POOLED_NAME_PREFIX = 'pooled-';
 
 /** Path of the manifest that sits next to a slim trace blob. */
 export function traceManifestPath(blobPath: string): string {
   return blobPath.endsWith('.zip') ? blobPath.replace(/\.zip$/, '.manifest.json') : `${blobPath}.manifest.json`;
 }
 
-/** The `project-<id>` a stored trace's path starts with, which also prefixes its pool; null for any other path. */
-export function traceProjectPrefix(path: string): string | null {
-  return path.match(/^(project-\d+)\//)?.[1] ?? null;
+/** The project whose folder (`project-<id>/`) holds a stored trace, whose pool it reads; null for any other path. */
+export function traceProjectId(path: string): number | null {
+  const id = path.match(/^project-(\d+)\//)?.[1];
+  return id ? Number(id) : null;
 }
 
 /** Is this archive entry one that ingestion moves to the pool under a name derived from its bytes? */
@@ -78,8 +79,7 @@ export function traceManifestPoolNames(manifest: TraceBlobManifest): string[] {
 
 /**
  * Parse a stored manifest. Tolerates a manifest without `pooledEntries` and
- * drops any pool name that is not a single safe path segment, so a reader can
- * append every name it returns to the pool prefix.
+ * drops any pool name that is not a single safe path segment.
  */
 export function parseTraceManifest(raw: Buffer): TraceBlobManifest {
   const json = JSON.parse(raw.toString('utf8')) as { resources?: unknown; pooledEntries?: unknown };

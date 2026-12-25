@@ -7,10 +7,10 @@
  * would shadow each other — import the pure API from `dom-snapshot-render.ts`
  * directly.
  */
-import { getStorage } from '../storage';
 import { getTraceFrameFromBlob, loadStoredTraceEvents } from './trace-evidence';
 import { screencastImageDataUri } from './trace-insights';
-import { decodeResource } from './resource-compression';
+import { readTracePoolFile } from './trace-pool';
+import { traceProjectId } from './trace-manifest';
 import type { TraceResource } from './trace-events';
 import {
   DOM_SNAPSHOT_CAP_CHARS,
@@ -35,18 +35,8 @@ import { childFramesAsText } from '#shared/snapshot-frames';
  * (`project-<id>/blobs/<hash>.zip`); null for a path that names no project.
  */
 function storedTraceAssets(blobPath: string, byUrl: Map<string, TraceResource>): SnapshotAssets | null {
-  const projectId = /^project-(\d+)\//.exec(blobPath)?.[1];
-  if (!projectId) return null;
-  return {
-    byUrl,
-    read: async (res) => {
-      try {
-        return decodeResource(await getStorage().readFile(`project-${projectId}/trace-resources/${res.sha1}`));
-      } catch {
-        return null;
-      }
-    },
-  };
+  const projectId = traceProjectId(blobPath);
+  return projectId === null ? null : { byUrl, read: (res) => readTracePoolFile(projectId, res.sha1) };
 }
 
 /** Options for {@link getTraceDomSnapshot}. */

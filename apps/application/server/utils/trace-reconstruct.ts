@@ -1,12 +1,14 @@
+import { getDatabase } from '../database';
 import { getStorage } from '../storage';
 import { parseZip, buildZip } from './trace-zip';
 import type { ZipEntry } from './trace-zip';
 import { decodeResource } from './resource-compression';
+import { tracePoolRows } from './trace-pool';
 import {
   parseTraceManifest,
   traceManifestPath,
   traceManifestPoolNames,
-  traceProjectPrefix,
+  traceProjectId,
   type TraceBlobManifest,
 } from './trace-manifest';
 
@@ -31,7 +33,7 @@ export async function reconstructTraceZip(
   storage: Storage,
   slimZipData: Buffer,
   manifestPath: string,
-  projectPrefix: string, // e.g. "project-1/"
+  projectId: number,
 ): Promise<Buffer | null> {
   let rawManifest: Buffer;
   try {
@@ -57,12 +59,17 @@ export async function reconstructTraceZip(
   // is read once.
   const pooled = new Map<string, Buffer>();
   const poolNames = traceManifestPoolNames(manifest);
+  const poolRows = await tracePoolRows(await getDatabase(), projectId, poolNames);
   const RESOURCE_FETCH_CONCURRENCY = 16;
   for (let i = 0; i < poolNames.length; i += RESOURCE_FETCH_CONCURRENCY) {
     const batch = poolNames.slice(i, i + RESOURCE_FETCH_CONCURRENCY);
     await Promise.all(
       batch.map(async (name) => {
-        const resourcePath = `${projectPrefix}trace-resources/${name}`;
+        const resourcePath = poolRows.get(name)?.path;
+        if (!resourcePath) {
+          console.warn(`[TraceZip] The pool of project ${projectId} holds no ${name}`);
+          return;
+        }
         try {
           pooled.set(name, decodeResource(await storage.readFile(resourcePath)));
         } catch (error) {
@@ -93,10 +100,10 @@ export async function reconstructTraceZip(
  */
 export async function resolveStoredTrace(storage: Storage, path: string, data: Buffer): Promise<Buffer> {
   if (!path.endsWith('.zip') || !path.includes('/blobs/')) return data;
-  const projectPrefix = traceProjectPrefix(path);
+  const projectId = traceProjectId(path);
   const manifestPath = traceManifestPath(path);
-  if (!projectPrefix || !(await storage.exists(manifestPath))) return data;
-  return (await reconstructTraceZip(storage, data, manifestPath, `${projectPrefix}/`)) ?? data;
+  if (projectId === null || !(await storage.exists(manifestPath))) return data;
+  return (await reconstructTraceZip(storage, data, manifestPath, projectId)) ?? data;
 }
 
 /**

@@ -4,8 +4,7 @@ import { promisify } from 'util';
 const gzipAsync = promisify(gzip);
 
 /**
- * At-rest compression for the shared trace-resource pool
- * (`project-<id>/trace-resources/<name>`).
+ * At-rest compression for the shared trace-resource pool (`trace-pool.ts`).
  *
  * Playwright names each resource by its content hash, so the pool stores every
  * unique resource once. Network bodies (HTML, JS, CSS, JSON) are text and

@@ -27,6 +27,7 @@ import {
   traceManifestPoolNames,
   type TraceBlobManifest,
 } from './trace-manifest';
+import { tracePoolPath, tracePoolRows } from './trace-pool';
 import { withTracePoolIngest } from './trace-pool-guard';
 import { forEachLimited } from './storage-helpers';
 import { apiError } from './api-error';
@@ -36,10 +37,13 @@ const ID_BATCH_SIZE = 500;
 /** How many pool files ingestion writes, or the size backfill measures, at once. */
 const STORAGE_CONCURRENCY = 8;
 
+/** How many pool files ingestion writes before it registers them: at most this many go unregistered in a crash. */
+const REGISTERED_TOGETHER = 100;
+
 /**
- * How many inflated bytes of screenshots and screencast frames ingestion holds
- * before it looks their names up and writes the new ones. An entry larger than
- * this is handled on its own.
+ * How many inflated bytes of pool resources, screenshots and screencast frames
+ * ingestion holds before it looks their names up and writes the new ones. An
+ * entry larger than this is handled on its own.
  */
 const POOLED_CHUNK_BYTES = 32 * 1024 * 1024;
 
@@ -64,38 +68,31 @@ async function readManifestPoolNames(storage: StorageAdapter, blobPath: string):
   return traceManifestPoolNames(parseTraceManifest(await storage.readFile(manifestPath)));
 }
 
-/** The pool ids of those of `names` the project's pool holds, looked up in batches. */
-async function poolIdsByName(db: DbClient, projectId: number, names: string[]): Promise<Map<string, number>> {
-  const idByName = new Map<string, number>();
-  for (let i = 0; i < names.length; i += ID_BATCH_SIZE) {
-    const rows = await db
-      .select({ id: traceResources.id, name: traceResources.name })
-      .from(traceResources)
-      .where(
-        and(eq(traceResources.projectId, projectId), inArray(traceResources.name, names.slice(i, i + ID_BATCH_SIZE))),
-      );
-    for (const r of rows) idByName.set(r.name, r.id);
-  }
-  return idByName;
-}
-
 /**
- * Write one resource to the project pool and register it. Text resources
- * (network bodies, CSS, JS) are gzip-compressed at rest; already-compressed
- * ones (images, fonts) are stored as is. `size` is the on-disk byte count so
- * storage stats stay honest.
+ * Write resources to the project pool, a few at a time, and register them, `REGISTERED_TOGETHER` in one statement:
+ * those written are registered also when another one fails. Text resources (network bodies, CSS, JS) are
+ * gzip-compressed at rest; already-compressed ones (images, fonts) are stored as is. `size` is the on-disk byte count
+ * so storage stats stay honest.
  */
-async function storePoolResource(
+async function storePoolResources(
   db: DbClient,
   storage: StorageAdapter,
   projectId: number,
-  name: string,
-  data: Buffer,
+  resources: { name: string; data: Buffer }[],
 ): Promise<void> {
-  const { data: stored } = await compressResource(data);
-  const path = `project-${projectId}/trace-resources/${name}`;
-  await storage.writeFile(path, stored);
-  await db.insert(traceResources).values({ projectId, name, path, size: stored.length }).onConflictDoNothing();
+  for (let i = 0; i < resources.length; i += REGISTERED_TOGETHER) {
+    const rows: { projectId: number; name: string; path: string; size: number }[] = [];
+    try {
+      await forEachLimited(resources.slice(i, i + REGISTERED_TOGETHER), STORAGE_CONCURRENCY, async ({ name, data }) => {
+        const { data: stored } = await compressResource(data);
+        const path = tracePoolPath(projectId, name);
+        await storage.writeFile(path, stored);
+        rows.push({ projectId, name, path, size: stored.length });
+      });
+    } finally {
+      if (rows.length > 0) await db.insert(traceResources).values(rows).onConflictDoNothing();
+    }
+  }
 }
 
 /**
@@ -114,11 +111,8 @@ async function linkBlobResources(
   const uniqueNames = [...new Set(resourceNames)];
   if (uniqueNames.length === 0) return;
 
-  const idByName = await poolIdsByName(db, projectId, uniqueNames);
-  const links = uniqueNames
-    .map((name) => idByName.get(name))
-    .filter((id): id is number => typeof id === 'number')
-    .map((resourceId) => ({ blobId, resourceId }));
+  const pooled = await tracePoolRows(db, projectId, uniqueNames);
+  const links = [...pooled.values()].map(({ id }) => ({ blobId, resourceId: id }));
   for (let i = 0; i < links.length; i += ID_BATCH_SIZE) {
     await db
       .insert(traceBlobResources)
@@ -149,12 +143,12 @@ export async function checkExistingBlobs(projectId: number, hashes: string[]): P
  * Process:
  *  1. Read the ZIP central directory (names + offsets only — no decompression yet).
  *  2. Look up which `resources/` names the project's shared pool already holds,
- *     then decompress and store the new ones, one at a time, to bound peak memory.
- *     Only a resource named by the SHA-1 of its bytes is pooled under that name;
- *     any other stays in the slim ZIP.
+ *     then decompress and store the new ones, in chunks of bounded size. Only a
+ *     resource named by the SHA-1 of its bytes is pooled under that name; any
+ *     other stays in the slim ZIP.
  *  3. Pool the screenshots and screencast frames under names derived from their
- *     bytes (see `TraceBlobManifest`), in chunks of bounded size: inflate and
- *     name each, look the chunk's names up, write the new ones.
+ *     bytes (see `TraceBlobManifest`), in the same chunks: inflate and name each,
+ *     look the chunk's names up, write the new ones.
  *  4. Decompress the remaining entries (event streams, aria snapshots, sources)
  *     and write a "slim" ZIP of them.
  *  5. Write a manifest listing what went to the pool, for on-demand reconstruction.
@@ -314,12 +308,32 @@ async function storeTraceBlob(
     }
 
     if (safeResources.length > 0 || pooledMetas.length > 0) {
-      await storage.mkdir(`project-${projectId}/trace-resources`);
       let written = 0;
 
-      // 2. Network resources: one lookup, then the new ones one at a time. A
+      // What goes to the pool is held until its chunk is full, then written and released.
+      let chunk: { name: string; data: Buffer }[] = [];
+      let chunkBytes = 0;
+      const flushChunk = async () => {
+        const known = await tracePoolRows(
+          db,
+          projectId,
+          chunk.map((c) => c.name),
+        );
+        const fresh = chunk.filter((c) => !known.has(c.name));
+        await storePoolResources(db, storage, projectId, fresh);
+        written += fresh.length;
+        chunk = [];
+        chunkBytes = 0;
+      };
+      const addToPool = async (name: string, data: Buffer) => {
+        chunk.push({ name, data });
+        chunkBytes += data.length;
+        if (chunkBytes >= POOLED_CHUNK_BYTES) await flushChunk();
+      };
+
+      // 2. Network resources: one lookup, then only the new ones are inflated. A
       //    resource whose bytes are not what its name says stays in the slim ZIP.
-      const knownResources = await poolIdsByName(db, projectId, [...new Set(safeResources.map((r) => r.name))]);
+      const knownResources = await tracePoolRows(db, projectId, [...new Set(safeResources.map((r) => r.name))]);
       const pooledResources = new Set<string>();
       const inlineEntries: ZipEntry[] = [];
       for (const { meta, name } of safeResources) {
@@ -333,32 +347,14 @@ async function storeTraceBlob(
           inlineEntries.push({ name: meta.name, data: resource });
           continue;
         }
-        await storePoolResource(db, storage, projectId, name, resource);
+        await addToPool(name, resource);
         pooledResources.add(name);
-        written++;
       }
       const resourceNames = [...pooledResources];
 
-      // 3. Screenshots and screencast frames, by chunks: each entry is inflated
-      //    once, held until its chunk is written, then released.
+      // 3. Screenshots and screencast frames, each inflated once.
       const pooledEntries: Record<string, string> = {};
       const named = new Set<string>();
-      let chunk: { name: string; data: Buffer }[] = [];
-      let chunkBytes = 0;
-      const flushChunk = async () => {
-        const known = await poolIdsByName(
-          db,
-          projectId,
-          chunk.map((c) => c.name),
-        );
-        const fresh = chunk.filter((c) => !known.has(c.name));
-        await forEachLimited(fresh, STORAGE_CONCURRENCY, (c) =>
-          storePoolResource(db, storage, projectId, c.name, c.data),
-        );
-        written += fresh.length;
-        chunk = [];
-        chunkBytes = 0;
-      };
       for (const meta of pooledMetas) {
         let entryData: Buffer;
         try {
@@ -371,9 +367,7 @@ async function storeTraceBlob(
         pooledEntries[meta.name] = poolName;
         if (named.has(poolName)) continue;
         named.add(poolName);
-        chunk.push({ name: poolName, data: entryData });
-        chunkBytes += entryData.length;
-        if (chunkBytes >= POOLED_CHUNK_BYTES) await flushChunk();
+        await addToPool(poolName, entryData);
       }
       if (chunk.length > 0) await flushChunk();
 

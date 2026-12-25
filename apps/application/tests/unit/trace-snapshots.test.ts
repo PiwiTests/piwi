@@ -1,13 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { openTempDb } from './temp-db';
+import { registerPoolFiles } from './trace-pool-rows';
 
 // In-memory storage so the whole trace-snapshot path (ZIP read → parse → entry
 // read → aria conversion) runs without disk. `vi.hoisted` shares the map.
-const { storageFiles, storageReads } = vi.hoisted(() => ({
+const { storageFiles, storageReads, holder } = vi.hoisted(() => ({
   storageFiles: new Map<string, Buffer>(),
   storageReads: [] as string[],
+  holder: { db: null as unknown },
 }));
+vi.mock('../../server/database', () => ({ getDatabase: async () => holder.db }));
 vi.mock('../../server/storage', () => ({
   getStorage: () => ({
     readFile: async (path: string) => {
@@ -31,6 +35,15 @@ import {
 } from '~~/server/utils/trace-evidence';
 import { buildCompressedZip, buildZip } from '~~/server/utils/trace-zip';
 import { sha1Hex } from '~~/server/utils/trace-insights';
+
+let close: () => Promise<void>;
+beforeAll(async () => {
+  const temp = await openTempDb();
+  holder.db = temp.db;
+  close = temp.close;
+  await registerPoolFiles(temp.db, 1, ['abc.json', 'small.json', 'big.json', 'upload.bin']);
+});
+afterAll(() => close());
 
 const ariaBefore = JSON.stringify([{ role: 'dialog', name: 'Pay', children: [{ role: 'button', name: 'Confirm' }] }]);
 const ariaAfter = JSON.stringify([
