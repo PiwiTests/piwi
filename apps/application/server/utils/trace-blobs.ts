@@ -90,6 +90,8 @@ async function storePoolResources(
         rows.push({ projectId, name, path, size: stored.length });
       });
     } finally {
+      // By name: two traces that register the same resources at once wait for each other in one direction only.
+      rows.sort((a, b) => (a.name < b.name ? -1 : 1));
       if (rows.length > 0) await db.insert(traceResources).values(rows).onConflictDoNothing();
     }
   }
@@ -112,7 +114,10 @@ async function linkBlobResources(
   if (uniqueNames.length === 0) return;
 
   const pooled = await tracePoolRows(db, projectId, uniqueNames);
-  const links = [...pooled.values()].map(({ id }) => ({ blobId, resourceId: id }));
+  // By id, so two uploads of one trace that link it at once wait for each other in one direction only.
+  const links = [...pooled.values()]
+    .map(({ id }) => ({ blobId, resourceId: id }))
+    .sort((a, b) => a.resourceId - b.resourceId);
   for (let i = 0; i < links.length; i += ID_BATCH_SIZE) {
     await db
       .insert(traceBlobResources)

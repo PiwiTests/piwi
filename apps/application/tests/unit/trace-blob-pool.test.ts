@@ -480,6 +480,28 @@ describe('where pool files are stored', () => {
     for (const row of rows) expect(row.path).toBe(tracePoolPath(1, row.name));
   });
 
+  test('ingestion registers files in the order of their names, whatever order they were written in', async () => {
+    // Two PostgreSQL sessions that insert the same names in different orders deadlock.
+    const names: string[][] = [];
+    const client = db.$client;
+    const execute = client.execute.bind(client);
+    const spy = vi.spyOn(client, 'execute').mockImplementation(((statement: { sql?: string; args?: unknown[] }) => {
+      if (statement.sql?.startsWith('insert into "trace_resources"'))
+        names.push(statement.args!.filter((arg): arg is string => /^(pooled-)?[0-9a-f]{40}/.test(String(arg))));
+      return execute(statement as never);
+    }) as never);
+    await ingestTrace(
+      buildZip([
+        { name: 'trace.trace', data: Buffer.from('{"type":"before","callId":"c1"}', 'utf8') },
+        ...Array.from({ length: 40 }, (_, i) => ({ name: `screenshots/${i}.png`, data: png(i) })),
+      ]),
+    );
+    spy.mockRestore();
+    expect(names).toHaveLength(1);
+    expect(names[0]).toHaveLength(40);
+    expect(names[0]).toEqual([...names[0]!].sort());
+  });
+
   /** Moves every pool file directly into `trace-resources/`, its row following. */
   async function flattenPool() {
     for (const row of await db.select().from(schema.traceResources)) {

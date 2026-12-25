@@ -14,9 +14,8 @@ const NAME_HASH = new RegExp(`^(?:${POOLED_NAME_PREFIX})?([0-9a-f]{2})[0-9a-f]{3
 
 /**
  * Where ingestion writes a new pool file: `project-<id>/trace-resources/<first two digits of its hash>/<name>`. A pool
- * holds millions of files, and Windows gives each a short (8.3) name of its own within its folder, made from its first
- * letters: a folder of a million `pooled-…` names has none left, and each new file there takes longer than the one
- * before. 256 folders keep each one small.
+ * holds millions of files, so no folder may hold them all: Windows slows down with each file whose name starts like
+ * those of its folder (its short 8.3 name must be unique there).
  *
  * For writing alone. The pool also holds files directly in `trace-resources/`, so a reader takes a file's path from its
  * row ({@link tracePoolRows}, {@link readTracePoolFile}), never from its name.
