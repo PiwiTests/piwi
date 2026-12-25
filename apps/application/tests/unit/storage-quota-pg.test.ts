@@ -32,6 +32,7 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
   const { reconcileStorageTotal, reconcileTraceResourceDays, storageUsedBytes } =
     await import('../../server/utils/storage-quota');
   const { reclaimOrphanTraceResources } = await import('../../server/utils/delete-run-files');
+  const { deleteProjectData } = await import('#shared/handlers/projects');
   const { getStorageAnalysis } = await import('#shared/handlers/admin-storage');
 
   const admin = postgres(postgresUrl!, { onnotice: () => {}, max: 1 });
@@ -262,6 +263,31 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
       // Its delete takes the resources and the days together, in whichever order the foreign keys fire.
       await db.delete(schema.projects).where(eq(schema.projects.id, owner));
       expect(await daysOf(owner)).toEqual([]);
+      expect(await used()).toBe(await counted());
+    });
+
+    test('a run with a trace that arrives while its project is deleted goes with it', async () => {
+      const owner = await newProject('pool-late-run');
+      await db
+        .insert(schema.traceResources)
+        .values(Array.from({ length: 600 }, (_, i) => resource(owner, `r${i}`, 20_000, 1)));
+      let late: Promise<unknown> | undefined;
+      await deleteProjectData(db as never, owner, ({ phase }) => {
+        if (phase !== 'project') return;
+        late = (async () => {
+          const [run] = await db
+            .insert(schema.testRuns)
+            .values({ projectId: owner, status: 'passed', startTime: new Date() })
+            .returning();
+          const [blob] = await db
+            .insert(schema.traceBlobs)
+            .values({ projectId: owner, hash: 'c'.repeat(64), path: 'c.zip', size: 5 })
+            .returning();
+          await db.insert(schema.files).values({ testRunId: run!.id, type: 'trace', path: 'c.zip', blobId: blob!.id });
+        })();
+      });
+      await late;
+      expect(await db.select().from(schema.projects).where(eq(schema.projects.id, owner))).toEqual([]);
       expect(await used()).toBe(await counted());
     });
 

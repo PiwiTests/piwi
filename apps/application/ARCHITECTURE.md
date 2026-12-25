@@ -479,6 +479,8 @@ The main files of `server/utils/`, by area.
 - `trace-pool.ts`: the shared pool's files: where a new one goes (`trace-resources/<first two digits of its hash>/`, 256
   folders, so none holds a million files, which Windows is slow to add to) and how one is read, at the path its row
   keeps. The files stored directly in `trace-resources/` stay there and read the same way.
+- `trace-pool-guard.ts`: keeps the ingestion of a project's traces and the reclaim of its pool apart; a reclaim takes the
+  guard for one batch of resources at a time (`delete-run-files.ts`).
 - `trace-evidence.ts`: the one loader of a stored trace for the views (`getTrace*FromBlob`, `loadStoredTraceEvents`).
   It inflates only the event streams (`.trace`, `.stacks`, `.network`); the ARIA snapshots and screenshots stay
   compressed until a view reads one (from the pool when the manifest lists them in `pooledEntries`), and the screencast

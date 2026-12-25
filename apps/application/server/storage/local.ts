@@ -6,7 +6,7 @@ import {
   createReadStream,
   createWriteStream,
 } from 'fs';
-import { rm, stat } from 'fs/promises';
+import { opendir, rm, stat, unlink } from 'fs/promises';
 import { pipeline } from 'stream/promises';
 import { once } from 'events';
 import { join, dirname, resolve, relative, isAbsolute } from 'path';
@@ -17,6 +17,37 @@ import type { StorageAdapter } from './types';
 const readFileAsync = promisify(fsReadFile);
 const writeFileAsync = promisify(fsWriteFile);
 const mkdirAsync = promisify(fsMkdir);
+
+/** How many files of a folder are deleted at once. */
+const DELETE_CONCURRENCY = 8;
+
+/**
+ * Deletes the files under a folder, its subfolders included, a few at a time and never holding the list of them:
+ * Node's recursive `rm` queues every file of the tree at once, gigabytes of memory for a trace pool of millions. What
+ * it cannot delete stays, for the `rm` that follows to report.
+ */
+async function deleteFilesUnder(root: string): Promise<void> {
+  const folders = [root];
+  const deleting = new Set<Promise<void>>();
+  while (folders.length > 0) {
+    const folder = folders.pop()!;
+    for await (const entry of await opendir(folder)) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) {
+        folders.push(path);
+        continue;
+      }
+      if (deleting.size >= DELETE_CONCURRENCY) await Promise.race(deleting);
+      const deletion: Promise<void> = unlink(path).then(
+        () => {},
+        () => {},
+      );
+      deleting.add(deletion);
+      void deletion.finally(() => deleting.delete(deletion));
+    }
+  }
+  await Promise.all(deleting);
+}
 
 /** How many deletions under any local storage folder have finished since the server started. */
 let deletions = 0;
@@ -138,6 +169,8 @@ export class LocalStorageAdapter implements StorageAdapter {
     const fullPath = this.resolvePath(path);
     try {
       if (existsSync(fullPath)) {
+        // A path that is a file, or a folder that cannot be read, is left to `rm`.
+        await deleteFilesUnder(fullPath).catch(() => {});
         await rm(fullPath, { recursive: true, force: true });
       }
     } finally {

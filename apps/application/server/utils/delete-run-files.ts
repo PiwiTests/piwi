@@ -1,9 +1,12 @@
 import { posix } from 'path';
 import { getDatabase } from '../database';
 import { files, traceBlobs, traceResources, traceBlobResources } from '../database/schema';
-import { eq, and, count, isNull, lt, notExists } from 'drizzle-orm';
+import { eq, and, inArray, isNull, lt, notExists, type SQL } from 'drizzle-orm';
+import { idRanges } from '#shared/handlers/id-ranges';
+import { poolBatches, projectPoolBatches } from '#shared/handlers/trace-pool-batches';
 import { getStorage } from '../storage';
 import type { File } from '../database/schema';
+import { forEachLimited } from './storage-helpers';
 import { traceManifestPath } from './trace-manifest';
 import { reclaimTracePoolUnlessIngesting } from './trace-pool-guard';
 
@@ -62,22 +65,27 @@ export async function deleteFileRow(file: File): Promise<void> {
 
 type Db = Awaited<ReturnType<typeof getDatabase>>;
 
-/** Delete a project's entire shared resource pool and empty its blob/resource dirs. */
-async function reclaimWholeProjectPool(db: Db, projectId: number): Promise<void> {
-  const storage = getStorage();
-  const resourceRows = await db
-    .select({ path: traceResources.path })
-    .from(traceResources)
-    .where(eq(traceResources.projectId, projectId));
-  try {
-    for (const r of resourceRows) await storage.deleteFile(r.path);
-    await storage.deleteDirectory(`project-${projectId}/trace-resources`);
-    await storage.deleteDirectory(`project-${projectId}/blobs`);
-  } catch (error) {
-    console.warn(`[delete-run] Failed to remove trace resources for project ${projectId}:`, error);
-  }
-  await db.delete(traceResources).where(eq(traceResources.projectId, projectId));
+/** How many pool files are deleted at once. */
+const DELETE_CONCURRENCY = 8;
+
+/** Whether the project has a trace blob, among those `where` names. */
+async function hasTraceBlob(db: Db, projectId: number, where?: SQL): Promise<boolean> {
+  const rows = await db
+    .select({ id: traceBlobs.id })
+    .from(traceBlobs)
+    .where(and(eq(traceBlobs.projectId, projectId), where))
+    .limit(1);
+  return rows.length > 0;
 }
+
+/** Whether no trace blob references the pool resource of the outer query's row. */
+const unlinkedResource = (db: Db) =>
+  notExists(
+    db
+      .select({ id: traceBlobResources.id })
+      .from(traceBlobResources)
+      .where(eq(traceBlobResources.resourceId, traceResources.id)),
+  );
 
 /**
  * Reference-count and free deduplicated trace blobs and their individual shared
@@ -103,11 +111,7 @@ export async function gcTraceBlobs(db: Db, blobIds: Array<number | null | undefi
   if (ids.length === 0) return;
   const { candidatesByProject } = await deleteUnreferencedBlobs(db, ids);
 
-  for (const [projectId, candidates] of candidatesByProject) {
-    // Skipped while a trace of the project is being ingested; the nightly
-    // reclaimOrphanTraceResources frees what is still unreferenced then.
-    await reclaimTracePoolUnlessIngesting(projectId, () => reclaimPoolResources(db, projectId, candidates));
-  }
+  for (const [projectId, candidates] of candidatesByProject) await reclaimPoolResources(db, projectId, candidates);
 }
 
 /**
@@ -158,43 +162,65 @@ async function deleteUnreferencedBlobs(
 
 /**
  * Free those of `candidates`, pool resources of `projectId`, that no surviving
- * blob references, or the whole pool once the project has no blob left. Runs
- * inside the project's pool guard.
+ * blob references, or the whole pool once the project has no blob left. Each
+ * batch is checked and freed in a hold of the project's pool guard of its own,
+ * so a trace that arrives meanwhile waits for one batch; call it outside the
+ * guard. A batch is skipped while a trace of the project is being ingested, and
+ * the nightly {@link reclaimOrphanTraceResources} frees what is still
+ * unreferenced then. Returns how many resources it freed.
  */
-async function reclaimPoolResources(db: Db, projectId: number, candidates: Set<number>): Promise<void> {
-  const storage = getStorage();
-  const remaining = await db.select({ n: count() }).from(traceBlobs).where(eq(traceBlobs.projectId, projectId));
-  if ((remaining[0]?.n ?? 0) === 0) {
-    await reclaimWholeProjectPool(db, projectId);
-    return;
+async function reclaimPoolResources(db: Db, projectId: number, candidates: Iterable<number>): Promise<number> {
+  const lastBlobGone = !(await hasTraceBlob(db, projectId));
+  const batches = lastBlobGone ? projectPoolBatches(db, projectId) : poolBatches([...candidates]);
+  let freed = 0;
+  for await (const ids of batches) {
+    await reclaimTracePoolUnlessIngesting(projectId, async () => {
+      // Only trust the join table once every blob in the project is indexed.
+      if (await hasTraceBlob(db, projectId, eq(traceBlobs.resourcesIndexed, false))) return;
+      freed += await freeUnlinkedResources(db, ids);
+    });
   }
+  if (lastBlobGone) await reclaimTracePoolUnlessIngesting(projectId, () => removeEmptyPoolFolders(db, projectId));
+  return freed;
+}
 
-  // Only trust the join table once every blob in the project is indexed.
-  const unindexed = await db
-    .select({ n: count() })
-    .from(traceBlobs)
-    .where(and(eq(traceBlobs.projectId, projectId), eq(traceBlobs.resourcesIndexed, false)));
-  if ((unindexed[0]?.n ?? 0) > 0) return; // partially indexed → keep resources (safe)
-
-  for (const resourceId of candidates) {
-    const stillUsed = await db
-      .select({ n: count() })
-      .from(traceBlobResources)
-      .where(eq(traceBlobResources.resourceId, resourceId));
-    if ((stillUsed[0]?.n ?? 0) > 0) continue; // another surviving blob needs it
-
-    const res = await db
-      .select({ path: traceResources.path })
-      .from(traceResources)
-      .where(eq(traceResources.id, resourceId));
-    const path = res[0]?.path;
-    if (!path) continue;
+/**
+ * Delete those of `ids`, pool resources, that no blob references: the rows,
+ * then their files. A delete that stops half way leaves a file no row names,
+ * which the next trace that holds it writes again; a row without its file would
+ * make every later trace lose that resource. Returns how many went.
+ */
+async function freeUnlinkedResources(db: Db, ids: number[]): Promise<number> {
+  const storage = getStorage();
+  const freed = await db
+    .delete(traceResources)
+    .where(and(inArray(traceResources.id, ids), unlinkedResource(db)))
+    .returning({ path: traceResources.path });
+  await forEachLimited(freed, DELETE_CONCURRENCY, async ({ path }) => {
     try {
       await storage.deleteFile(path);
     } catch (error) {
       console.warn(`[delete-run] Failed to remove trace resource (${path}):`, error);
     }
-    await db.delete(traceResources).where(eq(traceResources.id, resourceId));
+  });
+  return freed.length;
+}
+
+/** Remove the blob and pool folders of a project that has neither a blob nor a resource, with any file left in them. */
+async function removeEmptyPoolFolders(db: Db, projectId: number): Promise<void> {
+  const resources = await db
+    .select({ id: traceResources.id })
+    .from(traceResources)
+    .where(eq(traceResources.projectId, projectId))
+    .limit(1);
+  if (resources.length > 0 || (await hasTraceBlob(db, projectId))) return;
+  const storage = getStorage();
+  for (const folder of ['trace-resources', 'blobs']) {
+    try {
+      await storage.deleteDirectory(`project-${projectId}/${folder}`);
+    } catch (error) {
+      console.warn(`[delete-run] Failed to remove project-${projectId}/${folder}:`, error);
+    }
   }
 }
 
@@ -229,12 +255,15 @@ export async function reclaimOrphanTraceBlobs(db: Db, now = Date.now()): Promise
 
   let removed = 0;
   for (const projectId of projectIds) {
+    const removedBefore = removed;
+    const candidates = new Set<number>();
     await reclaimTracePoolUnlessIngesting(projectId, async () => {
       const ids = (await orphansOf(projectId)).map((r) => r.id);
       const { deleted, candidatesByProject } = await deleteUnreferencedBlobs(db, ids);
       removed += deleted;
-      if (deleted > 0) await reclaimPoolResources(db, projectId, candidatesByProject.get(projectId) ?? new Set());
+      for (const id of candidatesByProject.get(projectId) ?? []) candidates.add(id);
     });
+    if (removed > removedBefore) await reclaimPoolResources(db, projectId, candidates);
   }
   return removed;
 }
@@ -242,50 +271,27 @@ export async function reclaimOrphanTraceBlobs(db: Db, now = Date.now()): Promise
 /**
  * Nightly mop-up: remove shared resources nothing references any more. Catches
  * stragglers a per-delete pass could not — resources orphaned before
- * refcounting existed, or left by a blob whose links were only just backfilled.
- * Same safety gate as {@link gcTraceBlobs}: a resource is only removed when its
- * project is fully indexed, so a not-yet-backfilled blob can never lose a
- * resource it still needs. Returns how many resources it freed.
+ * refcounting existed, left by a blob whose links were only just backfilled, or
+ * skipped while a trace was being ingested. Same safety gate as
+ * {@link gcTraceBlobs}: a resource is only removed when its project is fully
+ * indexed, so a not-yet-backfilled blob can never lose a resource it still
+ * needs. It looks for them one range of the pool at a time, never the whole
+ * pool in one statement. Returns how many resources it freed.
  */
 export async function reclaimOrphanTraceResources(db: Db): Promise<number> {
-  const storage = getStorage();
-
-  // Projects with an un-indexed blob are not safe to reason about by join rows.
-  const unindexedRows = await db
-    .select({ projectId: traceBlobs.projectId })
-    .from(traceBlobs)
-    .where(eq(traceBlobs.resourcesIndexed, false));
-  const notReady = new Set(unindexedRows.map((r) => r.projectId));
-
-  // Resources with no join row at all (anti-join: no matching trace_blob_resources).
-  const orphansOf = (projectId?: number) =>
-    db
-      .select({ id: traceResources.id, path: traceResources.path, projectId: traceResources.projectId })
-      .from(traceResources)
-      .leftJoin(traceBlobResources, eq(traceBlobResources.resourceId, traceResources.id))
-      .where(
-        projectId === undefined
-          ? isNull(traceBlobResources.id)
-          : and(isNull(traceBlobResources.id), eq(traceResources.projectId, projectId)),
-      );
-  const projectIds = new Set((await orphansOf()).map((r) => r.projectId).filter((id) => !notReady.has(id)));
-
   let removed = 0;
-  for (const projectId of projectIds) {
-    // A trace being ingested has pool files it has not linked yet: leave the
-    // project for the next sweep. The orphans are read again inside, since an
-    // ingestion that finished just before may have linked some of them.
-    await reclaimTracePoolUnlessIngesting(projectId, async () => {
-      for (const r of await orphansOf(projectId)) {
-        try {
-          await storage.deleteFile(r.path);
-        } catch (error) {
-          console.warn(`[delete-run] Failed to remove orphan trace resource (${r.path}):`, error);
-        }
-        await db.delete(traceResources).where(eq(traceResources.id, r.id));
-        removed++;
-      }
-    });
+  for await (const range of idRanges(db, traceResources)) {
+    const orphans = await db
+      .select({ id: traceResources.id, projectId: traceResources.projectId })
+      .from(traceResources)
+      .where(and(range, unlinkedResource(db)));
+    const byProject = new Map<number, number[]>();
+    for (const { id, projectId } of orphans) {
+      const ids = byProject.get(projectId);
+      if (ids) ids.push(id);
+      else byProject.set(projectId, [id]);
+    }
+    for (const [projectId, ids] of byProject) removed += await reclaimPoolResources(db, projectId, ids);
   }
   return removed;
 }
