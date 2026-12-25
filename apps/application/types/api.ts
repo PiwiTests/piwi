@@ -392,6 +392,8 @@ export interface OpenFailureCluster {
   topClue: { text: string; strength: 'strong' | 'medium' | 'weak' } | null;
   /** Fix-verification state; `'regressed'` drives the "fix didn't hold" queue and badge. */
   fixVerification: string | null;
+  /** The cluster regressed after a fix something identified, not only after its tests passed. */
+  fixIdentified: boolean;
   /** A new regression on the project's default branch in the last-seen run. */
   regressionOnDefault: boolean;
   /** The last-seen run was on the project's default branch — a needs-ticket candidate must be. */
@@ -1535,7 +1537,9 @@ export type RunClusterMeta = Record<number, { name: string; status: string | nul
  *
  * `diagnosis-verified` is the strong verdict — the change touched the files the
  * diagnosis named. `stopped-failing` only says the tests went green, which is
- * the common and weaker case. `regressed` means the recorded fix did not hold.
+ * the common and weaker case. `regressed` means the cluster failed again after
+ * either: a fix that did not hold when `fixCommit` names one, else a failure
+ * that came back.
  */
 export type FixVerification = 'stopped-failing' | 'diagnosis-verified' | 'regressed';
 

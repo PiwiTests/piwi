@@ -8,7 +8,9 @@ took it further: a view follows a lane, and the call the test is in comes first,
 keeps the parts not built yet. Where one revisits a decision of the [run control ADR](../adr/run-control.md), it says
 so.
 
-**Status.** Proposed 2026-10-30; trimmed to its remaining parts on 2026-11-16. Built: the call log, the action point
+**Status.** Paused until the end of March 2027, bug fixes excepted
+([ROADMAP](../ROADMAP.md#paused-until-the-end-of-march-2027)).
+Proposed 2026-10-30; trimmed to its remaining parts on 2026-11-16. Built: the call log, the action point
 and the element count (Part 1); **Stuck?** and `test.stuck`, which leave out the time a test stands stopped since
 live-runs P5 ([`features/stuck-tests`](../apps/docs/features/stuck-tests.md)); the secret fields and the project's
 masked elements painted over in the worker (Part 2); the page's errors, its failed, pending and API requests and the

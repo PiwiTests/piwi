@@ -838,7 +838,9 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
                 size="xs"
                 class="gap-1"
               >
-                <UIcon name="i-lucide-rotate-ccw" class="size-3" />Fix didn't hold
+                <UIcon name="i-lucide-rotate-ccw" class="size-3" />{{
+                  cluster.fixIdentified ? "Fix didn't hold" : 'Came back'
+                }}
               </UBadge>
               <UBadge v-if="cluster.quarantinedCount > 0" color="warning" variant="subtle" size="xs" class="gap-1">
                 <UIcon name="i-lucide-shield" class="size-3" />Quarantined

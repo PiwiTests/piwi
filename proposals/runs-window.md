@@ -6,7 +6,9 @@ the desktop app, then in every host that already follows runs. It is the window 
 Playwright's UI mode, and building it changes how the live view streams pages and how it hands out control, on the
 developer's machine and on the team instance.
 
-**Status.** Proposed 2026-12-13. Step 1's worker and hub half is built: frames go as bytes from the worker to the
+**Status.** The editors' part is paused until the end of March 2027, bug fixes excepted
+([ROADMAP](../ROADMAP.md#paused-until-the-end-of-march-2027)).
+Proposed 2026-12-13. Step 1's worker and hub half is built: frames go as bytes from the worker to the
 hub (`bytes`), every page of a lane is listed and a viewer pins one (`pages`), and the editor's views get a sharper
 image of a page that stood still. The desktop tray's lane view and both editors' worker panels list the pages and pin
 one, and the desktop window gets its frames as bytes: step 1 is built. Bytes to the editors' pages moved to step 5,

@@ -24,6 +24,14 @@ describe('parseSourceSnippet', () => {
     ]);
   });
 
+  it('reads the rows of a CRLF file, without their carriage return', () => {
+    expect(parseSourceSnippet('*    1 | a();\r\n>    2 | b();\r\n     3 | ')).toEqual([
+      { gutter: '*    1 | ', line: 1, code: 'a();', failing: false },
+      { gutter: '>    2 | ', line: 2, code: 'b();', failing: true },
+      { gutter: '     3 | ', line: 3, code: '', failing: false },
+    ]);
+  });
+
   it('keeps a row without a line number as plain code', () => {
     expect(parseSourceSnippet('     |     ^')).toEqual([
       { gutter: '', line: null, code: '     |     ^', failing: false },

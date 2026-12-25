@@ -1,6 +1,6 @@
 {
-  "id": "6837c664-957f-469c-bfe0-8ed398bb4dea",
-  "prevId": "164339e3-359c-4f3b-be61-1e1caa638d52",
+  "id": "8a3453c8-a225-4765-bcf8-7881cad560b9",
+  "prevId": "4082ecbd-9da6-43d2-9415-3135417985e4",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5553,6 +5553,12 @@
         "fix_commit": {
           "name": "fix_commit",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fix_identified": {
+          "name": "fix_identified",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -17205,53 +17211,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.trace_resource_days": {
-      "name": "trace_resource_days",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day": {
-          "name": "day",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "bytes": {
-          "name": "bytes",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "trace_resource_days_project_id_projects_id_fk": {
-          "name": "trace_resource_days_project_id_projects_id_fk",
-          "tableFrom": "trace_resource_days",
-          "columnsFrom": ["project_id"],
-          "tableTo": "projects",
-          "columnsTo": ["id"],
-          "onUpdate": "no action",
-          "onDelete": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "trace_resource_days_project_id_day_pk": {
-          "name": "trace_resource_days_project_id_day_pk",
-          "columns": ["project_id", "day"]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

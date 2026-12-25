@@ -28,6 +28,13 @@ export function classifyQuietRun(input: {
   return 'other-branch';
 }
 
+/**
+ * How many runs in a row must pass every test of a flaky cluster before its
+ * failure counts as stopped when nothing names a fix: a flaky test passes one
+ * run by accident.
+ */
+export const FLAKY_FIX_RUNS = 5;
+
 /** What a run that failed a cluster again says about the cluster's fix. */
 export type FailingRunVerdict = 'regression' | 'other-branch';
 

@@ -1,0 +1,1 @@
+ALTER TABLE `failure_clusters` ADD `fix_identified` integer;

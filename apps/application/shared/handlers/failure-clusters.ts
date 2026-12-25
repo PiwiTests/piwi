@@ -678,8 +678,8 @@ export async function getFailureCluster(
         ),
       }).kind;
     }
-    // The latest occurrence passed after a failed attempt, or its test's history both fails and
-    // passes: the Flake Lab may hold the next step.
+    // The latest occurrence passed after a failed attempt, or its test passed again after it
+    // failed: the Flake Lab may hold the next step.
     const testCaseId = latestOccurrence.testCaseId;
     const retryPassed = Boolean(execRow?.passedAfterFailure);
     if (
@@ -1155,6 +1155,7 @@ export async function getOpenFailureClusters(
       occurrences: failureClusters.occurrences,
       assignee: failureClusters.assignee,
       fixVerification: failureClusters.fixVerification,
+      fixCommit: failureClusters.fixCommit,
       snoozedUntil: failureClusters.snoozedUntil,
       snoozeMode: failureClusters.snoozeMode,
     })
@@ -1284,12 +1285,16 @@ export async function getOpenFailureClusters(
 
   // Keep the most-affected test per cluster for the name fallback and owner, and
   // collect every affected test-case id per cluster for the quarantine lookup.
-  const repByCluster = new Map<number, { filePath: string | null; owner: string | null; runCount: number }>();
+  const repByCluster = new Map<
+    number,
+    { testCaseId: number; filePath: string | null; owner: string | null; runCount: number }
+  >();
   const caseIdsByCluster = new Map<number, number[]>();
   for (const row of ownerRows as any[]) {
     const prev = repByCluster.get(row.clusterId);
     if (!prev || Number(row.runCount) > prev.runCount) {
       repByCluster.set(row.clusterId, {
+        testCaseId: row.testCaseId,
         filePath: row.filePath ?? null,
         owner: row.owner ?? null,
         runCount: Number(row.runCount),
@@ -1320,6 +1325,61 @@ export async function getOpenFailureClusters(
     const set = regressionBranchesByCluster.get(row.clusterId) ?? new Set<string>();
     set.add(row.branch);
     regressionBranchesByCluster.set(row.clusterId, set);
+  }
+
+  // A cluster last seen on the default branch with no new regression of its own there may go on from another one:
+  // its most-affected test regressed there first, in the same Playwright project, then failed with another error.
+  const startOf = (runId: number): number =>
+    (runById.get(runId) as { startTime: Date } | undefined)?.startTime.getTime() ?? -Infinity;
+  const followed = clusters.flatMap((c) => {
+    const branch = (runById.get(c.lastSeenRunId) as { branch: string | null } | undefined)?.branch ?? null;
+    const testCaseId = repByCluster.get(c.id)?.testCaseId;
+    return branch != null &&
+      branch === defaultBranches.get(c.projectId) &&
+      testCaseId != null &&
+      !regressionBranchesByCluster.get(c.id)?.has(branch)
+      ? [{ clusterId: c.id, branch, testCaseId, firstSeen: startOf(c.firstSeenRunId) }]
+      : [];
+  });
+  if (followed.length > 0) {
+    const followedTests = [...new Set(followed.map((c) => c.testCaseId))];
+    const [flagged, failedIn] = await Promise.all([
+      db
+        .select({
+          testCaseId: testRunsCases.testCaseId,
+          browserName: testRunsCases.browserName,
+          branch: testRuns.branch,
+          startTime: testRuns.startTime,
+        })
+        .from(testRunsCases)
+        .innerJoin(testRuns, eq(testRuns.id, testRunsCases.testRunId))
+        .where(and(sql`${testRunsCases.isNewRegression} = 1`, inArray(testRunsCases.testCaseId, followedTests))),
+      db
+        .selectDistinct({
+          clusterId: testRunsCases.failureClusterId,
+          testCaseId: testRunsCases.testCaseId,
+          browserName: testRunsCases.browserName,
+        })
+        .from(testRunsCases)
+        .where(
+          inArray(
+            testRunsCases.failureClusterId,
+            followed.map((c) => c.clusterId),
+          ),
+        ),
+    ]);
+    for (const { clusterId, branch, testCaseId, firstSeen } of followed) {
+      const goesOn = flagged.some(
+        (row) =>
+          row.testCaseId === testCaseId &&
+          row.branch === branch &&
+          row.startTime.getTime() < firstSeen &&
+          failedIn.some(
+            (f) => f.clusterId === clusterId && f.testCaseId === testCaseId && f.browserName === row.browserName,
+          ),
+      );
+      if (goesOn) regressionBranchesByCluster.set(clusterId, new Set([branch]));
+    }
   }
 
   const mergeSuggestionClusterIds = new Set<number>();
@@ -1394,6 +1454,7 @@ export async function getOpenFailureClusters(
       issueLink: issueChips.get(c.id)?.issueLink ?? null,
       topClue: clusterClue(c),
       fixVerification: c.fixVerification ?? null,
+      fixIdentified: c.fixVerification === 'regressed' && c.fixCommit != null,
       regressionOnDefault,
       onDefaultBranch: effectiveDefault != null && run?.branch === effectiveDefault,
       hasKnownIssue: issueChips.get(c.id)?.tracked ?? false,
@@ -1430,6 +1491,8 @@ export interface ClusterOccurrenceTrend {
   buckets: Array<{ date: string; occurrences: number; tests: number }>;
   /** When the fix landed (every affected test passed again); null while none has. */
   fixLandedAt: string | null;
+  /** Something identified the fix; without it, the failure only stopped at `fixLandedAt`. */
+  fixIdentified: boolean;
   /** The first occurrence after the fix, when the fix did not hold. */
   regressedAt: string | null;
 }
@@ -1450,7 +1513,11 @@ export async function getClusterOccurrenceTrend(
   options: { days?: number; now?: number } = {},
 ): Promise<ClusterOccurrenceTrend> {
   const [cluster] = await db
-    .select({ id: failureClusters.id, fixLandedAt: failureClusters.fixLandedAt })
+    .select({
+      id: failureClusters.id,
+      fixLandedAt: failureClusters.fixLandedAt,
+      fixIdentified: failureClusters.fixIdentified,
+    })
     .from(failureClusters)
     .where(eq(failureClusters.id, clusterId));
   if (!cluster) throw new Error('Failure cluster not found');
@@ -1488,6 +1555,7 @@ export async function getClusterOccurrenceTrend(
       tests: tally.get(date)?.tests.size ?? 0,
     })),
     fixLandedAt: fixMs !== null ? new Date(fixMs).toISOString() : null,
+    fixIdentified: cluster.fixIdentified === true,
     regressedAt: regressedMs !== null ? new Date(regressedMs).toISOString() : null,
   };
 }

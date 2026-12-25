@@ -293,8 +293,8 @@ test.describe.serial('Integrations — keep the ticket honest', () => {
     expect(link?.statusText).toBe('In Review');
   });
 
-  test('a verified fix comments on and transitions the ticket', async ({ request }) => {
-    // A passing run of the affected test records a fix, firing the fix policies.
+  test('a failure that stops comments on and transitions the ticket', async ({ request }) => {
+    // A passing run of the affected test fires the fix policies. Nothing identifies a fix, so the comment claims none.
     await request.post('/api/test-runs/submit', {
       data: {
         projectName: PROJECT.INTEGRATIONS_SYNC,
@@ -309,7 +309,7 @@ test.describe.serial('Integrations — keep the ticket honest', () => {
       },
     });
 
-    await expect.poll(() => mock.comments().some((c) => /Fix landed/.test(c)), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => mock.comments().some((c) => /Stopped failing/.test(c)), { timeout: 20_000 }).toBe(true);
     await expect.poll(() => mock.transitions().includes('31'), { timeout: 20_000 }).toBe(true);
   });
 

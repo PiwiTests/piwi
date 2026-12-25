@@ -754,14 +754,13 @@ function windowAttempts(testCaseId: number, defaultBranch: string | null, since:
 }
 
 /**
- * Whether a test's history can name a suspect at all, from two counts: a
- * suspect needs at least {@link FLAKE_SUSPECT_MIN_FAILURES} failures, and a
- * lift of 2 needs a pass (with no pass the smoothed failure share is below 1,
- * so the lift is too). The clue engine asks this before loading a profile, so a
- * test that only ever failed, or failed once or twice, costs one count.
- *
- * Counts the whole window without the attempt cap, so it only says no when
- * the profile would find nothing.
+ * Whether a test's history holds enough failures of a flake to look for a
+ * suspect, from one query: {@link FLAKE_SUSPECT_MIN_FAILURES} failures that the
+ * test passed after, in the same Playwright project, or that it had at a commit
+ * where it passed too. The failures since its last pass count for nothing at
+ * another commit: a test that only fails since then broke, whatever flakes it
+ * had before, and what differs between its passes and its failures is the change
+ * that broke it.
  */
 export async function mayHaveFlakeSuspects(
   db: DrizzleDB,
@@ -774,18 +773,38 @@ export async function mayHaveFlakeSuspects(
     .innerJoin(projects, eq(testCases.projectId, projects.id))
     .where(eq(testCases.id, testCaseId));
   if (!tc) return false;
-  const [counts] = await db
+  const passed = sql`${testRunsCases.status} = 'passed'`;
+  const perRun = await db
     .select({
-      attempts: sql<number>`COUNT(*)`,
-      passes: sql<number>`SUM(CASE WHEN ${testRunsCases.status} = 'passed' THEN 1 ELSE 0 END)`,
+      browserName: testRunsCases.browserName,
+      commit: testRuns.commit,
+      startTime: testRuns.startTime,
+      failures: sql<number>`SUM(CASE WHEN ${passed} THEN 0 ELSE 1 END)`.mapWith(Number),
+      passes: sql<number>`SUM(CASE WHEN ${passed} THEN 1 ELSE 0 END)`.mapWith(Number),
     })
     .from(testRunsCases)
     .innerJoin(testRuns, eq(testRunsCases.testRunId, testRuns.id))
-    .where(windowAttempts(testCaseId, tc.defaultBranch, windowStart(opts.now ?? new Date())));
-  // Postgres returns both as strings, and the sum as null over no rows.
-  const passes = Number(counts?.passes ?? 0);
-  const failures = Number(counts?.attempts ?? 0) - passes;
-  return failures >= FLAKE_SUSPECT_MIN_FAILURES && passes >= 1;
+    .where(windowAttempts(testCaseId, tc.defaultBranch, windowStart(opts.now ?? new Date())))
+    .groupBy(testRunsCases.browserName, testRuns.id, testRuns.commit, testRuns.startTime);
+
+  // Per project, when it last passed and the commits it passed at.
+  const passesByProject = new Map<string, { last: number; commits: Set<string> }>();
+  for (const run of perRun) {
+    if (run.passes === 0) continue;
+    const project = run.browserName ?? '';
+    const passes = passesByProject.get(project) ?? { last: -Infinity, commits: new Set() };
+    passes.last = Math.max(passes.last, run.startTime.getTime());
+    if (run.commit != null) passes.commits.add(run.commit);
+    passesByProject.set(project, passes);
+  }
+  let failures = 0;
+  for (const run of perRun) {
+    const passes = passesByProject.get(run.browserName ?? '');
+    if (!passes) continue;
+    const passedSince = passes.last >= run.startTime.getTime();
+    if (passedSince || (run.commit != null && passes.commits.has(run.commit))) failures += run.failures;
+  }
+  return failures >= FLAKE_SUSPECT_MIN_FAILURES;
 }
 
 export interface FlakeProfileOptions {

@@ -546,7 +546,10 @@ test.describe('Situation block on seeded cases', () => {
     // The primary is named by what it copies, the command in its title.
     const apply = next.getByRole('button', { name: 'Copy apply command' });
     await expect(apply).toBeVisible();
-    await expect(apply).toHaveAttribute('title', /^git apply <<'EOF' \.\.\. EOF, run at the repository root/);
+    await expect(apply).toHaveAttribute(
+      'title',
+      /^git apply --ignore-whitespace <<'EOF' \.\.\. EOF, run at the repository root/,
+    );
     // `app:measure` finds the step and its action by these ids, never by the label.
     await expect(next).toHaveAttribute('data-next-kind', 'apply-patch');
     await expect(next.locator('[data-next-action]')).toHaveAttribute('data-next-action', 'copy-git-apply');

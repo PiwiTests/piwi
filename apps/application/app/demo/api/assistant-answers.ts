@@ -738,9 +738,17 @@ async function answerFailure(w: AnswerWriter): Promise<DemoAnswer> {
     const guide = await oneStop(w, 'what-changed-line', context, 'What changed');
     options.push({
       id: 'what-changed',
-      title: 'See what changed since the fix',
-      summary: 'The fix that landed did not hold: read the changes since it beside the failure.',
-      tradeoff: 'A fix that did not hold may have changed the wrong thing',
+      ...(cluster?.fixCommit
+        ? {
+            title: 'See what changed since the fix',
+            summary: 'The fix that landed did not hold: read the changes since it beside the failure.',
+            tradeoff: 'A fix that did not hold may have changed the wrong thing',
+          }
+        : {
+            title: 'See what changed since it stopped failing',
+            summary: 'The failure stopped, then came back: read the changes since then beside it.',
+            tradeoff: 'Nothing identified a fix, so the change to look for may be older',
+          }),
       effort: 'medium',
       ...(guide ? { guide } : {}),
     });

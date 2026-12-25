@@ -178,7 +178,7 @@ export function patchExcerpt(patch: string, maxLines = 6): PatchExcerpt | null {
   const newCount = window.filter((line) => line[0] !== '-').length;
   const range = (line: number, count: number) => `${count === 0 ? line - 1 : line},${count}`;
   return {
-    diff: [`@@ -${range(oldLine, oldCount)} +${range(newLine, newCount)} @@`, ...window].join('\n'),
+    diff: [`@@ -${range(oldLine, oldCount)} +${range(newLine, newCount)} @@`, ...window.map(normalize)].join('\n'),
     file: stripAbPrefix(file.newPath) ?? stripAbPrefix(file.oldPath),
     hiddenLines: total - window.length - (blankAfter ? 1 : 0),
     hiddenChanges: totalChanges - window.filter(isChange).length,
@@ -192,13 +192,17 @@ export function patchExcerpt(patch: string, maxLines = 6): PatchExcerpt | null {
  * (bash, zsh, Git Bash). A hunk without a context line is placed only under
  * `--unidiff-zero`, which the command then passes. Only the trailing line
  * breaks are dropped: a line holding a single space is an empty context line.
+ *
+ * A terminal reads a pasted CRLF as two line breaks, so the patch goes with LF
+ * line endings, and `--ignore-whitespace` lets Git match it in a file committed
+ * in CRLF, where the lines the patch adds then end with LF.
  */
 export function gitApplyCommand(patch: string): string {
-  const body = patch.replace(/(\r?\n)+$/, '');
+  const body = patch.replace(/(\r?\n)+$/, '').replace(/\r$/gm, '');
   const contextFree = parseUnifiedDiff(body).files.some((file) =>
     file.hunks.some((hunk) => !hunk.lines.some((line) => line[0] === ' ')),
   );
-  return `git apply${contextFree ? ' --unidiff-zero' : ''} <<'EOF'\n${body}\nEOF`;
+  return `git apply --ignore-whitespace${contextFree ? ' --unidiff-zero' : ''} <<'EOF'\n${body}\nEOF`;
 }
 
 /**

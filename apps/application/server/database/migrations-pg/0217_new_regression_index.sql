@@ -1,0 +1,1 @@
+CREATE INDEX "idx_trc_new_regression" ON "test_runs_cases" USING btree ("test_case_id") WHERE is_new_regression = 1;

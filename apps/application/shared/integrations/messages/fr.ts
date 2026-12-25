@@ -116,9 +116,10 @@ export const fr: Record<MessageKey, MessageValue> = {
     'Correctif appliqué dans la série #{run} (commit {commit}, {verification}) — tous les tests affectés sont passés.',
   'comment.fixLanded.noCommit':
     'Correctif appliqué dans la série #{run} ({verification}) — tous les tests affectés sont passés.',
+  'comment.stoppedFailing': 'A cessé d’échouer — tous les tests affectés passent depuis la série #{run}.',
   'verification.diagnosisVerified': 'diagnostic vérifié',
   'verification.stoppedFailing': 'a cessé d’échouer',
-  'comment.regressed': 'Régression dans la série #{run} — le correctif n’a pas tenu.',
+  'comment.regressed': 'Régression dans la série #{run} — l’échec est de retour.',
   'comment.stillFailing': {
     one: 'Toujours en échec — +{count} occurrence sur {runs} depuis la dernière note, dernière série #{latest}.',
     other: 'Toujours en échec — +{count} occurrences sur {runs} depuis la dernière note, dernière série #{latest}.',

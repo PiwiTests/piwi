@@ -111,7 +111,7 @@ export interface BranchFailure {
   /** In milliseconds; null when not recorded. */
   duration: number | null;
   /**
-   * For the latest complete run, whether the failure is a new regression there (the test passed in its baseline);
+   * For the latest complete run, whether the failure is a new regression there (the first run it fails in since its baseline);
    * for an overlay, whether the test did not fail on this project in the latest complete run.
    */
   isNew: boolean;

@@ -499,7 +499,7 @@ const headerBadges = computed(() => {
         label: 'New regression',
         color: 'error',
         icon: 'i-lucide-git-pull-request-arrow',
-        title: 'Passed in the baseline run, failing here',
+        title: 'First run it fails in since the baseline run',
       });
     if (tc.isNewFlaky)
       out.push({

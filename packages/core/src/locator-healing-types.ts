@@ -240,7 +240,8 @@ export interface LocatorEdit {
    * A unified diff for the change, or null when no file path was resolved.
    * Context-bearing (applies with a plain `git apply`) when the captured source
    * snippet supplied neighboring lines; otherwise context-free, which needs
-   * `git apply --unidiff-zero`.
+   * `git apply --unidiff-zero`. Its line endings are LF: a file committed in
+   * CRLF also needs `--ignore-whitespace`.
    */
   unifiedDiff: string | null;
 }

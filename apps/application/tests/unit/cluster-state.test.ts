@@ -131,6 +131,15 @@ describe('computeClusterState — one row per kind', () => {
     expect(s.action).toBeNull(); // open, not resolved
   });
 
+  test('regressed with no fix identified: names the run it passed in, no commit', () => {
+    const s = computeClusterState(
+      cluster({ fixVerification: 'regressed', fixLandedRunId: 2, regressedSinceRunId: 3 }),
+      PROJECT,
+    );
+    expect(s.sentence).toBe('Stopped failing in run #2, back since run #3 — no fix was identified.');
+    expect(s.parts.filter((p) => p.kind === 'run').map((p) => p.id)).toEqual([2, 3]);
+  });
+
   test('a full fix SHA reads as its short form', () => {
     const sha = '3f9c2e1a7b4d5c6e8f0a1b2c3d4e5f6a7b8c9d0e';
     const regressed = computeClusterState(

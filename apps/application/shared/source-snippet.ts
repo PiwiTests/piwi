@@ -11,7 +11,7 @@ export interface SnippetRow {
   gutter: string;
   /** The 1-based source line, or null for a row that is not a numbered line (a caret underline). */
   line: number | null;
-  /** The source text after the gutter. */
+  /** The source text after the gutter, without the `\r` of a CRLF file. */
   code: string;
   /** The `>`-marked line the frame points at. */
   failing: boolean;
@@ -21,8 +21,9 @@ const SNIPPET_ROW = /^([>*\s]\s*(\d+)\s*\|\s?)(.*)$/;
 
 export function parseSourceSnippet(snippet: string): SnippetRow[] {
   return snippet.split('\n').map((raw) => {
-    const m = SNIPPET_ROW.exec(raw);
-    if (!m) return { gutter: '', line: null, code: raw, failing: false };
+    const text = raw.replace(/\r$/, '');
+    const m = SNIPPET_ROW.exec(text);
+    if (!m) return { gutter: '', line: null, code: text, failing: false };
     return { gutter: m[1]!, line: Number(m[2]), code: m[3]!, failing: raw.startsWith('>') };
   });
 }

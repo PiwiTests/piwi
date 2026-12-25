@@ -184,6 +184,12 @@ describe('computeNextStep — one row per rule', () => {
     expect(s.title).toBe('See what changed since the fix in 3f9c2e1 — it did not hold');
   });
 
+  test('6: a failure that came back with no fix identified claims none', () => {
+    const s = step({ fixVerification: 'regressed', fixLandedRunId: 4 });
+    expect(s.title).toBe('See what changed since it stopped failing');
+    expect(s.why).toBe('The failure stopped, then came back, and nothing identified a fix.');
+  });
+
   test('9: passed-on-retry → compare attempts', () => {
     expect(step({ why: 'passed-on-retry' }).kind).toBe('compare-attempts');
     expect(step({ why: 'new-flaky' }).kind).toBe('compare-attempts');

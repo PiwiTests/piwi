@@ -195,7 +195,7 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
       '0200_storage_total_triggers.sql',
       '0202_storage_total_results.sql',
       '0203_storage_total_results_rows.sql',
-      '0215_trace_resource_day_triggers.sql',
+      '0220_trace_resource_day_triggers.sql',
     ]) {
       const migration = readFileSync(
         fileURLToPath(new URL(`../../server/database/migrations-pg/${name}`, import.meta.url)),
@@ -337,13 +337,13 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
         await client.unsafe(`DROP TRIGGER "trace_resource_days_${event}" ON "trace_resources"`);
       await db.delete(schema.traceResourceDays);
 
-      const [fill, ...triggers] = statements('0215_trace_resource_day_triggers.sql');
+      const [fill, ...triggers] = statements('0220_trace_resource_day_triggers.sql');
       await client.begin(async (migration) => {
         await migration.unsafe(fill!);
         await db
           .insert(schema.traceResources)
           .values([resource(owner, 'b', 20_000, 5), resource(owner, 'c', 20_001, 7)]);
-        for (const statement of [...triggers, ...statements('0216_trace_resource_days_recount.sql')])
+        for (const statement of [...triggers, ...statements('0221_trace_resource_days_recount.sql')])
           await migration.unsafe(statement);
       });
       expect(await daysOf(owner)).toEqual([

@@ -448,7 +448,7 @@ export function fixVerificationBadge(
         label: 'Regressed',
         color: 'error',
         icon: 'i-lucide-undo-2',
-        hint: 'A fix was recorded for this cluster and it did not hold — the failure came back.',
+        hint: 'The tests went green, then the failure came back.',
       };
     default:
       return null;

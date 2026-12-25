@@ -415,6 +415,8 @@ export interface ClusterRegressedPayload extends RunScope {
   runId: number;
   /** The run the fix had landed in. */
   fixLandedRunId: number | null;
+  /** Whether something tied that fix to a change; without it, the failure only stopped for a while. */
+  fixIdentified?: boolean;
   /** True when this verdict also moved the triage status from resolved back to open. */
   reopened?: boolean;
   /** Author of the fix that did not hold, when it could be resolved. */
@@ -834,7 +836,7 @@ export function clusterOutcome(
     };
   }
   return {
-    headline: 'Fix regressed',
+    headline: (payload as ClusterRegressedPayload).fixIdentified ? 'Fix regressed' : 'Failing again',
     triageNote: (payload as ClusterRegressedPayload).reopened ? 'Triage status set back to open.' : null,
   };
 }

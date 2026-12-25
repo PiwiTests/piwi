@@ -52,7 +52,7 @@ const summary = (failingWithCoverage) => ({
   executedHunks: 1,
   executedLines: 0,
   failingWithCoverage,
-  passingWithCoverage: 3,
+  passingWithCoverage: 2,
 });
 
 /** `GET /api/failure-clusters/:id/suspect-lines` of the modal story's cluster in the demo. */
