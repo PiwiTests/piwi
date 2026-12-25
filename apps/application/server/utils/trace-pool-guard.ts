@@ -12,17 +12,24 @@
  * an ingestion in flight does not wait: it skips, and what it would have freed
  * is still unreferenced at the next nightly sweep
  * (`reclaimOrphanTraceResources`). An ingestion that starts while a reclaim of
- * its project runs waits for that reclaim to finish.
+ * its project runs waits for that reclaim to finish. The reclaims of one project
+ * run one after the other, so an ingestion never starts while one still runs;
+ * a reclaim therefore never starts another of its own project and waits for it.
  */
 
 const activeIngests = new Map<number, number>();
 const runningReclaims = new Map<number, Promise<void>>();
 
-/** Run one trace ingestion of `projectId`: from its first look at the pool to its last link. */
-export async function withTracePoolIngest<T>(projectId: number, ingest: () => Promise<T>): Promise<T> {
+/** Resolves once no reclaim of `projectId` runs. */
+async function reclaimsDone(projectId: number): Promise<void> {
   for (let reclaim = runningReclaims.get(projectId); reclaim; reclaim = runningReclaims.get(projectId)) {
     await reclaim.catch(() => {});
   }
+}
+
+/** Run one trace ingestion of `projectId`: from its first look at the pool to its last link. */
+export async function withTracePoolIngest<T>(projectId: number, ingest: () => Promise<T>): Promise<T> {
+  while (runningReclaims.has(projectId)) await reclaimsDone(projectId);
   // No await between the check above and this registration, so no reclaim can start in between.
   activeIngests.set(projectId, (activeIngests.get(projectId) ?? 0) + 1);
   try {
@@ -35,20 +42,22 @@ export async function withTracePoolIngest<T>(projectId: number, ingest: () => Pr
 }
 
 /**
- * Run a reclaim of `projectId`'s pool unless one of its traces is being
- * ingested. Resolves to false when it skipped.
+ * Run a reclaim of `projectId`'s pool, after the one that runs if any, unless
+ * one of its traces is being ingested. Resolves to false when it skipped.
  */
 export async function reclaimTracePoolUnlessIngesting(
   projectId: number,
   reclaim: () => Promise<void>,
 ): Promise<boolean> {
+  while (runningReclaims.has(projectId)) await reclaimsDone(projectId);
   if (activeIngests.has(projectId)) return false;
+  // No await between the checks above and this registration, so nothing else can start in between.
   const run = reclaim();
   runningReclaims.set(projectId, run);
   try {
     await run;
   } finally {
-    if (runningReclaims.get(projectId) === run) runningReclaims.delete(projectId);
+    runningReclaims.delete(projectId);
   }
   return true;
 }

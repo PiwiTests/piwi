@@ -1,6 +1,9 @@
-import { files, traceBlobs, traceResources, testRuns, projects } from '../../server/database/schema';
+import { eq, inArray, isNotNull, sql, type Column } from 'drizzle-orm';
+import { files, traceBlobs, traceResourceDays, testRuns, projects } from '../../server/database/schema';
 import { classifyEvidenceFile } from '../file-classify';
+import { utcDaySql } from '../utils/utc-day-sql';
 import type { DrizzleDB } from './db';
+import { idRanges, letOthersRun } from './id-ranges';
 import type {
   StorageAnalysisData,
   StorageKind,
@@ -12,6 +15,9 @@ import type {
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TARGET_BUCKETS = 30;
 
+/** How many kept runs' files one statement adds up. */
+const KEPT_RUNS_PER_QUERY = 200;
+
 /** Stable display order for the evidence families. */
 const KIND_ORDER: StorageKind[] = ['trace', 'screenshot', 'video', 'report', 'attachment', 'visual-diff'];
 
@@ -22,6 +28,15 @@ function storageKindOf(row: { type: string; subtype: string | null; label: strin
   if (row.type === 'trace') return 'trace';
   return classifyEvidenceFile(row);
 }
+
+/** The bytes a files row stores itself: none for a trace blob's, whose bytes the blob counts. */
+const OWN_BYTES = sql`CASE WHEN ${files.blobId} IS NULL THEN coalesce(${files.size}, 0) ELSE 0 END`;
+
+/** The value of `column` where the classifier reads it, an attachment without a content type, else null. */
+const whenGuessed = (column: Column) =>
+  sql<
+    string | null
+  >`CASE WHEN ${files.type} = 'attachment' AND coalesce(${files.label}, '') = '' THEN ${column} ELSE NULL END`;
 
 /**
  * Compute the storage breakdown by evidence family, by project and over time.
@@ -35,94 +50,84 @@ function storageKindOf(row: { type: string; subtype: string | null; label: strin
  * count; a blob not yet measured by the startup backfill falls back to that
  * uploaded size.
  *
- * Admin-only and computed on demand, so it reads the storage-bearing tables in
- * full and aggregates in one pass — reusing the canonical file classifier
- * rather than re-deriving evidence kinds in SQL, and bucketing time in JS so it
- * runs unchanged on SQLite, PostgreSQL and the in-browser demo database.
+ * Admin-only and computed on demand. The pool's rows number in the millions, so
+ * they are never read here: their bytes come from `trace_resource_days`, which
+ * the database's triggers keep. The files and the blobs are added up by the
+ * database, one range of ids at a time, and each group of files goes through
+ * the canonical classifier, so no evidence kind is derived in SQL.
  */
 export async function getStorageAnalysis(db: DrizzleDB): Promise<StorageAnalysisData> {
-  const [fileRows, blobRows, resourceRows, runRows, projectRows] = await Promise.all([
-    db
-      .select({
-        type: files.type,
-        subtype: files.subtype,
-        label: files.label,
-        path: files.path,
-        size: files.size,
-        blobId: files.blobId,
-        testRunId: files.testRunId,
-        createdAt: files.createdAt,
-      })
-      .from(files),
-    db
-      .select({
-        projectId: traceBlobs.projectId,
-        size: traceBlobs.size,
-        storedSize: traceBlobs.storedSize,
-        createdAt: traceBlobs.createdAt,
-      })
-      .from(traceBlobs),
-    db
-      .select({ projectId: traceResources.projectId, size: traceResources.size, createdAt: traceResources.createdAt })
-      .from(traceResources),
-    db.select({ id: testRuns.id, projectId: testRuns.projectId, keptAt: testRuns.keptAt }).from(testRuns),
-    db.select({ id: projects.id, name: projects.name, label: projects.label }).from(projects),
-  ]);
-
-  // `files` carries no project id; every row does carry the run it belongs to.
-  const runToProject = new Map<number, number>();
-  const keptRunIds = new Set<number>();
-  for (const r of runRows) {
-    runToProject.set(r.id, r.projectId);
-    if (r.keptAt) keptRunIds.add(r.id);
-  }
-  let keptBytes = 0;
-  let keptFiles = 0;
-
   const kindBytes = new Map<StorageKind, number>();
   const kindFiles = new Map<StorageKind, number>();
   const projectBytes = new Map<number, number>();
   const projectFiles = new Map<number, number>();
-  const timePoints: { t: number; bytes: number }[] = [];
-
+  const dayBytes = new Map<number, number>();
   let totalBytes = 0;
-  const totalFiles = fileRows.length;
+  let totalFiles = 0;
 
-  const addKind = (kind: StorageKind, bytes: number, count: number) => {
-    kindBytes.set(kind, (kindBytes.get(kind) ?? 0) + bytes);
-    kindFiles.set(kind, (kindFiles.get(kind) ?? 0) + count);
-  };
-  const addProject = (projectId: number | undefined, bytes: number, count: number) => {
-    if (projectId == null) return;
-    projectBytes.set(projectId, (projectBytes.get(projectId) ?? 0) + bytes);
-    projectFiles.set(projectId, (projectFiles.get(projectId) ?? 0) + count);
-  };
-
-  for (const f of fileRows) {
-    const kind = storageKindOf(f);
-    const bytes = f.blobId != null ? 0 : (f.size ?? 0);
+  const count = (kind: StorageKind, projectId: number | null, day: unknown, bytes: number, fileCount: number) => {
     totalBytes += bytes;
-    addKind(kind, bytes, 1);
-    addProject(f.testRunId != null ? runToProject.get(f.testRunId) : undefined, bytes, 1);
-    if (bytes > 0) timePoints.push({ t: new Date(f.createdAt).getTime(), bytes });
-    if (f.testRunId != null && keptRunIds.has(f.testRunId)) {
-      keptBytes += bytes;
-      keptFiles += 1;
+    totalFiles += fileCount;
+    kindBytes.set(kind, (kindBytes.get(kind) ?? 0) + bytes);
+    kindFiles.set(kind, (kindFiles.get(kind) ?? 0) + fileCount);
+    if (projectId != null) {
+      projectBytes.set(projectId, (projectBytes.get(projectId) ?? 0) + bytes);
+      projectFiles.set(projectId, (projectFiles.get(projectId) ?? 0) + fileCount);
+    }
+    if (bytes > 0) dayBytes.set(Number(day), (dayBytes.get(Number(day)) ?? 0) + bytes);
+  };
+
+  for await (const range of idRanges(db, files)) {
+    const groups = await db
+      .select({
+        // `files` carries no project id: the run a file belongs to does.
+        projectId: testRuns.projectId,
+        day: utcDaySql(files.createdAt),
+        type: files.type,
+        label: files.label,
+        subtype: whenGuessed(files.subtype),
+        path: whenGuessed(files.path),
+        bytes: sql<number>`sum(${OWN_BYTES})`,
+        files: sql<number>`count(*)`,
+      })
+      .from(files)
+      .leftJoin(testRuns, eq(testRuns.id, files.testRunId))
+      .where(range)
+      .groupBy(sql`1`, sql`2`, sql`3`, sql`4`, sql`5`, sql`6`);
+    for (const group of groups) {
+      const kind = storageKindOf({ ...group, path: group.path ?? '' });
+      count(kind, group.projectId, group.day, Number(group.bytes), Number(group.files));
     }
   }
-  for (const b of blobRows) {
-    const bytes = b.storedSize ?? b.size;
-    totalBytes += bytes;
-    addKind('trace', bytes, 0);
-    addProject(b.projectId, bytes, 0);
-    timePoints.push({ t: new Date(b.createdAt).getTime(), bytes });
+  for await (const range of idRanges(db, traceBlobs)) {
+    const groups = await db
+      .select({
+        projectId: traceBlobs.projectId,
+        day: utcDaySql(traceBlobs.createdAt),
+        bytes: sql<number>`sum(coalesce(${traceBlobs.storedSize}, ${traceBlobs.size}))`,
+      })
+      .from(traceBlobs)
+      .where(range)
+      .groupBy(sql`1`, sql`2`);
+    for (const group of groups) count('trace', group.projectId, group.day, Number(group.bytes), 0);
   }
-  for (const r of resourceRows) {
-    totalBytes += r.size;
-    addKind('trace', r.size, 0);
-    addProject(r.projectId, r.size, 0);
-    timePoints.push({ t: new Date(r.createdAt).getTime(), bytes: r.size });
+  for (const pooled of await db.select().from(traceResourceDays)) {
+    count('trace', pooled.projectId, pooled.day, pooled.bytes, 0);
   }
+
+  const keptRuns = await db.select({ id: testRuns.id }).from(testRuns).where(isNotNull(testRuns.keptAt));
+  const kept = { runs: keptRuns.length, files: 0, bytes: 0 };
+  for (let i = 0; i < keptRuns.length; i += KEPT_RUNS_PER_QUERY) {
+    if (i > 0) await letOthersRun();
+    const runIds = keptRuns.slice(i, i + KEPT_RUNS_PER_QUERY).map((run) => run.id);
+    const [own] = await db
+      .select({ files: sql<number>`count(*)`, bytes: sql<number>`coalesce(sum(${OWN_BYTES}), 0)` })
+      .from(files)
+      .where(inArray(files.testRunId, runIds));
+    kept.files += Number(own?.files ?? 0);
+    kept.bytes += Number(own?.bytes ?? 0);
+  }
+  const projectRows = await db.select({ id: projects.id, name: projects.name, label: projects.label }).from(projects);
 
   const byKind: StorageKindUsage[] = KIND_ORDER.map((kind) => ({
     kind,
@@ -145,7 +150,7 @@ export async function getStorageAnalysis(db: DrizzleDB): Promise<StorageAnalysis
     .filter((p) => p.bytes > 0 || p.files > 0)
     .sort((a, b) => b.bytes - a.bytes);
 
-  const { overTime, bucketDays } = buildTimeSeries(timePoints);
+  const { overTime, bucketDays } = buildTimeSeries(dayBytes);
 
   return {
     totalBytes,
@@ -155,53 +160,38 @@ export async function getStorageAnalysis(db: DrizzleDB): Promise<StorageAnalysis
     byProject,
     overTime,
     bucketDays,
-    kept: { runs: keptRunIds.size, files: keptFiles, bytes: keptBytes },
+    kept,
     generatedAt: new Date().toISOString(),
   };
 }
 
 /**
- * Bucket byte contributions across the real span of the retained data (min to
- * max creation time), aiming for ~`TARGET_BUCKETS` whole-day buckets. Anchored
- * to a UTC-midnight boundary so labels are clean days. The cumulative series
- * ends at the current total footprint.
+ * Bucket the bytes stored each UTC day across the real span of the retained
+ * data (first to last day), aiming for ~`TARGET_BUCKETS` buckets of whole days: a
+ * month of 31 days shows each of them. The cumulative series ends at the
+ * current total footprint.
  */
-function buildTimeSeries(points: { t: number; bytes: number }[]): {
-  overTime: StorageTimeBucket[];
-  bucketDays: number;
-} {
-  const valid = points.filter((p) => Number.isFinite(p.t));
-  if (valid.length === 0) return { overTime: [], bucketDays: 1 };
-
-  let minT = Infinity;
-  let maxT = -Infinity;
-  for (const p of valid) {
-    if (p.t < minT) minT = p.t;
-    if (p.t > maxT) maxT = p.t;
+function buildTimeSeries(bytesByDay: Map<number, number>): { overTime: StorageTimeBucket[]; bucketDays: number } {
+  let first = Infinity;
+  let last = -Infinity;
+  for (const day of bytesByDay.keys()) {
+    first = Math.min(first, day);
+    last = Math.max(last, day);
   }
+  if (!Number.isFinite(first)) return { overTime: [], bucketDays: 1 };
 
-  const span = Math.max(DAY_MS, maxT - minT);
-  const bucketDays = Math.max(1, Math.ceil(span / TARGET_BUCKETS / DAY_MS));
-  const bucketMs = bucketDays * DAY_MS;
-  const start = Math.floor(minT / DAY_MS) * DAY_MS;
-  const bucketCount = Math.floor((maxT - start) / bucketMs) + 1;
+  const bucketDays = Math.max(1, Math.ceil((last - first) / TARGET_BUCKETS));
+  const bytesByBucket = new Array<number>(Math.floor((last - first) / bucketDays) + 1).fill(0);
+  for (const [day, bytes] of bytesByDay) bytesByBucket[Math.floor((day - first) / bucketDays)]! += bytes;
 
-  const bytesByBucket = new Array<number>(bucketCount).fill(0);
-  for (const p of valid) {
-    const index = Math.min(bucketCount - 1, Math.max(0, Math.floor((p.t - start) / bucketMs)));
-    bytesByBucket[index] = (bytesByBucket[index] ?? 0) + p.bytes;
-  }
-
-  const overTime: StorageTimeBucket[] = [];
-  let cumulative = 0;
-  for (let i = 0; i < bucketCount; i++) {
-    const bucketBytes = bytesByBucket[i] ?? 0;
-    cumulative += bucketBytes;
-    overTime.push({
-      date: new Date(start + i * bucketMs).toISOString().slice(0, 10),
-      bytes: bucketBytes,
-      cumulativeBytes: cumulative,
-    });
-  }
+  let cumulativeBytes = 0;
+  const overTime = bytesByBucket.map((bytes, index) => {
+    cumulativeBytes += bytes;
+    return {
+      date: new Date((first + index * bucketDays) * DAY_MS).toISOString().slice(0, 10),
+      bytes,
+      cumulativeBytes,
+    };
+  });
   return { overTime, bucketDays };
 }

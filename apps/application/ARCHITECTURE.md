@@ -91,7 +91,7 @@ startup: PostgreSQL when it is set, else a SQLite file (`.data/piwi.db` by defau
 | Core results         | `projects`, `test_runs`, `test_suites`, `test_cases`, `test_runs_cases`, `test_runs_case_steps`, `network_requests`, `run_deliveries`                                                                        |
 | Failure analysis     | `failure_clusters`, `failure_cluster_aliases`, `failure_cluster_test_routes`, `cluster_merge_suggestions`, `failure_diagnoses`, `failure_diagnosis_versions`                                                 |
 | Flaky tests          | `quarantined_tests`, `flake_experiments`, `flake_arms`                                                                                                                                                       |
-| Evidence & storage   | `files`, `trace_resources`, `trace_blobs`, `trace_blob_resources`, `case_payloads`, `locator_snapshots`, `locator_usages`                                                                                    |
+| Evidence & storage   | `files`, `trace_resources`, `trace_resource_days` (the pool's bytes by project and day, kept by triggers), `trace_blobs`, `trace_blob_resources`, `case_payloads`, `locator_snapshots`, `locator_usages`     |
 | Coverage             | `code_reach`, `coverage_fragments`, `test_coverage`, `run_coverage`, `coverage_reports`, `coverage_report_files`, `coverage_executable`, `coverage_totals`, `coverage_daily`                                 |
 | Test Map             | `graph_nodes`, `graph_edges`, `probes`, `scenario_gaps`                                                                                                                                                      |
 | CI and pull requests | `gate_evaluations`, `pr_feedback_posts`, `run_locator_breaks`, `heal_actions`                                                                                                                                |
@@ -476,6 +476,11 @@ The main files of `server/utils/`, by area.
   and frames go back under their entry names). The file endpoint and the exports use it.
 - `trace-manifest.ts`: the slim blob's manifest: what went to the shared pool (`resources`, and the screenshots and
   screencast frames by content hash in `pooledEntries`). The one reader and path helper.
+- `trace-pool.ts`: the shared pool's files: where a new one goes (`trace-resources/<first two digits of its hash>/`, 256
+  folders, so none holds a million files, which Windows is slow to add to) and how one is read, at the path its row
+  keeps. The files stored directly in `trace-resources/` stay there and read the same way.
+- `trace-pool-guard.ts`: keeps the ingestion of a project's traces and the reclaim of its pool apart; a reclaim takes the
+  guard for one batch of resources at a time (`delete-run-files.ts`).
 - `trace-evidence.ts`: the one loader of a stored trace for the views (`getTrace*FromBlob`, `loadStoredTraceEvents`).
   It inflates only the event streams (`.trace`, `.stacks`, `.network`); the ARIA snapshots and screenshots stay
   compressed until a view reads one (from the pool when the manifest lists them in `pooledEntries`), and the screencast

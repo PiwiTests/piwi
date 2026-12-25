@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +8,11 @@ import { fileURLToPath } from 'node:url';
  * Settings → Storage counts plus the runs' results, also when sessions write at the same time and when a statement
  * deletes many rows. Runs against `PIWI_POSTGRES_TEST_URL`, in a database of its own.
  */
+
+// Freeing a pool deletes its project's folders: never those of the instance this machine runs.
+vi.mock('../../server/storage', () => ({
+  getStorage: () => ({ deleteFile: async () => {}, deleteDirectory: async () => {} }),
+}));
 
 const postgresUrl = process.env.PIWI_POSTGRES_TEST_URL;
 const databaseName = `piwi_storage_quota_${process.pid}`;
@@ -22,9 +27,12 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
   const { default: postgres } = await import('postgres');
   const { drizzle } = await import('drizzle-orm/postgres-js');
   const { migrate } = await import('drizzle-orm/postgres-js/migrator');
-  const { eq, ne, sql } = await import('drizzle-orm');
+  const { and, eq, ne, sql } = await import('drizzle-orm');
   const schema = await import('../../server/database/schema.pg');
-  const { reconcileStorageTotal, storageUsedBytes } = await import('../../server/utils/storage-quota');
+  const { reconcileStorageTotal, reconcileTraceResourceDays, storageUsedBytes } =
+    await import('../../server/utils/storage-quota');
+  const { reclaimOrphanTraceResources } = await import('../../server/utils/delete-run-files');
+  const { deleteProjectData } = await import('#shared/handlers/projects');
   const { getStorageAnalysis } = await import('#shared/handlers/admin-storage');
 
   const admin = postgres(postgresUrl!, { onnotice: () => {}, max: 1 });
@@ -187,6 +195,7 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
       '0200_storage_total_triggers.sql',
       '0202_storage_total_results.sql',
       '0203_storage_total_results_rows.sql',
+      '0220_trace_resource_day_triggers.sql',
     ]) {
       const migration = readFileSync(
         fileURLToPath(new URL(`../../server/database/migrations-pg/${name}`, import.meta.url)),
@@ -206,5 +215,175 @@ describe.skipIf(!postgresUrl)('the storage total on PostgreSQL', async () => {
     await db.update(schema.storageTotals).set({ bytes: 99 });
     expect(await reconcileStorageTotal(db as never)).toBe(await counted());
     expect((await db.select().from(schema.storageTotals)).filter((slot) => slot.bytes !== 0)).toHaveLength(1);
+  });
+
+  describe('the pool by project and day', () => {
+    const DAY = 86_400_000;
+    const resource = (owner: number, name: string, day: number, size: number, ms = 0) => ({
+      projectId: owner,
+      name,
+      path: `project-${owner}/trace-resources/${name}`,
+      size,
+      createdAt: new Date(day * DAY + ms),
+    });
+    const newProject = async (name: string) =>
+      (await db.insert(schema.projects).values({ name }).returning({ id: schema.projects.id }))[0]!.id;
+    const daysOf = async (owner: number) =>
+      (await db.select().from(schema.traceResourceDays).where(eq(schema.traceResourceDays.projectId, owner)))
+        .map(({ day, bytes }) => [day, bytes])
+        .sort((a, b) => a[0]! - b[0]!);
+
+    test('follows every write and delete of the resources, a whole UTC day at a time', async () => {
+      const owner = await newProject('pool-days');
+      await db
+        .insert(schema.traceResources)
+        .values([
+          resource(owner, 'a', 20_000, 10),
+          resource(owner, 'b', 20_000, 5, DAY - 1000),
+          resource(owner, 'c', 20_001, 7),
+        ]);
+      await db
+        .insert(schema.traceResources)
+        .values([resource(owner, 'a', 20_001, 100), resource(owner, 'e', 20_001, 2)])
+        .onConflictDoNothing();
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 15],
+        [20_001, 9],
+      ]);
+      await db
+        .update(schema.traceResources)
+        .set({ size: 6, createdAt: new Date(20_001 * DAY) })
+        .where(and(eq(schema.traceResources.projectId, owner), eq(schema.traceResources.name, 'b')));
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 10],
+        [20_001, 15],
+      ]);
+      expect(await used()).toBe(await counted());
+
+      // Its delete takes the resources and the days together, in whichever order the foreign keys fire.
+      await db.delete(schema.projects).where(eq(schema.projects.id, owner));
+      expect(await daysOf(owner)).toEqual([]);
+      expect(await used()).toBe(await counted());
+    });
+
+    test('a run with a trace that arrives while its project is deleted goes with it', async () => {
+      const owner = await newProject('pool-late-run');
+      await db
+        .insert(schema.traceResources)
+        .values(Array.from({ length: 600 }, (_, i) => resource(owner, `r${i}`, 20_000, 1)));
+      let late: Promise<unknown> | undefined;
+      await deleteProjectData(db as never, owner, ({ phase }) => {
+        if (phase !== 'project') return;
+        late = (async () => {
+          const [run] = await db
+            .insert(schema.testRuns)
+            .values({ projectId: owner, status: 'passed', startTime: new Date() })
+            .returning();
+          const [blob] = await db
+            .insert(schema.traceBlobs)
+            .values({ projectId: owner, hash: 'c'.repeat(64), path: 'c.zip', size: 5 })
+            .returning();
+          await db.insert(schema.files).values({ testRunId: run!.id, type: 'trace', path: 'c.zip', blobId: blob!.id });
+        })();
+      });
+      await late;
+      expect(await db.select().from(schema.projects).where(eq(schema.projects.id, owner))).toEqual([]);
+      expect(await used()).toBe(await counted());
+    });
+
+    test('keeps every session’s writes on the same days, deletes included', async () => {
+      const owner = await newProject('pool-sessions');
+      await db
+        .insert(schema.traceResources)
+        .values(Array.from({ length: 40 }, (_, i) => resource(owner, `old-${i}`, 20_000 + (i % 4), 1)));
+      await Promise.all(
+        Array.from({ length: 8 }, async (_, session) => {
+          for (let i = 0; i < 10; i++) {
+            const day = 20_000 + ((session + i) % 4);
+            await db
+              .insert(schema.traceResources)
+              .values([resource(owner, `${session}-${i}-x`, day, 3), resource(owner, `${session}-${i}-y`, 20_003, 2)]);
+            await db
+              .delete(schema.traceResources)
+              .where(
+                and(
+                  eq(schema.traceResources.projectId, owner),
+                  eq(schema.traceResources.name, `old-${session * 5 + (i % 5)}`),
+                ),
+              );
+          }
+        }),
+      );
+      const byDay = new Map<number, number>();
+      for (const row of await db
+        .select()
+        .from(schema.traceResources)
+        .where(eq(schema.traceResources.projectId, owner))) {
+        const day = Math.floor(row.createdAt.getTime() / DAY);
+        byDay.set(day, (byDay.get(day) ?? 0) + row.size);
+      }
+      expect(await daysOf(owner)).toEqual([...byDay].sort((a, b) => a[0] - b[0]));
+    });
+
+    test('counts a resource another server stores while the migrations run', async () => {
+      const statements = (name: string) =>
+        readFileSync(
+          fileURLToPath(new URL(`../../server/database/migrations-pg/${name}`, import.meta.url)),
+          'utf8',
+        ).split('--> statement-breakpoint');
+      const owner = await newProject('pool-days-migrated');
+      await db.insert(schema.traceResources).values(resource(owner, 'a', 20_000, 10));
+      for (const event of ['insert', 'update', 'delete'])
+        await client.unsafe(`DROP TRIGGER "trace_resource_days_${event}" ON "trace_resources"`);
+      await db.delete(schema.traceResourceDays);
+
+      const [fill, ...triggers] = statements('0220_trace_resource_day_triggers.sql');
+      await client.begin(async (migration) => {
+        await migration.unsafe(fill!);
+        await db
+          .insert(schema.traceResources)
+          .values([resource(owner, 'b', 20_000, 5), resource(owner, 'c', 20_001, 7)]);
+        for (const statement of [...triggers, ...statements('0221_trace_resource_days_recount.sql')])
+          await migration.unsafe(statement);
+      });
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 15],
+        [20_001, 7],
+      ]);
+      await db.insert(schema.traceResources).values(resource(owner, 'd', 20_001, 1));
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 15],
+        [20_001, 8],
+      ]);
+    });
+
+    test('is recounted from the resources, by one recount or two, and freed with the ones no trace references', async () => {
+      const owner = await newProject('pool-recount');
+      await db
+        .insert(schema.traceResources)
+        .values([resource(owner, 'a', 20_000, 10), resource(owner, 'b', 20_001, 5)]);
+      expect(await reconcileTraceResourceDays(db as never)).toBe(0);
+      await db
+        .update(schema.traceResourceDays)
+        .set({ bytes: 99 })
+        .where(and(eq(schema.traceResourceDays.projectId, owner), eq(schema.traceResourceDays.day, 20_000)));
+      expect(await reconcileTraceResourceDays(db as never)).toBe(1);
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 10],
+        [20_001, 5],
+      ]);
+
+      // Two recounts at once correct each day once.
+      await db.delete(schema.traceResourceDays).where(eq(schema.traceResourceDays.projectId, owner));
+      await Promise.all([reconcileTraceResourceDays(db as never), reconcileTraceResourceDays(db as never)]);
+      expect(await daysOf(owner)).toEqual([
+        [20_000, 10],
+        [20_001, 5],
+      ]);
+
+      expect(await reclaimOrphanTraceResources(db as never)).toBeGreaterThanOrEqual(2);
+      expect((await daysOf(owner)).filter(([, bytes]) => bytes !== 0)).toEqual([]);
+      expect(await used()).toBe(await counted());
+    });
   });
 });

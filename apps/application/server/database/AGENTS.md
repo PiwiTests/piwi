@@ -56,6 +56,10 @@ merge keeps the branch's history as stable as it can:
   ``sql`${testRunsCases.status} = 'passed'` ``, not `eq(testRunsCases.status, 'passed')`. PostgreSQL's cached generic
   plans and SQLite's planner cannot match a bound parameter to the index's constant, so the query reads every row. The
   capability probes (`shared/handlers/setup-status.ts`) and the `fixme` count (`fixmeSkipPredicate`) rely on this.
+- **No statement reads a whole trace pool.** `trace_resources` holds millions of rows, and SQLite answers on the
+  server's only thread: its bytes come from `trace_resource_days` (kept by triggers), its rows by id or exact name, a
+  pass over all of it by `idRanges` (`shared/handlers/id-ranges.ts`). `tests/unit/trace-pool-scale.test.ts` reads the
+  plan of each statement: an operation that touches the pool is added there.
 - **A `LIMIT 1` existence check scoped to a project starts from the project's runs or tests**, newest first, and looks
   each one up in the large table's index, after one check that any project has such a row (`projectRunHasRow`). A
   join from the large table makes PostgreSQL read all of it for a project that has none

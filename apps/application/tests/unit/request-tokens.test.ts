@@ -541,6 +541,46 @@ describe('a private run', () => {
     );
   });
 
+  test('keeps its trace and the pool files only it uses from anyone else, wherever the pool stores them', async () => {
+    const run = await privateRun(userId);
+    const hash = (digits: string) => digits.repeat(32);
+    const [blob] = await db
+      .insert(schema.traceBlobs)
+      .values({ projectId, hash: hash('cd'), path: `project-${projectId}/blobs/${hash('cd')}.zip`, size: 1 })
+      .returning();
+    await db.insert(schema.files).values({ testRunId: run.id, type: 'trace', path: blob!.path, blobId: blob!.id });
+    const inFolder = `pooled-${hash('ab')}.jpeg`;
+    const onTop = `pooled-${hash('ef')}.jpeg`;
+    const pool = `project-${projectId}/trace-resources`;
+    const resources = await db
+      .insert(schema.traceResources)
+      .values([
+        { projectId, name: inFolder, path: `${pool}/ab/${inFolder}`, size: 1 },
+        { projectId, name: onTop, path: `${pool}/${onTop}`, size: 1 },
+      ])
+      .returning();
+    await db
+      .insert(schema.traceBlobResources)
+      .values(resources.map((resource) => ({ blobId: blob!.id, resourceId: resource.id })));
+
+    for (const path of [
+      blob!.path,
+      blob!.path.toUpperCase().replace('PROJECT', 'project'),
+      `project-${projectId}/blobs/${hash('cd')}.manifest.json`,
+      `${pool}/ab/${inFolder}`,
+      `${pool}/AB/${inFolder.toUpperCase()}`,
+      `${pool}\\ab\\${inFolder}. `,
+      `${pool}/${onTop}`,
+    ]) {
+      expect(await storedFileVisible(db as never, projectId, path, userId), path).toBe(true);
+      expect(await storedFileVisible(db as never, projectId, path, otherUserId), path).toBe(false);
+    }
+    // A folder of the pool, a short (8.3) name and a name no trace uses are read by nobody.
+    for (const name of ['ab', 'ab/POOLED~1.JPE', `ab/${hash('ab')}.jpeg`]) {
+      expect(await storedFileVisible(db as never, projectId, `${pool}/${name}`, userId), name).toBe(false);
+    }
+  });
+
   test('shows in the test’s recent executions to its requester alone, and counts in none of its stats', async () => {
     const run = await privateRun(userId);
     const [testCase] = await db

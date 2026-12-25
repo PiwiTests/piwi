@@ -112,11 +112,11 @@ to a shared pool per project (`project-<id>/trace-resources/`).
 
 ### Compression
 
-- **Every read of a pool resource passes the bytes through `decodeResource`** (`server/utils/resource-compression.ts`),
-  as reconstruction, evidence and DOM-snapshot inlining do. The pool stores text resources gzip-wrapped in a container
-  marked by a magic prefix (there is no encoding column, so a resource that is itself gzip is never decoded twice), and
-  `compressResource` is its only writer. A reader without `decodeResource` serves compressed bytes as if they were raw.
-  `trace_resources.size` counts the bytes on disk, after compression.
+- **A pool file is read with `readTracePoolFile`, or `tracePoolRows` then `decodeResource`** (`trace-pool.ts`). Its path
+  comes from its row, never from its name: `tracePoolPath` (a folder per hash prefix) is for writing, and the pool also
+  holds files outside those folders (`tests/unit/trace-blob-pool.test.ts`).
+- **`compressResource` is the pool's only writer**: it wraps text in gzip behind a magic prefix, which `decodeResource`
+  reads, so a resource that is itself gzip is never decoded twice. `trace_resources.size` counts the bytes on disk.
 - **Build with `buildCompressedZip` only an archive written once and kept**, as the slim events blob is: one rebuilt
   on every open (reconstruction's) uses `buildZip`, which stores its entries, for speed.
 
@@ -146,8 +146,8 @@ resource as soon as no remaining blob references it (`gcTraceBlobs`), not only w
   resources it needs can be deleted under it.
 - **Any blob write MUST set `trace_blobs.stored_size`**: the bytes of the blob's own files (slim ZIP and manifest, or
   the whole ZIP stored as is), which the storage analysis counts. `size` stays the uploaded trace's size, shown to
-  users; counting it would count the pooled parts twice. `backfillTraceBlobStoredSizes` (at startup, after the link
-  backfill) measures every blob whose `stored_size` is null.
+  users. `backfillTraceBlobStoredSizes` (at startup, after the link backfill) measures every blob whose `stored_size`
+  is null.
 - **Per-resource deletion runs only for a project whose blobs are all indexed.** On a project with any blob at
   `resources_indexed = false`, a delete falls back to the whole-project rule (resources go only with the last blob),
   because that blob's links may be missing. `backfillTraceBlobResources` (started at startup by `initDatabase`, without

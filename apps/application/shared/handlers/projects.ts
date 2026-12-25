@@ -93,6 +93,7 @@ import { projectHealth } from '../project-health';
 import { deleteProjectStarsOn } from './project-stars';
 import { TEST_PRIORITIES } from '@piwitests/core/test-meta';
 
+import { deleteProjectPoolRows } from './trace-pool-batches';
 import type { DrizzleDB } from './db';
 import { deleteStepsOfRuns } from '../../server/utils/execution-steps';
 import {
@@ -1162,19 +1163,19 @@ export interface ProjectDeletionProgress {
 /** Runs deleted per batch — keeps every `IN (…)` list far below SQLite's bound-parameter limit. */
 const DELETE_RUN_BATCH = 50;
 
-export async function deleteProjectData(
+/** Delete a project's runs, in batches, with the dependent rows that lack a DB-level cascade. Returns how many went. */
+async function deleteProjectRuns(
   db: DrizzleDB,
   projectId: number,
-  onProgress?: (progress: ProjectDeletionProgress) => void,
-) {
-  // Run IDs, to delete the dependent rows that lack a DB-level cascade
+  onProgress?: (totalRuns: number, runsDeleted: number) => void,
+): Promise<number> {
   const runRows: { id: number }[] = await db
     .select({ id: testRuns.id })
     .from(testRuns)
     .where(eq(testRuns.projectId, projectId));
   const runIds = runRows.map((r) => r.id);
   const totalRuns = runIds.length;
-  onProgress?.({ phase: 'runs', totalRuns, runsDeleted: 0 });
+  onProgress?.(totalRuns, 0);
 
   for (let i = 0; i < totalRuns; i += DELETE_RUN_BATCH) {
     const batch = runIds.slice(i, i + DELETE_RUN_BATCH);
@@ -1187,8 +1188,19 @@ export async function deleteProjectData(
     await deleteStepsOfRuns(db, batch);
     await db.delete(testRunsCases).where(inArray(testRunsCases.testRunId, batch));
     await db.delete(testRuns).where(inArray(testRuns.id, batch));
-    onProgress?.({ phase: 'runs', totalRuns, runsDeleted: i + batch.length });
+    onProgress?.(totalRuns, i + batch.length);
   }
+  return totalRuns;
+}
+
+export async function deleteProjectData(
+  db: DrizzleDB,
+  projectId: number,
+  onProgress?: (progress: ProjectDeletionProgress) => void,
+) {
+  const totalRuns = await deleteProjectRuns(db, projectId, (total, runsDeleted) =>
+    onProgress?.({ phase: 'runs', totalRuns: total, runsDeleted }),
+  );
 
   onProgress?.({ phase: 'project', totalRuns, runsDeleted: totalRuns });
 
@@ -1229,8 +1241,12 @@ export async function deleteProjectData(
   // Deleted explicitly rather than through the foreign key's cascade, which the demo's database does not enforce.
   await deleteProjectStarsOn(db, projectId);
 
+  await deleteProjectPoolRows(db, projectId);
+  // A run that arrived meanwhile, whose files would hold its trace blobs back on PostgreSQL.
+  await deleteProjectRuns(db, projectId);
+
   // Deleting the project row cascades to: projectTags, failureClusters,
-  // failureDiagnoses, traceBlobs, traceResources
+  // failureDiagnoses, traceBlobs
   await db.delete(projects).where(eq(projects.id, projectId));
 }
 

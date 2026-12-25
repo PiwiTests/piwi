@@ -29,6 +29,7 @@ export const {
   storageTotals,
   files,
   traceResources,
+  traceResourceDays,
   traceBlobs,
   traceBlobResources,
   tags,

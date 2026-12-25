@@ -201,7 +201,8 @@ test.describe.serial('Partial delete reclaims only unshared resources', () => {
   let runB: number;
   let hashA: string;
   let hashB: string;
-  const resPath = (name: string) => `project-${projectId}/trace-resources/${name}`;
+  // Ingestion stores a resource in the folder of the first two digits of its hash.
+  const resPath = (name: string) => `project-${projectId}/trace-resources/${name.slice(0, 2)}/${name}`;
   const blobPath = (hash: string) => `project-${projectId}/blobs/${hash}.zip`;
 
   test('upload two runs sharing a resource', async ({ request }) => {

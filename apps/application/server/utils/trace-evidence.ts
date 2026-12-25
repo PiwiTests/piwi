@@ -16,7 +16,7 @@ import {
   decompressTextEntries,
   type ZipEntryMeta,
 } from './trace-zip';
-import { decodeResource } from './resource-compression';
+import { readTracePoolFile } from './trace-pool';
 import {
   pageActionOf,
   parseResourceSnapshots,
@@ -63,9 +63,8 @@ import type {
 import { buildTraceActionDetails, buildTraceModel, MAX_MODEL_ACTIONS, traceCallLogs } from './trace-model';
 import type { AttemptCallLogs } from '#shared/attempt-diff';
 import type { TimelineTrace } from '#shared/failure-timeline';
-import { safeStorageSegment } from './sanitize-filename';
 import { MAX_TRACE_ATTACHMENT_BYTES } from './trace-attachment-type';
-import { pooledEntryPoolName, readTraceManifest, traceProjectPrefix, type TraceBlobManifest } from './trace-manifest';
+import { pooledEntryPoolName, readTraceManifest, traceProjectId, type TraceBlobManifest } from './trace-manifest';
 
 /** Path of the execution's stored (slim) trace blob, or null when no trace was uploaded. */
 export async function resolveCaseTraceBlobPath(db: DbClient, testRunsCaseId: number): Promise<string | null> {
@@ -179,22 +178,6 @@ function lazyTraceManifest(blobPath: string): () => Promise<TraceBlobManifest | 
 }
 
 /**
- * One file of the project pool, decoded; null when the name is unsafe or the file cannot be read. With `maxBytes`, a
- * file stored larger than that is not read, and one that decodes larger stops decoding there.
- */
-async function readPoolFile(projectPrefix: string, name: string, maxBytes?: number): Promise<Buffer | null> {
-  // Names come from the uploaded trace: only a single path segment may address the pool.
-  if (!safeStorageSegment(name)) return null;
-  const path = `${projectPrefix}/trace-resources/${name}`;
-  try {
-    if (maxBytes != null && ((await getStorage().fileSize(path)) ?? 0) > maxBytes) return null;
-    return decodeResource(await getStorage().readFile(path), maxBytes);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * The resource reader of a stored trace: a legacy/fallback full ZIP keeps its
  * `resources/` inline; a slim blob's live in the project pool its manifest
  * lists.
@@ -204,7 +187,7 @@ function traceResourceReader(
   inlineResources: Map<string, PackedEntry>,
   manifest: () => Promise<TraceBlobManifest | null>,
 ): TraceResourceReader {
-  const projectPrefix = traceProjectPrefix(blobPath);
+  const projectId = traceProjectId(blobPath);
   return async (name, maxBytes) => {
     for (const candidate of resourceNameCandidates(name, inlineResources.keys())) {
       const entry = inlineResources.get(candidate);
@@ -216,13 +199,10 @@ function traceResourceReader(
         // Try the next candidate.
       }
     }
-    if (!projectPrefix) return null;
+    if (projectId === null) return null;
     // Without a manifest only exact-shaped probes are possible.
-    for (const candidate of resourceNameCandidates(name, (await manifest())?.resources ?? [])) {
-      const bytes = await readPoolFile(projectPrefix, candidate, maxBytes);
-      if (bytes) return bytes;
-    }
-    return null;
+    const candidates = resourceNameCandidates(name, (await manifest())?.resources ?? []);
+    return readTracePoolFile(projectId, candidates, maxBytes);
   };
 }
 
@@ -231,12 +211,12 @@ function pooledEntryReader(
   blobPath: string,
   manifest: () => Promise<TraceBlobManifest | null>,
 ): (entryName: string) => Promise<Buffer | null> {
-  const projectPrefix = traceProjectPrefix(blobPath);
+  const projectId = traceProjectId(blobPath);
   return async (entryName) => {
-    if (!projectPrefix) return null;
+    if (projectId === null) return null;
     const loaded = await manifest();
     const poolName = loaded ? pooledEntryPoolName(loaded, entryName) : null;
-    return poolName ? readPoolFile(projectPrefix, poolName) : null;
+    return poolName ? readTracePoolFile(projectId, [poolName]) : null;
   };
 }
 

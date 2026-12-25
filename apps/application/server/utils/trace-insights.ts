@@ -505,9 +505,9 @@ export function parseNetworkTexts(texts: string[]): TraceResourceSnapshot[] {
  * `request.postData`) points at, or null when it holds none. Older v8 traces
  * carry the bare content hash as `_sha1`; v9 traces (Playwright 1.63+) renamed
  * it to `_file` and prefix it with `resources/`. Stripping that prefix yields
- * the same bare name both readers key on (`project-<id>/trace-resources/<name>`
- * in the server pool, `resources/<name>` in the demo ZIP), so this normalizes
- * both spellings, exactly like `trace-events.ts` does for DOM-snapshot assets.
+ * the same bare name both readers key on (`readTracePoolFile` on the server,
+ * `resources/<name>` in the demo ZIP), so this normalizes both spellings,
+ * exactly like `trace-events.ts` does for DOM-snapshot assets.
  */
 function resourceBodyName(carrier: { _sha1?: string; _file?: string } | undefined): string | null {
   if (carrier?._sha1) return safeStorageSegment(carrier._sha1);

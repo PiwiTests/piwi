@@ -1513,6 +1513,20 @@
       "when": 1798126362576,
       "tag": "0215_commits_of_identified_fixes",
       "breakpoints": true
+    },
+    {
+      "idx": 216,
+      "version": "6",
+      "when": 1798226160025,
+      "tag": "0216_trace_resource_days",
+      "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "6",
+      "when": 1798226165169,
+      "tag": "0217_trace_resource_day_triggers",
+      "breakpoints": true
     }
   ]
 }

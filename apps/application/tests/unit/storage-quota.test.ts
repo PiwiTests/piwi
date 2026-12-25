@@ -19,8 +19,14 @@ import { openTempDb, type TempDb } from './temp-db';
 
 delete process.env.PIWI_DATABASE_URL;
 
-const { reconcileStorageTotal, storageQuotaBytes, storageQuotaState, storageUsedBytes, watchStorageQuota } =
-  await import('../../server/utils/storage-quota');
+const {
+  reconcileStorageTotal,
+  reconcileTraceResourceDays,
+  storageQuotaBytes,
+  storageQuotaState,
+  storageUsedBytes,
+  watchStorageQuota,
+} = await import('../../server/utils/storage-quota');
 const { getStorageAnalysis } = await import('#shared/handlers/admin-storage');
 const { renderStorageWarningEmail } = await import('../../server/utils/email');
 
@@ -372,6 +378,229 @@ describe('the running total', () => {
     expect(await storageUsedBytes(db)).toBe(12345);
     expect(await reconcileStorageTotal(db)).toBe(1300);
     expect(await storageUsedBytes(db)).toBe(await analysisTotal());
+  });
+
+  test('is broken down by kind, project and kept run as the evidence classifier reads each file', async () => {
+    const [other] = await db.insert(schema.projects).values({ name: 'other' }).returning();
+    const run = async (owner: number, keptAt: Date | null = null) =>
+      (
+        await db
+          .insert(schema.testRuns)
+          .values({ projectId: owner, status: 'passed', startTime: new Date(), keptAt })
+          .returning()
+      )[0]!.id;
+    const own = await run(projectId);
+    const kept = await run(projectId, new Date());
+    const others = await run(other!.id);
+    const [blob] = await db
+      .insert(schema.traceBlobs)
+      .values({ projectId, hash: 'a'.repeat(64), path: 'project-1/blobs/a.zip', size: 9000, storedSize: 400 })
+      .returning();
+    const attachment = (
+      testRunId: number | null,
+      size: number | null,
+      subtype: string,
+      label: string | null,
+      path = 'x',
+    ) => ({
+      testRunId,
+      type: 'attachment',
+      size,
+      subtype,
+      label,
+      path: `project-1/${path}`,
+    });
+    await db.insert(schema.files).values([
+      // A content type decides alone.
+      attachment(own, 1, 'screenshot', 'image/png'),
+      attachment(own, 2, 'video-notes', 'IMAGE/WEBP', 'a.webm'),
+      attachment(own, 4, 'x', 'video/webm'),
+      attachment(own, 8, 'screenshot-metadata', 'application/json', 'a.png'),
+      // Without one, the name, then the extension.
+      attachment(own, 16, 'Screenshot-1', null),
+      attachment(own, 32, 'x', '', 'a.JPG'),
+      attachment(kept, 64, 'video', null),
+      attachment(kept, 128, 'x', null, 'a.mp4'),
+      attachment(others, 256, 'x', null, 'a.txt'),
+      { testRunId: others, type: 'screenshot', size: 512, path: 'project-2/a.bin' },
+      { testRunId: others, type: 'report', size: 1024, path: 'project-2/report/index.html' },
+      { testRunId: kept, type: 'visual-diff', size: 2048, path: 'project-1/diff.png' },
+      { testRunId: kept, type: 'trace', size: 9000, path: 'project-1/blobs/a.zip', blobId: blob!.id },
+      attachment(null, 4096, 'x', 'text/plain'),
+      attachment(own, null, 'x', 'text/plain'),
+    ]);
+    await db
+      .insert(schema.traceResources)
+      .values({ projectId: other!.id, name: 'r', path: 'project-2/trace-resources/r', size: 8192 });
+
+    const analysis = await getStorageAnalysis(db);
+    expect(Object.fromEntries(analysis.byKind.map(({ kind, bytes, files }) => [kind, [bytes, files]]))).toEqual({
+      screenshot: [1 + 2 + 16 + 32 + 512, 5],
+      video: [4 + 64 + 128, 3],
+      attachment: [8 + 256 + 4096, 4],
+      report: [1024, 1],
+      'visual-diff': [2048, 1],
+      trace: [400 + 8192, 1],
+    });
+    expect(analysis.byProject.map(({ projectId: id, bytes, files }) => [id, bytes, files])).toEqual([
+      [other!.id, 256 + 512 + 1024 + 8192, 3],
+      [projectId, 1 + 2 + 4 + 8 + 16 + 32 + 64 + 128 + 2048 + 400, 11],
+    ]);
+    expect(analysis.kept).toEqual({ runs: 1, files: 4, bytes: 64 + 128 + 2048 });
+    expect([analysis.totalFiles, analysis.totalBytes]).toEqual([15, 4095 + 4096 + 400 + 8192]);
+  });
+
+  describe('the pool by project and day', () => {
+    const DAY = 86_400_000;
+    const at = (day: number, ms = 0) => new Date(day * DAY + ms);
+    const resource = (name: string, day: number, size: number, ms = 0, owner = projectId) => ({
+      projectId: owner,
+      name,
+      path: `project-${owner}/trace-resources/${name}`,
+      size,
+      createdAt: at(day, ms),
+    });
+    const days = async () =>
+      (await db.select().from(schema.traceResourceDays))
+        .map(({ projectId: owner, day, bytes }) => [owner, day, bytes])
+        .sort((a, b) => a[0]! - b[0]! || a[1]! - b[1]!);
+
+    test('follows every write and delete of the resources, a whole UTC day at a time', async () => {
+      await db
+        .insert(schema.traceResources)
+        .values([
+          resource('a', 20_000, 10),
+          resource('b', 20_000, 5, DAY - 1000),
+          resource('c', 20_001, 7),
+          resource('d', 20_001, 1),
+        ]);
+      // A name the pool holds already is not stored again.
+      await db
+        .insert(schema.traceResources)
+        .values([resource('a', 20_001, 100), resource('e', 20_001, 2)])
+        .onConflictDoNothing();
+      expect(await days()).toEqual([
+        [projectId, 20_000, 15],
+        [projectId, 20_001, 10],
+      ]);
+
+      await db
+        .update(schema.traceResources)
+        .set({ size: 6, createdAt: at(20_001) })
+        .where(eq(schema.traceResources.name, 'b'));
+      await db.delete(schema.traceResources).where(eq(schema.traceResources.name, 'c'));
+      expect(await days()).toEqual([
+        [projectId, 20_000, 10],
+        [projectId, 20_001, 9],
+      ]);
+      const analysis = await getStorageAnalysis(db);
+      expect(analysis.totalBytes).toBe(19);
+      expect(analysis.overTime).toEqual([
+        { date: '2024-10-04', bytes: 10, cumulativeBytes: 10 },
+        { date: '2024-10-05', bytes: 9, cumulativeBytes: 19 },
+      ]);
+    });
+
+    test('goes with its project, whose delete takes the resources too', async () => {
+      const [other] = await db.insert(schema.projects).values({ name: 'other-pool' }).returning();
+      await db
+        .insert(schema.traceResources)
+        .values([resource('a', 20_000, 10), resource('a', 20_000, 3, 0, other!.id)]);
+      await db.delete(schema.projects).where(eq(schema.projects.id, projectId));
+      expect(await days()).toEqual([[other!.id, 20_000, 3]]);
+      expect(await storageUsedBytes(db)).toBe(3);
+    });
+
+    test('is recounted from the resources, on both sides of a range of ids', async () => {
+      await db
+        .insert(schema.traceResources)
+        .values([
+          resource('a', 20_000, 10),
+          { ...resource('b', 20_000, 4), id: 25_000 },
+          { ...resource('c', 20_001, 5), id: 50_000 },
+        ]);
+      expect(await reconcileTraceResourceDays(db)).toBe(0);
+
+      await db.delete(schema.traceResourceDays).where(eq(schema.traceResourceDays.day, 20_000));
+      await db.update(schema.traceResourceDays).set({ bytes: 99 }).where(eq(schema.traceResourceDays.day, 20_001));
+      await db.insert(schema.traceResourceDays).values({ projectId, day: 19_000, bytes: 4 });
+      expect(await reconcileTraceResourceDays(db)).toBe(3);
+      expect(await days()).toEqual([
+        [projectId, 20_000, 14],
+        [projectId, 20_001, 5],
+      ]);
+      expect(await reconcileStorageTotal(db)).toBe(19);
+      expect(await storageUsedBytes(db)).toBe(await analysisTotal());
+    });
+
+    test('leaves a day that changes during the recount, and today, for the next one', async () => {
+      const today = Math.floor(Date.now() / DAY);
+      await db
+        .insert(schema.traceResources)
+        .values([resource('a', 20_000, 10), resource('b', 20_000, 3), resource('c', today, 7)]);
+      await db.update(schema.traceResourceDays).set({ bytes: 99 });
+
+      const recount = reconcileTraceResourceDays(db);
+      await db.delete(schema.traceResources).where(eq(schema.traceResources.name, 'b'));
+      expect(await recount).toBe(0);
+      expect(await days()).toEqual([
+        [projectId, 20_000, 96],
+        [projectId, today, 99],
+      ]);
+      expect(await reconcileTraceResourceDays(db)).toBe(1);
+      expect(await days()).toEqual([
+        [projectId, 20_000, 10],
+        [projectId, today, 99],
+      ]);
+    });
+
+    test('writes no day that changed since it was compared', async () => {
+      await db
+        .insert(schema.traceResources)
+        .values([resource('a', 20_000, 10), resource('b', 20_001, 4), resource('c', 20_001, 3)]);
+      await db.update(schema.traceResourceDays).set({ bytes: 99 });
+      const client = db.$client;
+      const execute = client.execute.bind(client);
+      const spy = vi.spyOn(client, 'execute').mockImplementation((async (statement: { sql?: string }) => {
+        const result = await execute(statement as never);
+        // Once the first day is written, the second one loses a resource.
+        if (statement.sql?.startsWith('insert into "trace_resource_days"'))
+          await execute("DELETE FROM trace_resources WHERE name = 'c'");
+        return result;
+      }) as never);
+      await reconcileTraceResourceDays(db);
+      spy.mockRestore();
+      expect(await days()).toEqual([
+        [projectId, 20_000, 10],
+        [projectId, 20_001, 96],
+      ]);
+    });
+
+    test('shows about 30 buckets over time, each day of a month among them', async () => {
+      const buckets = async (last: number) => {
+        await db.delete(schema.traceResources);
+        await db.insert(schema.traceResources).values([resource('a', 20_000, 1), resource('b', 20_000 + last, 1)]);
+        const { overTime, bucketDays } = await getStorageAnalysis(db);
+        expect(overTime.at(-1)!.cumulativeBytes).toBe(2);
+        return [overTime.length, bucketDays];
+      };
+      expect(await buckets(0)).toEqual([1, 1]);
+      expect(await buckets(30)).toEqual([31, 1]);
+      expect(await buckets(31)).toEqual([16, 2]);
+      expect(await buckets(61)).toEqual([21, 3]);
+    });
+
+    test('has a trigger for each write of the resources, after the latest migration', async () => {
+      const triggers = await db.all<{ name: string; table: string }>(
+        sql`SELECT name, tbl_name AS "table" FROM sqlite_master WHERE type = 'trigger' AND name LIKE 'trace_resource_days_%' ORDER BY name`,
+      );
+      expect(triggers).toEqual(
+        ['delete', 'insert', 'update'].map((write) => ({
+          name: `trace_resource_days_${write}`,
+          table: 'trace_resources',
+        })),
+      );
+    });
   });
 
   test('tells the administrators who can sign in once per level crossed', async () => {

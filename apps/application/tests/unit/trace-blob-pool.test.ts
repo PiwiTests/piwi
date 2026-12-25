@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
@@ -9,16 +9,19 @@ import * as schema from '../../server/database/schema.sqlite';
 
 // In-memory storage recording every write, and the test database behind
 // `getDatabase`, shared with the mock factories through `vi.hoisted`.
-const { storageFiles, writes, holder, failingReads } = vi.hoisted(() => ({
+const { storageFiles, writes, holder, failingReads, failingWrites } = vi.hoisted(() => ({
   storageFiles: new Map<string, Buffer>(),
   writes: [] as string[],
   holder: { db: null as unknown },
+  // Paths whose write fails.
+  failingWrites: new Set<string>(),
   // Paths whose read fails although the file exists, as a passing storage error does.
   failingReads: new Set<string>(),
 }));
 vi.mock('../../server/storage', () => ({
   getStorage: () => ({
     async writeFile(path: string, data: Buffer) {
+      if (failingWrites.has(path)) throw new Error(`503 Slow Down: ${path}`);
       writes.push(path);
       storageFiles.set(path, Buffer.from(data));
     },
@@ -58,6 +61,8 @@ const { getTraceFrameFromBlob, getTraceFramesFromBlob, getTraceSnapshotResourceF
   await import('../../server/utils/trace-evidence');
 const { gcTraceBlobs, reclaimOrphanTraceBlobs, reclaimOrphanTraceResources, ORPHAN_TRACE_BLOB_GRACE_MS } =
   await import('../../server/utils/delete-run-files');
+const { tracePoolPath, readTracePoolFile } = await import('../../server/utils/trace-pool');
+const { deleteProject } = await import('../../server/utils/delete-project');
 const { withTracePoolIngest, reclaimTracePoolUnlessIngesting } = await import('../../server/utils/trace-pool-guard');
 const { getStorageAnalysis } = await import('../../shared/handlers/admin-storage');
 const { parseTraceManifest, pooledEntryPoolName, pooledTraceEntryName } =
@@ -133,6 +138,7 @@ beforeEach(async () => {
   holder.db = db;
   storageFiles.clear();
   writes.length = 0;
+  failingWrites.clear();
   failingReads.clear();
   await db.insert(schema.projects).values({ id: 1, name: 'p1' });
 });
@@ -275,7 +281,7 @@ describe('upsertTraceBlob pools screenshots and screencast frames', () => {
       storage,
       storageFiles.get(blob.path)!,
       blob.path.replace(/\.zip$/, '.manifest.json'),
-      'project-1/',
+      1,
     );
 
     expect(rebuilt).not.toBeNull();
@@ -374,7 +380,7 @@ describe('pooled names cannot be planted', () => {
     expect(poolWrites()).toHaveLength(0);
 
     await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
-    expect(storageFiles.has(`project-1/trace-resources/${cssName}`)).toBe(true);
+    expect(storageFiles.has(tracePoolPath(1, cssName))).toBe(true);
   });
 
   test('a trace whose bytes are not its hash is refused', async () => {
@@ -408,18 +414,13 @@ describe('pooled names cannot be planted', () => {
 describe('reconstruction and storage errors', () => {
   async function rebuild(blobPath: string) {
     const storage = (await import('../../server/storage')).getStorage();
-    return reconstructTraceZip(
-      storage,
-      storageFiles.get(blobPath)!,
-      blobPath.replace(/\.zip$/, '.manifest.json'),
-      'project-1/',
-    );
+    return reconstructTraceZip(storage, storageFiles.get(blobPath)!, blobPath.replace(/\.zip$/, '.manifest.json'), 1);
   }
 
   test('a pooled file that is gone is left out of the rebuilt trace', async () => {
     const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     const manifest = parseTraceManifest(storageFiles.get(blob.path.replace(/\.zip$/, '.manifest.json'))!);
-    storageFiles.delete(`project-1/trace-resources/${manifest.pooledEntries['screenshots/c1-before.png']}`);
+    storageFiles.delete(tracePoolPath(1, manifest.pooledEntries['screenshots/c1-before.png']!));
 
     const names = (await parseZip((await rebuild(blob.path))!)).map((e) => e.name);
     expect(names).not.toContain('screenshots/c1-before.png');
@@ -429,7 +430,7 @@ describe('reconstruction and storage errors', () => {
   test('a pooled file that exists but cannot be read fails the rebuild instead of dropping the entry', async () => {
     const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     const manifest = parseTraceManifest(storageFiles.get(blob.path.replace(/\.zip$/, '.manifest.json'))!);
-    failingReads.add(`project-1/trace-resources/${manifest.pooledEntries['screenshots/c1-before.png']}`);
+    failingReads.add(tracePoolPath(1, manifest.pooledEntries['screenshots/c1-before.png']!));
 
     await expect(rebuild(blob.path)).rejects.toThrow('503 Slow Down');
   });
@@ -459,6 +460,215 @@ describe('screenshots and frames beyond one chunk', () => {
     expect(poolWrites()).toHaveLength(2);
     const manifest = parseTraceManifest(storageFiles.get(blob.path.replace(/\.zip$/, '.manifest.json'))!);
     expect(manifest.pooledEntries['screenshots/c.png']).toBe(manifest.pooledEntries['screenshots/a.png']);
+  });
+});
+
+describe('where pool files are stored', () => {
+  const sha256 = 'AB'.repeat(32);
+
+  test('a new file goes in the folder of the first two digits of its hash', () => {
+    expect(tracePoolPath(3, `pooled-${sha256}.jpeg`)).toBe(`project-3/trace-resources/ab/pooled-${sha256}.jpeg`);
+    expect(tracePoolPath(3, `${'0f'.repeat(20)}.css`)).toBe(`project-3/trace-resources/0f/${'0f'.repeat(20)}.css`);
+    // A name that starts with no hash names no folder: nothing of it may leave the pool.
+    expect(tracePoolPath(3, '..hidden')).toBe('project-3/trace-resources/..hidden');
+    expect(tracePoolPath(3, 'pooled-..x')).toBe('project-3/trace-resources/pooled-..x');
+  });
+
+  test('ingestion writes each file there and keeps its path in its row', async () => {
+    await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const rows = await db.select().from(schema.traceResources);
+    expect(rows.map((row) => row.path).sort()).toEqual(poolWrites().sort());
+    for (const row of rows) expect(row.path).toBe(tracePoolPath(1, row.name));
+  });
+
+  test('ingestion registers files in the order of their names, whatever order they were written in', async () => {
+    // Two PostgreSQL sessions that insert the same names in different orders deadlock.
+    const names: string[][] = [];
+    const client = db.$client;
+    const execute = client.execute.bind(client);
+    const spy = vi.spyOn(client, 'execute').mockImplementation(((statement: { sql?: string; args?: unknown[] }) => {
+      if (statement.sql?.startsWith('insert into "trace_resources"'))
+        names.push(statement.args!.filter((arg): arg is string => /^(pooled-)?[0-9a-f]{40}/.test(String(arg))));
+      return execute(statement as never);
+    }) as never);
+    await ingestTrace(
+      buildZip([
+        { name: 'trace.trace', data: Buffer.from('{"type":"before","callId":"c1"}', 'utf8') },
+        ...Array.from({ length: 40 }, (_, i) => ({ name: `screenshots/${i}.png`, data: png(i) })),
+      ]),
+    );
+    spy.mockRestore();
+    expect(names).toHaveLength(1);
+    expect(names[0]).toHaveLength(40);
+    expect(names[0]).toEqual([...names[0]!].sort());
+  });
+
+  /** Moves every pool file directly into `trace-resources/`, its row following. */
+  async function flattenPool() {
+    for (const row of await db.select().from(schema.traceResources)) {
+      const flat = `project-1/trace-resources/${row.name}`;
+      storageFiles.set(flat, storageFiles.get(row.path)!);
+      storageFiles.delete(row.path);
+      await db.update(schema.traceResources).set({ path: flat }).where(eq(schema.traceResources.id, row.id));
+    }
+  }
+
+  test('a pool with files directly in it is read, shared and freed like any other', async () => {
+    const trace = await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) });
+    const first = await ingestTrace(trace);
+    await flattenPool();
+
+    const storage = (await import('../../server/storage')).getStorage();
+    const manifestPath = first.path.replace(/\.zip$/, '.manifest.json');
+    const rebuilt = await reconstructTraceZip(storage, storageFiles.get(first.path)!, manifestPath, 1);
+    expect(entryMap(await parseZip(rebuilt!))).toEqual(entryMap(await parseZip(trace)));
+    expect((await getTraceSnapshotResourceFromBlob(first.path, 'c2', 'screen', 'before'))!.bytes).toEqual(png(2));
+
+    // A later trace shares what the pool holds, wherever it is, and writes the rest in its folder.
+    writes.length = 0;
+    const second = await ingestTrace(await buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
+    const png3 = pooledTraceEntryName('screenshots/x.png', png(3));
+    expect(poolWrites()).toEqual([tracePoolPath(1, png3)]);
+    expect((await getTraceSnapshotResourceFromBlob(second.path, 'c1', 'screen', 'before'))!.bytes).toEqual(png(2));
+
+    await gcTraceBlobs(db as never, [first.id]);
+    const png1 = pooledTraceEntryName('screenshots/x.png', png(1));
+    const png2 = pooledTraceEntryName('screenshots/x.png', png(2));
+    expect(storageFiles.has(`project-1/trace-resources/${png1}`)).toBe(false);
+    expect(storageFiles.has(`project-1/trace-resources/${png2}`)).toBe(true);
+    await gcTraceBlobs(db as never, [second.id]);
+    expect([...storageFiles.keys()].filter((path) => path.includes('trace-resources'))).toEqual([]);
+    expect(await db.select().from(schema.traceResources)).toEqual([]);
+  });
+
+  test('a name the pool does not hold reads nothing, a path in its place included', async () => {
+    await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    storageFiles.set('project-1/secret.txt', Buffer.from('secret'));
+    expect((await readTracePoolFile(1, [cssName]))!.equals(css)).toBe(true);
+    expect(await readTracePoolFile(1, [cssName], css.length - 1)).toBeNull();
+    expect(await readTracePoolFile(2, [cssName])).toBeNull();
+    expect(await readTracePoolFile(1, ['../secret.txt'])).toBeNull();
+  });
+
+  test('a file is looked up under all of its names at once, and read under the first that serves it', async () => {
+    const css = Buffer.from('p{color:red}', 'utf8');
+    const other = Buffer.from('p{color:blue}', 'utf8');
+    const [cssName, otherName] = [css, other].map((data) => `${createHash('sha1').update(data).digest('hex')}.css`);
+    await ingestTrace(
+      buildZip([
+        { name: 'trace.trace', data: Buffer.from('{"type":"before","callId":"c1"}', 'utf8') },
+        { name: `resources/${cssName}`, data: css },
+        { name: `resources/${otherName}`, data: other },
+      ]),
+    );
+    const statements = vi.spyOn(db.$client, 'execute');
+    expect((await readTracePoolFile(1, ['missing.css', cssName!, otherName!]))!.equals(css)).toBe(true);
+    expect(await readTracePoolFile(1, ['src@missing.txt', 'src@missing'])).toBeNull();
+    expect(statements).toHaveBeenCalledTimes(2);
+    statements.mockRestore();
+    // The first name's file is gone from the storage.
+    storageFiles.delete(tracePoolPath(1, cssName!));
+    expect((await readTracePoolFile(1, [cssName!, otherName!]))!.equals(other)).toBe(true);
+  });
+
+  test('a write that fails leaves the files written before it registered', async () => {
+    const failing = tracePoolPath(1, pooledTraceEntryName('screenshots/x.png', png(1)));
+    failingWrites.add(failing);
+    // The trace is then stored whole, and what the pool took of it is freed by the nightly sweep.
+    const blob = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    expect(storageFiles.has(blob.path.replace(/\.zip$/, '.manifest.json'))).toBe(false);
+
+    const stored = poolWrites().filter((path) => storageFiles.has(path));
+    expect(stored.length).toBeGreaterThan(0);
+    expect((await db.select().from(schema.traceResources)).map((row) => row.path).sort()).toEqual(stored.sort());
+    expect(await reclaimOrphanTraceResources(db as never)).toBe(stored.length);
+    expect([...storageFiles.keys()].filter((path) => path.includes('trace-resources'))).toEqual([]);
+  });
+});
+
+describe('a large pool is freed in batches', () => {
+  const COUNT = 1200;
+
+  /** A blob of project 1 that links the pool resources `from` to `to`. */
+  async function blobOver(hash: string, from: number, to: number) {
+    const [blob] = await db
+      .insert(schema.traceBlobs)
+      .values({ projectId: 1, hash, path: `project-1/blobs/${hash}.zip`, size: 1, resourcesIndexed: true })
+      .returning();
+    const ids = (await db.select().from(schema.traceResources)).slice(from, to).map((row) => row.id);
+    await db.insert(schema.traceBlobResources).values(ids.map((resourceId) => ({ blobId: blob!.id, resourceId })));
+    return blob!.id;
+  }
+
+  beforeEach(async () => {
+    const rows = Array.from({ length: COUNT }, (_, i) => ({
+      projectId: 1,
+      name: `r${i}`,
+      path: `project-1/trace-resources/r${i}`,
+      size: 1,
+    }));
+    for (const row of rows) storageFiles.set(row.path, Buffer.from('x'));
+    await db.insert(schema.traceResources).values(rows);
+  });
+  const poolFiles = () => [...storageFiles.keys()].filter((path) => path.includes('trace-resources')).length;
+
+  test('a deleted trace frees what it alone used, and a trace that arrives meanwhile waits for one batch', async () => {
+    const first = await blobOver('first', 0, COUNT);
+    await blobOver('second', 0, 10);
+
+    let filesWhenIngested = COUNT;
+    const gc = gcTraceBlobs(db as never, [first]);
+    const ingest = (async () => {
+      while (poolFiles() === COUNT) await new Promise((resolve) => setImmediate(resolve));
+      await withTracePoolIngest(1, async () => {
+        filesWhenIngested = poolFiles();
+      });
+    })();
+    await Promise.all([gc, ingest]);
+    expect(filesWhenIngested).toBeLessThan(COUNT);
+    expect(filesWhenIngested).toBeGreaterThan(10);
+
+    // A batch the ingestion held off is freed by the nightly sweep.
+    await reclaimOrphanTraceResources(db as never);
+    expect(poolFiles()).toBe(10);
+    expect(await db.select().from(schema.traceResources)).toHaveLength(10);
+  });
+
+  test('a delete that fails half way leaves no row without its file', async () => {
+    const first = await blobOver('first', 0, COUNT);
+    await blobOver('second', 0, 10);
+    const client = db.$client;
+    const execute = client.execute.bind(client);
+    let deletes = 0;
+    const spy = vi.spyOn(client, 'execute').mockImplementation(((statement: { sql?: string }) => {
+      if (statement.sql?.startsWith('delete from "trace_resources"') && ++deletes === 2)
+        return Promise.reject(new Error('SQLITE_BUSY'));
+      return execute(statement as never);
+    }) as never);
+    await expect(gcTraceBlobs(db as never, [first])).rejects.toThrow();
+    spy.mockRestore();
+
+    const rows = await db.select().from(schema.traceResources);
+    expect(rows.length).toBeGreaterThan(10);
+    expect(rows.length).toBeLessThan(COUNT);
+    expect(rows.filter((row) => !storageFiles.has(row.path))).toEqual([]);
+  });
+
+  test("a project's last trace takes the whole pool, its rows and its days with it", async () => {
+    const only = await blobOver('only', 0, 10);
+    await gcTraceBlobs(db as never, [only]);
+    expect(poolFiles()).toBe(0);
+    expect(await db.select().from(schema.traceResources)).toHaveLength(0);
+    expect((await getStorageAnalysis(db as never)).totalBytes).toBe(0);
+  });
+
+  test('a pool with a blob not yet indexed keeps every resource', async () => {
+    const first = await blobOver('first', 0, 600);
+    const second = await blobOver('second', 600, COUNT);
+    await db.update(schema.traceBlobs).set({ resourcesIndexed: false }).where(eq(schema.traceBlobs.id, second));
+    await gcTraceBlobs(db as never, [first]);
+    expect(await reclaimOrphanTraceResources(db as never)).toBe(0);
+    expect(poolFiles()).toBe(COUNT);
   });
 });
 
@@ -493,17 +703,65 @@ describe('the pool guard', () => {
     expect(order).toEqual(['reclaim', 'ingest']);
   });
 
+  test('an ingestion waits for every reclaim of its project, which run one after the other', async () => {
+    const order: string[] = [];
+    const reclaim = (name: string, ms: number) =>
+      reclaimTracePoolUnlessIngesting(1, async () => {
+        order.push(`${name} starts`);
+        await new Promise((resolve) => setTimeout(resolve, ms));
+        order.push(`${name} ends`);
+      });
+    const long = reclaim('long', 30);
+    const short = reclaim('short', 1);
+    const ingest = withTracePoolIngest(1, async () => {
+      order.push('ingest');
+    });
+    await Promise.all([long, short, ingest]);
+    expect(order.filter((step) => step !== 'ingest')).toEqual([
+      'long starts',
+      'long ends',
+      'short starts',
+      'short ends',
+    ]);
+    expect(order.indexOf('ingest')).toBeGreaterThan(order.indexOf('long ends'));
+
+    // One that fails lets the next ones go on.
+    await expect(reclaimTracePoolUnlessIngesting(1, () => Promise.reject(new Error('gone')))).rejects.toThrow('gone');
+    expect(await reclaimTracePoolUnlessIngesting(1, async () => {})).toBe(true);
+  });
+
   test('a delete during an ingestion keeps the pool, and the nightly sweep frees it afterwards', async () => {
     const first = await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     await ingestTrace(await buildTrace({ c1Before: png(2), c1After: png(3), c2Before: png(3) }));
     const firstManifest = parseTraceManifest(storageFiles.get(first.path.replace(/\.zip$/, '.manifest.json'))!);
-    const onlyInFirst = `project-1/trace-resources/${firstManifest.pooledEntries['screenshots/c1-before.png']}`;
+    const onlyInFirst = tracePoolPath(1, firstManifest.pooledEntries['screenshots/c1-before.png']!);
 
     await withTracePoolIngest(1, () => gcTraceBlobs(db as never, [first.id]));
     expect(storageFiles.has(onlyInFirst)).toBe(true);
 
     expect(await reclaimOrphanTraceResources(db as never)).toBe(1);
     expect(storageFiles.has(onlyInFirst)).toBe(false);
+  });
+});
+
+describe('deleting a project', () => {
+  test('takes the files of a trace uploaded while its rows are deleted', async () => {
+    await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const client = db.$client;
+    const execute = client.execute.bind(client);
+    let late: Promise<unknown> | undefined;
+    const spy = vi.spyOn(client, 'execute').mockImplementation(((statement: { sql?: string }) => {
+      if (!late && statement.sql?.startsWith('delete from "trace_resources"')) {
+        late = buildTrace({ c1Before: png(5), c1After: png(6), c2Before: png(6) }).then(ingestTrace);
+        return late.then(() => execute(statement as never));
+      }
+      return execute(statement as never);
+    }) as never);
+    await deleteProject(1);
+    spy.mockRestore();
+    expect(late).toBeDefined();
+    expect([...storageFiles.keys()]).toEqual([]);
+    expect(await db.select().from(schema.projects)).toEqual([]);
   });
 });
 
@@ -522,8 +780,8 @@ describe('the nightly sweep deletes traces no execution links', () => {
     const runId = await linkedRun();
     await db.insert(schema.files).values({ testRunId: runId, type: 'trace', path: linked.path, blobId: linked.id });
     const manifest = parseTraceManifest(storageFiles.get(orphan.path.replace(/\.zip$/, '.manifest.json'))!);
-    const onlyInOrphan = `project-1/trace-resources/${manifest.pooledEntries['screenshots/c1-before.png']}`;
-    const shared = `project-1/trace-resources/${manifest.pooledEntries['screenshots/c1-after.png']}`;
+    const onlyInOrphan = tracePoolPath(1, manifest.pooledEntries['screenshots/c1-before.png']!);
+    const shared = tracePoolPath(1, manifest.pooledEntries['screenshots/c1-after.png']!);
 
     // Within the grace period an upload may still be about to link it.
     expect(await reclaimOrphanTraceBlobs(db as never)).toBe(0);
@@ -562,9 +820,9 @@ describe('pooled images are reference-counted', () => {
     // No `files` row references the first blob, so it goes.
     await gcTraceBlobs(db as never, [first.id]);
 
-    expect(storageFiles.has(`project-1/trace-resources/${onlyInFirst}`)).toBe(false);
-    expect(storageFiles.has(`project-1/trace-resources/${shared}`)).toBe(true);
-    expect(storageFiles.has(`project-1/trace-resources/${cssName}`)).toBe(true);
+    expect(storageFiles.has(tracePoolPath(1, onlyInFirst))).toBe(false);
+    expect(storageFiles.has(tracePoolPath(1, shared))).toBe(true);
+    expect(storageFiles.has(tracePoolPath(1, cssName))).toBe(true);
   });
 
   test('the link backfill reads pooled entries from the manifest', async () => {
@@ -611,6 +869,29 @@ describe('storage stats count what a blob occupies', () => {
 
     expect(analysis.totalBytes).toBe(1_000 + 2_000 + 4_000);
     expect(analysis.byKind.find((k) => k.kind === 'trace')?.bytes).toBe(7_000);
+  });
+});
+
+describe('LocalStorageAdapter.deleteDirectory', () => {
+  test('deletes a tree of files, follows no link out of it and passes over a folder that is not there', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'piwi-delete-directory-'));
+    try {
+      const pool = join(dir, 'project-1', 'trace-resources');
+      for (const folder of ['ab', 'cd', join('ef', 'deep')]) mkdirSync(join(pool, folder), { recursive: true });
+      for (let i = 0; i < 60; i++) writeFileSync(join(pool, i % 2 ? 'ab' : join('ef', 'deep'), `${i}.png`), 'x');
+      writeFileSync(join(pool, 'top.png'), 'x');
+      mkdirSync(join(dir, 'kept'));
+      writeFileSync(join(dir, 'kept', 'a.png'), 'x');
+      symlinkSync(join(dir, 'kept'), join(pool, 'link'), 'junction');
+
+      const storage = new LocalStorageAdapter(dir);
+      await storage.deleteDirectory('project-1/trace-resources');
+      await storage.deleteDirectory('project-1/missing');
+      expect(readdirSync(join(dir, 'project-1'))).toEqual([]);
+      expect(readdirSync(join(dir, 'kept'))).toEqual(['a.png']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -1,9 +1,15 @@
-import { describe, test, expect, vi, beforeEach } from 'vitest';
+import { describe, test, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
+import { openTempDb } from './temp-db';
+import { registerPoolFiles } from './trace-pool-rows';
 
 // Back the storage adapter with an in-memory file map so the whole inlining
 // path (ZIP read → .trace/.network parse → resource reads) runs end to end
 // without touching disk. `vi.hoisted` lets the factory below reach the map.
-const { storageFiles } = vi.hoisted(() => ({ storageFiles: new Map<string, Buffer>() }));
+const { storageFiles, holder } = vi.hoisted(() => ({
+  storageFiles: new Map<string, Buffer>(),
+  holder: { db: null as unknown },
+}));
+vi.mock('../../server/database', () => ({ getDatabase: async () => holder.db }));
 vi.mock('../../server/storage', () => ({
   getStorage: () => ({
     readFile: async (path: string) => {
@@ -63,6 +69,15 @@ const HEX_SECRET = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2'; // 40 hex chars �
 // also carries a token-shaped secret, so one fixture exercises both concerns.
 const CSS = `.logo{background:url(/img/logo.png)}.k{--t:"${HEX_SECRET}"}`;
 const PNG = Buffer.from('PNGBYTES');
+
+let close: () => Promise<void>;
+beforeAll(async () => {
+  const temp = await openTempDb();
+  holder.db = temp.db;
+  close = temp.close;
+  await registerPoolFiles(temp.db, 7, ['css1', 'css2', 'img1', 'img2']);
+});
+afterAll(() => close());
 
 beforeEach(() => {
   storageFiles.clear();
