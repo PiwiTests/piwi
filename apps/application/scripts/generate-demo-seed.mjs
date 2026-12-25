@@ -4320,7 +4320,7 @@ function replayFixVerification({ projectId, clusterId, diagnosedFiles }, executi
     landedAs = touched ? 'diagnosis-verified' : 'stopped-failing';
     verification = landedAs;
     regressedIn = null;
-    landings.push({ run, landedAs, range, changedFiles, caseIds: [...failedIn.keys()] });
+    landings.push({ run, landedAs, accidental, range, changedFiles, caseIds: [...failedIn.keys()] });
   }
   // Only the diagnosis identifies a fix here, and only an identified fix names its commit.
   const fixIdentified = fix ? Number(landedAs === 'diagnosis-verified') : null;
@@ -10091,8 +10091,10 @@ const CI_DISPATCHES = [];
       diagnosis.details = JSON.stringify(details);
     }
 
-    // Incidental catch, raised once per cluster and kept up to date by each fix that raises it again.
+    // Incidental catch, raised once per cluster and kept up to date by each fix that raises it again. A flaky failure
+    // that stopped with no fix identified raises none.
     for (const landing of replay.landings) {
+      if (landing.accidental) continue;
       const diagnosedFiles = landing.landedAs === 'diagnosis-verified' ? input.diagnosedFiles : [];
       const causes = incidentalCatchCauses(landing.changedFiles ?? [], diagnosedFiles);
       if (causes.length === 0 || landing.caseIds.length === 0) continue;
