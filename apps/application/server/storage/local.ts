@@ -22,9 +22,8 @@ const mkdirAsync = promisify(fsMkdir);
 const DELETE_CONCURRENCY = 8;
 
 /**
- * Deletes the files under a folder, its subfolders included, a few at a time and never holding the list of them:
- * Node's recursive `rm` queues every file of the tree at once, gigabytes of memory for a trace pool of millions. What
- * it cannot delete stays, for the `rm` that follows to report.
+ * Deletes the files under a folder, its subfolders included, a few at a time and never holding the list of them: a
+ * trace pool holds millions. What it cannot delete stays, for the `rm` that follows to report.
  */
 async function deleteFilesUnder(root: string): Promise<void> {
   const folders = [root];

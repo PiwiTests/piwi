@@ -7,7 +7,8 @@ import * as schema from '../../server/database/schema.sqlite';
 /**
  * A trace pool holds millions of rows, and SQLite answers on the server's only thread: a statement that reads a whole
  * pool holds every other request until it ends. Each operation that touches the pool runs here, and the plan of every
- * statement it sends is read: one that names `trace_resources` finds its rows by id or by name, or stops at a `LIMIT`.
+ * statement it sends is read: one that names `trace_resources` finds its rows by id or by name, or stops at the first
+ * row of the table or of a project.
  */
 
 const { holder } = vi.hoisted(() => ({ holder: { db: null as unknown } }));
@@ -113,11 +114,15 @@ async function poolStatements(run: () => Promise<unknown>): Promise<{ sql: strin
 const isBounded = (step: string) =>
   !/^(SCAN|SEARCH) trace_resources\b/.test(step) || /\((rowid[=<>]|project_id=\? AND name=\?)/.test(step);
 
+/** A read of the first rows of the table, or of a project: with any other condition, a `LIMIT` may read every row. */
+const STOPS_AT_FIRST_ROWS =
+  /from "trace_resources"( where "trace_resources"\."project_id" = \?)?( order by "trace_resources"\."id" (asc|desc))? limit \?$/;
+
 async function expectBounded(run: () => Promise<unknown>) {
   const statements = await poolStatements(run);
   expect(statements.length).toBeGreaterThan(0);
   for (const { sql, plan } of statements) {
-    if (/\blimit \?$/i.test(sql)) continue;
+    if (STOPS_AT_FIRST_ROWS.test(sql)) continue;
     expect(
       plan.filter((step) => !isBounded(step)),
       sql,
@@ -173,6 +178,26 @@ describe('no statement reads a whole trace pool', () => {
     for (const table of [schema.traceResources, schema.traceBlobs, schema.traceBlobResources, schema.traceResourceDays])
       expect(await db.select().from(table)).toEqual([]);
     expect(await db.select().from(schema.projects).where(eq(schema.projects.id, projectId))).toEqual([]);
+  });
+
+  test("deleting a project's last trace frees its pool by id", async () => {
+    await db.delete(schema.files);
+    await expectBounded(() => gcTraceBlobs(db as never, [linkedBlob, unlinkedBlob]));
+    expect(await db.select().from(schema.traceResources)).toEqual([]);
+  });
+
+  test('deleting a project takes the links of its traces before the resources they share', async () => {
+    const client = db.$client;
+    const execute = client.execute.bind(client);
+    const linksLeft: number[] = [];
+    const spy = vi.spyOn(client, 'execute').mockImplementation((async (statement: { sql?: string }) => {
+      if (statement.sql?.startsWith('delete from "trace_resources"'))
+        linksLeft.push(Number((await execute('SELECT count(*) AS n FROM trace_blob_resources')).rows[0]!.n));
+      return execute(statement as never);
+    }) as never);
+    await deleteProjectData(db, projectId);
+    spy.mockRestore();
+    expect(linksLeft).toEqual([0]);
   });
 
   test('a run with a trace that arrives while its project is deleted goes with it', async () => {

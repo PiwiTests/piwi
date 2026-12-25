@@ -21,7 +21,7 @@ export function getProjectDeletionProgress(projectId: number): ProjectDeletionPr
  *
  * Deletes storage first (the entire project-{id}/ directory, and the
  * bug-reports/{id}/ directory of each of its bug reports), then clears DB rows
- * in FK order via `deleteProjectData`. Progress is readable through
+ * in FK order via `deleteProjectData`, then the project-{id}/ directory again. Progress is readable through
  * `getProjectDeletionProgress` while it runs, and a second deletion of the same
  * project is refused with a 409 until the first one ends. Server-only: touches
  * the real filesystem/S3 storage adapter, so it must not be imported by
@@ -48,6 +48,8 @@ export async function deleteProject(projectId: number): Promise<void> {
     for (const report of reports) await storage.deleteDirectory(bugReportStorageDir(report.id));
 
     await deleteProjectData(db, projectId, (next) => Object.assign(progress, next));
+    // The files of a run that arrived while the rows were deleted.
+    await storage.deleteDirectory(`project-${projectId}`);
 
     testCaseCache.invalidate(projectId);
     // Its runs that ran leave nothing in the event bus: their lanes, their running cases, their steps.

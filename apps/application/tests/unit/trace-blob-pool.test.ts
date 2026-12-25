@@ -62,6 +62,7 @@ const { getTraceFrameFromBlob, getTraceFramesFromBlob, getTraceSnapshotResourceF
 const { gcTraceBlobs, reclaimOrphanTraceBlobs, reclaimOrphanTraceResources, ORPHAN_TRACE_BLOB_GRACE_MS } =
   await import('../../server/utils/delete-run-files');
 const { tracePoolPath, readTracePoolFile } = await import('../../server/utils/trace-pool');
+const { deleteProject } = await import('../../server/utils/delete-project');
 const { withTracePoolIngest, reclaimTracePoolUnlessIngesting } = await import('../../server/utils/trace-pool-guard');
 const { getStorageAnalysis } = await import('../../shared/handlers/admin-storage');
 const { parseTraceManifest, pooledEntryPoolName, pooledTraceEntryName } =
@@ -719,6 +720,27 @@ describe('the pool guard', () => {
 
     expect(await reclaimOrphanTraceResources(db as never)).toBe(1);
     expect(storageFiles.has(onlyInFirst)).toBe(false);
+  });
+});
+
+describe('deleting a project', () => {
+  test('takes the files of a trace uploaded while its rows are deleted', async () => {
+    await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
+    const client = db.$client;
+    const execute = client.execute.bind(client);
+    let late: Promise<unknown> | undefined;
+    const spy = vi.spyOn(client, 'execute').mockImplementation(((statement: { sql?: string }) => {
+      if (!late && statement.sql?.startsWith('delete from "trace_resources"')) {
+        late = buildTrace({ c1Before: png(5), c1After: png(6), c2Before: png(6) }).then(ingestTrace);
+        return late.then(() => execute(statement as never));
+      }
+      return execute(statement as never);
+    }) as never);
+    await deleteProject(1);
+    spy.mockRestore();
+    expect(late).toBeDefined();
+    expect([...storageFiles.keys()]).toEqual([]);
+    expect(await db.select().from(schema.projects)).toEqual([]);
   });
 });
 
