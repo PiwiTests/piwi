@@ -45,17 +45,24 @@ export async function tracePoolRows(
 }
 
 /**
- * One file of a project's pool, decoded; null when the pool holds none of that name or it cannot be read. With
- * `maxBytes`, a file stored larger than that is not read, and one that decodes larger stops decoding there.
+ * One file of a project's pool, decoded, under the first of `names` it can be read by; null when there is none. The
+ * names are looked up in one statement. With `maxBytes`, a file stored larger than that is not read, and one that
+ * decodes larger stops decoding there.
  */
-export async function readTracePoolFile(projectId: number, name: string, maxBytes?: number): Promise<Buffer | null> {
-  try {
-    const path = (await tracePoolRows(await getDatabase(), projectId, [name])).get(name)?.path;
-    if (!path) return null;
-    const storage = getStorage();
-    if (maxBytes != null && ((await storage.fileSize(path)) ?? 0) > maxBytes) return null;
-    return decodeResource(await storage.readFile(path), maxBytes);
-  } catch {
-    return null;
+export async function readTracePoolFile(projectId: number, names: string[], maxBytes?: number): Promise<Buffer | null> {
+  const rows = await getDatabase()
+    .then((db) => tracePoolRows(db, projectId, names))
+    .catch(() => null);
+  const storage = getStorage();
+  for (const name of names) {
+    const path = rows?.get(name)?.path;
+    if (!path) continue;
+    try {
+      if (maxBytes != null && ((await storage.fileSize(path)) ?? 0) > maxBytes) continue;
+      return decodeResource(await storage.readFile(path), maxBytes);
+    } catch {
+      // Try the next name.
+    }
   }
+  return null;
 }

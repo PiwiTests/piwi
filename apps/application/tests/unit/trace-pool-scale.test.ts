@@ -165,7 +165,7 @@ describe('no statement reads a whole trace pool', () => {
       { name: 'screenshots/a.png', data: Buffer.from('png') },
     ]);
     await expectBounded(() => upsertTraceBlob(projectId, createHash('sha256').update(trace).digest('hex'), trace));
-    await expectBounded(() => readTracePoolFile(projectId, NAMES[0]!));
+    await expectBounded(() => readTracePoolFile(projectId, [NAMES[0]!]));
     await expectBounded(async () =>
       expect(await storedFileVisible(db as never, projectId, tracePoolPath(projectId, NAMES[0]!), null)).toBe(true),
     );

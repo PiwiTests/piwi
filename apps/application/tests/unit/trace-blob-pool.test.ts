@@ -544,10 +544,31 @@ describe('where pool files are stored', () => {
   test('a name the pool does not hold reads nothing, a path in its place included', async () => {
     await ingestTrace(await buildTrace({ c1Before: png(1), c1After: png(2), c2Before: png(2) }));
     storageFiles.set('project-1/secret.txt', Buffer.from('secret'));
-    expect((await readTracePoolFile(1, cssName))!.equals(css)).toBe(true);
-    expect(await readTracePoolFile(1, cssName, css.length - 1)).toBeNull();
-    expect(await readTracePoolFile(2, cssName)).toBeNull();
-    expect(await readTracePoolFile(1, '../secret.txt')).toBeNull();
+    expect((await readTracePoolFile(1, [cssName]))!.equals(css)).toBe(true);
+    expect(await readTracePoolFile(1, [cssName], css.length - 1)).toBeNull();
+    expect(await readTracePoolFile(2, [cssName])).toBeNull();
+    expect(await readTracePoolFile(1, ['../secret.txt'])).toBeNull();
+  });
+
+  test('a file is looked up under all of its names at once, and read under the first that serves it', async () => {
+    const css = Buffer.from('p{color:red}', 'utf8');
+    const other = Buffer.from('p{color:blue}', 'utf8');
+    const [cssName, otherName] = [css, other].map((data) => `${createHash('sha1').update(data).digest('hex')}.css`);
+    await ingestTrace(
+      buildZip([
+        { name: 'trace.trace', data: Buffer.from('{"type":"before","callId":"c1"}', 'utf8') },
+        { name: `resources/${cssName}`, data: css },
+        { name: `resources/${otherName}`, data: other },
+      ]),
+    );
+    const statements = vi.spyOn(db.$client, 'execute');
+    expect((await readTracePoolFile(1, ['missing.css', cssName!, otherName!]))!.equals(css)).toBe(true);
+    expect(await readTracePoolFile(1, ['src@missing.txt', 'src@missing'])).toBeNull();
+    expect(statements).toHaveBeenCalledTimes(2);
+    statements.mockRestore();
+    // The first name's file is gone from the storage.
+    storageFiles.delete(tracePoolPath(1, cssName!));
+    expect((await readTracePoolFile(1, [cssName!, otherName!]))!.equals(other)).toBe(true);
   });
 
   test('a write that fails leaves the files written before it registered', async () => {

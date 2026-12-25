@@ -36,7 +36,7 @@ import { childFramesAsText } from '#shared/snapshot-frames';
  */
 function storedTraceAssets(blobPath: string, byUrl: Map<string, TraceResource>): SnapshotAssets | null {
   const projectId = traceProjectId(blobPath);
-  return projectId === null ? null : { byUrl, read: (res) => readTracePoolFile(projectId, res.sha1) };
+  return projectId === null ? null : { byUrl, read: (res) => readTracePoolFile(projectId, [res.sha1]) };
 }
 
 /** Options for {@link getTraceDomSnapshot}. */

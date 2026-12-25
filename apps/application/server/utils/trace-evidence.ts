@@ -201,11 +201,8 @@ function traceResourceReader(
     }
     if (projectId === null) return null;
     // Without a manifest only exact-shaped probes are possible.
-    for (const candidate of resourceNameCandidates(name, (await manifest())?.resources ?? [])) {
-      const bytes = await readTracePoolFile(projectId, candidate, maxBytes);
-      if (bytes) return bytes;
-    }
-    return null;
+    const candidates = resourceNameCandidates(name, (await manifest())?.resources ?? []);
+    return readTracePoolFile(projectId, candidates, maxBytes);
   };
 }
 
@@ -219,7 +216,7 @@ function pooledEntryReader(
     if (projectId === null) return null;
     const loaded = await manifest();
     const poolName = loaded ? pooledEntryPoolName(loaded, entryName) : null;
-    return poolName ? readTracePoolFile(projectId, poolName) : null;
+    return poolName ? readTracePoolFile(projectId, [poolName]) : null;
   };
 }
 
