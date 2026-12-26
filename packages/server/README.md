@@ -47,7 +47,7 @@ database as it starts, and an older one does not run on it afterwards, so name t
 <!-- x-release-please-start-version -->
 
 ```bash
-npx @piwitests/server@0.86.0
+npx @piwitests/server@0.87.0
 ```
 
 <!-- x-release-please-end -->

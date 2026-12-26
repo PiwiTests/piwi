@@ -184,7 +184,7 @@ spec:
         fsGroup: 1001   # the image's non-root user, so it can write the volume
       containers:
       - name: piwi-dashboard
-        image: phenx/piwitests-server:0.86.0 # x-release-please-version
+        image: phenx/piwitests-server:0.87.0 # x-release-please-version
         ports:
         - containerPort: 3000
         envFrom:
@@ -261,7 +261,7 @@ To keep an instance, pin its version, and [back up](./backup-restore) before you
 <!-- x-release-please-start-version -->
 
 ```bash
-npx @piwitests/server@0.86.0 --port 8080 --data-dir ./piwi-data
+npx @piwitests/server@0.87.0 --port 8080 --data-dir ./piwi-data
 ```
 
 <!-- x-release-please-end -->
