@@ -1,12 +1,13 @@
 /**
  * Start the Nuxt dev server fully detached and wait until it responds.
  *
- * Usage: node scripts/dev-server.mjs [port]   |   node scripts/dev-server.mjs --stop [port]
+ * Usage: node scripts/dev-server.mjs [port]   |   node scripts/dev-server.mjs --stop
  *
  * - Defaults to `DEV_SERVER_PORT` (`shared/dev-server-port.mjs`), the port
  *   Playwright's webServer reuses.
- * - Records the spawned PID in `.data/dev-server.pid`; the next start (or
- *   `--stop`) kills that previous instance first, so no manual cleanup.
+ * - Records the spawned PID and its port in `.data/dev-server.pid`; the next
+ *   start (or `--stop`) kills that previous instance first, whatever its port,
+ *   so no manual cleanup.
  * - Refuses to start only when the port is held by a *foreign* process — stop
  *   that one yourself.
  * - Logs go to `.data/dev-server.log` — watch it for compile errors.
@@ -19,10 +20,11 @@
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, openSync } from 'node:fs';
-import net from 'node:net';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEV_SERVER_PORT } from '../shared/dev-server-port.mjs';
+import { portInUse, waitForPortFree } from './lib/dev-server.mjs';
 
 const appDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -33,57 +35,55 @@ const dataDir = path.join(appDir, '.data');
 const pidFile = path.join(dataDir, 'dev-server.pid');
 const logPath = path.join(dataDir, 'dev-server.log');
 
+/** `value` as a PowerShell string literal. */
+const psQuote = (value) => `'${value.replaceAll("'", "''")}'`;
+
 // The recorded PID can outlive a crash, and the OS reuses PIDs, so before
-// killing we confirm the live process still looks like our dev server (a node
-// or nuxt/npx command). An unconfirmed PID is treated as stale — we never
-// signal an unrelated program that happened to inherit the number.
+// killing we confirm the live process still runs Nuxt. An unconfirmed PID is
+// treated as stale — we never signal an unrelated program that happened to
+// inherit the number.
 function processMatchesServer(pid) {
+  const [command, commandArgs] =
+    process.platform === 'win32'
+      ? [
+          'powershell.exe',
+          ['-NoProfile', '-Command', `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`],
+        ]
+      : ['ps', ['-p', String(pid), '-o', 'command=']];
   try {
-    if (process.platform === 'win32') {
-      const out = execFileSync('tasklist', ['/FI', `PID eq ${pid}`, '/FO', 'CSV', '/NH'], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
-      });
-      return /node\.exe|npx/i.test(out);
-    }
-    const out = execFileSync('ps', ['-p', String(pid), '-o', 'command='], {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    });
-    return /nuxt|node/i.test(out);
+    return /nuxt/i.test(execFileSync(command, commandArgs, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }));
   } catch {
-    // ps/tasklist exits non-zero when the PID is gone — nothing to kill.
+    // ps exits non-zero when the PID is gone — nothing to kill.
     return false;
   }
 }
 
-function killRecorded() {
-  if (!existsSync(pidFile)) return;
-  const pid = Number(readFileSync(pidFile, 'utf8').trim());
-  rmSync(pidFile, { force: true });
-  if (!Number.isInteger(pid) || pid <= 0) return;
-  if (!processMatchesServer(pid)) return;
+/** Kills the recorded server and waits for its port. False when none is running. */
+async function stopRecorded() {
+  if (!existsSync(pidFile)) return false;
+  const [pid, recordedPort = port] = readFileSync(pidFile, 'utf8').trim().split(' ');
+  if (!/^[1-9]\d*$/.test(pid) || !processMatchesServer(pid)) {
+    rmSync(pidFile, { force: true });
+    return false;
+  }
   try {
     if (process.platform === 'win32') {
-      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      execFileSync('taskkill', ['/PID', pid, '/T', '/F'], { stdio: 'ignore' });
     } else {
-      process.kill(-pid, 'SIGKILL');
+      process.kill(-Number(pid), 'SIGKILL');
     }
-    console.log(`Stopped previous dev server (pid ${pid})`);
   } catch {
-    // already gone
+    // already gone, or its port stays in use
   }
-}
-
-function portInUse(port) {
-  return new Promise((resolve) => {
-    const socket = net.connect({ port: Number(port), host: '127.0.0.1' });
-    socket.once('connect', () => {
-      socket.destroy();
-      resolve(true);
-    });
-    socket.once('error', () => resolve(false));
-  });
+  try {
+    await waitForPortFree(`http://localhost:${recordedPort}`, 5000);
+  } catch {
+    console.error(`Port ${recordedPort} is still in use after stopping the dev server (pid ${pid}).`);
+    process.exit(1);
+  }
+  rmSync(pidFile, { force: true });
+  console.log(`Stopped the dev server on port ${recordedPort} (pid ${pid})`);
+  return true;
 }
 
 async function waitForServer(url, timeoutMs = 90_000) {
@@ -119,12 +119,16 @@ function startServer() {
       });
       child.on('error', reject);
       child.once('spawn', () => {
-        writeFileSync(pidFile, String(child.pid));
+        writeFileSync(pidFile, `${child.pid} ${port}`);
         child.unref();
         resolve(child.pid);
       });
     });
   }
+
+  // Node runs Nuxt's entry point with no `npx.cmd` in between, so the PID recorded is the server's own node process, the
+  // one `processMatchesServer` recognizes.
+  const nuxtBin = path.join(path.dirname(createRequire(import.meta.url).resolve('nuxt/package.json')), 'bin/nuxt.mjs');
 
   return new Promise((resolve, reject) => {
     // The PID travels through a file, not a pipe. `stdio: 'ignore'` makes
@@ -139,14 +143,15 @@ function startServer() {
         '-NoProfile',
         '-Command',
         [
-          `$p = Start-Process -FilePath 'npx.cmd'`,
-          `-ArgumentList @('nuxt','dev','--port','${port}')`,
-          `-WorkingDirectory '${appDir}'`,
+          `$p = Start-Process -FilePath ${psQuote(process.execPath)}`,
+          // Start-Process joins the arguments with spaces and quotes none of them.
+          `-ArgumentList @(${psQuote(`"${nuxtBin}"`)},'dev','--port','${port}')`,
+          `-WorkingDirectory ${psQuote(appDir)}`,
           `-WindowStyle Hidden`,
-          `-RedirectStandardOutput '${logPath}'`,
-          `-RedirectStandardError '${logPath}.err'`,
+          `-RedirectStandardOutput ${psQuote(logPath)}`,
+          `-RedirectStandardError ${psQuote(`${logPath}.err`)}`,
           `-PassThru;`,
-          `Set-Content -Path '${pidTmp}' -Value $p.Id`,
+          `Set-Content -LiteralPath ${psQuote(pidTmp)} -Value $p.Id`,
         ].join(' '),
       ],
       { stdio: 'ignore', windowsHide: true },
@@ -163,7 +168,7 @@ function startServer() {
           const pid = Number(readFileSync(pidTmp, 'utf8').trim());
           if (Number.isInteger(pid) && pid > 0) {
             rmSync(pidTmp, { force: true });
-            writeFileSync(pidFile, String(pid));
+            writeFileSync(pidFile, `${pid} ${port}`);
             resolve(pid);
             return;
           }
@@ -181,16 +186,14 @@ function startServer() {
   });
 }
 
-killRecorded();
+const stopped = await stopRecorded();
+const foreign = await portInUse(port);
 if (stopOnly) {
-  console.log('Stopped.');
+  if (!stopped) console.log('No dev server started by this script is running in this checkout.');
+  if (foreign) console.log(`Port ${port} is held by a foreign process.`);
   process.exit(0);
 }
-
-// Give the killed process a moment to release the port.
-await new Promise((r) => setTimeout(r, 1500));
-
-if (await portInUse(port)) {
+if (foreign) {
   console.error(
     `Port ${port} is held by a foreign process — stop it, or pass another port (node scripts/dev-server.mjs <port>).`,
   );
