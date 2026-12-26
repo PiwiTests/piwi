@@ -57,7 +57,7 @@ npm run app:dev:bg          # dev server on http://localhost:7494, detached, wai
 - The Playwright E2E config reuses a server already on port 7494 (`npm run app:test -- <spec>`), so one
   background server serves both your screenshots and the specs.
 - Capture against it with `npm run app:screens -- --route <path> --url http://localhost:7494`.
-- Stop it with `node scripts/dev-server.mjs --stop` (also stops a stale one; the pid is recorded in
+- Stop it with `node scripts/dev-server.mjs --stop`, whatever its port (the pid and the port are recorded in
   `.data/dev-server.pid`). Seeding needs the server stopped: SQLite holds a lock.
 
 ## Check an API or find an id
