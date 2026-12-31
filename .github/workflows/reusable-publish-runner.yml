@@ -124,7 +124,7 @@ jobs:
       # signing key, a tag's build also merges runner.updater.conf.json (its endpoint is latest-runner.json), and the
       # bundler signs each package but the macOS dmg.
       - name: Build Piwi Runner
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
         env:
           # The desktop app's key: one key signs both apps' updates, and runner.updater.conf.json holds its public half.
           TAURI_SIGNING_PRIVATE_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}

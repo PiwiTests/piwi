@@ -265,7 +265,7 @@ jobs:
 
       - name: Set up ORAS
         if: startsWith(github.ref, 'refs/tags/v')
-        uses: oras-project/setup-oras@ac735097e22fe643015b0d19645f7c9a69942128 # v2.0.4
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
 
       # Artifact Hub reads the repository metadata (artifacthub-repo.yml, at the
       # root, so in the sparse checkout above) from the image's `artifacthub.io`
