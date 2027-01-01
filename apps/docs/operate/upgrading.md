@@ -96,7 +96,7 @@ the version there too, stop the server and back its data folder up before you na
 <!-- x-release-please-start-version -->
 
 ```bash
-npx @piwitests/server@0.86.0
+npx @piwitests/server@0.87.0
 ```
 
 <!-- x-release-please-end -->
