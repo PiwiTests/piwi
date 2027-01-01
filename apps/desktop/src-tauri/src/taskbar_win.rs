@@ -85,9 +85,12 @@ pub fn install(window: &WebviewWindow) {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let _ = TASKBAR_BUTTON_CREATED.set(RegisterWindowMessageW(w!("TaskbarButtonCreated")));
         let _ = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, ref_data);
-        // The taskbar button usually exists by the time setup runs, so try now;
-        // if it does not, the TaskbarButtonCreated message will drive it later.
-        add_buttons(hwnd);
+        // The taskbar button of a window that shows usually exists by the time
+        // setup runs, so try now; if it does not, or the window was created
+        // hidden, the TaskbarButtonCreated message will drive it later.
+        if window.is_visible().unwrap_or(true) {
+            add_buttons(hwnd);
+        }
     }
 }
 

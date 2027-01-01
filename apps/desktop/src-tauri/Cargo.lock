@@ -3099,6 +3099,7 @@ version = "0.86.0"
 dependencies = [
  "auto-launch",
  "dunce",
+ "gtk",
  "hmac",
  "keepawake",
  "keyring",

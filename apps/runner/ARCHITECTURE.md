@@ -78,7 +78,7 @@ Closing the window and the app menu's Quit (Cmd+Q on macOS) ask for confirmation
 (`hold_close_for_local_runs`, `quit_after_confirming`), and so does the tray's Quit. While Run in background is on
 (the default: Runner is how the team instance reaches this machine), closing the window hides it to the tray instead,
 and a request that arrives brings it back (`desktop_bring_to_front`). Start on login launches it with `--hidden`, in the
-tray. The window's `RunnerBackgroundSettings` holds the same two toggles (`useRunnerBackgroundSettings`), through
+tray, its window created hidden. The window's `RunnerBackgroundSettings` holds the same two toggles (`useRunnerBackgroundSettings`), through
 `desktop_get_service_settings`, `desktop_set_run_in_background` and `desktop_set_start_on_login`, for a desktop with
 no tray host, and the welcome offers Start on login before the first connection; the shell keeps
 the tray's checks in step (`BackgroundMenu`). The tray takes the desktop app's rows it has, in its order and with its glyphs (`tray_item`, `MenuIcon`). The tray's
