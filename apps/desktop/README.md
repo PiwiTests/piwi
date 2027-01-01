@@ -123,7 +123,10 @@ channel, so a per-user install pulls a per-user update.
 10. The windows open where they were last left (`tauri-plugin-window-state`,
     `.window-state.json` in the app config folder): the dashboard window by
     itself, the trace and output windows by kind (`window_state_key`); with
-    nothing saved yet, the dashboard opens maximized. Cmd/Ctrl with +, - or 0
+    nothing saved yet, the dashboard opens maximized. Start on login launches
+    the app with `--hidden`, which creates the window hidden
+    (`create_main_window_hidden`) until it is opened from the tray, a
+    notification or a second launch. Cmd/Ctrl with +, - or 0
     zooms the dashboard (its capability grants `set_webview_zoom`, which
     Tauri's shortcut script calls on macOS and Linux); the trace and output
     windows hold no IPC grant, so they zoom on Windows only, where the web view

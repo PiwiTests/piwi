@@ -70,6 +70,8 @@ tauri-plugin-playwright = { version = "0.4", optional = true }
 keyring = { version = "3", features = ["apple-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# The main window's GTK window (`await_first_show` in src/lib.rs), in the version Tauri already builds.
+gtk = "0.18"
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
 
 [target.'cfg(windows)'.dependencies]

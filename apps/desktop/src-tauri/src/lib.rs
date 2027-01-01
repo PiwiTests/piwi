@@ -94,12 +94,19 @@ const WINDOW_MAXIMIZED_KEY: &str = "windowMaximized";
 const WINDOW_STATE_FLAGS: StateFlags =
     StateFlags::all().difference(StateFlags::VISIBLE.union(StateFlags::FULLSCREEN));
 
+/// Whether the main window, created hidden, has yet to show, with a saved state to keep until it does
+/// (`await_first_show`, Linux only).
+static MAIN_WINDOW_UNSHOWN: AtomicBool = AtomicBool::new(false);
+
 /// The key the window-state plugin keeps a window's state under: the
 /// dashboard window's own, and one for each kind of window opened at run time
 /// (`aux-<n>`, `output-<name>_<n>`, `page-<run>-<lane>[-<page>]`), so the next
-/// one opens where the last was.
-fn window_state_key(label: &str) -> &str {
-    if label.starts_with("aux-") {
+/// one opens where the last was. A main window yet to show goes by a key of its
+/// own, under which nothing is kept, so the saved state is not replaced.
+pub(crate) fn window_state_key(label: &str) -> &str {
+    if label == "main" && MAIN_WINDOW_UNSHOWN.load(Ordering::SeqCst) {
+        "main-unshown"
+    } else if label.starts_with("aux-") {
         "aux"
     } else if label.starts_with(PAGE_WINDOW_PREFIX) {
         "page"
@@ -2398,6 +2405,55 @@ fn bring_to_front(window: &tauri::WebviewWindow) {
     let _ = window.set_focus();
 }
 
+/// Have Tauri create the main window hidden, for a launch to the tray. Such a window is never shown first and hidden
+/// after: GNOME does not show again a window hidden before its title bar was attached.
+pub(crate) fn create_main_window_hidden(config: &mut tauri::Config) {
+    for window in config.app.windows.iter_mut().filter(|w| w.label == "main") {
+        window.visible = false;
+    }
+}
+
+/// Whether `saved`, the text of the window-state plugin's file, holds the main window as maximized.
+#[cfg(target_os = "linux")]
+fn saved_as_maximized(saved: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(saved).is_ok_and(|windows| windows["main"]["maximized"] == true)
+}
+
+/// Follow the main window, created hidden, until it first shows, maximized when it was last left so or with `maximize`.
+/// GNOME drops a maximize asked before the window shows, and GTK knows neither its size nor its place by then, so the
+/// state saved of it stays as it is (`window_state_key`).
+#[cfg(target_os = "linux")]
+pub(crate) fn await_first_show(app: &AppHandle, maximize: bool) {
+    use gtk::prelude::{GtkWindowExt as _, ObjectExt as _, WidgetExt as _, WidgetExtManual as _};
+
+    let Some(window) = app.get_webview_window("main").and_then(|w| w.gtk_window().ok()) else {
+        return;
+    };
+    let saved = app
+        .path()
+        .app_config_dir()
+        .ok()
+        .and_then(|dir| std::fs::read_to_string(dir.join(tauri_plugin_window_state::DEFAULT_FILENAME)).ok());
+    MAIN_WINDOW_UNSHOWN.store(saved.is_some(), Ordering::SeqCst);
+    let maximize = maximize || saved.is_some_and(|saved| saved_as_maximized(&saved));
+    // With nothing saved, the state saved on quit says whether the window is to open maximized: GTK tells it of a
+    // realized window.
+    window.realize();
+
+    let handler = std::rc::Rc::new(std::cell::Cell::new(None));
+    let first = handler.clone();
+    handler.set(Some(window.connect_map_event(move |window, _| {
+        if let Some(handler) = first.take() {
+            window.disconnect(handler);
+            MAIN_WINDOW_UNSHOWN.store(false, Ordering::SeqCst);
+            if maximize {
+                window.maximize();
+            }
+        }
+        gtk::glib::Propagation::Proceed
+    })));
+}
+
 /// Bring the dashboard window to the front. The dashboard calls it once it has
 /// navigated to a page the user opened in the system browser (a dashboard link
 /// clicked in a terminal), so the page shows up where they are looking.
@@ -3581,7 +3637,7 @@ pub fn run() {
     }
 
     // The app's context, made once: the macro embeds the bundle's Info.plist, which one crate holds a single copy of.
-    let context = tauri::generate_context!();
+    let mut context = tauri::generate_context!();
 
     // Piwi Runner is this same crate built with the `runner` feature: it has its own entry, with no server or reporter
     // discovery file (`runner_app`).
@@ -3601,7 +3657,11 @@ pub fn run() {
         return;
     }
 
+    // Start on login passes --hidden: the app starts in the tray.
     let launched_hidden = args.iter().any(|a| a == "--hidden");
+    if launched_hidden {
+        create_main_window_hidden(context.config_mut());
+    }
 
     // Debug mode: `--devtools` (or `--debug`) on the command line, or a truthy
     // `PIWI_DEBUG` env value. Opens the webview inspector so web runtime errors
@@ -4089,8 +4149,7 @@ pub fn run() {
 
             // Window size and place: the window-state plugin restored them as the
             // window was created. With nothing saved yet, the window opens
-            // maximized (see `WINDOW_MAXIMIZED_KEY`). Applied while the window
-            // is still visible, before the --hidden case may hide it.
+            // maximized (see `WINDOW_MAXIMIZED_KEY`).
             let window_state_saved = app
                 .path()
                 .app_config_dir()
@@ -4108,11 +4167,9 @@ pub fn run() {
                 }
             }
 
-            // If autostarted with --hidden, stay in the tray instead of popping up.
+            #[cfg(target_os = "linux")]
             if launched_hidden {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
-                }
+                await_first_show(app.handle(), start_maximized);
             }
 
             // Debug mode: open the webview inspector so front-end runtime errors
@@ -4251,6 +4308,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
+        create_main_window_hidden, MAIN_WINDOW_UNSHOWN,
         crash_decision, CrashDecision,
         clamp_log_line, collect_open_args, compose_tooltip, debug_mode_requested, discovery_body, discovery_hub_fields,
         download_file_name, is_lane_page_id, is_run_ref, page_window_size,
@@ -5036,6 +5094,33 @@ mod tests {
     }
 
     #[test]
+    fn a_launch_to_the_tray_creates_the_main_window_hidden() {
+        for (app, conf) in [
+            ("Piwi Desktop", include_str!("../tauri.conf.json")),
+            ("Piwi Runner", include_str!("../runner.conf.json")),
+        ] {
+            let mut config: tauri::Config = serde_json::from_str(conf).unwrap();
+            let main_visible = |config: &tauri::Config| {
+                let windows = &config.app.windows;
+                windows.iter().find(|w| w.label == "main").map(|w| w.visible)
+            };
+            assert_eq!(main_visible(&config), Some(true), "{app}: any other launch shows it");
+            create_main_window_hidden(&mut config);
+            assert_eq!(main_visible(&config), Some(false), "{app}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_saved_window_state_says_whether_the_main_window_was_maximized() {
+        assert!(super::saved_as_maximized(r#"{"main":{"width":900,"maximized":true}}"#));
+        assert!(!super::saved_as_maximized(r#"{"main":{"width":900,"maximized":false}}"#));
+        assert!(!super::saved_as_maximized(r#"{"aux":{"maximized":true}}"#));
+        assert!(!super::saved_as_maximized("{}"));
+        assert!(!super::saved_as_maximized("not JSON"));
+    }
+
+    #[test]
     fn run_time_windows_share_a_saved_state_by_kind() {
         assert_eq!(window_state_key("main"), "main");
         assert_eq!(window_state_key("aux-0"), "aux");
@@ -5045,6 +5130,11 @@ mod tests {
         assert_eq!(window_state_key("output-run-12_3"), "output");
         // Not a run output window's label: kept as it is.
         assert_eq!(window_state_key("output-"), "output-");
+        // Nothing is saved over the state of a main window yet to show.
+        MAIN_WINDOW_UNSHOWN.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert_ne!(window_state_key("main"), "main");
+        assert_eq!(window_state_key("aux-0"), "aux");
+        MAIN_WINDOW_UNSHOWN.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
     #[test]

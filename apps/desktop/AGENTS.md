@@ -44,6 +44,9 @@ shell and are feature-equivalent.
   - A command that turns webview input into a path or a process takes only known values: digits-only project ids,
     hexadecimal request ids, skill slugs of lowercase letters, digits and dashes, the known IDE launcher names
     (`is_known_launcher`).
+- **A launch to the tray creates the main window hidden, never shows it first** (`create_main_window_hidden`, both
+  apps): GNOME does not show again a window hidden before its title bar was attached. On Linux, what such a window
+  cannot keep until it shows (maximized, its saved size and place) goes through `await_first_show`.
 - **A `piwi://` link only shows a page.** Anyone can send one, so the shell reads only `piwi://open/<page>` and
   `piwi://connect?instance=<origin>` (`link_page`), which shows Settings → Team instance with the origin filled in,
   never submitted, and carries no key (`connect_page`, the page reads the origin again: `connectLinkInstance`).

@@ -27,14 +27,16 @@ use tauri_plugin_window_state::StateFlags;
 
 use crate::mcp_clients::ServerInfo;
 use crate::{
-    append_log, background_menu_items, bring_to_front, follow_notifications, hide_to_tray, hold_close_for_local_runs,
-    live_sidecar_port, main_window_may_navigate, node_path, private_fs, tray_item, MenuIcon, quit_after_confirming,
+    append_log, background_menu_items, bring_to_front, create_main_window_hidden, follow_notifications, hide_to_tray,
+    hold_close_for_local_runs, live_sidecar_port, main_window_may_navigate, node_path, private_fs, tray_item, MenuIcon, quit_after_confirming,
     random_hex_32, reapply_splash_status, reveal_log, show_splash_status, shut_down, supervise_server,
-    toggle_run_in_background, toggle_start_on_login, LogFile, QuitConfirmed, RunInBackground, ServerGaveUp,
-    ServerProcess, ShuttingDown, NODE_SIDECAR, READY_TIMEOUT_SECS, TRAY_RUN_BG_ID, TRAY_START_ON_LOGIN_ID,
+    toggle_run_in_background, toggle_start_on_login, window_state_key, LogFile, QuitConfirmed, RunInBackground,
+    ServerGaveUp, ServerProcess, ShuttingDown, NODE_SIDECAR, READY_TIMEOUT_SECS, TRAY_RUN_BG_ID, TRAY_START_ON_LOGIN_ID,
 };
 #[cfg(target_os = "macos")]
 use crate::{app_menu_action, run_app_menu_action};
+#[cfg(target_os = "linux")]
+use crate::await_first_show;
 use crate::session::{self, ProofPace, ServerSession, Session, SplashTexts};
 use crate::shell_words::{self, shell_words, ShellLanguage};
 use crate::{
@@ -323,10 +325,14 @@ fn tray(app: &tauri::App, can_update: bool) -> tauri::Result<()> {
     Ok(())
 }
 
-pub(crate) fn run(context: tauri::Context<tauri::Wry>) {
+pub(crate) fn run(mut context: tauri::Context<tauri::Wry>) {
     if let Some(refusal) = identifier_refusal(&context.config().identifier) {
         eprintln!("{refusal}");
         std::process::exit(2);
+    }
+    let hidden = launched_hidden(&std::env::args().collect::<Vec<_>>());
+    if hidden {
+        create_main_window_hidden(context.config_mut());
     }
     // A release built with the update signing key carries `runner.updater.conf.json`, which puts an `updater` entry
     // in the compiled config; without it the plugin stays out and the tray offers no update.
@@ -355,6 +361,7 @@ pub(crate) fn run(context: tauri::Context<tauri::Wry>) {
                 .with_state_flags(
                     StateFlags::all().difference(StateFlags::VISIBLE.union(StateFlags::FULLSCREEN)),
                 )
+                .map_label(window_state_key)
                 .build(),
         )
         // The window stays on the app's own pages and the host's exact origin.
@@ -539,10 +546,9 @@ pub(crate) fn run(context: tauri::Context<tauri::Wry>) {
             // Run in background is on until the person turns it off, in the tray or the window.
             app.manage(RunInBackground::from_saved(app.handle(), true));
             tray(app, can_update)?;
-            if launched_hidden(&std::env::args().collect::<Vec<_>>()) {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.hide();
-                }
+            #[cfg(target_os = "linux")]
+            if hidden {
+                await_first_show(app.handle(), false);
             }
 
             #[cfg(target_os = "macos")]
