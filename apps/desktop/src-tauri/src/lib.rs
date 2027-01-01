@@ -94,19 +94,12 @@ const WINDOW_MAXIMIZED_KEY: &str = "windowMaximized";
 const WINDOW_STATE_FLAGS: StateFlags =
     StateFlags::all().difference(StateFlags::VISIBLE.union(StateFlags::FULLSCREEN));
 
-/// Whether the main window, created hidden, has yet to show, with a saved state to keep until it does
-/// (`await_first_show`, Linux only).
-static MAIN_WINDOW_UNSHOWN: AtomicBool = AtomicBool::new(false);
-
 /// The key the window-state plugin keeps a window's state under: the
 /// dashboard window's own, and one for each kind of window opened at run time
 /// (`aux-<n>`, `output-<name>_<n>`, `page-<run>-<lane>[-<page>]`), so the next
-/// one opens where the last was. A main window yet to show goes by a key of its
-/// own, under which nothing is kept, so the saved state is not replaced.
-pub(crate) fn window_state_key(label: &str) -> &str {
-    if label == "main" && MAIN_WINDOW_UNSHOWN.load(Ordering::SeqCst) {
-        "main-unshown"
-    } else if label.starts_with("aux-") {
+/// one opens where the last was.
+fn window_state_key(label: &str) -> &str {
+    if label.starts_with("aux-") {
         "aux"
     } else if label.starts_with(PAGE_WINDOW_PREFIX) {
         "page"
@@ -2061,8 +2054,8 @@ pub(crate) fn splash_status_script(text: &str) -> String {
     )
 }
 
-/// Write `text` in the splash's status line. With `reveal`, bring the window up too: a launch to the tray hides
-/// it, and a server that does not start is news the person has to see. Without it the window stays as it was, so
+/// Write `text` in the splash's status line. With `reveal`, bring the window up too: a launch to the tray leaves
+/// it hidden, and a server that does not start is news the person has to see. Without it the window stays as it was, so
 /// a restart after a crash does not open a window the person closed to the tray.
 fn show_splash_status(app: &AppHandle, text: &'static str, reveal: bool) {
     if let Some(session) = app.try_state::<session::Session>() {
@@ -2131,18 +2124,64 @@ pub(crate) fn shut_down(app_handle: &AppHandle, server_wait: Option<Duration>) {
 /// thread, and waited for a moment.
 fn save_window_places(app: &AppHandle) {
     if std::thread::current().name() == Some("main") {
-        let _ = app.save_window_state(WINDOW_STATE_FLAGS);
+        save_windows(app);
         return;
     }
     let (saved, wait) = std::sync::mpsc::channel();
     let handle = app.clone();
     let sent = app.run_on_main_thread(move || {
-        let _ = handle.save_window_state(WINDOW_STATE_FLAGS);
+        save_windows(&handle);
         let _ = saved.send(());
     });
     if sent.is_ok() {
         let _ = wait.recv_timeout(Duration::from_secs(2));
     }
+}
+
+/// The main window's state in the text of the window-state plugin's file, or null with none in it.
+fn main_window_state(saved: &str) -> serde_json::Value {
+    let windows: serde_json::Value = serde_json::from_str(saved).unwrap_or_default();
+    windows.get("main").cloned().unwrap_or_default()
+}
+
+/// The main window's state as the window-state plugin last saved it, or null with nothing saved of it yet.
+fn saved_main_window_state(app: &AppHandle) -> serde_json::Value {
+    window_state_file(app)
+        .and_then(|file| std::fs::read_to_string(file).ok())
+        .map_or(serde_json::Value::Null, |saved| main_window_state(&saved))
+}
+
+fn window_state_file(app: &AppHandle) -> Option<PathBuf> {
+    let dir = app.path().app_config_dir().ok()?;
+    Some(dir.join(tauri_plugin_window_state::DEFAULT_FILENAME))
+}
+
+/// What was saved of the main window before a launch to the tray, null for nothing, until the window first shows
+/// (`await_first_show`, Linux only). Until then Tauri reads a default size and place of the window.
+static UNSHOWN_MAIN_WINDOW: Mutex<Option<serde_json::Value>> = Mutex::new(None);
+
+/// Save every window's state, a main window yet to show keeping the one it had.
+fn save_windows(app: &AppHandle) {
+    let _ = app.save_window_state(WINDOW_STATE_FLAGS);
+    let Some(kept) = UNSHOWN_MAIN_WINDOW.lock().unwrap().clone() else {
+        return;
+    };
+    if let Some(file) = window_state_file(app) {
+        if let Some(text) = std::fs::read_to_string(&file).ok().and_then(|saved| with_main_window_state(&saved, kept)) {
+            let _ = std::fs::write(file, text);
+        }
+    }
+}
+
+/// The text of the window-state plugin's file with `main` as the main window's state, or with none when it is null.
+fn with_main_window_state(saved: &str, main: serde_json::Value) -> Option<String> {
+    let mut windows: serde_json::Map<String, serde_json::Value> = serde_json::from_str(saved).ok()?;
+    if main.is_null() {
+        windows.remove("main");
+    } else {
+        windows.insert("main".into(), main);
+    }
+    serde_json::to_string_pretty(&windows).ok()
 }
 
 /// Kill the server sidecar, waiting up to `wait` for it to exit. Only the
@@ -2406,46 +2445,47 @@ fn bring_to_front(window: &tauri::WebviewWindow) {
 }
 
 /// Have Tauri create the main window hidden, for a launch to the tray. Such a window is never shown first and hidden
-/// after: GNOME does not show again a window hidden before its title bar was attached.
+/// after: GNOME on X11 does not show again a window hidden before its title bar was attached.
 pub(crate) fn create_main_window_hidden(config: &mut tauri::Config) {
     for window in config.app.windows.iter_mut().filter(|w| w.label == "main") {
         window.visible = false;
     }
 }
 
-/// Whether `saved`, the text of the window-state plugin's file, holds the main window as maximized.
-#[cfg(target_os = "linux")]
-fn saved_as_maximized(saved: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(saved).is_ok_and(|windows| windows["main"]["maximized"] == true)
-}
-
-/// Follow the main window, created hidden, until it first shows, maximized when it was last left so or with `maximize`.
-/// GNOME drops a maximize asked before the window shows, and GTK knows neither its size nor its place by then, so the
-/// state saved of it stays as it is (`window_state_key`).
+/// Follow the main window, created hidden, until it first shows, maximized when it was last left so or with `maximize`:
+/// GNOME on X11 drops a maximize asked before that. The state saved of the window stays as it is until then
+/// (`save_windows`).
 #[cfg(target_os = "linux")]
 pub(crate) fn await_first_show(app: &AppHandle, maximize: bool) {
-    use gtk::prelude::{GtkWindowExt as _, ObjectExt as _, WidgetExt as _, WidgetExtManual as _};
+    use gtk::prelude::{ContainerExt as _, GtkWindowExt as _, ObjectExt as _, WidgetExt as _, WidgetExtManual as _};
 
     let Some(window) = app.get_webview_window("main").and_then(|w| w.gtk_window().ok()) else {
         return;
     };
-    let saved = app
-        .path()
-        .app_config_dir()
-        .ok()
-        .and_then(|dir| std::fs::read_to_string(dir.join(tauri_plugin_window_state::DEFAULT_FILENAME)).ok());
-    MAIN_WINDOW_UNSHOWN.store(saved.is_some(), Ordering::SeqCst);
-    let maximize = maximize || saved.is_some_and(|saved| saved_as_maximized(&saved));
-    // With nothing saved, the state saved on quit says whether the window is to open maximized: GTK tells it of a
-    // realized window.
-    window.realize();
+    let saved = saved_main_window_state(app);
+    let maximize = maximize || saved["maximized"] == true;
+    *UNSHOWN_MAIN_WINDOW.lock().unwrap() = Some(saved);
+
+    // GTK sizes the web view as the window shows: until then, give it the window's size, or the page finds itself 0
+    // pixels wide. Once idle, when the size the window-state plugin restores has reached the window.
+    let hidden = window.clone();
+    gtk::glib::idle_add_local_once(move || {
+        if hidden.is_visible() {
+            return;
+        }
+        for child in hidden.children() {
+            child.show_all();
+        }
+        let (width, height) = hidden.size();
+        hidden.size_allocate(&gtk::Allocation::new(0, 0, width, height));
+    });
 
     let handler = std::rc::Rc::new(std::cell::Cell::new(None));
     let first = handler.clone();
     handler.set(Some(window.connect_map_event(move |window, _| {
         if let Some(handler) = first.take() {
             window.disconnect(handler);
-            MAIN_WINDOW_UNSHOWN.store(false, Ordering::SeqCst);
+            *UNSHOWN_MAIN_WINDOW.lock().unwrap() = None;
             if maximize {
                 window.maximize();
             }
@@ -4150,11 +4190,7 @@ pub fn run() {
             // Window size and place: the window-state plugin restored them as the
             // window was created. With nothing saved yet, the window opens
             // maximized (see `WINDOW_MAXIMIZED_KEY`).
-            let window_state_saved = app
-                .path()
-                .app_config_dir()
-                .is_ok_and(|dir| dir.join(tauri_plugin_window_state::DEFAULT_FILENAME).exists());
-            let start_maximized = !window_state_saved
+            let start_maximized = saved_main_window_state(app.handle()).is_null()
                 && app
                     .store(STORE_FILE)
                     .ok()
@@ -4308,7 +4344,7 @@ mod tests {
     use std::time::Duration;
 
     use super::{
-        create_main_window_hidden, MAIN_WINDOW_UNSHOWN,
+        create_main_window_hidden, main_window_state, with_main_window_state,
         crash_decision, CrashDecision,
         clamp_log_line, collect_open_args, compose_tooltip, debug_mode_requested, discovery_body, discovery_hub_fields,
         download_file_name, is_lane_page_id, is_run_ref, page_window_size,
@@ -5110,14 +5146,21 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "linux")]
     #[test]
-    fn the_saved_window_state_says_whether_the_main_window_was_maximized() {
-        assert!(super::saved_as_maximized(r#"{"main":{"width":900,"maximized":true}}"#));
-        assert!(!super::saved_as_maximized(r#"{"main":{"width":900,"maximized":false}}"#));
-        assert!(!super::saved_as_maximized(r#"{"aux":{"maximized":true}}"#));
-        assert!(!super::saved_as_maximized("{}"));
-        assert!(!super::saved_as_maximized("not JSON"));
+    fn the_saved_state_of_a_main_window_yet_to_show_is_kept() {
+        let before = r#"{"main":{"width":900,"maximized":true},"aux":{"width":500}}"#;
+        let on_quit = r#"{"main":{"width":1280,"maximized":false},"aux":{"width":700}}"#;
+        let kept = with_main_window_state(on_quit, main_window_state(before)).unwrap();
+        assert_eq!(main_window_state(&kept), serde_json::json!({ "width": 900, "maximized": true }));
+        assert!(kept.contains("700"), "the other windows' states are the new ones: {kept}");
+
+        // With nothing saved of it before, nothing is, so the next launch opens it as a first one does.
+        for nothing in ["{}", "", "not JSON", "[]", r#"{"aux":{"width":500}}"#] {
+            assert!(main_window_state(nothing).is_null(), "{nothing:?}");
+        }
+        let none = with_main_window_state(on_quit, main_window_state("{}")).unwrap();
+        assert!(main_window_state(&none).is_null(), "{none}");
+        assert!(none.contains("700"), "{none}");
     }
 
     #[test]
@@ -5130,11 +5173,6 @@ mod tests {
         assert_eq!(window_state_key("output-run-12_3"), "output");
         // Not a run output window's label: kept as it is.
         assert_eq!(window_state_key("output-"), "output-");
-        // Nothing is saved over the state of a main window yet to show.
-        MAIN_WINDOW_UNSHOWN.store(true, std::sync::atomic::Ordering::SeqCst);
-        assert_ne!(window_state_key("main"), "main");
-        assert_eq!(window_state_key("aux-0"), "aux");
-        MAIN_WINDOW_UNSHOWN.store(false, std::sync::atomic::Ordering::SeqCst);
     }
 
     #[test]
